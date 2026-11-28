@@ -173,3 +173,88 @@ describe("AeMasterChatRow", () => {
     expect(screen.getByTestId("ae-master-chat-row").getAttribute("href")).not.toMatch(/^\/c\//);
   });
 });
+
+describe("AeMasterChatRow server note dot", () => {
+  const seenPosts = () =>
+    mocks.fetch.mock.calls.filter(([url]) => url === "/v1/ae/master-chat/seen");
+
+  /** GET answers `unseen` until a `seen` POST succeeds (then false), like the server. */
+  function serverWithNote(options: { seenStatus?: number; unseen?: unknown } = {}) {
+    let unseen: unknown = "unseen" in options ? options.unseen : true;
+    mocks.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/v1/ae/master-chat/seen") {
+        if ((options.seenStatus ?? 200) < 300) unseen = false;
+        return json(options.seenStatus ?? 200, { unseen: false });
+      }
+      if (init?.method === "POST") return json(500, {});
+      const body: Record<string, unknown> = { session_id: "conv_m", waiting: 8 };
+      if (unseen !== undefined) body.unseen = unseen;
+      return json(200, body);
+    });
+  }
+
+  function setVisibility(state: "visible" | "hidden") {
+    Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  }
+
+  afterEach(() => setVisibility("visible"));
+
+  it("shows the dot, named for a screen reader, left of the count pill", async () => {
+    serverWithNote();
+    renderRow();
+    const dot = await screen.findByRole("img", { name: "New server note" });
+    const pill = screen.getByTestId("ae-master-chat-count");
+    expect(dot.parentElement).toBe(pill.parentElement);
+    expect(dot.compareDocumentPosition(pill) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("sits where the pill would be when there is no pill", async () => {
+    mocks.fetch.mockImplementation(() =>
+      json(200, { session_id: "conv_m", waiting: 0, unseen: true }),
+    );
+    renderRow();
+    await screen.findByRole("img", { name: "New server note" });
+    expect(screen.queryByTestId("ae-master-chat-count")).toBeNull();
+  });
+
+  it.each([false, undefined])("shows no dot when unseen is %s", async (unseen) => {
+    serverWithNote({ unseen });
+    renderRow();
+    await screen.findByTestId("ae-master-chat-count");
+    expect(screen.queryByRole("img", { name: "New server note" })).toBeNull();
+  });
+
+  it("posts seen once when the chat is open and visible, then the dot goes", async () => {
+    serverWithNote();
+    renderRow("/c/conv_m");
+    await waitFor(() => expect(seenPosts()).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("img", { name: "New server note" })).toBeNull());
+    expect(seenPosts()).toHaveLength(1);
+  });
+
+  it("does not post seen when the chat is not the open one", async () => {
+    serverWithNote();
+    renderRow("/c/other");
+    await screen.findByRole("img", { name: "New server note" });
+    expect(seenPosts()).toHaveLength(0);
+  });
+
+  it("does not post seen while the page is hidden, and does once it is shown", async () => {
+    setVisibility("hidden");
+    serverWithNote();
+    renderRow("/c/conv_m");
+    await screen.findByRole("img", { name: "New server note" });
+    expect(seenPosts()).toHaveLength(0);
+    setVisibility("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(seenPosts()).toHaveLength(1));
+  });
+
+  it("leaves the dot when seen fails", async () => {
+    serverWithNote({ seenStatus: 500 });
+    renderRow("/c/conv_m");
+    await waitFor(() => expect(seenPosts()).toHaveLength(1));
+    await waitFor(() => expect(gets()).toHaveLength(1));
+    expect(screen.getByRole("img", { name: "New server note" })).toBeTruthy();
+  });
+});

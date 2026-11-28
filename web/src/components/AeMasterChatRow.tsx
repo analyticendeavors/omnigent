@@ -8,7 +8,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MessagesSquareIcon } from "lucide-react";
 import { type MouseEvent, useRef } from "react";
 import { toast } from "sonner";
-import { openAeMasterChat, refreshAeMasterChat, useAeMasterChat } from "@/lib/aeMasterChat";
+import {
+  openAeMasterChat,
+  refreshAeMasterChat,
+  useAeMasterChat,
+  useAeMasterChatSeen,
+} from "@/lib/aeMasterChat";
 import { AE_COUNT_PILL, AE_COUNT_PILL_QUIET } from "@/lib/aeCountPill";
 import { useLocation, useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
@@ -19,12 +24,13 @@ export interface AeMasterChatRowProps {
 }
 
 export function AeMasterChatRow({ onNavigate }: AeMasterChatRowProps) {
-  const { sessionId, waiting } = useAeMasterChat();
+  const { sessionId, waiting, unseen } = useAeMasterChat();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const pending = useRef(false);
   const path = sessionId ? `/c/${sessionId}` : "/";
+  useAeMasterChatSeen(unseen, sessionId !== null && pathname === path);
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onNavigate?.(event);
     if (sessionId) return;
@@ -54,15 +60,27 @@ export function AeMasterChatRow({ onNavigate }: AeMasterChatRowProps) {
       componentId="sidebar.ae_master_chat"
       testId="ae-master-chat-row"
       trailing={
-        waiting ? (
-          <span
-            data-testid="ae-master-chat-count"
-            aria-label={
-              waiting === 1 ? "1 session waiting on you" : `${waiting} sessions waiting on you`
-            }
-            className={cn(AE_COUNT_PILL, AE_COUNT_PILL_QUIET)}
-          >
-            {waiting}
+        unseen || waiting ? (
+          <span className="ml-auto flex items-center gap-1.5">
+            {unseen ? (
+              <span
+                role="img"
+                aria-label="New server note"
+                data-testid="ae-master-chat-dot"
+                className="size-[9px] shrink-0 rounded-full bg-destructive"
+              />
+            ) : null}
+            {waiting ? (
+              <span
+                data-testid="ae-master-chat-count"
+                aria-label={
+                  waiting === 1 ? "1 session waiting on you" : `${waiting} sessions waiting on you`
+                }
+                className={cn(AE_COUNT_PILL, AE_COUNT_PILL_QUIET)}
+              >
+                {waiting}
+              </span>
+            ) : null}
           </span>
         ) : null
       }

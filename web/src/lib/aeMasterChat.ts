@@ -5,7 +5,8 @@
 // is the one every client rule compares against (`isAeMasterChat`). The master chat holds no
 // working slot there (`sessions.working_sessions`) and `isAeSlot` in `aeLabels.ts` mirrors that.
 
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { authenticatedFetch } from "@/lib/identity";
 
 export const AE_MASTER_CHAT_QUERY_KEY = ["ae", "master-chat"] as const;
@@ -19,6 +20,8 @@ export interface AeMasterChat {
   sessionId: string | null;
   /** Sessions waiting on the owner, or null when the server could not count them. */
   waiting: number | null;
+  /** A server note is newer than the last time the owner opened the chat (the red dot). */
+  unseen: boolean;
 }
 
 /**
@@ -43,13 +46,54 @@ export function readAeMasterChatId(queryClient: QueryClient): string | null {
  */
 export async function fetchAeMasterChat(): Promise<AeMasterChat> {
   const res = await authenticatedFetch("/v1/ae/master-chat", { method: "GET" });
-  if (res.status === 404) return { sessionId: null, waiting: null };
+  if (res.status === 404) return { sessionId: null, waiting: null, unseen: false };
   if (!res.ok) throw new Error(`Reading the master chat failed (${res.status}).`);
-  const body = (await res.json()) as { session_id?: unknown; waiting?: unknown };
+  const body = (await res.json()) as {
+    session_id?: unknown;
+    waiting?: unknown;
+    unseen?: unknown;
+  };
   return {
     sessionId: typeof body.session_id === "string" ? body.session_id : null,
     waiting: typeof body.waiting === "number" ? body.waiting : null,
+    // An older server has no `unseen` field: no dot.
+    unseen: body.unseen === true,
   };
+}
+
+/** `POST /v1/ae/master-chat/seen`: the owner has the chat open, so the server clears the dot. */
+export async function markAeMasterChatSeen(): Promise<void> {
+  const res = await authenticatedFetch("/v1/ae/master-chat/seen", { method: "POST" });
+  if (!res.ok) throw new Error(`Marking the master chat seen failed (${res.status}).`);
+}
+
+/**
+ * While `unseen` is true, the master chat is the open chat and the page is visible, post `seen`
+ * once and read again. A failed post leaves the dot (and is tried again when the chat is opened
+ * or the page shown again).
+ */
+export function useAeMasterChatSeen(unseen: boolean, open: boolean): void {
+  const queryClient = useQueryClient();
+  const sent = useRef(false);
+  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    const onChange = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, []);
+  useEffect(() => {
+    if (!unseen) {
+      sent.current = false;
+      return;
+    }
+    if (!open || !visible || sent.current) return;
+    sent.current = true;
+    markAeMasterChatSeen()
+      .then(() => refreshAeMasterChat(queryClient))
+      .catch(() => {
+        sent.current = false;
+      });
+  }, [unseen, open, visible, queryClient]);
 }
 
 /** `POST /v1/ae/master-chat`: the session id, creating the session the first time. Throws the server's sentence. */
@@ -96,7 +140,7 @@ export function useAeMasterChat(): AeMasterChat {
     refetchInterval: REFETCH_MS,
     refetchOnWindowFocus: true,
   });
-  return data ?? { sessionId: null, waiting: null };
+  return data ?? { sessionId: null, waiting: null, unseen: false };
 }
 
 /**

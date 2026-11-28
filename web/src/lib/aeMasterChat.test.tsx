@@ -9,7 +9,9 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
 import { AeMasterChatRow } from "@/components/AeMasterChatRow";
 import {
+  fetchAeMasterChat,
   isAeMasterChat,
+  markAeMasterChatSeen,
   refreshAeMasterChat,
   useAeMasterChat,
   useAeMasterChatId,
@@ -94,5 +96,29 @@ describe("shared query options", () => {
       await done;
     });
     expect(gets()).toHaveLength(1);
+  });
+});
+
+describe("unseen and seen", () => {
+  const answer = (body: unknown, status = 200) =>
+    mocks.fetch.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(body), { status })),
+    );
+
+  it("reads unseen true, false, and absent (an older server) as a boolean", async () => {
+    answer({ session_id: "m", waiting: 1, unseen: true });
+    expect((await fetchAeMasterChat()).unseen).toBe(true);
+    answer({ session_id: "m", waiting: 1, unseen: false });
+    expect((await fetchAeMasterChat()).unseen).toBe(false);
+    answer({ session_id: "m", waiting: 1 });
+    expect((await fetchAeMasterChat()).unseen).toBe(false);
+  });
+
+  it("posts seen with no body and throws when the server refuses", async () => {
+    answer({ unseen: false });
+    await markAeMasterChatSeen();
+    expect(mocks.fetch).toHaveBeenLastCalledWith("/v1/ae/master-chat/seen", { method: "POST" });
+    answer({}, 403);
+    await expect(markAeMasterChatSeen()).rejects.toThrow("403");
   });
 });
