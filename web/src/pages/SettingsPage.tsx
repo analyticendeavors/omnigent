@@ -263,6 +263,7 @@ import {
 import { AE_ROLES_SETTINGS } from "@/lib/aeRoles";
 import { AE_CHAT_SETTINGS, AeChatSettingsSection } from "./settings/AeChatSettingsSection";
 import { AeChildPromptSettings } from "./settings/AeChildPromptSettings";
+import { AeMasterChatSettings } from "./settings/AeMasterChatSettings";
 import { AeRolesSettingsSection } from "./settings/AeRolesSettingsSection";
 import { SettingsAiAccountsSection } from "./settings/SettingsAiAccountsSection";
 import { SettingsHarnessesSection } from "./settings/SettingsHarnessesSection";
@@ -1740,6 +1741,7 @@ function GeneralSection() {
           <BackgroundSessionTitlesControl />
           <AeChildPromptSettings />
         </SettingsGroup>
+        <AeMasterChatSettings />
         <SettingsGroup title="Terminal" testId="settings-group-terminal">
           <TerminalClipboardControl />
         </SettingsGroup>

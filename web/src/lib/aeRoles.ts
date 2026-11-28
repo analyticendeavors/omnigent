@@ -208,6 +208,10 @@ export interface AeRolesDoc {
   child_relay?: boolean;
   /** Context tokens at which a top-level chat shows a Compact card; 0 is off, absent reads as 300000. */
   lead_handoff_tokens?: number | null;
+  /** The master chat's morning brief: "HH:MM" on a quarter hour, or "off"; absent reads as 08:00. */
+  master_brief_at?: string;
+  /** Urgent notes in the master chat; absent reads as on. */
+  master_alerts?: boolean;
   /** The user's own reviewer personas (the built-in ones come in `builtin_personas`); absent keeps them. */
   personas?: AePersona[];
 }
@@ -356,6 +360,8 @@ export function aeParseRolesState(value: unknown): AeRolesState | null {
     child_prompts,
     child_relay,
     lead_handoff_tokens,
+    master_brief_at,
+    master_alerts,
     personas,
     builtin_personas,
   } = value;
@@ -382,6 +388,8 @@ export function aeParseRolesState(value: unknown): AeRolesState | null {
     lead_handoff_tokens >= 0
       ? { lead_handoff_tokens }
       : {}),
+    ...(typeof master_brief_at === "string" ? { master_brief_at } : {}),
+    ...(typeof master_alerts === "boolean" ? { master_alerts } : {}),
   };
 }
 
@@ -399,6 +407,8 @@ export function aeRolesDoc(state: AeRolesDoc): AeRolesDoc {
     ...(state.lead_handoff_tokens !== undefined
       ? { lead_handoff_tokens: state.lead_handoff_tokens }
       : {}),
+    ...(state.master_brief_at !== undefined ? { master_brief_at: state.master_brief_at } : {}),
+    ...(state.master_alerts !== undefined ? { master_alerts: state.master_alerts } : {}),
     ...(state.personas ? { personas: state.personas } : {}),
   };
 }

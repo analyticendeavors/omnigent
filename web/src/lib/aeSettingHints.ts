@@ -230,6 +230,16 @@ export const AE_SETTING_HINTS = {
     hint: "Past this many thousand tokens, a chat shows a Compact card above the composer and in the rail. Default: 300. Off: never.",
     source: "existing",
   },
+  "master.brief": {
+    label: "Morning brief",
+    hint: "Weekdays at this time (server zone), the master chat posts one brief: slots, what waits on you, the deploy. Default: 08:00. Off: none.",
+    source: "tooltip",
+  },
+  "master.alerts": {
+    label: "Urgent notes",
+    hint: "The master chat writes when a session failed and stayed stopped 10 minutes, or a deploy will restart working sessions. Default: on.",
+    source: "tooltip",
+  },
   "chat.suggestion_keys": {
     label: "Suggestion keys",
     hint: "Next and Previous step through the composer's suggestions when it offers several. Defaults Alt+] and Alt+[. Change records a new combo.",

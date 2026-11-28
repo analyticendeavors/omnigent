@@ -1,0 +1,242 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
+vi.mock("@/components/ui/toast", () => ({ showToast: vi.fn() }));
+
+import { showToast } from "@/components/ui/toast";
+import { aeRolesDoc } from "@/lib/aeRoles";
+import { AE_HINT_MAX, AE_SETTING_HINTS } from "@/lib/aeSettingHints";
+import { authenticatedFetch } from "@/lib/identity";
+import { AE_BRIEF_TIMES, AeMasterChatSettings } from "./AeMasterChatSettings";
+
+const STATE = {
+  revision: 3,
+  default_preset: "balanced",
+  apply_start_on: true,
+  presets: [
+    {
+      id: "balanced",
+      title: "Balanced",
+      icon: "scale",
+      color: "teal",
+      description: "",
+      roles: {
+        lead: { mode: "session" },
+        planner: { mode: "auto" },
+        reviewer: { mode: "auto" },
+        builder: { mode: "auto" },
+        helper: { mode: "auto" },
+      },
+      rules: { raise_or_lower: "tell", lead_steps_down: true, auto_raises: 1 },
+    },
+  ],
+  starters: [],
+};
+
+const json = (body: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+function mount() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <AeMasterChatSettings />
+    </QueryClientProvider>,
+  );
+}
+
+const puts = () =>
+  vi
+    .mocked(authenticatedFetch)
+    .mock.calls.filter(([, init]) => init?.method === "PUT")
+    .map(([, init]) => JSON.parse(String(init!.body)));
+
+async function ready() {
+  const select = await screen.findByTestId("ae-master-brief-select");
+  await waitFor(() => expect(select).not.toBeDisabled());
+  return select;
+}
+
+function openSelect(select: HTMLElement) {
+  fireEvent.keyDown(select, { key: "Enter" });
+}
+
+beforeEach(() => {
+  vi.mocked(authenticatedFetch).mockReset();
+  vi.mocked(showToast).mockReset();
+  window.location.hash = "";
+});
+afterEach(cleanup);
+
+describe("AeMasterChatSettings", () => {
+  it("renders nothing outside a query client", () => {
+    render(<AeMasterChatSettings />);
+    expect(screen.queryByTestId("settings-group-master-chat")).toBeNull();
+  });
+
+  it("shows both controls with their labels and a non-empty hint each", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() => json(STATE));
+    mount();
+    await ready();
+    const group = screen.getByTestId("settings-group-master-chat");
+    expect(within(group).getByText("Master chat")).toBeTruthy();
+    for (const [testId, id] of [
+      ["ae-master-brief", "master.brief"],
+      ["ae-master-alerts", "master.alerts"],
+    ] as const) {
+      const { label, hint } = AE_SETTING_HINTS[id];
+      expect(hint.trim()).not.toBe("");
+      expect(hint.length).toBeLessThanOrEqual(AE_HINT_MAX);
+      expect(screen.getByTestId(testId).textContent).toContain(label);
+      const about = screen.getByRole("button", { name: `About ${label}` });
+      expect(about.tabIndex).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it("reads absent values as 08:00 and on", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() => json(STATE));
+    mount();
+    const select = await ready();
+    expect(select.textContent).toBe("08:00");
+    expect(screen.getByTestId("ae-master-alerts-toggle")).toBeChecked();
+  });
+
+  it("reads the stored time and off", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() =>
+      json({ ...STATE, master_brief_at: "07:30", master_alerts: false }),
+    );
+    mount();
+    const select = await ready();
+    expect(select.textContent).toBe("07:30");
+    expect(screen.getByTestId("ae-master-alerts-toggle")).not.toBeChecked();
+    cleanup();
+    vi.mocked(authenticatedFetch).mockImplementation(() =>
+      json({ ...STATE, master_brief_at: "off" }),
+    );
+    mount();
+    expect((await ready()).textContent).toBe("Off");
+  });
+
+  it("lists Off, then every quarter hour from 05:00 to 21:45 and nothing else", async () => {
+    expect(AE_BRIEF_TIMES[0]).toBe("05:00");
+    expect(AE_BRIEF_TIMES.at(-1)).toBe("21:45");
+    expect(AE_BRIEF_TIMES).toHaveLength(68);
+    for (const time of AE_BRIEF_TIMES) expect(time).toMatch(/^(0[5-9]|1\d|2[01]):(00|15|30|45)$/);
+    vi.mocked(authenticatedFetch).mockImplementation(() => json(STATE));
+    mount();
+    openSelect(await ready());
+    const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
+    expect(options).toEqual(["Off", ...AE_BRIEF_TIMES]);
+  });
+
+  it("saves a picked time as master_brief_at", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation((_p, init) =>
+      json(init?.method === "PUT" ? { ...STATE, revision: 4, master_brief_at: "06:15" } : STATE),
+    );
+    mount();
+    openSelect(await ready());
+    fireEvent.click(await screen.findByRole("option", { name: "06:15" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ revision: 3, master_brief_at: "06:15" });
+  });
+
+  it("saves Off as the string off", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() => json(STATE));
+    mount();
+    openSelect(await ready());
+    fireEvent.click(await screen.findByRole("option", { name: "Off" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ master_brief_at: "off" });
+  });
+
+  it("saves the switch as master_alerts true or false", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() => json(STATE));
+    mount();
+    await ready();
+    fireEvent.click(screen.getByTestId("ae-master-alerts-toggle"));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ master_alerts: false });
+    cleanup();
+    vi.mocked(authenticatedFetch).mockImplementation(() =>
+      json({ ...STATE, master_alerts: false }),
+    );
+    mount();
+    await ready();
+    fireEvent.click(screen.getByTestId("ae-master-alerts-toggle"));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]).toMatchObject({ master_alerts: true });
+  });
+
+  it("disables both controls while a save is in flight", async () => {
+    let release: (value: Response) => void = () => {};
+    vi.mocked(authenticatedFetch).mockImplementation((_p, init) =>
+      init?.method === "PUT"
+        ? new Promise<Response>((resolve) => {
+            release = resolve;
+          })
+        : json(STATE),
+    );
+    mount();
+    await ready();
+    fireEvent.click(screen.getByTestId("ae-master-alerts-toggle"));
+    await waitFor(() => expect(screen.getByTestId("ae-master-brief-select")).toBeDisabled());
+    expect(screen.getByTestId("ae-master-alerts-toggle")).toBeDisabled();
+    release(new Response(JSON.stringify({ ...STATE, revision: 4, master_alerts: false })));
+    await waitFor(() => expect(screen.getByTestId("ae-master-brief-select")).not.toBeDisabled());
+  });
+
+  it("shows the conflict toast when the server's revision moved", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation((_p, init) =>
+      init?.method === "PUT" ? json({ error: { ...STATE, revision: 9 } }, 409) : json(STATE),
+    );
+    mount();
+    await ready();
+    fireEvent.click(screen.getByTestId("ae-master-alerts-toggle"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(showToast).mock.calls[0]![0]).toContain("changed on another device");
+  });
+
+  it("shows the error toast when the save fails", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation((_p, init) =>
+      init?.method === "PUT" ? json({ detail: "nope" }, 500) : json(STATE),
+    );
+    mount();
+    await ready();
+    fireEvent.click(screen.getByTestId("ae-master-alerts-toggle"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(showToast).mock.calls[0]![0]).toContain("Could not save");
+  });
+
+  it("focuses the time select and scrolls to the card when the hash is #master-chat", async () => {
+    window.location.hash = "#master-chat";
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    vi.mocked(authenticatedFetch).mockImplementation(() => json(STATE));
+    mount();
+    const select = await ready();
+    await waitFor(() => expect(document.activeElement).toBe(select));
+    expect(scroll).toHaveBeenCalled();
+    scroll.mockRestore();
+  });
+
+  it("leaves focus alone without the hash", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() => json(STATE));
+    mount();
+    const select = await ready();
+    expect(document.activeElement).not.toBe(select);
+  });
+});
+
+describe("aeRolesDoc carries the master chat fields", () => {
+  it("keeps both through a save of an unrelated field", () => {
+    const doc = aeRolesDoc({
+      ...STATE,
+      master_brief_at: "07:30",
+      master_alerts: false,
+      child_prompts: false,
+    } as never);
+    expect(doc).toMatchObject({ master_brief_at: "07:30", master_alerts: false });
+    expect(aeRolesDoc(STATE as never)).not.toHaveProperty("master_brief_at");
+  });
+});

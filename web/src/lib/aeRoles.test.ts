@@ -145,6 +145,22 @@ describe("aeRoles", () => {
     }
   });
 
+  it("keeps the master chat brief time and urgent notes through parse and save", () => {
+    const body = { ...doc([preset("a")]), starters: [] };
+    expect(aeParseRolesState(body)?.master_brief_at).toBeUndefined();
+    expect("master_brief_at" in aeRolesDoc(doc([preset("a")]))).toBe(false);
+    expect("master_alerts" in aeRolesDoc(doc([preset("a")]))).toBe(false);
+    const parsed = aeParseRolesState({ ...body, master_brief_at: "off", master_alerts: false });
+    expect(parsed).toMatchObject({ master_brief_at: "off", master_alerts: false });
+    expect(aeRolesDoc({ ...(parsed as AeRolesDoc), child_prompts: false })).toMatchObject({
+      master_brief_at: "off",
+      master_alerts: false,
+    });
+    const bad = aeParseRolesState({ ...body, master_brief_at: 8, master_alerts: "no" });
+    expect(bad?.master_brief_at).toBeUndefined();
+    expect(bad?.master_alerts).toBeUndefined();
+  });
+
   it("aeWithInsights replaces the setting and keeps the rest of the doc", () => {
     const base = {
       ...doc([preset("a")]),

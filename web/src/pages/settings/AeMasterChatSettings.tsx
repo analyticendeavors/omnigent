@@ -1,0 +1,150 @@
+// Settings > General > Master chat (omnigent-ae, 2026-11-28): the morning brief time and the
+// urgent notes switch, saved with the user's roles (`master_brief_at` and `master_alerts`, top
+// level). Absent reads as 08:00 and on. The morning brief's "Change time" link opens this card
+// through the hash `#master-chat`: the card scrolls into view and the time select takes focus.
+
+import { QueryClientContext } from "@tanstack/react-query";
+import { BellIcon, ClockIcon } from "lucide-react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
+import { AeHint } from "@/components/AeHint";
+import { SettingsGroup } from "@/components/SettingsGroup";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { showToast } from "@/components/ui/toast";
+import { useAeRoles, useAeRolesSave } from "@/hooks/useAeRoles";
+import { aeRolesDoc } from "@/lib/aeRoles";
+import { AE_SETTING_HINTS } from "@/lib/aeSettingHints";
+
+const CONFLICT = "Your settings changed on another device, so they were reloaded.";
+const DEFAULT_BRIEF_AT = "08:00";
+const HASH = "#master-chat";
+
+/** Every quarter hour from 05:00 to 21:45, the window the server accepts. */
+export const AE_BRIEF_TIMES: string[] = Array.from({ length: (22 - 5) * 4 }, (_, i) => {
+  const minutes = 5 * 60 + i * 15;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+});
+
+function useMasterSave() {
+  const roles = useAeRoles();
+  const save = useAeRolesSave();
+  const [saving, setSaving] = useState(false);
+  const state = roles.data;
+  const write = async (patch: { master_brief_at?: string; master_alerts?: boolean }) => {
+    if (!state || saving) return;
+    setSaving(true);
+    try {
+      const result = await save(aeRolesDoc({ ...state, ...patch }));
+      if (!result.ok) showToast(CONFLICT);
+    } catch (error) {
+      showToast(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return { state, saving, write };
+}
+
+const CELL = "flex h-12 min-w-0 items-center gap-2 px-3.5 whitespace-nowrap";
+
+function Card() {
+  const { state, saving, write } = useMasterSave();
+  const briefLabel = useId();
+  const alertsLabel = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const loaded = !!state;
+  const [focused, setFocused] = useState(false);
+
+  // Arriving from the brief's link: a disabled select cannot take focus, so wait for the state.
+  useEffect(() => {
+    if (focused || !loaded || window.location.hash !== HASH) return;
+    setFocused(true);
+    card.current?.scrollIntoView?.({ block: "center" });
+    trigger.current?.focus();
+  }, [focused, loaded]);
+
+  const briefAt = state?.master_brief_at ?? DEFAULT_BRIEF_AT;
+  return (
+    <div
+      ref={card}
+      id="master-chat"
+      className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0"
+      data-testid="ae-master-chat"
+    >
+      <div className={CELL} data-testid="ae-master-brief">
+        <ClockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span id={briefLabel} className="text-ui font-medium">
+          {AE_SETTING_HINTS["master.brief"].label}
+        </span>
+        <AeHint id="master.brief" />
+        <span className="flex-1" />
+        <Select
+          value={briefAt}
+          disabled={!loaded || saving}
+          onValueChange={(next) => void write({ master_brief_at: next })}
+          componentId="settings.general.master_brief_at"
+          valueHasNoPii
+        >
+          <SelectTrigger
+            ref={trigger}
+            size="sm"
+            aria-labelledby={briefLabel}
+            data-testid="ae-master-brief-select"
+            className="shrink-0"
+          >
+            <SelectValue>{briefAt === "off" ? "Off" : briefAt}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="off" data-testid="ae-master-brief-off">
+              Off
+            </SelectItem>
+            {AE_BRIEF_TIMES.map((time) => (
+              <SelectItem key={time} value={time}>
+                {time}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className={CELL} data-testid="ae-master-alerts">
+        <BellIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span id={alertsLabel} className="text-ui font-medium">
+          {AE_SETTING_HINTS["master.alerts"].label}
+        </span>
+        <AeHint id="master.alerts" />
+        <span className="flex-1" />
+        <Switch
+          aria-labelledby={alertsLabel}
+          checked={state?.master_alerts !== false}
+          disabled={!loaded || saving}
+          onCheckedChange={(next) => void write({ master_alerts: next })}
+          data-testid="ae-master-alerts-toggle"
+          className="shrink-0"
+          componentId="settings.general.master_alerts"
+        />
+      </div>
+    </div>
+  );
+}
+
+/** The Master chat group; nothing outside a query client (the settings page's tests render without one). */
+export function AeMasterChatSettings() {
+  if (!useContext(QueryClientContext)) return null;
+  return (
+    <SettingsGroup
+      title="Master chat"
+      testId="settings-group-master-chat"
+      contentClassName="overflow-hidden p-0"
+    >
+      <Card />
+    </SettingsGroup>
+  );
+}
