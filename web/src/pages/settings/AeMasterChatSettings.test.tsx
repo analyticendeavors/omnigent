@@ -9,7 +9,7 @@ import { showToast } from "@/components/ui/toast";
 import { aeRolesDoc } from "@/lib/aeRoles";
 import { AE_HINT_MAX, AE_SETTING_HINTS } from "@/lib/aeSettingHints";
 import { authenticatedFetch } from "@/lib/identity";
-import { AE_BRIEF_TIMES, AeMasterChatSettings } from "./AeMasterChatSettings";
+import { AeMasterChatSettings } from "./AeMasterChatSettings";
 
 const STATE = {
   revision: 3,
@@ -120,15 +120,42 @@ describe("AeMasterChatSettings", () => {
   });
 
   it("lists Off, then every quarter hour from 05:00 to 21:45 and nothing else", async () => {
-    expect(AE_BRIEF_TIMES[0]).toBe("05:00");
-    expect(AE_BRIEF_TIMES.at(-1)).toBe("21:45");
-    expect(AE_BRIEF_TIMES).toHaveLength(68);
-    for (const time of AE_BRIEF_TIMES) expect(time).toMatch(/^(0[5-9]|1\d|2[01]):(00|15|30|45)$/);
     vi.mocked(authenticatedFetch).mockImplementation(() => json(STATE));
     mount();
     openSelect(await ready());
-    const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
-    expect(options).toEqual(["Off", ...AE_BRIEF_TIMES]);
+    const options = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
+    expect(options[0]).toBe("Off");
+    expect(options[1]).toBe("05:00");
+    expect(options.at(-1)).toBe("21:45");
+    expect(options).toHaveLength(69);
+    for (const time of options.slice(1)) expect(time).toMatch(/^(0[5-9]|1\d|2[01]):(00|15|30|45)$/);
+  });
+
+  it("shows a stored time that is off the list as one extra checked option after Off", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() =>
+      json({ ...STATE, master_brief_at: "04:00" }),
+    );
+    mount();
+    const select = await ready();
+    expect(select.textContent).toBe("04:00");
+    openSelect(select);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent).slice(0, 3)).toEqual(["Off", "04:00", "05:00"]);
+    expect(options.at(-1)!.textContent).toBe("21:45");
+    expect(options).toHaveLength(70);
+    expect(options.filter((o) => o.getAttribute("aria-selected") === "true")).toHaveLength(1);
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("does not send the stored off-list time when the switch is flipped", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() =>
+      json({ ...STATE, master_brief_at: "04:00" }),
+    );
+    mount();
+    await ready();
+    fireEvent.click(screen.getByTestId("ae-master-alerts-toggle"));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ master_brief_at: "04:00", master_alerts: false });
   });
 
   it("saves a picked time as master_brief_at", async () => {

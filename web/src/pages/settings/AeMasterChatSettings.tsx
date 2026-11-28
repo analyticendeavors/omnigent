@@ -26,7 +26,7 @@ const DEFAULT_BRIEF_AT = "08:00";
 const HASH = "#master-chat";
 
 /** Every quarter hour from 05:00 to 21:45, the window the server accepts. */
-export const AE_BRIEF_TIMES: string[] = Array.from({ length: (22 - 5) * 4 }, (_, i) => {
+const BRIEF_TIMES: string[] = Array.from({ length: (22 - 5) * 4 }, (_, i) => {
   const minutes = 5 * 60 + i * 15;
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
@@ -73,63 +73,66 @@ function Card() {
 
   const briefAt = state?.master_brief_at ?? DEFAULT_BRIEF_AT;
   return (
-    <div
-      ref={card}
-      id="master-chat"
-      className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0"
-      data-testid="ae-master-chat"
-    >
-      <div className={CELL} data-testid="ae-master-brief">
-        <ClockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span id={briefLabel} className="text-ui font-medium">
-          {AE_SETTING_HINTS["master.brief"].label}
-        </span>
-        <AeHint id="master.brief" />
-        <span className="flex-1" />
-        <Select
-          value={briefAt}
-          disabled={!loaded || saving}
-          onValueChange={(next) => void write({ master_brief_at: next })}
-          componentId="settings.general.master_brief_at"
-          valueHasNoPii
-        >
-          <SelectTrigger
-            ref={trigger}
-            size="sm"
-            aria-labelledby={briefLabel}
-            data-testid="ae-master-brief-select"
-            className="shrink-0"
+    // Two columns only when the card itself is wide enough for both cells on one line: from a
+    // 768 px window up the settings sit beside the sidebar, so the viewport width says little.
+    <div ref={card} id="master-chat" className="@container" data-testid="ae-master-chat">
+      <div className="grid grid-cols-1 divide-y divide-border @min-[640px]:grid-cols-2 @min-[640px]:divide-x @min-[640px]:divide-y-0">
+        <div className={CELL} data-testid="ae-master-brief">
+          <ClockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span id={briefLabel} className="text-ui font-medium">
+            {AE_SETTING_HINTS["master.brief"].label}
+          </span>
+          <AeHint id="master.brief" />
+          <span className="flex-1" />
+          <Select
+            value={briefAt}
+            disabled={!loaded || saving}
+            onValueChange={(next) => void write({ master_brief_at: next })}
+            componentId="settings.general.master_brief_at"
+            valueHasNoPii
           >
-            <SelectValue>{briefAt === "off" ? "Off" : briefAt}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="off" data-testid="ae-master-brief-off">
-              Off
-            </SelectItem>
-            {AE_BRIEF_TIMES.map((time) => (
-              <SelectItem key={time} value={time}>
-                {time}
+            <SelectTrigger
+              ref={trigger}
+              size="sm"
+              aria-labelledby={briefLabel}
+              data-testid="ae-master-brief-select"
+              className="shrink-0"
+            >
+              <SelectValue>{briefAt === "off" ? "Off" : briefAt}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="off" data-testid="ae-master-brief-off">
+                Off
               </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className={CELL} data-testid="ae-master-alerts">
-        <BellIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span id={alertsLabel} className="text-ui font-medium">
-          {AE_SETTING_HINTS["master.alerts"].label}
-        </span>
-        <AeHint id="master.alerts" />
-        <span className="flex-1" />
-        <Switch
-          aria-labelledby={alertsLabel}
-          checked={state?.master_alerts !== false}
-          disabled={!loaded || saving}
-          onCheckedChange={(next) => void write({ master_alerts: next })}
-          data-testid="ae-master-alerts-toggle"
-          className="shrink-0"
-          componentId="settings.general.master_alerts"
-        />
+              {/* The server accepts any quarter hour up to 21:45, so a stored 04:00 stays pickable. */}
+              {briefAt !== "off" && !BRIEF_TIMES.includes(briefAt) && (
+                <SelectItem value={briefAt}>{briefAt}</SelectItem>
+              )}
+              {BRIEF_TIMES.map((time) => (
+                <SelectItem key={time} value={time}>
+                  {time}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className={CELL} data-testid="ae-master-alerts">
+          <BellIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span id={alertsLabel} className="text-ui font-medium">
+            {AE_SETTING_HINTS["master.alerts"].label}
+          </span>
+          <AeHint id="master.alerts" />
+          <span className="flex-1" />
+          <Switch
+            aria-labelledby={alertsLabel}
+            checked={state?.master_alerts !== false}
+            disabled={!loaded || saving}
+            onCheckedChange={(next) => void write({ master_alerts: next })}
+            data-testid="ae-master-alerts-toggle"
+            className="shrink-0"
+            componentId="settings.general.master_alerts"
+          />
+        </div>
       </div>
     </div>
   );
