@@ -133,13 +133,15 @@ describe("bind snapshot cancelled by a cache operation", () => {
     const release = holdFirstSnapshot();
     const unsubscribe = observer.subscribe(() => {});
     await waitForSnapshotGet(1);
+    const fetchQuery = vi.spyOn(client, "fetchQuery");
+    const sessionFetches = (): number =>
+      fetchQuery.mock.calls.filter(([o]) => o.queryKey[0] === "session" && o.queryKey[1] === ID)
+        .length;
 
     const opening = useChatStore.getState().switchTo(ID);
-    await vi.waitFor(() => expect(conversationRegistry.peek(ID)).toBeDefined());
-    // Let the bind reach its snapshot fetchQuery before invalidating.
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    // The bind's fetchQuery has joined the observer's held GET.
+    await vi.waitFor(() => expect(sessionFetches()).toBe(1));
+    expect(snapshotGets).toBe(1);
     void client.invalidateQueries({ queryKey: ["session", ID] });
     release();
     await opening;
@@ -148,6 +150,9 @@ describe("bind snapshot cancelled by a cache operation", () => {
       expect(conversationRegistry.peek(ID)!.getState().loadingConversation).toBe(false),
     );
     expect(conversationRegistry.peek(ID)!.getState().conversationLoadError).toBeNull();
+    // The retry joined the invalidation's refetch: a second fetchQuery, no third GET.
+    expect(sessionFetches()).toBe(2);
+    expect(snapshotGets).toBe(2);
     unsubscribe();
   });
 

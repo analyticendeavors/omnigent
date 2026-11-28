@@ -4373,7 +4373,7 @@ async function bindStream(
     // stays still — rather than a small page followed by background growth
     // the reader sees as the transcript shifting seconds after it settled.
     const [session, page] = await Promise.all([
-      aeFetchBindSnapshot(queryClient, id),
+      aeFetchBindSnapshot(queryClient, id, () => !isConversationDisposed(id)),
       fetchSessionItemsPage(id, { limit: INITIAL_WINDOW_ITEMS }),
     ]);
     if (isConversationDisposed(id)) return;
