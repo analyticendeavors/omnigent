@@ -124,11 +124,11 @@ describe("AeMasterChatSettings", () => {
     mount();
     openSelect(await ready());
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
-    expect(options[0]).toBe("Off");
-    expect(options[1]).toBe("05:00");
-    expect(options.at(-1)).toBe("21:45");
-    expect(options).toHaveLength(69);
-    for (const time of options.slice(1)) expect(time).toMatch(/^(0[5-9]|1\d|2[01]):(00|15|30|45)$/);
+    const expected = Array.from({ length: 17 * 4 }, (_, i) => {
+      const hh = String(5 + Math.floor(i / 4)).padStart(2, "0");
+      return `${hh}:${["00", "15", "30", "45"][i % 4]}`;
+    });
+    expect(options).toEqual(["Off", ...expected]);
   });
 
   it("shows a stored time that is off the list as one extra checked option after Off", async () => {
@@ -147,7 +147,7 @@ describe("AeMasterChatSettings", () => {
     expect(options[1]).toHaveAttribute("aria-selected", "true");
   });
 
-  it("does not send the stored off-list time when the switch is flipped", async () => {
+  it("sends the stored off-list time unchanged when the switch is flipped", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(() =>
       json({ ...STATE, master_brief_at: "04:00" }),
     );
