@@ -81,3 +81,41 @@ export function changed(
   edit(copy["x-ae-card"] as Obj, copy);
   return copy;
 }
+
+const FINISHED_VALUES = ["Close ticked", "Leave all open", "Stop"];
+
+/** A server-shaped finished-list pop-up schema: `count` rows, the first merged and ticked. */
+export function finishedSchema(count = 3, extra: Obj = {}): Record<string, unknown> {
+  const rows = Array.from({ length: count }, (_, i) => ({
+    key: `s${i + 1}`,
+    n: i + 1,
+    session: { id: `${i}`.padStart(32, "a"), title: `Session ${i + 1}` },
+    status: i === 2 ? "working" : "review",
+    age: `${i + 1} h`,
+    ticked: i === 0,
+    ...(i === 0 ? { pr: { number: 418, more: 0, state: "merged" } } : {}),
+    ...(i < 2 ? { line: `Shipped item ${i + 1}` } : {}),
+  }));
+  const properties: Obj = Object.fromEntries(
+    rows.map((r) => [r.key, { type: "boolean", title: r.session.title, default: r.ticked }]),
+  );
+  properties.choice = { type: "string", title: "message", enum: FINISHED_VALUES };
+  const [close, leave, stop] = FINISHED_VALUES.map((value) => ({ value, label: value }));
+  return {
+    type: "object",
+    properties,
+    required: ["choice"],
+    "x-ae-card": {
+      v: 1,
+      kind: "finished",
+      ref: "7Q2K",
+      total: count,
+      more: 0,
+      rows,
+      close,
+      leave,
+      stop,
+      ...extra,
+    },
+  };
+}

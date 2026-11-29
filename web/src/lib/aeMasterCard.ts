@@ -33,6 +33,7 @@ const CAPS = {
   waited: 40,
   ref: 8,
   value: 200,
+  finishedLine: 100,
 } as const;
 
 export interface AeCardChoice {
@@ -235,4 +236,150 @@ export function useAeMasterCard(
   const masterId = useAeMasterChatIdIfCached();
   if (mirrored || !conversationId || conversationId !== masterId) return null;
   return aeMasterCardOf(requestedSchema);
+}
+
+// The finished-sessions list card (2026-11-29). Same trust model as the question card: the server
+// builds the pop-up and checks what closes; this parser draws it only when every part agrees.
+
+export const AE_FINISHED_MAX_ROWS = 12;
+export type AeFinishedStatus = "review" | "working" | "blocked" | "parked";
+const FINISHED_STATUSES: readonly string[] = ["review", "working", "blocked", "parked"];
+const PR_STATES: readonly string[] = ["merged", "open", "closed"];
+
+export interface AeFinishedRow {
+  key: string;
+  n: number;
+  session: { id: string; title: string };
+  status: AeFinishedStatus;
+  age: string;
+  ticked: boolean;
+  pr: { number: number; more: number; state: "merged" | "open" | "closed" } | null;
+  line: string | null;
+}
+
+export interface AeFinishedCardData {
+  ref: string;
+  total: number;
+  more: number;
+  rows: AeFinishedRow[];
+  close: { value: string; label: string };
+  leave: { value: string; label: string };
+  stop: { value: string; label: string };
+}
+
+function parseFinishedRow(raw: unknown, index: number): AeFinishedRow | null {
+  const r = exact(raw, ["key", "n", "session", "status", "age", "ticked"], ["pr", "line"]);
+  if (!r) return null;
+  const n = whole(r.n);
+  const age = text(r.age, CAPS.waited);
+  if (n !== index + 1 || r.key !== `s${n}` || !age || typeof r.ticked !== "boolean") return null;
+  if (typeof r.status !== "string" || !FINISHED_STATUSES.includes(r.status)) return null;
+  const session = exact(r.session, ["id", "title"]);
+  const id = session && text(session.id, 64);
+  const title = session && text(session.title, CAPS.title);
+  if (!id || !title || !isSessionPath(`/c/${id}`)) return null;
+  let pr: AeFinishedRow["pr"] = null;
+  if ("pr" in r) {
+    const p = exact(r.pr, ["number", "more", "state"]);
+    const number = p && whole(p.number);
+    const more = p && whole(p.more);
+    if (!p || !number || number < 1 || more === null || more < 0) return null;
+    if (typeof p.state !== "string" || !PR_STATES.includes(p.state)) return null;
+    pr = { number, more, state: p.state as "merged" | "open" | "closed" };
+  }
+  let line: string | null = null;
+  if ("line" in r && (line = text(r.line, CAPS.finishedLine)) === null) return null;
+  return {
+    key: `s${n}`,
+    n,
+    session: { id, title },
+    status: r.status as AeFinishedStatus,
+    age,
+    ticked: r.ticked,
+    pr,
+    line,
+  };
+}
+
+/**
+ * The finished list in a pop-up's `requestedSchema`, or null unless every rule holds: version and
+ * kind; one to twelve rows numbered from 1 whose keys, ids, status, chip and line pass; the
+ * schema's own properties are exactly `choice` plus one boolean per row whose default is the
+ * row's tick; and Close, Leave and Stop are the enum's values in that order.
+ */
+export function aeFinishedCardOf(
+  requestedSchema: Record<string, unknown> | null | undefined,
+): AeFinishedCardData | null {
+  if (!requestedSchema || !(AE_CARD_KEY in requestedSchema)) return null;
+  const card = exact(requestedSchema[AE_CARD_KEY], [
+    "v",
+    "kind",
+    "ref",
+    "total",
+    "more",
+    "rows",
+    "close",
+    "leave",
+    "stop",
+  ]);
+  if (!card || card.v !== 1 || card.kind !== "finished") return null;
+  const ref = text(card.ref, CAPS.ref);
+  const total = whole(card.total);
+  const more = whole(card.more);
+  if (!ref || total === null || more === null || more < 0) return null;
+  if (!Array.isArray(card.rows) || card.rows.length < 1) return null;
+  if (card.rows.length > AE_FINISHED_MAX_ROWS || card.rows.length !== total) return null;
+  const rows: AeFinishedRow[] = [];
+  for (const [i, raw] of card.rows.entries()) {
+    const row = parseFinishedRow(raw, i);
+    if (!row) return null;
+    rows.push(row);
+  }
+  if (new Set(rows.map((r) => r.session.id)).size !== rows.length) return null;
+  const close = parseFooter(card.close);
+  const leave = parseFooter(card.leave);
+  const stop = parseFooter(card.stop);
+  if (!close || !leave || !stop) return null;
+  const props = requestedSchema.properties;
+  if (!isObj(props) || Object.keys(props).length !== rows.length + 1) return null;
+  for (const row of rows) {
+    const field = props[row.key];
+    if (!isObj(field) || field.type !== "boolean" || field.default !== row.ticked) return null;
+  }
+  const choice = props[AE_CARD_FIELD];
+  const offered = isObj(choice) && choice.type === "string" ? choice.enum : null;
+  const expected = [close.value, leave.value, stop.value];
+  if (!Array.isArray(offered) || offered.length !== expected.length) return null;
+  if (!expected.every((value, i) => offered[i] === value)) return null;
+  return { ref, total, more, rows, close, leave, stop };
+}
+
+/** The answered finished list, in one line, from what the pop-up recorded. */
+export function aeFinishedAnsweredLine(
+  card: AeFinishedCardData,
+  response: { action: string; reason?: string; content?: Record<string, unknown> | null },
+): { text: string; kind: AeAnsweredKind } {
+  if (response.action === "decline" || response.action === "cancel")
+    return { text: "Dismissed", kind: "dismissed" };
+  if (response.action === "auto_resolved")
+    return response.reason === "unanswered"
+      ? { text: "Expired, not answered", kind: "expired" }
+      : { text: "Closed elsewhere", kind: "elsewhere" };
+  const picked = response.content?.[AE_CARD_FIELD];
+  if (picked === card.leave.value) return { text: "Left all open", kind: "skip" };
+  if (picked === card.stop.value) return { text: "Stopped here", kind: "stop" };
+  if (picked !== card.close.value) return { text: "Closed elsewhere", kind: "elsewhere" };
+  const ticked = card.rows.filter((r) => response.content?.[r.key] === true).length;
+  return { text: `You picked "Close ${ticked} ticked"`, kind: "pick" };
+}
+
+/** The finished list to draw for this pop-up, under the same master chat rules as the question card. */
+export function useAeFinishedCard(
+  requestedSchema: Record<string, unknown> | null | undefined,
+  conversationId: string | null | undefined,
+  mirrored: boolean,
+): AeFinishedCardData | null {
+  const masterId = useAeMasterChatIdIfCached();
+  if (mirrored || !conversationId || conversationId !== masterId) return null;
+  return aeFinishedCardOf(requestedSchema);
 }

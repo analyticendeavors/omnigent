@@ -9,7 +9,7 @@ import { buildBubbles, type RenderItem } from "@/lib/renderItems";
 import { parseEventLines } from "@/lib/sse";
 import { useChatStore } from "@/store/chatStore";
 import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
-import { cardSchema, changed } from "@/lib/aeMasterCardFixture";
+import { cardSchema, changed, finishedSchema } from "@/lib/aeMasterCardFixture";
 import { ApprovalCard, ElicitationCard } from "./ApprovalCard";
 
 afterEach(() => {
@@ -2126,6 +2126,64 @@ describe("ApprovalCard — the master chat's question card, patch B (2026-11-29)
     const line = screen.getByTestId("ae-question-answered");
     expect(line.textContent).toContain('You picked "Add it now"');
     expect(screen.queryByTestId("approval-card")).toBeNull();
+  });
+});
+
+describe("ApprovalCard — the master chat's finished list (2026-11-29)", () => {
+  const MASTER = "feedfeedfeedfeedfeedfeedfeedfeed";
+  const renderList = (
+    over: {
+      conversationId?: string;
+      schema?: Record<string, unknown>;
+      status?: "pending" | "responded";
+      response?: { action: "accept" | "decline"; content?: Record<string, unknown> } | null;
+    } = {},
+  ) => {
+    const client = new QueryClient();
+    client.setQueryData(AE_MASTER_CHAT_QUERY_KEY, { sessionId: MASTER, waiting: 0, unseen: false });
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ApprovalCard
+            elicitationId="elic_list"
+            message="Master chat · 3 sessions finished · ref 7Q2K"
+            phase="pre_tool_use"
+            policyName="claude_native_permission"
+            contentPreview=""
+            requestedSchema={over.schema ?? finishedSchema()}
+            status={over.status ?? "pending"}
+            response={over.response ?? null}
+            conversationId={over.conversationId ?? MASTER}
+            requester={null}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it("draws the list in the registered master chat and the ordinary form elsewhere", () => {
+    renderList();
+    expect(screen.getByTestId("ae-finished-card")).toBeDefined();
+    cleanup();
+    renderList({ conversationId: "0123456789abcdef0123456789abcdef" });
+    expect(screen.queryByTestId("ae-finished-card")).toBeNull();
+    expect(screen.getByTestId("approval-card")).toBeDefined();
+  });
+
+  it("falls back to the ordinary form for malformed list data", () => {
+    renderList({ schema: changed(finishedSchema(), (card) => void (card.v = 2)) });
+    expect(screen.queryByTestId("ae-finished-card")).toBeNull();
+    expect(screen.getByTestId("approval-card")).toBeDefined();
+  });
+
+  it("folds an answered list to one line", () => {
+    renderList({
+      status: "responded",
+      response: { action: "accept", content: { choice: "Close ticked", s1: true, s2: false } },
+    });
+    expect(screen.getByTestId("ae-finished-answered").textContent).toContain(
+      'You picked "Close 1 ticked"',
+    );
   });
 });
 

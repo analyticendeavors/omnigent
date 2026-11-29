@@ -50,7 +50,7 @@ import { useDescendantSession } from "@/hooks/useChildSessions";
 import { summarizeApproval } from "@/lib/aeApprovalSummary";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
-import { useAeMasterCard } from "@/lib/aeMasterCard";
+import { useAeFinishedCard, useAeMasterCard } from "@/lib/aeMasterCard";
 import { parseAeSlotsFull } from "@/lib/aeSlotsFull";
 import {
   type AskUserQuestionPayload,
@@ -75,6 +75,7 @@ import { AeApprovalPreview, aeFoldsApprovalPreview } from "./AeApprovalPreview";
 import { AeApprovalSummary } from "./AeApprovalSummary";
 import { AeChoiceButtons } from "./AeChoiceButtons";
 import { AeClampedMessage } from "./AeClampedMessage";
+import { AeAnsweredFinished, AeFinishedListCard } from "./AeFinishedListCard";
 import { AeAnsweredQuestion, AeQuestionCard } from "./AeQuestionCard";
 import { AeSlotsFullBody } from "./AeSlotsFullBody";
 import { AskUserQuestionForm, type AskUserQuestionAnswers } from "./AskUserQuestionForm";
@@ -367,6 +368,7 @@ export function ApprovalCard({
   // AE: a one-field enum of 2 to 4 values is one button per value, not a form.
   const aeChoice = isSchemaForm ? aeChoiceField(requestedSchema) : null;
   const aeCard = useAeMasterCard(requestedSchema, conversationId, requester != null);
+  const aeFinished = useAeFinishedCard(requestedSchema, conversationId, requester != null);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
   // External URL: the elicitation points to a third-party page (OAuth,
   // external MCP server, etc.) — show a link. Our own /approve/...
@@ -551,6 +553,8 @@ export function ApprovalCard({
   if (status === "responded" && response) {
     if (aeCard)
       return <AeAnsweredQuestion card={aeCard} response={response} className={className} />;
+    if (aeFinished)
+      return <AeAnsweredFinished card={aeFinished} response={response} className={className} />;
     const autoResolved = response.action === "auto_resolved";
     const promptExpired = autoResolved && response.reason === "unanswered";
     const accepted = response.action === "accept";
@@ -724,6 +728,10 @@ export function ApprovalCard({
 
   if (aeCard)
     return <AeQuestionCard card={aeCard} onChoose={submitSchemaAnswers} className={className} />;
+  if (aeFinished)
+    return (
+      <AeFinishedListCard card={aeFinished} onChoose={submitSchemaAnswers} className={className} />
+    );
 
   // AE: every approval, from any harness, leads with a plain-English line.
   const aeSummary =
