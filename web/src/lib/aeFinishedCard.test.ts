@@ -14,6 +14,27 @@ describe("aeFinishedCardOf", () => {
     expect(card.close.value).toBe("Close ticked");
   });
 
+  it("reads the only mode and the unknown pull request flag, and nothing else for either", () => {
+    const only = aeFinishedCardOf(changed(finishedSchema(1), (c) => (c.mode = "only")))!;
+    expect(only.mode).toBe("only");
+    expect(aeFinishedCardOf(finishedSchema())!.mode).toBeNull();
+    const unknown = aeFinishedCardOf(
+      changed(finishedSchema(2), (c) => {
+        rowsOf(c)[1].pr_unknown = true;
+      }),
+    )!;
+    expect(unknown.rows[1].prUnknown).toBe(true);
+    expect(unknown.rows[0].prUnknown).toBe(false);
+    const bad: ((c: Obj) => void)[] = [
+      (c) => (c.mode = "all"),
+      (c) => (c.mode = true),
+      (c) => (rowsOf(c)[1].pr_unknown = false),
+      (c) => (rowsOf(c)[1].pr_unknown = "true"),
+      (c) => (rowsOf(c)[0].pr_unknown = true), // has a chip and is ticked
+    ];
+    for (const edit of bad) expect(aeFinishedCardOf(changed(finishedSchema(2), edit))).toBeNull();
+  });
+
   it("is never the question card, and the question parser never reads it", () => {
     expect(aeMasterCardOf(finishedSchema())).toBeNull();
   });

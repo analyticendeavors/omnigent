@@ -254,6 +254,8 @@ export interface AeFinishedRow {
   age: string;
   ticked: boolean;
   pr: { number: number; more: number; state: "merged" | "open" | "closed" } | null;
+  /** A pull request is tracked but its state could not be read; never starts ticked. */
+  prUnknown: boolean;
   line: string | null;
 }
 
@@ -262,13 +264,19 @@ export interface AeFinishedCardData {
   total: number;
   more: number;
   rows: AeFinishedRow[];
+  /** `only`: a spoken "close X", one named session whatever its status. */
+  mode: "only" | null;
   close: { value: string; label: string };
   leave: { value: string; label: string };
   stop: { value: string; label: string };
 }
 
 function parseFinishedRow(raw: unknown, index: number): AeFinishedRow | null {
-  const r = exact(raw, ["key", "n", "session", "status", "age", "ticked"], ["pr", "line"]);
+  const r = exact(raw, ["key", "n", "session", "status", "age", "ticked"], [
+    "pr",
+    "pr_unknown",
+    "line",
+  ]);
   if (!r) return null;
   const n = whole(r.n);
   const age = text(r.age, CAPS.waited);
@@ -287,6 +295,12 @@ function parseFinishedRow(raw: unknown, index: number): AeFinishedRow | null {
     if (typeof p.state !== "string" || !PR_STATES.includes(p.state)) return null;
     pr = { number, more, state: p.state as "merged" | "open" | "closed" };
   }
+  let prUnknown = false;
+  if ("pr_unknown" in r) {
+    // Only `true` is a value, it excludes a chip, and an unknown state is never ticked.
+    if (r.pr_unknown !== true || pr !== null || r.ticked) return null;
+    prUnknown = true;
+  }
   let line: string | null = null;
   if ("line" in r && (line = text(r.line, CAPS.finishedLine)) === null) return null;
   return {
@@ -297,6 +311,7 @@ function parseFinishedRow(raw: unknown, index: number): AeFinishedRow | null {
     age,
     ticked: r.ticked,
     pr,
+    prUnknown,
     line,
   };
 }
@@ -311,18 +326,13 @@ export function aeFinishedCardOf(
   requestedSchema: Record<string, unknown> | null | undefined,
 ): AeFinishedCardData | null {
   if (!requestedSchema || !(AE_CARD_KEY in requestedSchema)) return null;
-  const card = exact(requestedSchema[AE_CARD_KEY], [
-    "v",
-    "kind",
-    "ref",
-    "total",
-    "more",
-    "rows",
-    "close",
-    "leave",
-    "stop",
-  ]);
+  const card = exact(
+    requestedSchema[AE_CARD_KEY],
+    ["v", "kind", "ref", "total", "more", "rows", "close", "leave", "stop"],
+    ["mode"],
+  );
   if (!card || card.v !== 1 || card.kind !== "finished") return null;
+  if ("mode" in card && card.mode !== "only") return null;
   const ref = text(card.ref, CAPS.ref);
   const total = whole(card.total);
   const more = whole(card.more);
@@ -351,7 +361,8 @@ export function aeFinishedCardOf(
   const expected = [close.value, leave.value, stop.value];
   if (!Array.isArray(offered) || offered.length !== expected.length) return null;
   if (!expected.every((value, i) => offered[i] === value)) return null;
-  return { ref, total, more, rows, close, leave, stop };
+  const mode = card.mode === "only" ? "only" : null;
+  return { ref, total, more, rows, mode, close, leave, stop };
 }
 
 /** The answered finished list, in one line, from what the pop-up recorded. */

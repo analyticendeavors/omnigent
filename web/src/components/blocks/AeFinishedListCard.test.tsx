@@ -43,8 +43,10 @@ describe("AeFinishedListCard", () => {
 
   it("counts the ticks on the primary button and disables it at zero", () => {
     draw();
-    const close = screen.getByRole("button", { name: "Close ticked" });
+    const close = screen.getByRole("button", { name: /^Close \d+ ticked$/ });
     expect(close.textContent).toBe("Close 1 ticked");
+    expect(close.getAttribute("aria-label")).toBeNull();
+    expect(screen.getByRole("button", { name: "Close 1 ticked" })).toBe(close);
     fireEvent.click(screen.getByRole("checkbox", { name: "Close Session 2" }));
     expect(close.textContent).toBe("Close 2 ticked");
     fireEvent.click(screen.getByRole("checkbox", { name: "Close Session 1" }));
@@ -55,8 +57,8 @@ describe("AeFinishedListCard", () => {
   it("submits the choice with an explicit true or false per row, once", () => {
     const { onChoose } = draw();
     fireEvent.click(screen.getByRole("checkbox", { name: "Close Session 3" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close ticked" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close ticked" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Close \d+ ticked$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Close \d+ ticked$/ }));
     expect(onChoose).toHaveBeenCalledExactlyOnceWith({
       choice: "Close ticked",
       s1: true,
@@ -86,6 +88,23 @@ describe("AeFinishedListCard", () => {
   it("draws a single row with a singular heading", () => {
     draw(finishedSchema(1));
     expect(screen.getByText("1 finished session")).toBeDefined();
+  });
+
+  it("headlines a named session as the one to close, not as a finished session", () => {
+    draw(changed(finishedSchema(1), (card) => (card.mode = "only")));
+    expect(screen.getByText("Session to close")).toBeDefined();
+    expect(screen.queryByText("1 finished session")).toBeNull();
+  });
+
+  it("shows a quiet chip for a session whose pull request state is unknown", () => {
+    const schema = changed(finishedSchema(2), (card) => {
+      (card.rows as Record<string, unknown>[])[1].pr_unknown = true;
+    });
+    draw(schema);
+    const chips = screen.getAllByTestId("ae-finished-unknown");
+    expect(chips).toHaveLength(1);
+    expect(chips[0].textContent).toBe("state unavailable");
+    expect(screen.getAllByTestId("ae-finished-chip")).toHaveLength(1);
   });
 
   it("draws text from the data as text, never as HTML", () => {

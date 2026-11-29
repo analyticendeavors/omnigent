@@ -78,7 +78,11 @@ export function AeFinishedListCard({
         <CircleCheckBigIcon className="size-4 shrink-0 text-success" aria-hidden="true" />
         <span className="font-semibold whitespace-nowrap">Master chat</span>
         <span className="whitespace-nowrap text-muted-foreground">
-          {card.total === 1 ? "1 finished session" : `${card.total} finished sessions`}
+          {card.mode === "only"
+            ? "Session to close"
+            : card.total === 1
+              ? "1 finished session"
+              : `${card.total} finished sessions`}
           {card.more > 0 ? `, ${card.more} more after` : ""}
         </span>
         {anyMerged && (
@@ -121,6 +125,14 @@ export function AeFinishedListCard({
                     {chipText(row.pr)}
                   </span>
                 )}
+                {row.prUnknown && (
+                  <span
+                    data-testid="ae-finished-unknown"
+                    className="max-w-full min-w-0 truncate rounded-2xl border border-dashed px-2 text-xs leading-5 text-muted-foreground"
+                  >
+                    state unavailable
+                  </span>
+                )}
                 {row.status !== "review" && (
                   <span
                     data-testid="ae-finished-status"
@@ -145,7 +157,6 @@ export function AeFinishedListCard({
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <Button
           size="sm"
-          aria-label={card.close.value}
           className={cn(WRAP, "h-auto min-h-8 max-w-full min-w-0 py-1 whitespace-normal")}
           disabled={sent || count === 0}
           onClick={answer(card.close.value)}
