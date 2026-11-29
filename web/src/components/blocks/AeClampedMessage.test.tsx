@@ -40,6 +40,19 @@ afterEach(() => {
 });
 
 describe("AeClampedMessage", () => {
+  it("clamps to three lines by default and to two when asked", () => {
+    const { unmount } = render(<AeClampedMessage message="hello" />);
+    expect(screen.getByTestId("ae-clamped-message").className).toContain("line-clamp-3");
+    unmount();
+    render(<AeClampedMessage message="hello" lines={2} />);
+    expect(screen.getByTestId("ae-clamped-message").className).toContain("line-clamp-2");
+  });
+
+  it("draws a plain message with none of the gating line's formatting", () => {
+    render(<AeClampedMessage message="x wants to call **tool**" plain />);
+    expect(screen.getByTestId("ae-clamped-message").querySelector("strong")).toBeNull();
+  });
+
   it("shows no toggle when the text fits in three lines", () => {
     fakeLayout(false);
     render(<AeClampedMessage message="Is this still on topic?" />);

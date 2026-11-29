@@ -377,6 +377,7 @@ export function InboxPage() {
             codexPersistModes={item.elicitation.codexPersistModes}
             toolName={item.elicitation.toolName}
             onSubmit={makeSubmit(item)}
+            conversationId={item.row.id}
             requester={
               item.resolveSessionId !== item.row.id
                 ? { sessionId: item.resolveSessionId, ancestorSessionId: item.row.id }

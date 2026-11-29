@@ -50,6 +50,7 @@ import { useDescendantSession } from "@/hooks/useChildSessions";
 import { summarizeApproval } from "@/lib/aeApprovalSummary";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
+import { useAeMasterCard } from "@/lib/aeMasterCard";
 import { parseAeSlotsFull } from "@/lib/aeSlotsFull";
 import {
   type AskUserQuestionPayload,
@@ -74,6 +75,7 @@ import { AeApprovalPreview, aeFoldsApprovalPreview } from "./AeApprovalPreview";
 import { AeApprovalSummary } from "./AeApprovalSummary";
 import { AeChoiceButtons } from "./AeChoiceButtons";
 import { AeClampedMessage } from "./AeClampedMessage";
+import { AeAnsweredQuestion, AeQuestionCard } from "./AeQuestionCard";
 import { AeSlotsFullBody } from "./AeSlotsFullBody";
 import { AskUserQuestionForm, type AskUserQuestionAnswers } from "./AskUserQuestionForm";
 import {
@@ -241,6 +243,8 @@ interface ApprovalCardProps {
   onSubmit?: SubmitApprovalFn;
   /** Set when the prompt was mirrored up from a sub-agent session. */
   requester?: SubagentRequester | null;
+  /** The conversation this card is drawn in; the master chat's question card needs it (AE). */
+  conversationId?: string | null;
   /** Extra classes for the card container, e.g. to drop its border when embedded. */
   className?: string;
 }
@@ -267,6 +271,7 @@ export function ApprovalCard({
   toolName,
   onSubmit,
   requester,
+  conversationId,
   className,
 }: ApprovalCardProps) {
   // In a side-chat pane this resolves to the child id, so the verdict targets
@@ -361,6 +366,7 @@ export function ApprovalCard({
   const isSchemaForm = schemaFormFields.length > 0;
   // AE: a one-field enum of 2 to 4 values is one button per value, not a form.
   const aeChoice = isSchemaForm ? aeChoiceField(requestedSchema) : null;
+  const aeCard = useAeMasterCard(requestedSchema, conversationId, requester != null);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
   // External URL: the elicitation points to a third-party page (OAuth,
   // external MCP server, etc.) — show a link. Our own /approve/...
@@ -543,6 +549,8 @@ export function ApprovalCard({
   const requesterLine = requester ? <SubagentRequesterLine {...requester} /> : null;
 
   if (status === "responded" && response) {
+    if (aeCard)
+      return <AeAnsweredQuestion card={aeCard} response={response} className={className} />;
     const autoResolved = response.action === "auto_resolved";
     const promptExpired = autoResolved && response.reason === "unanswered";
     const accepted = response.action === "accept";
@@ -711,6 +719,9 @@ export function ApprovalCard({
       </Alert>
     );
   }
+
+  if (aeCard)
+    return <AeQuestionCard card={aeCard} onChoose={submitSchemaAnswers} className={className} />;
 
   // AE: every approval, from any harness, leads with a plain-English line.
   const aeSummary =
@@ -925,6 +936,7 @@ export function ElicitationCard({
       toolName={item.toolName}
       onSubmit={onSubmit}
       requester={requester}
+      conversationId={conversationId}
     />
   );
 }

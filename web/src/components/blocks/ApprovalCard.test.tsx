@@ -8,6 +8,8 @@ import { BlockStream } from "@/lib/blockStream";
 import { buildBubbles, type RenderItem } from "@/lib/renderItems";
 import { parseEventLines } from "@/lib/sse";
 import { useChatStore } from "@/store/chatStore";
+import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
+import { cardSchema, changed } from "@/lib/aeMasterCardFixture";
 import { ApprovalCard, ElicitationCard } from "./ApprovalCard";
 
 afterEach(() => {
@@ -2016,6 +2018,86 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
     );
     expect(screen.getByText(/Selected: Long/)).toBeDefined();
     expect(screen.queryByText(/A long unique question text/)).toBeNull();
+  });
+});
+
+describe("ApprovalCard — the master chat's question card, patch B (2026-11-29)", () => {
+  const MASTER = "feedfeedfeedfeedfeedfeedfeedfeed";
+  const renderCard = (
+    over: {
+      conversationId?: string | null;
+      requester?: { sessionId: string; ancestorSessionId: string } | null;
+      schema?: Record<string, unknown>;
+      status?: "pending" | "responded";
+      response?: { action: "accept" | "decline"; content?: Record<string, unknown> } | null;
+      masterId?: string | null;
+    } = {},
+  ) => {
+    const client = new QueryClient();
+    if (over.masterId !== null) {
+      client.setQueryData(AE_MASTER_CHAT_QUERY_KEY, {
+        sessionId: over.masterId ?? MASTER,
+        waiting: 0,
+        unseen: false,
+      });
+    }
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ApprovalCard
+            elicitationId="elic_card"
+            message="Master chat · question 2 of 3 · ref 7Q2K"
+            phase="pre_tool_use"
+            policyName="claude_native_permission"
+            contentPreview=""
+            requestedSchema={over.schema ?? cardSchema()}
+            status={over.status ?? "pending"}
+            response={over.response ?? null}
+            conversationId={"conversationId" in over ? over.conversationId : MASTER}
+            requester={over.requester ?? null}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it("draws the card in the registered master chat", () => {
+    renderCard();
+    expect(screen.getByTestId("ae-question-card")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+  });
+
+  it("draws the plain card for the same data in any other conversation", () => {
+    renderCard({ conversationId: "0123456789abcdef0123456789abcdef" });
+    expect(screen.queryByTestId("ae-question-card")).toBeNull();
+    expect(screen.getByTestId("approval-card-choices")).toBeDefined();
+  });
+
+  it("draws the plain card with no conversation, no master chat known, or a requester", () => {
+    renderCard({ conversationId: undefined });
+    expect(screen.queryByTestId("ae-question-card")).toBeNull();
+    cleanup();
+    renderCard({ masterId: null });
+    expect(screen.queryByTestId("ae-question-card")).toBeNull();
+    cleanup();
+    renderCard({ requester: { sessionId: "conv_child", ancestorSessionId: MASTER } });
+    expect(screen.queryByTestId("ae-question-card")).toBeNull();
+  });
+
+  it("draws the plain card for malformed card data", () => {
+    renderCard({ schema: changed(cardSchema(), (card) => void (card.v = 2)) });
+    expect(screen.queryByTestId("ae-question-card")).toBeNull();
+    expect(screen.getByTestId("approval-card")).toBeDefined();
+  });
+
+  it("folds an answered card to one line that says what was picked", () => {
+    renderCard({
+      status: "responded",
+      response: { action: "accept", content: { choice: "2. Add it now" } },
+    });
+    const line = screen.getByTestId("ae-question-answered");
+    expect(line.textContent).toContain('You picked "Add it now"');
+    expect(screen.queryByTestId("approval-card")).toBeNull();
   });
 });
 
