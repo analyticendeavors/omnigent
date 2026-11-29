@@ -27,8 +27,16 @@ describe("AeQuestionCard", () => {
     expect(screen.getByText("waiting 12 m")).toBeDefined();
     expect(screen.getByText("Refunds")).toBeDefined();
     expect(screen.getByText("Before it asked, the session wrote:")).toBeDefined();
-    expect(screen.getByText("The export works for orders.")).toBeDefined();
-    expect(screen.getByRole("group", { name: "Export refunds too?" })).toBeDefined();
+    expect(
+      screen.getByText(
+        "The export works for orders and line items. Refunds need a join on the returns table that this branch does not have yet.",
+      ),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("group", {
+        name: "Export refunds and partial returns in this pull request too, or file them for later?",
+      }),
+    ).toBeDefined();
     const tile = screen.getByRole("button", { name: "1. File it (the session recommends)" });
     expect(tile.getAttribute("data-recommended")).toBe("true");
     expect(within(tile).getByText("1")).toBeDefined();
@@ -36,7 +44,7 @@ describe("AeQuestionCard", () => {
     expect(within(tile).getByText("The session recommends")).toBeDefined();
     expect(tile.getAttribute("aria-describedby")).toBeTruthy();
     expect(document.getElementById(tile.getAttribute("aria-describedby")!)?.textContent).toBe(
-      "Ship without refunds",
+      "Ship the export without refunds; the refunds join goes to the Parking Lot",
     );
     const other = screen.getByRole("button", { name: "2. Add it now" });
     expect(within(other).queryByText("The session recommends")).toBeNull();
@@ -62,9 +70,9 @@ describe("AeQuestionCard", () => {
     expect(screen.queryByRole("button", { name: /reject/i })).toBeNull();
     const open = screen.getByRole("link", { name: /Open the session/ });
     expect(open.getAttribute("href")).toContain(`/c/${SESSION_ID}`);
-    expect(screen.getByRole("link", { name: "Add CSV export" }).getAttribute("href")).toContain(
-      `/c/${SESSION_ID}`,
-    );
+    expect(
+      screen.getByRole("link", { name: "Add CSV export to orders report" }).getAttribute("href"),
+    ).toContain(`/c/${SESSION_ID}`);
   });
 
   it("submits exactly the tile's value once and disables every control", () => {
@@ -104,6 +112,61 @@ describe("AeQuestionCard", () => {
   });
 });
 
+describe("AeQuestionCard layout", () => {
+  it("puts the meaning in the label's column, under the label and not under the number", () => {
+    draw();
+    const tile = screen.getByRole("button", { name: "2. Add it now" });
+    const label = within(tile).getByText("Add it now");
+    const means = within(tile).getByText(/About an hour more/);
+    expect(label.parentElement).toBe(means.parentElement);
+    expect(means.className).toContain("col-start-2");
+    expect(within(tile).getByText("2").parentElement).toBe(label.parentElement);
+  });
+
+  it("ends the link with the external link icon, not an arrow character", () => {
+    draw();
+    const open = screen.getByRole("link", { name: /Open the session/ });
+    expect(open.textContent).toBe("Open the session");
+    expect(open.querySelector("svg")).not.toBeNull();
+  });
+
+  it("wraps or cuts every string that comes from the data, so none can widen the card", () => {
+    const schema = cardSchema(
+      [{ label: "L".repeat(120), means: "M".repeat(200), recommended: true }, { label: "b" }],
+      {
+        topic: "T".repeat(80),
+        quote: "Q".repeat(200),
+        question: "X".repeat(400),
+        session: { id: SESSION_ID, title: "S".repeat(80) },
+      },
+    );
+    const card = aeMasterCardOf(schema);
+    expect(card).not.toBeNull();
+    render(
+      <MemoryRouter>
+        <AeQuestionCard card={card!} onChoose={vi.fn()} />
+      </MemoryRouter>,
+    );
+    const wraps = (el: HTMLElement | null) => el?.className ?? "";
+    for (const text of ["T".repeat(80), "S".repeat(80), "X".repeat(400)]) {
+      expect(wraps(screen.getByText(text))).toContain("[overflow-wrap:anywhere]");
+    }
+    expect(screen.getByText("T".repeat(80)).className).not.toContain("whitespace-nowrap");
+    expect(screen.getByTestId("ae-clamped-message").className).toContain("break-words");
+    const tile = screen.getByRole("button", { name: /^1\. L+/ });
+    for (const el of [
+      within(tile).getByText("L".repeat(120)),
+      within(tile).getByText("M".repeat(200)),
+    ]) {
+      expect(el.className).toContain("[overflow-wrap:anywhere]");
+      expect(el.className).toContain("min-w-0");
+    }
+    const skip = screen.getByRole("button", { name: "Skip this one (ask me again later)" });
+    expect(skip.className).toContain("whitespace-normal");
+    expect(skip.className).toContain("[overflow-wrap:anywhere]");
+  });
+});
+
 describe("AeAnsweredQuestion", () => {
   it("is one line with the session title and the pick, and never says sent", () => {
     const card = aeMasterCardOf(cardSchema())!;
@@ -114,7 +177,44 @@ describe("AeAnsweredQuestion", () => {
       />,
     );
     const line = screen.getByTestId("ae-question-answered");
-    expect(line.textContent).toBe('Add CSV export· You picked "File it"');
+    expect(line.textContent).toBe('Add CSV export to orders report· You picked "File it"');
     expect(line.textContent).not.toMatch(/sent|delivered/i);
+  });
+
+  const draw1 = (response: Parameters<typeof AeAnsweredQuestion>[0]["response"]) => {
+    const card = aeMasterCardOf(cardSchema())!;
+    render(<AeAnsweredQuestion card={card} response={response} />);
+    return screen.getByTestId("ae-question-answered");
+  };
+
+  it("shows the check mark only for a pick", () => {
+    const card = aeMasterCardOf(cardSchema())!;
+    const pick = draw1({ action: "accept", content: { choice: card.choices[0].value } });
+    expect(pick.getAttribute("data-kind")).toBe("pick");
+    expect(pick.querySelector("svg")?.getAttribute("class")).toContain("lucide-check");
+    cleanup();
+    for (const response of [
+      { action: "decline" },
+      { action: "cancel" },
+      { action: "auto_resolved", reason: "unanswered" },
+      { action: "auto_resolved" },
+      { action: "accept", content: { choice: card.skip.value } },
+    ]) {
+      const line = draw1(response);
+      expect(line.querySelector("svg")?.getAttribute("class")).not.toContain("lucide-check");
+      cleanup();
+    }
+  });
+
+  it("says what really happened when nobody picked", () => {
+    expect(draw1({ action: "decline" }).textContent).toContain("· Dismissed");
+    cleanup();
+    expect(draw1({ action: "cancel" }).textContent).toContain("· Dismissed");
+    cleanup();
+    expect(draw1({ action: "auto_resolved", reason: "unanswered" }).textContent).toContain(
+      "· Expired, not answered",
+    );
+    cleanup();
+    expect(draw1({ action: "auto_resolved" }).textContent).toContain("· Closed elsewhere");
   });
 });

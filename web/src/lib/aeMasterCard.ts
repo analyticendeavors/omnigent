@@ -182,21 +182,29 @@ export function aeMasterCardOf(
   };
 }
 
+export type AeAnsweredKind = "pick" | "skip" | "stop" | "dismissed" | "expired" | "elsewhere";
+
 /**
- * What an answered card says: the session's title and the owner's pick, never that anything was
- * sent or delivered (only the server's delivery knows that).
+ * What an answered card says, never that anything was sent or delivered (only the server's
+ * delivery knows that). `kind` tells the card whether anybody actually picked a choice.
  */
-export function aeAnsweredPick(
+export function aeAnsweredLine(
   card: AeQuestionCardData,
-  response: { action: string; content?: Record<string, unknown> | null },
-): string {
-  if (response.action === "decline") return "Dismissed";
-  if (response.action === "cancel") return "Cancelled";
+  response: { action: string; reason?: string; content?: Record<string, unknown> | null },
+): { text: string; kind: AeAnsweredKind } {
+  if (response.action === "decline" || response.action === "cancel")
+    return { text: "Dismissed", kind: "dismissed" };
+  if (response.action === "auto_resolved")
+    return response.reason === "unanswered"
+      ? { text: "Expired, not answered", kind: "expired" }
+      : { text: "Closed elsewhere", kind: "elsewhere" };
   const picked = response.content?.[AE_CARD_FIELD];
-  if (picked === card.skip.value) return "Skipped";
-  if (picked === card.stop.value) return "Stopped here";
+  if (picked === card.skip.value) return { text: "Skipped", kind: "skip" };
+  if (picked === card.stop.value) return { text: "Stopped here", kind: "stop" };
   const choice = card.choices.find((c) => c.value === picked);
-  return choice ? `You picked "${choice.label}"` : "Answered";
+  return choice
+    ? { text: `You picked "${choice.label}"`, kind: "pick" }
+    : { text: "Closed elsewhere", kind: "elsewhere" };
 }
 
 /**

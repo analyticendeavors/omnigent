@@ -1871,10 +1871,10 @@ describe("ApprovalCard — AE single-choice form shows one button per choice", (
     );
 
     const continueBtn = screen.getByRole("button", { name: "Continue the operation" });
-    expect(continueBtn.textContent).toBe("Continue");
+    expect(continueBtn.textContent).toBe("Continue the operation");
     expect(continueBtn.getAttribute("title")).toBe("Continue the operation");
     expect(screen.getByRole("button", { name: "Decline the operation" }).textContent).toBe(
-      "Decline",
+      "Decline the operation",
     );
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByRole("button", { name: /submit|reject/i })).toBeNull();
@@ -2018,6 +2018,29 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
     );
     expect(screen.getByText(/Selected: Long/)).toBeDefined();
     expect(screen.queryByText(/A long unique question text/)).toBeNull();
+  });
+
+  it("names the pick by its display name, not its raw value", () => {
+    const { props } = choose(["p", "l"], "Which format?", "Q?", {
+      enumNames: ["Plain text", "Long form"],
+    });
+    render(
+      <ApprovalCard
+        {...props}
+        status="responded"
+        response={{ action: "accept", content: { choice: "l" } }}
+      />,
+    );
+    expect(screen.getByText("Selected: Long form")).toBeDefined();
+  });
+
+  it("keeps two labels that share a tail whole", () => {
+    const { props } = choose(["a", "b"], "Index", "Which index?", {
+      enumNames: ["Keep the current index", "Rebuild the current index"],
+    });
+    render(<ApprovalCard {...props} status="pending" response={null} />);
+    expect(screen.getByRole("button", { name: "Keep the current index" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Rebuild the current index" })).toBeDefined();
   });
 });
 

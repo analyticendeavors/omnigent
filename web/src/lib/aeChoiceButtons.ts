@@ -130,9 +130,8 @@ export function aeChoiceField(
   const values = prop.enum as string[];
   if (new Set(values).size !== values.length) return null;
   const full = values.map((value, i) => enumLabel(prop, i, value));
-  // A label is never cut to a clause: a button wraps the whole label inside the card.
-  const short = trimSharedSuffix(full);
-  const choices = values.map((value, i) => ({ value, label: short[i], fullLabel: full[i] }));
+  // A label is shown whole, never cut to a clause or trimmed of a shared tail.
+  const choices = values.map((value, i) => ({ value, label: full[i], fullLabel: full[i] }));
   return {
     name,
     title: typeof prop.title === "string" ? prop.title : "",

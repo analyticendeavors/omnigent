@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aeAnsweredPick, aeMasterCardOf } from "./aeMasterCard";
+import { aeAnsweredLine, aeMasterCardOf } from "./aeMasterCard";
 import { cardSchema, changed } from "./aeMasterCardFixture";
 
 type Obj = Record<string, unknown>;
@@ -11,8 +11,12 @@ describe("aeMasterCardOf accepts", () => {
     const card = aeMasterCardOf(cardSchema());
     expect(card?.choices).toHaveLength(2);
     expect(card?.choices[0]).toMatchObject({ n: 1, label: "File it", recommended: true });
-    expect(card).toMatchObject({ topic: "Refunds", quote: "The export works for orders." });
-    expect(card?.session.title).toBe("Add CSV export");
+    expect(card).toMatchObject({
+      topic: "Refunds",
+      quote:
+        "The export works for orders and line items. Refunds need a join on the returns table that this branch does not have yet.",
+    });
+    expect(card?.session.title).toBe("Add CSV export to orders report");
   });
   it("three choices without topic, quote or meanings", () => {
     const schema = changed(cardSchema([{ label: "A" }, { label: "B" }, { label: "C" }]), (card) => {
@@ -120,21 +124,37 @@ describe("aeMasterCardOf refuses", () => {
   });
 });
 
-describe("aeAnsweredPick", () => {
+describe("aeAnsweredLine", () => {
   const card = aeMasterCardOf(cardSchema())!;
-  it("names a choice by its label, not its number", () => {
-    expect(
-      aeAnsweredPick(card, { action: "accept", content: { choice: card.choices[1].value } }),
-    ).toBe('You picked "Add it now"');
+  const pickOf = (value: string) => ({ action: "accept", content: { choice: value } });
+  it("names a choice by its label, not its number, and only a pick is a pick", () => {
+    expect(aeAnsweredLine(card, pickOf(card.choices[1].value))).toEqual({
+      text: 'You picked "Add it now"',
+      kind: "pick",
+    });
   });
-  it("says Skipped, Stopped here, Dismissed and Cancelled, and never sent", () => {
-    expect(aeAnsweredPick(card, { action: "accept", content: { choice: card.skip.value } })).toBe(
-      "Skipped",
-    );
-    expect(aeAnsweredPick(card, { action: "accept", content: { choice: card.stop.value } })).toBe(
-      "Stopped here",
-    );
-    expect(aeAnsweredPick(card, { action: "decline" })).toBe("Dismissed");
-    expect(aeAnsweredPick(card, { action: "cancel" })).toBe("Cancelled");
+  it("says Skipped and Stopped here for the two fixed buttons", () => {
+    expect(aeAnsweredLine(card, pickOf(card.skip.value))).toEqual({
+      text: "Skipped",
+      kind: "skip",
+    });
+    expect(aeAnsweredLine(card, pickOf(card.stop.value))).toEqual({
+      text: "Stopped here",
+      kind: "stop",
+    });
+  });
+  it("does not claim an answer for a decline, a cancel, an expiry or a closure elsewhere", () => {
+    expect(aeAnsweredLine(card, { action: "decline" }).text).toBe("Dismissed");
+    expect(aeAnsweredLine(card, { action: "cancel" }).text).toBe("Dismissed");
+    expect(aeAnsweredLine(card, { action: "auto_resolved", reason: "unanswered" })).toEqual({
+      text: "Expired, not answered",
+      kind: "expired",
+    });
+    expect(aeAnsweredLine(card, { action: "auto_resolved" })).toEqual({
+      text: "Closed elsewhere",
+      kind: "elsewhere",
+    });
+    expect(aeAnsweredLine(card, pickOf("not one of the values")).kind).toBe("elsewhere");
+    expect(aeAnsweredLine(card, { action: "accept" }).kind).toBe("elsewhere");
   });
 });

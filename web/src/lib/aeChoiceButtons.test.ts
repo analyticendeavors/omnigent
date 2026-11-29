@@ -60,7 +60,7 @@ describe("aeChoiceField", () => {
     expect(aeChoiceField(schema({ enum: ["Nothing", "Now"] }))?.needsReject).toBe(true);
   });
 
-  it("uses enumNames, trims the shared tail and keeps the full label", () => {
+  it("uses enumNames and shows every label whole, shared tail included", () => {
     const field = aeChoiceField(
       schema({
         enum: ["Yes", "No"],
@@ -73,8 +73,8 @@ describe("aeChoiceField", () => {
     expect(field?.title).toBe("Confirm");
     expect(field?.description).toBe("Pick one");
     expect(field?.choices).toEqual([
-      { value: "Yes", label: "Continue", fullLabel: "Continue the operation" },
-      { value: "No", label: "Decline", fullLabel: "Decline the operation" },
+      { value: "Yes", label: "Continue the operation", fullLabel: "Continue the operation" },
+      { value: "No", label: "Decline the operation", fullLabel: "Decline the operation" },
     ]);
   });
 });
@@ -134,7 +134,8 @@ describe("aeShortChoiceLabel", () => {
   });
 
   it("never cuts the label a choice button shows (2026-11-29: the label is what is delivered)", () => {
-    const long = "Fix it now: one builder changes the scheduler so a check-in reuses your chat";
+    const long =
+      "Retry twice: call the token endpoint again up to two times, one second apart, before failing";
     const field = aeChoiceField(schema({ enum: ["a", "b"], enumNames: [long, "Park it"] }));
     expect(field?.choices[0]).toMatchObject({ label: long, fullLabel: long });
     const hundred = "x".repeat(100);

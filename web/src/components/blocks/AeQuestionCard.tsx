@@ -3,19 +3,28 @@
 // whole tile is the button. Drawn only from the parsed card data (`@/lib/aeMasterCard`); every
 // word is a plain text node, and the one link is built here from the session id.
 
-import { CheckIcon, MessageCircleQuestionMark } from "lucide-react";
+import {
+  CheckIcon,
+  ClockIcon,
+  ExternalLinkIcon,
+  InfoIcon,
+  MessageCircleQuestionMark,
+} from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   AE_CARD_FIELD,
   AE_CARD_MAX_PIPS,
-  aeAnsweredPick,
+  aeAnsweredLine,
   type AeQuestionCardData,
 } from "@/lib/aeMasterCard";
 import { Link, useLocation } from "@/lib/routing";
 import { sessionNavigationSearch } from "@/lib/sessionNavigation";
 import { cn } from "@/lib/utils";
 import { AeClampedMessage } from "./AeClampedMessage";
+
+// Text from a session may have no spaces at all; every such string wraps inside the card.
+const WRAP = "[overflow-wrap:anywhere]";
 
 function SessionLink({
   id,
@@ -94,13 +103,18 @@ export function AeQuestionCard({
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
         <SessionLink
           id={card.session.id}
-          className="min-w-0 break-words font-medium text-foreground underline underline-offset-4 decoration-muted-foreground"
+          className={cn(
+            WRAP,
+            "min-w-0 font-medium text-foreground underline underline-offset-4 decoration-muted-foreground",
+          )}
         >
           {card.session.title}
         </SessionLink>
         <span className="whitespace-nowrap">waiting {card.waited}</span>
         {card.topic && (
-          <span className="rounded-full border px-2 text-xs leading-5 whitespace-nowrap">
+          <span
+            className={cn(WRAP, "min-w-0 max-w-full rounded-2xl border px-2 text-xs leading-5")}
+          >
             {card.topic}
           </span>
         )}
@@ -117,7 +131,9 @@ export function AeQuestionCard({
         </div>
       )}
       <fieldset className="flex min-w-0 flex-col gap-2.5 border-0 p-0" disabled={sent}>
-        <legend className="mb-2.5 p-0 text-base leading-snug font-semibold">{card.question}</legend>
+        <legend className={cn(WRAP, "mb-2.5 max-w-full p-0 text-base leading-snug font-semibold")}>
+          {card.question}
+        </legend>
         <div className="grid grid-cols-1 gap-2.5 pt-1 @md/mcard:grid-cols-2">
           {card.choices.map((choice) => {
             const meansId = `${ids}-${choice.n}`;
@@ -131,7 +147,7 @@ export function AeQuestionCard({
                 onClick={pick(choice.value)}
                 data-recommended={choice.recommended ? "true" : "false"}
                 className={cn(
-                  "relative flex h-full min-w-0 flex-col items-start gap-1 rounded-lg border bg-muted/40 px-3 py-2.5 text-left",
+                  "relative flex h-full w-full min-w-0 flex-col items-start rounded-lg border bg-muted/40 px-3 py-2.5 text-left",
                   "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60",
                   choice.recommended && "border-primary",
                 )}
@@ -144,20 +160,23 @@ export function AeQuestionCard({
                     The session recommends
                   </span>
                 )}
-                <span className="flex min-w-0 items-start gap-2">
+                <span className="grid w-full min-w-0 grid-cols-[22px_minmax(0,1fr)] items-start gap-x-2 gap-y-1">
                   <span
                     aria-hidden="true"
-                    className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-border text-xs font-bold"
+                    className="flex size-[22px] items-center justify-center rounded-md bg-border text-xs font-bold"
                   >
                     {choice.n}
                   </span>
-                  <span className="min-w-0 break-words font-semibold">{choice.label}</span>
+                  <span className={cn(WRAP, "min-w-0 font-semibold")}>{choice.label}</span>
+                  {choice.means && (
+                    <span
+                      id={meansId}
+                      className={cn(WRAP, "col-start-2 min-w-0 text-sm text-muted-foreground")}
+                    >
+                      {choice.means}
+                    </span>
+                  )}
                 </span>
-                {choice.means && (
-                  <span id={meansId} className="text-sm break-words text-muted-foreground">
-                    {choice.means}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -169,7 +188,10 @@ export function AeQuestionCard({
             key={footer.value}
             size="sm"
             variant="ghost"
-            className="text-muted-foreground"
+            className={cn(
+              WRAP,
+              "h-auto min-h-8 max-w-full min-w-0 py-1 text-left whitespace-normal text-muted-foreground",
+            )}
             aria-label={footer.value}
             disabled={sent}
             onClick={pick(footer.value)}
@@ -179,9 +201,10 @@ export function AeQuestionCard({
         ))}
         <SessionLink
           id={card.session.id}
-          className="ml-auto text-sm whitespace-nowrap text-muted-foreground hover:text-foreground"
+          className="ml-auto inline-flex items-center gap-1 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground"
         >
-          Open the session ↗
+          Open the session
+          <ExternalLinkIcon className="size-3.5 shrink-0" aria-hidden="true" />
         </SessionLink>
       </div>
     </div>
@@ -195,21 +218,29 @@ export function AeAnsweredQuestion({
   className,
 }: {
   card: AeQuestionCardData;
-  response: { action: string; content?: Record<string, unknown> | null };
+  response: { action: string; reason?: string; content?: Record<string, unknown> | null };
   className?: string;
 }) {
+  const { text, kind } = aeAnsweredLine(card, response);
+  const Icon = kind === "pick" ? CheckIcon : kind === "expired" ? ClockIcon : InfoIcon;
   return (
     <div
       data-testid="ae-question-answered"
       data-state="responded"
+      data-kind={kind}
       className={cn(
         "flex min-w-0 flex-wrap items-center gap-x-1.5 rounded-lg border border-muted px-4 py-2 text-sm text-muted-foreground",
         className,
       )}
     >
-      <CheckIcon className="size-4 shrink-0 text-success" />
-      <span className="min-w-0 break-words font-medium text-foreground">{card.session.title}</span>
-      <span>· {aeAnsweredPick(card, response)}</span>
+      <Icon
+        className={cn(
+          "size-4 shrink-0",
+          kind === "pick" ? "text-success" : "text-muted-foreground",
+        )}
+      />
+      <span className={cn(WRAP, "min-w-0 font-medium text-foreground")}>{card.session.title}</span>
+      <span className={cn(WRAP, "min-w-0")}>· {text}</span>
     </div>
   );
 }

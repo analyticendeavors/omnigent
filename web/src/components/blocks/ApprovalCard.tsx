@@ -615,7 +615,9 @@ export function ApprovalCard({
       label = "Submitted";
     } else if (selectedAnswer !== null) {
       icon = <CheckIcon className="size-4 text-success" />;
-      label = `Selected: ${selectedAnswer}`;
+      label = `Selected: ${
+        aeChoice?.choices.find((c) => c.value === selectedAnswer)?.fullLabel ?? selectedAnswer
+      }`;
     } else if (acceptedWithExecPolicy) {
       icon = <CheckIcon className="size-4 text-success" />;
       label = "Approved and remembered";

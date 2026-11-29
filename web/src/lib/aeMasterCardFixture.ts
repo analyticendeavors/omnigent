@@ -3,6 +3,18 @@ export const SESSION_ID = "0123456789abcdef0123456789abcdef";
 
 type Obj = Record<string, unknown>;
 
+/** Four choices for the login test question in the design reference. */
+export const LOGIN_CHOICES: FixtureChoice[] = [
+  {
+    label: "Retry twice",
+    means: "Call again up to two times, one second apart",
+    recommended: true,
+  },
+  { label: "Poll for it", means: "Check every 200 ms for up to five seconds" },
+  { label: "Freeze the clock", means: "Fake the time in the test so the token never expires" },
+  { label: "Raise the timeout", means: "Wait once, for up to ten seconds" },
+];
+
 export interface FixtureChoice {
   label: string;
   means?: string;
@@ -11,8 +23,12 @@ export interface FixtureChoice {
 
 export function cardSchema(
   choices: FixtureChoice[] = [
-    { label: "File it", means: "Ship without refunds", recommended: true },
-    { label: "Add it now", means: "About an hour more" },
+    {
+      label: "File it",
+      means: "Ship the export without refunds; the refunds join goes to the Parking Lot",
+      recommended: true,
+    },
+    { label: "Add it now", means: "About an hour more on this branch before the pull request" },
   ],
   extra: Obj = {},
 ): Record<string, unknown> {
@@ -41,11 +57,13 @@ export function cardSchema(
       ref: "7Q2K",
       position: 2,
       total: 3,
-      session: { id: SESSION_ID, title: "Add CSV export" },
+      session: { id: SESSION_ID, title: "Add CSV export to orders report" },
       waited: "12 m",
       topic: "Refunds",
-      quote: "The export works for orders.",
-      question: "Export refunds too?",
+      quote:
+        "The export works for orders and line items. Refunds need a join on the returns table that this branch does not have yet.",
+      question:
+        "Export refunds and partial returns in this pull request too, or file them for later?",
       choices: rows,
       skip,
       stop,
