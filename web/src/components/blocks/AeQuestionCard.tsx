@@ -95,7 +95,7 @@ export function AeQuestionCard({
         <Pips position={card.position} total={card.total} />
         <span
           data-testid="ae-card-ref"
-          className="ml-auto rounded-md border px-1.5 font-mono text-xs whitespace-nowrap text-muted-foreground"
+          className="ml-auto max-w-full min-w-0 truncate rounded-md border px-1.5 font-mono text-xs text-muted-foreground"
         >
           ref {card.ref}
         </span>
@@ -110,7 +110,7 @@ export function AeQuestionCard({
         >
           {card.session.title}
         </SessionLink>
-        <span className="whitespace-nowrap">waiting {card.waited}</span>
+        <span className="max-w-full min-w-0 truncate">waiting {card.waited}</span>
         {card.topic && (
           <span
             className={cn(WRAP, "min-w-0 max-w-full rounded-2xl border px-2 text-xs leading-5")}

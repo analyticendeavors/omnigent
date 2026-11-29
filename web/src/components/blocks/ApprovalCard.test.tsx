@@ -2039,8 +2039,13 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
       enumNames: ["Keep the current index", "Rebuild the current index"],
     });
     render(<ApprovalCard {...props} status="pending" response={null} />);
-    expect(screen.getByRole("button", { name: "Keep the current index" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "Rebuild the current index" })).toBeDefined();
+    // The name is the aria-label, which was whole even when the text was trimmed: read the text.
+    expect(screen.getByRole("button", { name: "Keep the current index" }).textContent).toBe(
+      "Keep the current index",
+    );
+    expect(screen.getByRole("button", { name: "Rebuild the current index" }).textContent).toBe(
+      "Rebuild the current index",
+    );
   });
 });
 

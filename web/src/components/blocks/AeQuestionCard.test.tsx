@@ -161,6 +161,13 @@ describe("AeQuestionCard layout", () => {
       expect(el.className).toContain("[overflow-wrap:anywhere]");
       expect(el.className).toContain("min-w-0");
     }
+    // The wait text and the ref chip are cut with an ellipsis inside their row, never nowrap.
+    for (const el of [screen.getByText(/^waiting /), screen.getByTestId("ae-card-ref")]) {
+      expect(el.className).toContain("truncate");
+      expect(el.className).toContain("min-w-0");
+      expect(el.className).toContain("max-w-full");
+      expect(el.className).not.toContain("whitespace-nowrap");
+    }
     const skip = screen.getByRole("button", { name: "Skip this one (ask me again later)" });
     expect(skip.className).toContain("whitespace-normal");
     expect(skip.className).toContain("[overflow-wrap:anywhere]");
