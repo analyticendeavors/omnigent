@@ -560,8 +560,10 @@ export function ApprovalCard({
         ? response.content
         : null;
     const selectedAnswer =
-      !isAskUserQuestion && response.content && typeof response.content.answer === "string"
-        ? (response.content.answer as string)
+      !isAskUserQuestion &&
+      response.content &&
+      typeof response.content[aeChoice?.name ?? "answer"] === "string"
+        ? (response.content[aeChoice?.name ?? "answer"] as string)
         : null;
     // Plan rejections can carry the feedback the user typed into the
     // card; echo it on the responded pill so the chat shows WHY the
@@ -637,7 +639,11 @@ export function ApprovalCard({
     // if the prompt were still outstanding — the answers below and the
     // verdict label already say what happened. The pending card omits it
     // for the same reason: purposeful content instead of the raw ask.
-    const showGatingMessage = !isCodexCommandApproval && !isAskUserQuestion && !isExitPlanMode;
+    const showGatingMessage =
+      !isCodexCommandApproval &&
+      !isAskUserQuestion &&
+      !isExitPlanMode &&
+      !(aeChoice && selectedAnswer !== null);
     const hasBody =
       requesterLine !== null ||
       showGatingMessage ||
@@ -771,7 +777,9 @@ export function ApprovalCard({
               ? askUserQuestionTitle
               : isMultiChoice
                 ? "Choose an option"
-                : "Approval required"}
+                : aeChoice
+                  ? "Question"
+                  : "Approval required"}
         {policyLabel && !isAskUserQuestion && !isExitPlanMode && (
           <span className="text-muted-foreground text-sm">· {policyLabel}</span>
         )}
@@ -838,6 +846,7 @@ export function ApprovalCard({
             ) : aeChoice ? (
               <AeChoiceButtons
                 field={aeChoice}
+                message={message}
                 onChoose={submitSchemaAnswers}
                 onReject={() => submitBinary("decline")}
               />

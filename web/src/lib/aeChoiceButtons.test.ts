@@ -3,6 +3,7 @@ import {
   aeChoiceField,
   aeChoiceIsNo,
   aeChoiceIsPrimary,
+  aeChoiceRepeatsMessage,
   aeShortChoiceLabel,
   aeShortChoiceLabels,
   trimSharedSuffix,
@@ -21,8 +22,8 @@ describe("aeChoiceField", () => {
     expect(aeChoiceField(schema({ enum: values }))?.choices.map((c) => c.value)).toEqual(values);
   });
 
-  it("is not a choice with 5 values, 1 value, two fields, a non-string enum or no enum", () => {
-    expect(aeChoiceField(schema({ enum: ["a", "b", "c", "d", "e"] }))).toBeNull();
+  it("is not a choice with 7 values, 1 value, two fields, a non-string or duplicate value", () => {
+    expect(aeChoiceField(schema({ enum: ["a", "b", "c", "d", "e", "f", "g"] }))).toBeNull();
     expect(aeChoiceField(schema({ enum: ["a"] }))).toBeNull();
     expect(
       aeChoiceField({
@@ -132,10 +133,27 @@ describe("aeShortChoiceLabel", () => {
     expect(out).not.toMatch(/\s…$/);
   });
 
-  it("shortens the buttons of a choice field and keeps the full label", () => {
+  it("never cuts the label a choice button shows (2026-11-29: the label is what is delivered)", () => {
     const long = "Fix it now: one builder changes the scheduler so a check-in reuses your chat";
     const field = aeChoiceField(schema({ enum: ["a", "b"], enumNames: [long, "Park it"] }));
-    expect(field?.choices[0]).toMatchObject({ label: "Fix it now", fullLabel: long });
+    expect(field?.choices[0]).toMatchObject({ label: long, fullLabel: long });
+    const hundred = "x".repeat(100);
+    expect(
+      aeChoiceField(schema({ enum: ["a", "b"], enumNames: [hundred, "y"] }))?.choices[0].label,
+    ).toBe(hundred);
+  });
+
+  it("takes up to six values as buttons and no more", () => {
+    const six = ["a", "b", "c", "d", "e", "f"];
+    expect(aeChoiceField(schema({ enum: six }))?.choices).toHaveLength(6);
+    expect(aeChoiceField(schema({ enum: [...six, "g"] }))).toBeNull();
+  });
+
+  it("repeats the message only when it ends with the field title", () => {
+    const field = aeChoiceField(schema({ enum: ["a", "b"], title: "Which one?" }))!;
+    expect(aeChoiceRepeatsMessage(field, "ae asks: Which one? ")).toBe(true);
+    expect(aeChoiceRepeatsMessage(field, "Which one? Pick carefully")).toBe(false);
+    expect(aeChoiceRepeatsMessage({ ...field, title: "" }, "anything")).toBe(false);
   });
 });
 

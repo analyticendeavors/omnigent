@@ -39,7 +39,7 @@ export function aeChoiceDeclines(choice: AeChoice): boolean {
 }
 
 /** The most values a choice may have and still read better as buttons than a select. */
-export const AE_CHOICE_MAX = 4;
+export const AE_CHOICE_MAX = 6;
 export const AE_CHOICE_MIN = 2;
 
 /**
@@ -103,9 +103,15 @@ export function aeShortChoiceLabels(labels: string[]): string[] {
   return short.map((s, i) => (short.filter((o) => o === s).length > 1 ? labels[i].trim() : s));
 }
 
+/** Whether the message already ends with the field's title, so the legend would repeat it. */
+export function aeChoiceRepeatsMessage(field: AeChoiceField, message: string | undefined): boolean {
+  const title = field.title.trim();
+  return title !== "" && (message ?? "").trim().endsWith(title);
+}
+
 /**
  * The single-choice form in ``schema``, or null when it is anything else:
- * exactly one property, a required string whose schema lists 2 to 4 string
+ * exactly one property, a required string whose schema lists 2 to 6 string
  * values in `enum` (oneOf and const forms keep the dropdown), and not an
  * AskUserQuestion. An optional field keeps the form, since buttons would force a value.
  */
@@ -124,7 +130,8 @@ export function aeChoiceField(
   const values = prop.enum as string[];
   if (new Set(values).size !== values.length) return null;
   const full = values.map((value, i) => enumLabel(prop, i, value));
-  const short = aeShortChoiceLabels(trimSharedSuffix(full));
+  // A label is never cut to a clause: a button wraps the whole label inside the card.
+  const short = trimSharedSuffix(full);
   const choices = values.map((value, i) => ({ value, label: short[i], fullLabel: full[i] }));
   return {
     name,

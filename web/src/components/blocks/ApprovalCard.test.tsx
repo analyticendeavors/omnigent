@@ -1961,6 +1961,64 @@ describe("ApprovalCard — AE single-choice form shows one button per choice", (
   });
 });
 
+describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
+  const choose = (enumValues: string[], title: string, message: string, extra = {}) => ({
+    props: {
+      elicitationId: "elic_q",
+      message,
+      phase: "pre_tool_use",
+      policyName: "claude_native_permission",
+      contentPreview: "",
+      requestedSchema: {
+        type: "object",
+        properties: { choice: { type: "string", enum: enumValues, title, ...extra } },
+        required: ["choice"],
+      },
+    },
+  });
+
+  it("is titled Question and draws the message once", () => {
+    const { props } = choose(["Plain", "Long"], "Which format?", "ae asks: Which format?");
+    render(<ApprovalCard {...props} status="pending" response={null} />);
+    expect(screen.getByText("Question")).toBeDefined();
+    expect(screen.queryByText("Approval required")).toBeNull();
+    // The legend only repeats the end of the message: it stays for screen readers, unseen.
+    expect(screen.getByText("Which format?", { selector: "legend" }).className).toContain(
+      "sr-only",
+    );
+  });
+
+  it("keeps the legend visible when the message does not end with the title", () => {
+    const { props } = choose(["Plain", "Long"], "Format", "Pick the format for the export");
+    render(<ApprovalCard {...props} status="pending" response={null} />);
+    expect(screen.getByText("Format", { selector: "legend" }).className).not.toContain("sr-only");
+  });
+
+  it("shows a 100 character label whole and six choices as six buttons", () => {
+    const long = "L".repeat(100);
+    const values = [long, "b", "c", "d", "e", "f"];
+    const { props } = choose(values, "T", "m");
+    render(<ApprovalCard {...props} status="pending" response={null} />);
+    expect(screen.getByRole("button", { name: long }).textContent).toBe(long);
+    expect(screen.getByTestId("approval-card-choices").querySelectorAll("button")).toHaveLength(7);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDefined();
+  });
+
+  it("names the pick on the answered card and does not print the message again", () => {
+    const { props } = choose(["Plain", "Long"], "Which format?", "A long unique question text?");
+    render(
+      <ApprovalCard
+        {...props}
+        status="responded"
+        response={{ action: "accept", content: { choice: "Long" } }}
+      />,
+    );
+    expect(screen.getByText(/Selected: Long/)).toBeDefined();
+    expect(screen.queryByText(/A long unique question text/)).toBeNull();
+  });
+});
+
 describe("ApprovalCard — slots full ask", () => {
   const SLOTS =
     "Slots full: 1 of 1 taken. Run this as the 2nd? 1. Alpha (elapsed 1h) To park one instead, the longest running: Alpha. Accept to run it as overflow, or decline, then park one in the Parking Lot or flip one to review.";

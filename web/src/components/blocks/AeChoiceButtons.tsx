@@ -4,14 +4,23 @@
 
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { aeChoiceIsNo, aeChoiceIsPrimary, type AeChoiceField } from "@/lib/aeChoiceButtons";
+import {
+  aeChoiceIsNo,
+  aeChoiceIsPrimary,
+  aeChoiceRepeatsMessage,
+  type AeChoiceField,
+} from "@/lib/aeChoiceButtons";
+import { cn } from "@/lib/utils";
 
 export function AeChoiceButtons({
   field,
+  message,
   onChoose,
   onReject,
 }: {
   field: AeChoiceField;
+  /** The card's message; a legend that only repeats its end is hidden (kept for screen readers). */
+  message?: string;
   onChoose: (content: Record<string, string>) => void;
   onReject: () => void;
 }) {
@@ -29,7 +38,16 @@ export function AeChoiceButtons({
       data-testid="approval-card-choices"
       aria-describedby={field.description ? descId : undefined}
     >
-      {field.title && <legend className="p-0 font-medium text-foreground">{field.title}</legend>}
+      {field.title && (
+        <legend
+          className={cn(
+            "p-0 font-medium text-foreground",
+            aeChoiceRepeatsMessage(field, message) && "sr-only",
+          )}
+        >
+          {field.title}
+        </legend>
+      )}
       {field.description && (
         <span id={descId} className="text-sm">
           {field.description}
