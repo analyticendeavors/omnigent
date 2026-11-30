@@ -566,6 +566,8 @@ const QUEUE_REASONS = new Set([
   "an option the pop-up cannot show whole",
   "marked blocked",
   "an open gate",
+  "a helper waits on you",
+  "a helper stopped",
   "a prompt that cannot be relayed",
 ]);
 

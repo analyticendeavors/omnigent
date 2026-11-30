@@ -32,6 +32,12 @@ describe("aeQueueCardOf", () => {
     expect(aeQueueCardOf(queueSchema({ extra: { kind: "ask" } }))).toBeNull();
   });
 
+  it.each(["a helper waits on you", "a helper stopped"])("keeps the card for %s", (words) => {
+    const schema = queueSchema() as unknown as Schema;
+    (schema["x-ae-card"].there.names as Record<string, unknown>[])[0].reason = words;
+    expect(aeQueueCardOf(schema)!.there.names[0].reason).toBe(words);
+  });
+
   const refusals: [string, (schema: Schema) => void][] = [
     ["a ref chip", (s) => void (s["x-ae-card"].ref = "7Q2K")],
     ["a ticket", (s) => void (s["x-ae-card"].ticket = "t")],
