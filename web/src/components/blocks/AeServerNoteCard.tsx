@@ -1,0 +1,154 @@
+// A server note in the master chat as a card (omnigent-ae, 2026-11-30): one row per session
+// family with its link. It has no buttons and asks for nothing. Which message may be drawn
+// this way is decided in `@/lib/aeServerNote`; every other message is drawn as the markdown
+// passed in. Every word from the data is a plain text node that wraps.
+
+import { InfoIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { useActiveConversationId } from "@/hooks/useActiveConversationId";
+import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
+import {
+  AE_SERVER_NOTE_HINT,
+  useAeServerNote,
+  type AeServerNoteData,
+  type AeServerNoteRow,
+} from "@/lib/aeServerNote";
+import { withBasePath } from "@/lib/basePath";
+import { LIVE_ITEM_PREFIX } from "@/lib/blocks";
+import { cn } from "@/lib/utils";
+import { SessionRouteLink } from "./AeSessionLink";
+
+const WRAP = "[overflow-wrap:anywhere]";
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** The row's sentences, written here from its values. */
+function rowLines(row: AeServerNoteRow, topic: AeServerNoteData["topic"]): string[] {
+  const lines: string[] = [];
+  if (row.orphan) lines.push(`Its lead is ${row.orphan}.`);
+  if (topic === "deploy") {
+    const helpers = row.helpers > 0 ? plural(row.helpers, "helper") : "";
+    if (row.lead === "working") lines.push(helpers ? `Lead and ${helpers}.` : "Still working.");
+    else if (helpers) lines.push(`${helpers}.`);
+    return lines;
+  }
+  if (row.at) lines.push(`Stopped at ${row.at}.`);
+  else lines.push(`The lead is ${row.lead}.`);
+  if (row.helper) {
+    lines.push(`Helper ${row.helper.title} ${row.helper.chip} at ${row.helper.at}.`);
+    if (row.stopped > 1) lines.push(`More of its helpers stopped: ${row.stopped - 1}.`);
+  }
+  return lines;
+}
+
+export function AeServerNoteCard({ note }: { note: AeServerNoteData }) {
+  return (
+    <div
+      role="group"
+      aria-label="Server note"
+      data-testid="ae-server-note"
+      className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-lg border bg-card px-4 py-3 text-card-foreground"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <InfoIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="font-semibold whitespace-nowrap">Server note</span>
+        <span className="whitespace-nowrap text-muted-foreground">{note.at}</span>
+      </div>
+      {note.night && <p className="text-sm text-muted-foreground">Stopped since midnight.</p>}
+      {note.restartAt && (
+        <p className={cn(WRAP, "text-sm text-muted-foreground")}>
+          {`A deploy restarts the box at about ${note.restartAt}. ` +
+            "They were told to finish their step and stop."}
+        </p>
+      )}
+      <ul className="flex min-w-0 flex-col gap-1.5">
+        {note.rows.map((row) => (
+          <li
+            key={row.id}
+            className="flex min-w-0 flex-col gap-0.5 rounded-md border bg-muted/30 px-2.5 py-2"
+          >
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+              <SessionRouteLink
+                route={`/c/${row.id}`}
+                href={withBasePath(`/c/${row.id}`)}
+                className={cn(WRAP, "min-w-0")}
+              >
+                {row.title}
+              </SessionRouteLink>
+              <span className="rounded-full border px-2 text-xs text-muted-foreground">
+                {row.chip}
+              </span>
+            </div>
+            {rowLines(row, note.topic).map((line) => (
+              <span key={line} className={cn(WRAP, "min-w-0 text-xs text-muted-foreground")}>
+                {line}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
+      {note.more > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {note.topic === "deploy"
+            ? `And ${note.more} more.`
+            : `And ${note.more} more are stopped.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Mounted only for a hinted message while a master chat is known, so a router is there. */
+function Listed({
+  masterId,
+  itemId,
+  children,
+}: {
+  masterId: string;
+  itemId: string;
+  children: ReactNode;
+}) {
+  const open = useActiveConversationId();
+  return open === masterId ? (
+    <InMaster masterId={masterId} itemId={itemId}>
+      {children}
+    </InMaster>
+  ) : (
+    children
+  );
+}
+
+function InMaster({
+  masterId,
+  itemId,
+  children,
+}: {
+  masterId: string;
+  itemId: string;
+  children: ReactNode;
+}) {
+  const note = useAeServerNote(masterId, itemId);
+  return note ? <AeServerNoteCard note={note} /> : children;
+}
+
+/** `children` is the message as markdown, drawn unless this message is a listed server note. */
+export function AeServerNoteText({
+  itemId,
+  text,
+  children,
+}: {
+  itemId: string | null;
+  text: string;
+  children: ReactNode;
+}) {
+  const masterId = useAeMasterChatIdIfCached();
+  if (!masterId || !itemId || itemId.startsWith(LIVE_ITEM_PREFIX)) return children;
+  if (!text.startsWith(AE_SERVER_NOTE_HINT)) return children;
+  return (
+    <Listed masterId={masterId} itemId={itemId}>
+      {children}
+    </Listed>
+  );
+}
