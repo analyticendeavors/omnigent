@@ -214,11 +214,11 @@ export function isAeYoutubePostsUrl(url: unknown): url is string {
 // show in the address bar as Unicode. The path is `/` and then 1 to 1,500
 // characters (the server's own limit) of letters, digits and
 // `. _ ~ - ! $ & ' ( ) * + , = : @ /`, plus `%XX` escapes (two hex digits). It
-// must end in .mp4 in any letter case. Refused: any `%` without two hex digits;
+// must end in .mp4 in any letter case, with a name before it in the last segment. Refused: any `%` without two hex digits;
 // an escape for a control character (`%00` to `%1F`, `%7F`), `/`, `\`, `?`, `#`,
 // `;` or `%` itself (so nothing hides a separator or double-encodes); `;` and
 // `//` anywhere; and path-info, a segment before the last ending in `.aspx`,
-// `.ashx`, `.asmx` or `.svc` (a page that would run with `x.mp4` as its tail).
+// `.ashx`, `.asmx` or `.svc`, even with trailing dots or spaces, which Windows trims (a page that would run with `x.mp4` as its tail).
 // The browser must also read the string back as the same URL. So the button
 // only ever opens a video file and any other SharePoint page stays refused. The
 // worst an extension can do with it is open a video file link in a new tab;
@@ -227,7 +227,7 @@ const SHAREPOINT_HOST = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.sharep
 const SHAREPOINT_PATH = /^(?:[A-Za-z0-9._~!$&'()*+,=:@/-]|%[0-9A-Fa-f]{2})+$/;
 const SHAREPOINT_PATH_MAX = 1500;
 const SHAREPOINT_BAD_ESCAPES = new Set([0x2f, 0x5c, 0x3f, 0x23, 0x3b, 0x25]);
-const SHAREPOINT_PAGE_SEGMENT = /\.(?:aspx|ashx|asmx|svc)$/i;
+const SHAREPOINT_PAGE_SEGMENT = /\.(?:aspx|ashx|asmx|svc)[. ]*$/i;
 
 /**
  * True for `https://<label>.sharepoint.com/<path>` and
@@ -241,7 +241,7 @@ export function isAeSharepointFileUrl(url: unknown): url is string {
   if (!host || url.startsWith("https://xn--")) return false;
   const path = url.slice(host[0].length - 1); // starts with the slash
   if (path.length < 2 || path.length > SHAREPOINT_PATH_MAX + 1) return false;
-  if (!SHAREPOINT_PATH.test(path) || path.includes("//") || !/\.mp4$/i.test(path)) return false;
+  if (!SHAREPOINT_PATH.test(path) || path.includes("//") || !/[^/]\.mp4$/i.test(path)) return false;
   for (const [, hex] of path.matchAll(/%([0-9A-Fa-f]{2})/g)) {
     const code = parseInt(hex, 16);
     if (code < 0x20 || code === 0x7f || SHAREPOINT_BAD_ESCAPES.has(code)) return false;
