@@ -17,7 +17,8 @@ shown (``review_merge``) and what happens when a reviewer cannot start
 (``reviewer_unavailable``). A preset whose Helpers rule keeps work with the
 lead's own subagents (``own``) cannot start child sessions, so its agent slots
 are named as skipped. The planner, builder and helper settings may also be a Codex
-slot (2026-10-26, :func:`worker_text`); the same rule skips it.
+slot (2026-10-26, :func:`worker_text`), or since 2026-11-30 any agent; the same rule skips it.
+Every agent slot that stores a registered name is started with ``create_session``.
 
 A Claude or agent slot may name a reviewer persona (``"persona": id``, 2026-11-01;
 ``ae_omni_policies.personas`` owns the built-in ones and the user's own). A persona has a
@@ -150,16 +151,23 @@ def _agent(slot: dict[str, object], *, brief: bool = False, role: str = "reviewe
     model = _text(slot.get("model"), 128)
     effort = _text(slot.get("effort"), 16)
     codex = _is_codex(slot)
-    # A Codex reviewer started by create_session joins the lead's family (capped, listed,
-    # raisable); one started by sys_session_create is a bare child outside it.
-    args = [f'role "{role}"', 'harness "codex"'] if codex else [f"agent_id {agent}"]
+    name = _text(slot.get("agent_name"), 64)
+    # A session started by create_session joins the lead's family (capped, listed); one
+    # started by sys_session_create is a bare child outside it. create_session names an agent,
+    # so only a slot that stores no registered name still takes sys_session_create.
+    joins = codex or bool(name)
+    if joins:
+        which = 'harness "codex"' if codex else f'agent "{name}"'
+        args = [f'role "{role}"', which]
+    else:
+        args = [f"agent_id {agent}"]
     if model:
         args.append(f"model {model}")
     if effort:
-        args.append(f"{'effort' if codex else 'reasoning_effort'} {effort}")
+        args.append(f"{'effort' if joins else 'reasoning_effort'} {effort}")
     defaults = [word for word, value in (("model", model), ("effort", effort)) if not value]
     default = f"; its default {' and '.join(defaults)}" if defaults else ""
-    if codex:
+    if joins:
         if role == "reviewer":
             title = ", a title naming the review round, and workspace the repo under review"
         else:
@@ -318,9 +326,9 @@ def worker_text(
     *,
     brief: bool = False,
 ) -> str:
-    """A planner, builder or helper setting as notice text (Claude model, or a Codex session).
+    """A planner, builder or helper setting as notice text (Claude model, or an agent session).
 
-    A Codex slot says how to start it with this *role*; under the Helpers rule ``own`` it
+    An agent slot says how to start it with this *role*; under the Helpers rule ``own`` it
     is named as skipped, since the lead cannot start child sessions then.
     """
     if not isinstance(setting, dict) or not _is_agent(setting):

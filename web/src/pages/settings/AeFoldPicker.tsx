@@ -30,6 +30,8 @@ export interface AeFoldOption {
 export interface AeFoldGroup {
   id: string;
   label: string;
+  /** One line under the heading saying what a pick in this group does. */
+  note?: string;
   /** Always listed. */
   options: readonly AeFoldOption[];
   /** Behind the "Older models" row; the row is left out when empty. */
@@ -351,7 +353,16 @@ export function AeFoldPicker({
               <div id={s.head} className="px-2 pt-2 pb-1 text-xs font-semibold text-foreground">
                 {s.group.label}
               </div>
-              <div role="group" aria-labelledby={s.head}>
+              {s.group.note && (
+                <div id={`${s.head}-note`} className="px-2 pb-1 text-xs text-muted-foreground">
+                  {s.group.note}
+                </div>
+              )}
+              <div
+                role="group"
+                aria-labelledby={s.head}
+                aria-describedby={s.group.note ? `${s.head}-note` : undefined}
+              >
                 {s.latest.map(optionRow)}
                 {s.group.older.length > 0 && (
                   <>

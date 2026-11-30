@@ -112,7 +112,7 @@ export const AE_PRESET_WHEN_MAX = 400;
 
 /**
  * What the Planner, Builder and Helper rows hold (2026-10-26): Auto, a Claude model, or a
- * Codex session (an agent slot; the server refuses any other agent there).
+ * session on Codex or any other registered agent (an agent slot; other agents since 2026-11-30).
  */
 export type AeWorkerSetting = AeRoleSetting | AeReviewerAgentSlot;
 export const AE_WORKER_ROLES = ["planner", "builder", "helper"] as const;

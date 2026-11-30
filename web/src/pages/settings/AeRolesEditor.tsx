@@ -72,16 +72,17 @@ export function AeRoleRow({
   disabled: boolean;
   /** The update chip, on the bar's line. */
   chip?: React.ReactNode;
-  /** Helpers is "own subagents only": a Codex session here is skipped by the lead. */
+  /** Helpers is "own subagents only": a session on another agent here is skipped by the lead. */
   ownHelpers?: boolean;
 }) {
   const { label, hint } = AE_ROLE_LABELS[role];
   const codex = useAeCodexCatalog(agents);
   // The Lead is the session itself (Claude models and the session's own); the helpers it
-  // starts can also be Codex sessions. Other agents are for reviewers only.
+  // starts can also be sessions on Codex or any other agent.
   const pick = aeRoleModelPick({
     setting,
-    groups: role === "lead" ? "claude" : "claude+codex",
+    groups: role === "lead" ? "claude" : "all",
+    workerRow: role !== "lead",
     auto: true,
     session: role === "lead",
     ariaLabel: `${label} model`,
@@ -110,11 +111,15 @@ export function AeRoleRow({
       <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @lg/roles:col-start-3 @[480px]/roles:flex-nowrap">
         {pick.bar ?? (
           <span className="text-xs text-muted-foreground">
-            {setting.mode === "session" ? "The session's model and effort" : "The lead chooses"}
+            {setting.mode === "session"
+              ? "The session's model and effort"
+              : pick.agentSlot
+                ? "The agent's own model"
+                : "The lead chooses"}
           </span>
         )}
         {chip}
-        {ownHelpers && pick.codexSlot && (
+        {ownHelpers && pick.agentSlot && (
           <span data-testid={`ae-role-skipped-${role}`} className="text-xs text-amber-500">
             Skipped: Helpers is Own subagents only
           </span>

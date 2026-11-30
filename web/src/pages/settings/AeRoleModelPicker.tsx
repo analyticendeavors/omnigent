@@ -3,7 +3,7 @@
 // and Helper rows now use it too. Top options (Auto, and for the Lead the Session
 // model), then "Run through Claude, as a subagent" and, where the row allows it,
 // "Run through Codex, as a child session" (each: latest on top, older ones in a
-// fold) and "Other agents" (Reviewer rows only). `aeRoleModelPick` returns the
+// fold) and "Other agents" (every row but the Lead's). `aeRoleModelPick` returns the
 // trigger and the effort bar as two nodes so each row lays them out its own way.
 
 import type { ReactNode } from "react";
@@ -46,7 +46,7 @@ export type AePickSetting =
   | AeReviewerAgentSlot;
 
 /** Which groups a row offers under the top options. */
-export type AePickGroups = "claude" | "claude+codex" | "all";
+export type AePickGroups = "claude" | "all";
 
 /** The dropdown's value for a Codex model, and the one for "no model named". */
 const rowValue = (row: NativeModelOption) => row.model ?? row.id;
@@ -54,6 +54,9 @@ const rowValue = (row: NativeModelOption) => row.model ?? row.id;
 export interface AeRolePickInput {
   setting: AePickSetting;
   groups: AePickGroups;
+  /** A Planner, Builder or Helper row: Codex is stored as the built-in agent, and "Other
+   * agents" says how such a pick runs. */
+  workerRow?: boolean;
   /** Offer "Auto (the lead picks)" on top. */
   auto: boolean;
   /** Offer "Session model" on top (the Lead only). */
@@ -137,8 +140,8 @@ export function aeRoleModelPick(input: AeRolePickInput): AeRolePick {
         current && (offered.length === 0 || offered.includes(current))
           ? current
           : aeCodexDefaultEffort(target);
-      // A worker row stores the built-in Codex agent, the only one the server accepts there.
-      const builtIn = groups !== "all";
+      // A worker row stores the built-in Codex agent, whichever Codex agent the host lists.
+      const builtIn = Boolean(input.workerRow);
       const identity = builtIn ? { agent: AE_CODEX_AGENT_ID, agent_name: AE_CODEX_AGENT_NAME } : {};
       if (codexSlot) return onChange({ ...codexSlot, ...identity, model, effort });
       const option = codex.option as AeTeamOption;
@@ -248,6 +251,7 @@ export function aeRoleModelPick(input: AeRolePickInput): AeRolePick {
           {
             id: "agents",
             label: "Other agents",
+            note: input.workerRow ? "Runs as a child chat on the agent's own model." : undefined,
             options: [
               ...(agentSlot && !codexSlot && !ready.some((o) => o.agent.id === agentId)
                 ? [{ value, label: agentSlot.name }]

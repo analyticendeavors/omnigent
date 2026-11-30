@@ -1115,6 +1115,24 @@ def test_a_non_codex_agent_slot_keeps_sys_session_create() -> None:
     )
 
 
+def test_an_agent_slot_with_a_registered_name_starts_with_create_session() -> None:
+    named = {**OTHER, "agent_name": "opencode-native-ui", "model": "m-1"}
+    preset = _with_reviewers(SONNET_MEDIUM, named)
+    preset["roles"]["builder"] = {**named, "effort": None}
+    text = render_roles({"preset": preset, "custom": False, "current": CURRENT}) or ""
+    assert (
+        'Other CLI agent (a fresh session each review: create_session with role "reviewer", '
+        'agent "opencode-native-ui", model m-1, effort medium, a title naming the review '
+        "round, and workspace the repo under review)" in text
+    )
+    assert (
+        'Other CLI agent (a fresh session each task: create_session with role "builder", '
+        'agent "opencode-native-ui", model m-1, a title naming the task, and workspace '
+        "the task's repo; its default effort)" in text
+    )
+    assert "sys_session_create" not in text
+
+
 def test_lead_picks_carry_what_a_pick_needs_to_run(prefs: dict[str, Any]) -> None:
     gemini = {"mode": "agent", "agent": "ag_gem", "name": "Gemini CLI", "model": "g-2"}
     prefs["presets"] = [

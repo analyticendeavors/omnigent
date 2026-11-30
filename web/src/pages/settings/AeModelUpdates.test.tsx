@@ -22,6 +22,13 @@ vi.mock("@/hooks/useAeReviewerAgents", () => ({
         recommendation: null,
         primary: true,
       } as unknown as AeTeamOption,
+      {
+        agent: { id: "ag_debby", name: "debby", harness: "claude-sdk" },
+        name: "Debby",
+        readiness: { state: "available", reason: "ready", selectable: true },
+        recommendation: null,
+        primary: true,
+      } as unknown as AeTeamOption,
     ],
     host: { host_id: "h1", status: "online" },
     loaded: true,
@@ -236,7 +243,9 @@ describe("the update nudge in the preset editor", () => {
     fireEvent.click(modelTrigger("Planner"));
     const planner = within(screen.getByRole("tree"));
     expect(planner.getByText("Run through Codex, as a child session")).toBeInTheDocument();
-    expect(planner.queryByText("Other agents")).not.toBeInTheDocument();
+    expect(planner.getByRole("group", { name: "Other agents" })).toHaveAccessibleDescription(
+      "Runs as a child chat on the agent's own model.",
+    );
     fireEvent.click(planner.getByRole("treeitem", { name: "GPT-6-Sol" }));
     expect(latest.roles.planner).toMatchObject({
       mode: "agent",
@@ -250,6 +259,21 @@ describe("the update nudge in the preset editor", () => {
     expect(lead.getByRole("treeitem", { name: "Session model" })).toBeInTheDocument();
     expect(lead.getByText("Claude models")).toBeInTheDocument();
     expect(lead.queryByText("Run through Codex, as a child session")).not.toBeInTheDocument();
+  });
+
+  it("stores a Builder on another agent and says it runs on the agent's own model", () => {
+    render(<Editor />);
+    fireEvent.click(modelTrigger("Builder"));
+    fireEvent.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: "Debby" }));
+    expect(latest.roles.builder).toEqual({
+      mode: "agent",
+      agent: "ag_debby",
+      agent_name: "debby",
+      name: "Debby",
+      model: null,
+      effort: null,
+    });
+    expect(screen.getByTestId("ae-role-row-builder")).toHaveTextContent("The agent's own model");
   });
 
   it("drops the Updated note when the row is changed by hand afterwards", () => {
