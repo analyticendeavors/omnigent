@@ -246,6 +246,16 @@ describe("navigation.openExternal and a SharePoint video file", () => {
     expect(open).toHaveBeenCalledWith(url, "_blank");
   });
 
+  it("refuses a SharePoint page with an .mp4 path-info tail", async () => {
+    await expect(
+      openExternal()?.(
+        { url: "https://contoso.sharepoint.com/sites/team/SitePages/Home.aspx/x.mp4" },
+        signal(),
+      ),
+    ).rejects.toMatchObject({ code: "PermissionDenied" });
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("refuses a SharePoint link that is not a video file", async () => {
     await expect(
       openExternal()?.(
