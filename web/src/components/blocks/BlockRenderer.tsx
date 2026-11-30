@@ -27,6 +27,7 @@ import type { SessionStatus } from "@/lib/types";
 import type { ActiveResponse } from "@/store/types";
 import { cn } from "@/lib/utils";
 import { AeInlinePrCards } from "@/components/AeInlinePrCards";
+import { AeServerNoteText } from "./AeServerNoteCard";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
 import { ElicitationCard } from "./ApprovalCard";
 import { ReasoningView } from "./ReasoningView";
@@ -738,12 +739,14 @@ function renderItem(
           data-testid="assistant-text-section"
           className={cn("min-w-0", followsText && "mt-2")}
         >
-          <FilePathAwareMessageResponse
-            className="chat-markdown"
-            mode={isTextStreaming ? "streaming" : "static"}
-          >
-            {item.text}
-          </FilePathAwareMessageResponse>
+          <AeServerNoteText itemId={item.itemId} text={item.text}>
+            <FilePathAwareMessageResponse
+              className="chat-markdown"
+              mode={isTextStreaming ? "streaming" : "static"}
+            >
+              {item.text}
+            </FilePathAwareMessageResponse>
+          </AeServerNoteText>
           {item.previewInterrupted && item.itemId?.startsWith("live:") && (
             <div
               role="status"
