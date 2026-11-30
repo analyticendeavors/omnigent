@@ -310,6 +310,7 @@ describe("isAeSharepointFileUrl", () => {
     "https://contoso.sharepoint.com/sites/team/Shared%20Documents/clips/My%20Short%20(Pat)%20v2.mp4",
     "https://contoso-my.sharepoint.com/personal/pat_example_com/Documents/Videos/My%20Short%20(Pat).mp4",
     "https://contoso.sharepoint.com/sites/team/Shared%20Documents/clip.MP4",
+    "https://contoso.sharepoint.com/sites/t/a%28b%29%20c.mp4",
   ])("accepts %s", (url) => {
     expect(isAeSharepointFileUrl(url)).toBe(true);
   });
@@ -331,13 +332,37 @@ describe("isAeSharepointFileUrl", () => {
     ["no path", "https://contoso.sharepoint.com"],
     ["a raw space", "https://contoso.sharepoint.com/sites/t/My Short.mp4"],
     ["a dot segment", "https://contoso.sharepoint.com/sites/t/../a.mp4"],
-    ["a path over 1,500 characters", `https://contoso.sharepoint.com/${"a".repeat(1497)}.mp4`],
+    ["a control escape", "https://contoso.sharepoint.com/a%00.mp4"],
+    ["a bad escape", "https://contoso.sharepoint.com/a%zz.mp4"],
+    ["an encoded slash", "https://contoso.sharepoint.com/a%2Fb.mp4"],
+    ["an encoded backslash", "https://contoso.sharepoint.com/a%5Cb.mp4"],
+    ["an encoded question mark", "https://contoso.sharepoint.com/a.aspx%3Fx=.mp4"],
+    ["an encoded hash", "https://contoso.sharepoint.com/a%23.mp4"],
+    ["a double encoding", "https://contoso.sharepoint.com/a%25.mp4"],
+    ["a semicolon", "https://contoso.sharepoint.com/a;b.mp4"],
+    ["a page then a semicolon", "https://contoso.sharepoint.com/p.aspx;.mp4"],
+    ["a double slash", "https://contoso.sharepoint.com//evil.example/a.mp4"],
+    ["aspx path-info", "https://contoso.sharepoint.com/sites/x/SitePages/Home.aspx/x.mp4"],
+    ["ashx path-info", "https://contoso.sharepoint.com/h.ASHX/x.mp4"],
+    ["encoded aspx path-info", "https://contoso.sharepoint.com/h%2Easpx/x.mp4"],
+    ["a query that ends in .mp4", "https://contoso.sharepoint.com/a?x=.mp4"],
+    ["a fragment that ends in .mp4", "https://contoso.sharepoint.com/a#.mp4"],
+    ["a backslash", "https://contoso.sharepoint.com/a\\b.mp4"],
+    ["an encoded dot segment", "https://contoso.sharepoint.com/sites/t/%2e%2e/a.mp4"],
+    ["an upper-case host", "https://Contoso.sharepoint.com/a.mp4"],
+    ["a leading hyphen", "https://-contoso.sharepoint.com/a.mp4"],
+    ["a trailing hyphen", "https://contoso-.sharepoint.com/a.mp4"],
+    ["xn-- on a -my host", "https://xn--contoso-my.sharepoint.com/a.mp4"],
+    ["a trailing-dot host", "https://contoso.sharepoint.com./a.mp4"],
+    ["a caret", "https://contoso.sharepoint.com/a^b.mp4"],
+    ["a double quote", 'https://contoso.sharepoint.com/a"b.mp4'],
+    ["a path of 1,501 characters", `https://contoso.sharepoint.com/${"a".repeat(1497)}.mp4`],
   ])("refuses %s", (_name, url) => {
     expect(isAeSharepointFileUrl(url)).toBe(false);
   });
 
   it("accepts a path of exactly 1,500 characters", () => {
-    expect(isAeSharepointFileUrl(`https://contoso.sharepoint.com/${"a".repeat(1495)}.mp4`)).toBe(
+    expect(isAeSharepointFileUrl(`https://contoso.sharepoint.com/${"a".repeat(1496)}.mp4`)).toBe(
       true,
     );
   });

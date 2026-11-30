@@ -209,28 +209,48 @@ export function isAeYoutubePostsUrl(url: unknown): url is string {
 // the button could only fall back to "Copy link". One shape is admitted: a link
 // to an .mp4 file on a one-label SharePoint host, `<label>.sharepoint.com` or
 // the personal-site form `<label>-my.sharepoint.com` (the same label rule
-// covers both). It is https with no userinfo, port, query or fragment, and a
-// punycode label (xn--) is refused so a lookalike tenant cannot show in the
-// address bar as Unicode. The path is printable ASCII with no space (percent
-// escapes as the browser writes them, parentheses allowed), at most 1,500
-// characters, and must end in .mp4 in any letter case, so the button only ever
-// opens a video file and any other SharePoint page stays refused. The worst an
-// extension can do with it is open a video file link in a new tab; SharePoint
-// asks the signed-in person to sign in, and shows nothing otherwise.
-const SHAREPOINT_FILE_LINK =
-  /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.sharepoint\.com(\/[!-~]{0,1499})$/;
+// covers both; lower-case only). It is https with no userinfo, port, query or
+// fragment, and a punycode label (xn--) is refused so a lookalike tenant cannot
+// show in the address bar as Unicode. The path is `/` and then 1 to 1,500
+// characters (the server's own limit) of letters, digits and
+// `. _ ~ - ! $ & ' ( ) * + , = : @ /`, plus `%XX` escapes (two hex digits). It
+// must end in .mp4 in any letter case. Refused: any `%` without two hex digits;
+// an escape for a control character (`%00` to `%1F`, `%7F`), `/`, `\`, `?`, `#`,
+// `;` or `%` itself (so nothing hides a separator or double-encodes); `;` and
+// `//` anywhere; and path-info, a segment before the last ending in `.aspx`,
+// `.ashx`, `.asmx` or `.svc` (a page that would run with `x.mp4` as its tail).
+// The browser must also read the string back as the same URL. So the button
+// only ever opens a video file and any other SharePoint page stays refused. The
+// worst an extension can do with it is open a video file link in a new tab;
+// SharePoint asks the signed-in person to sign in, and shows nothing otherwise.
+const SHAREPOINT_HOST = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.sharepoint\.com\//;
+const SHAREPOINT_PATH = /^(?:[A-Za-z0-9._~!$&'()*+,=:@/-]|%[0-9A-Fa-f]{2})+$/;
+const SHAREPOINT_PATH_MAX = 1500;
+const SHAREPOINT_BAD_ESCAPES = new Set([0x2f, 0x5c, 0x3f, 0x23, 0x3b, 0x25]);
+const SHAREPOINT_PAGE_SEGMENT = /\.(?:aspx|ashx|asmx|svc)$/i;
 
 /**
  * True for `https://<label>.sharepoint.com/<path>` and
  * `https://<label>-my.sharepoint.com/<path>` where the path ends in `.mp4`, and
- * nothing else (no query, fragment, port, userinfo, or other file type).
+ * nothing else (no query, fragment, port, userinfo, other file type, or
+ * encoded separator).
  */
 export function isAeSharepointFileUrl(url: unknown): url is string {
   if (typeof url !== "string") return false;
-  const match = SHAREPOINT_FILE_LINK.exec(url);
-  if (!match || url.startsWith("https://xn--")) return false;
-  const path = match[1];
-  if (/[?#]/.test(path) || !/\.mp4$/i.test(path)) return false;
+  const host = SHAREPOINT_HOST.exec(url);
+  if (!host || url.startsWith("https://xn--")) return false;
+  const path = url.slice(host[0].length - 1); // starts with the slash
+  if (path.length < 2 || path.length > SHAREPOINT_PATH_MAX + 1) return false;
+  if (!SHAREPOINT_PATH.test(path) || path.includes("//") || !/\.mp4$/i.test(path)) return false;
+  for (const [, hex] of path.matchAll(/%([0-9A-Fa-f]{2})/g)) {
+    const code = parseInt(hex, 16);
+    if (code < 0x20 || code === 0x7f || SHAREPOINT_BAD_ESCAPES.has(code)) return false;
+  }
+  const segments = path.split("/");
+  segments.pop();
+  const decode = (s: string) =>
+    s.replace(/%([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  if (segments.some((seg) => SHAREPOINT_PAGE_SEGMENT.test(decode(seg)))) return false;
   // The browser must read the string as the same URL, character for character.
   try {
     return new URL(url).href === url;
