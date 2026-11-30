@@ -568,6 +568,9 @@ const QUEUE_REASONS = new Set([
   "an open gate",
   "a helper waits on you",
   "a helper stopped",
+  "a helper",
+  "a stopped helper",
+  "a blocker",
   "a prompt that cannot be relayed",
 ]);
 

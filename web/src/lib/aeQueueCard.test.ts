@@ -32,7 +32,15 @@ describe("aeQueueCardOf", () => {
     expect(aeQueueCardOf(queueSchema({ extra: { kind: "ask" } }))).toBeNull();
   });
 
-  it.each(["a helper waits on you", "a helper stopped"])("keeps the card for %s", (words) => {
+  // The last three are no longer sent; cards already in a chat's history still carry them.
+  it.each([
+    "a helper",
+    "a stopped helper",
+    "a blocker",
+    "a helper waits on you",
+    "a helper stopped",
+    "marked blocked",
+  ])("keeps the card for %s", (words) => {
     const schema = queueSchema() as unknown as Schema;
     (schema["x-ae-card"].there.names as Record<string, unknown>[])[0].reason = words;
     expect(aeQueueCardOf(schema)!.there.names[0].reason).toBe(words);
