@@ -85,6 +85,7 @@ describe("AeMasterChatSettings", () => {
     for (const [testId, id] of [
       ["ae-master-brief", "master.brief"],
       ["ae-master-alerts", "master.alerts"],
+      ["ae-master-cards", "master.cards_per_call"],
     ] as const) {
       const { label, hint } = AE_SETTING_HINTS[id];
       expect(hint.trim()).not.toBe("");
@@ -194,6 +195,27 @@ describe("AeMasterChatSettings", () => {
     fireEvent.click(screen.getByTestId("ae-master-alerts-toggle"));
     await waitFor(() => expect(puts()).toHaveLength(2));
     expect(puts()[1]).toMatchObject({ master_alerts: true });
+  });
+
+  it("saves one card at a time as master_cards_per_call 1, and off as null", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() => json(STATE));
+    mount();
+    await ready();
+    const toggle = screen.getByTestId("ae-master-cards-toggle");
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ master_cards_per_call: 1 });
+    cleanup();
+    vi.mocked(authenticatedFetch).mockImplementation(() =>
+      json({ ...STATE, master_cards_per_call: 1 }),
+    );
+    mount();
+    await ready();
+    expect(screen.getByTestId("ae-master-cards-toggle")).toBeChecked();
+    fireEvent.click(screen.getByTestId("ae-master-cards-toggle"));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]).toMatchObject({ master_cards_per_call: null });
   });
 
   it("disables both controls while a save is in flight", async () => {

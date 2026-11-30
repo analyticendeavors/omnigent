@@ -212,6 +212,8 @@ export interface AeRolesDoc {
   master_brief_at?: string;
   /** Urgent notes in the master chat; absent reads as on. */
   master_alerts?: boolean;
+  /** Cards one go_through call shows: 1 is one per call; absent reads as all of them. */
+  master_cards_per_call?: 1 | null;
   /** The user's own reviewer personas (the built-in ones come in `builtin_personas`); absent keeps them. */
   personas?: AePersona[];
 }
@@ -362,6 +364,7 @@ export function aeParseRolesState(value: unknown): AeRolesState | null {
     lead_handoff_tokens,
     master_brief_at,
     master_alerts,
+    master_cards_per_call,
     personas,
     builtin_personas,
   } = value;
@@ -390,6 +393,7 @@ export function aeParseRolesState(value: unknown): AeRolesState | null {
       : {}),
     ...(typeof master_brief_at === "string" ? { master_brief_at } : {}),
     ...(typeof master_alerts === "boolean" ? { master_alerts } : {}),
+    ...(master_cards_per_call === 1 ? { master_cards_per_call: 1 as const } : {}),
   };
 }
 
@@ -409,6 +413,9 @@ export function aeRolesDoc(state: AeRolesDoc): AeRolesDoc {
       : {}),
     ...(state.master_brief_at !== undefined ? { master_brief_at: state.master_brief_at } : {}),
     ...(state.master_alerts !== undefined ? { master_alerts: state.master_alerts } : {}),
+    ...(state.master_cards_per_call !== undefined
+      ? { master_cards_per_call: state.master_cards_per_call }
+      : {}),
     ...(state.personas ? { personas: state.personas } : {}),
   };
 }

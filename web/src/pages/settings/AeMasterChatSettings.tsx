@@ -4,7 +4,7 @@
 // through the hash `#master-chat`: the card scrolls into view and the time select takes focus.
 
 import { QueryClientContext } from "@tanstack/react-query";
-import { BellIcon, ClockIcon } from "lucide-react";
+import { BellIcon, ClockIcon, Layers2Icon } from "lucide-react";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { AeHint } from "@/components/AeHint";
 import { SettingsGroup } from "@/components/SettingsGroup";
@@ -37,7 +37,11 @@ function useMasterSave() {
   const save = useAeRolesSave();
   const [saving, setSaving] = useState(false);
   const state = roles.data;
-  const write = async (patch: { master_brief_at?: string; master_alerts?: boolean }) => {
+  const write = async (patch: {
+    master_brief_at?: string;
+    master_alerts?: boolean;
+    master_cards_per_call?: 1 | null;
+  }) => {
     if (!state || saving) return;
     setSaving(true);
     try {
@@ -58,6 +62,7 @@ function Card() {
   const { state, saving, write } = useMasterSave();
   const briefLabel = useId();
   const alertsLabel = useId();
+  const cardsLabel = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const loaded = !!state;
@@ -76,7 +81,7 @@ function Card() {
     // Two columns only when the card itself is wide enough for both cells on one line: from a
     // 768 px window up the settings sit beside the sidebar, so the viewport width says little.
     <div ref={card} id="master-chat" className="@container" data-testid="ae-master-chat">
-      <div className="grid grid-cols-1 divide-y divide-border @min-[640px]:grid-cols-2 @min-[640px]:divide-x @min-[640px]:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-border @min-[640px]:grid-cols-3 @min-[640px]:divide-x @min-[640px]:divide-y-0">
         <div className={CELL} data-testid="ae-master-brief">
           <ClockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span id={briefLabel} className="text-ui font-medium">
@@ -131,6 +136,23 @@ function Card() {
             data-testid="ae-master-alerts-toggle"
             className="shrink-0"
             componentId="settings.general.master_alerts"
+          />
+        </div>
+        <div className={CELL} data-testid="ae-master-cards">
+          <Layers2Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span id={cardsLabel} className="text-ui font-medium">
+            {AE_SETTING_HINTS["master.cards_per_call"].label}
+          </span>
+          <AeHint id="master.cards_per_call" />
+          <span className="flex-1" />
+          <Switch
+            aria-labelledby={cardsLabel}
+            checked={state?.master_cards_per_call === 1}
+            disabled={!loaded || saving}
+            onCheckedChange={(next) => void write({ master_cards_per_call: next ? 1 : null })}
+            data-testid="ae-master-cards-toggle"
+            className="shrink-0"
+            componentId="settings.general.master_cards_per_call"
           />
         </div>
       </div>

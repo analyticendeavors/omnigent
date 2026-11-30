@@ -538,3 +538,186 @@ export function useAeAskCard(
   if (mirrored || !conversationId || conversationId !== masterId) return null;
   return aeAskCardOf(requestedSchema);
 }
+
+// The master chat's queue card (2026-11-30, patch 0478). The `go_through` tool builds it from the
+// server's read-only queue answer and no ticket stands behind it: the server checks nothing, the
+// pick only decides where the run starts, and Not now sends nothing. So the parser is as strict
+// as the ask card's: no ref, no ticket, no Reject, fixed button words, counts that add up, names
+// capped, and reasons only from the tool's own list of words.
+
+export const AE_QUEUE_START_QUESTIONS = "Start with the questions";
+export const AE_QUEUE_START_FINISHED = "Start with the finished ones";
+export const AE_QUEUE_NOT_NOW = "Not now";
+/** The line under the queue card's header. Fixed here, never from the data. */
+export const AE_QUEUE_NOTICE =
+  "Nothing is checked here. Your pick only chooses where the run starts.";
+export const AE_QUEUE_NAMES_PER_ROW = 3;
+const QUEUE_REASONS = new Set([
+  "a tool permission",
+  "a plan approval",
+  "a command approval",
+  "an MCP form",
+  "a multi-select question",
+  "several questions in one pop-up",
+  "a question with no options",
+  "nothing any more",
+  "an option the pop-up cannot show whole",
+  "marked blocked",
+  "an open gate",
+  "a prompt that cannot be relayed",
+]);
+
+export interface AeQueueName {
+  id: string;
+  title: string;
+  reason: string | null;
+}
+export interface AeQueueGroup {
+  count: number;
+  names: AeQueueName[];
+  more: number;
+}
+export interface AeQueueCardData {
+  total: number;
+  questions: AeQueueGroup & { oldest: string | null };
+  finished: AeQueueGroup & { merged: number };
+  there: AeQueueGroup;
+  starts: { value: string; label: string; first: "questions" | "finished" }[];
+  notNow: { value: string; label: string };
+}
+
+function count(value: unknown): number | null {
+  const n = whole(value);
+  return n !== null && n >= 0 && n <= 100000 ? n : null;
+}
+
+function parseQueueGroup(
+  raw: unknown,
+  extra: string[],
+  withReasons: boolean,
+): { group: AeQueueGroup; body: Obj } | null {
+  const g = exact(raw, ["count", "names", "more"], extra);
+  const n = g && count(g.count);
+  const more = g && count(g.more);
+  if (!g || n === null || more === null || !Array.isArray(g.names)) return null;
+  if (g.names.length > AE_QUEUE_NAMES_PER_ROW || g.names.length > n) return null;
+  if (more !== n - g.names.length) return null;
+  const names: AeQueueName[] = [];
+  for (const item of g.names) {
+    const e = exact(item, ["id", "title"], withReasons ? ["reason"] : []);
+    const id = e && text(e.id, 64);
+    const title = e && text(e.title, CAPS.title);
+    if (!e || !id || !title || !isSessionPath(`/c/${id}`)) return null;
+    let reason: string | null = null;
+    if (withReasons) {
+      if (typeof e.reason !== "string" || !QUEUE_REASONS.has(e.reason)) return null;
+      reason = e.reason;
+    }
+    names.push({ id, title, reason });
+  }
+  return { group: { count: n, names, more }, body: g };
+}
+
+/**
+ * The queue card in a pop-up's `requestedSchema`, or null unless every rule holds: the version
+ * and kind; exactly the allowed keys; each group's count, listed names (at most three) and "more"
+ * agreeing; the total equal to the three counts; reasons only from the fixed words; one fixed
+ * start button per non-empty group (questions first) then the fixed Not now; and the schema's
+ * own enum listing exactly those values.
+ */
+export function aeQueueCardOf(
+  requestedSchema: Record<string, unknown> | null | undefined,
+): AeQueueCardData | null {
+  if (!requestedSchema || !(AE_CARD_KEY in requestedSchema)) return null;
+  const card = exact(requestedSchema[AE_CARD_KEY], [
+    "v",
+    "kind",
+    "total",
+    "questions",
+    "finished",
+    "there",
+    "starts",
+    "notnow",
+  ]);
+  if (!card || card.v !== 1 || card.kind !== "queue") return null;
+  const q = parseQueueGroup(card.questions, ["oldest"], false);
+  const f = parseQueueGroup(card.finished, ["merged"], false);
+  const t = parseQueueGroup(card.there, [], true);
+  const total = count(card.total);
+  if (!q || !f || !t || total === null) return null;
+  if (total !== q.group.count + f.group.count + t.group.count) return null;
+  if (q.group.count + f.group.count === 0) return null;
+  let oldest: string | null = null;
+  if ("oldest" in q.body) {
+    if (q.group.count === 0 || (oldest = text(q.body.oldest, CAPS.waited)) === null) return null;
+  }
+  const merged = count(f.body.merged);
+  if (merged === null || merged > f.group.count) return null;
+  const wanted: AeQueueCardData["starts"] = [];
+  if (q.group.count) {
+    wanted.push({
+      value: AE_QUEUE_START_QUESTIONS,
+      label: AE_QUEUE_START_QUESTIONS,
+      first: "questions",
+    });
+  }
+  if (f.group.count) {
+    wanted.push({
+      value: AE_QUEUE_START_FINISHED,
+      label: AE_QUEUE_START_FINISHED,
+      first: "finished",
+    });
+  }
+  if (!Array.isArray(card.starts) || card.starts.length !== wanted.length) return null;
+  for (const [i, raw] of card.starts.entries()) {
+    const s = exact(raw, ["value", "label", "first"]);
+    const w = wanted[i];
+    if (!s || s.value !== w.value || s.label !== w.label || s.first !== w.first) return null;
+  }
+  const nn = exact(card.notnow, ["value", "label"]);
+  if (!nn || nn.value !== AE_QUEUE_NOT_NOW || nn.label !== AE_QUEUE_NOT_NOW) return null;
+  const props = requestedSchema.properties;
+  const field = isObj(props) ? props[AE_CARD_FIELD] : null;
+  const offered = isObj(field) && field.type === "string" ? field.enum : null;
+  const expected = [...wanted.map((s) => s.value), AE_QUEUE_NOT_NOW];
+  if (!Array.isArray(offered) || offered.length !== expected.length) return null;
+  if (!expected.every((value, i) => offered[i] === value)) return null;
+  return {
+    total,
+    questions: { ...q.group, oldest },
+    finished: { ...f.group, merged },
+    there: t.group,
+    starts: wanted,
+    notNow: { value: AE_QUEUE_NOT_NOW, label: AE_QUEUE_NOT_NOW },
+  };
+}
+
+/** The answered queue card in one line. It never says anything started or was sent. */
+export function aeQueueAnsweredLine(
+  card: AeQueueCardData,
+  response: { action: string; reason?: string; content?: Record<string, unknown> | null },
+): { text: string; kind: AeAnsweredKind } {
+  if (response.action === "decline" || response.action === "cancel")
+    return { text: "Dismissed", kind: "dismissed" };
+  if (response.action === "auto_resolved")
+    return response.reason === "unanswered"
+      ? { text: "Expired, not answered", kind: "expired" }
+      : { text: "Closed elsewhere", kind: "elsewhere" };
+  const picked = response.content?.[AE_CARD_FIELD];
+  if (picked === card.notNow.value) return { text: "Not now", kind: "dismissed" };
+  const start = card.starts.find((s) => s.value === picked);
+  return start
+    ? { text: `You picked "${start.label}"`, kind: "pick" }
+    : { text: "Closed elsewhere", kind: "elsewhere" };
+}
+
+/** The queue card to draw for this pop-up, under the same master chat rules as the other cards. */
+export function useAeQueueCard(
+  requestedSchema: Record<string, unknown> | null | undefined,
+  conversationId: string | null | undefined,
+  mirrored: boolean,
+): AeQueueCardData | null {
+  const masterId = useAeMasterChatIdIfCached();
+  if (mirrored || !conversationId || conversationId !== masterId) return null;
+  return aeQueueCardOf(requestedSchema);
+}

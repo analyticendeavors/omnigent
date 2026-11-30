@@ -50,7 +50,12 @@ import { useDescendantSession } from "@/hooks/useChildSessions";
 import { summarizeApproval } from "@/lib/aeApprovalSummary";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
-import { useAeAskCard, useAeFinishedCard, useAeMasterCard } from "@/lib/aeMasterCard";
+import {
+  useAeAskCard,
+  useAeFinishedCard,
+  useAeMasterCard,
+  useAeQueueCard,
+} from "@/lib/aeMasterCard";
 import { parseAeSlotsFull } from "@/lib/aeSlotsFull";
 import {
   type AskUserQuestionPayload,
@@ -76,6 +81,7 @@ import { AeApprovalSummary } from "./AeApprovalSummary";
 import { AeChoiceButtons } from "./AeChoiceButtons";
 import { AeClampedMessage } from "./AeClampedMessage";
 import { AeAnsweredFinished, AeFinishedListCard } from "./AeFinishedListCard";
+import { AeAnsweredQueue, AeQueueCard } from "./AeQueueCard";
 import { AeAnsweredAsk, AeAnsweredQuestion, AeAskCard, AeQuestionCard } from "./AeQuestionCard";
 import { AeSlotsFullBody } from "./AeSlotsFullBody";
 import { AskUserQuestionForm, type AskUserQuestionAnswers } from "./AskUserQuestionForm";
@@ -370,6 +376,7 @@ export function ApprovalCard({
   const aeCard = useAeMasterCard(requestedSchema, conversationId, requester != null);
   const aeFinished = useAeFinishedCard(requestedSchema, conversationId, requester != null);
   const aeAsk = useAeAskCard(requestedSchema, conversationId, requester != null);
+  const aeQueue = useAeQueueCard(requestedSchema, conversationId, requester != null);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
   // External URL: the elicitation points to a third-party page (OAuth,
   // external MCP server, etc.) — show a link. Our own /approve/...
@@ -555,6 +562,8 @@ export function ApprovalCard({
     if (aeCard)
       return <AeAnsweredQuestion card={aeCard} response={response} className={className} />;
     if (aeAsk) return <AeAnsweredAsk card={aeAsk} response={response} className={className} />;
+    if (aeQueue)
+      return <AeAnsweredQueue card={aeQueue} response={response} className={className} />;
     if (aeFinished)
       return <AeAnsweredFinished card={aeFinished} response={response} className={className} />;
     const autoResolved = response.action === "auto_resolved";
@@ -731,6 +740,8 @@ export function ApprovalCard({
   if (aeCard)
     return <AeQuestionCard card={aeCard} onChoose={submitSchemaAnswers} className={className} />;
   if (aeAsk) return <AeAskCard card={aeAsk} onChoose={submitSchemaAnswers} className={className} />;
+  if (aeQueue)
+    return <AeQueueCard card={aeQueue} onChoose={submitSchemaAnswers} className={className} />;
   if (aeFinished)
     return (
       <AeFinishedListCard card={aeFinished} onChoose={submitSchemaAnswers} className={className} />

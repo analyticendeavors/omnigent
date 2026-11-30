@@ -166,3 +166,71 @@ export function askSchema(
     },
   };
 }
+
+const QUEUE_ID = (n: number) => n.toString(16).padStart(32, "0");
+
+/** A tool-shaped queue pop-up schema (2026-11-30, patch 0478); `extra` is merged into the card. */
+export function queueSchema(
+  opts: {
+    questions?: number;
+    finished?: number;
+    there?: number;
+    titles?: string;
+    extra?: Obj;
+  } = {},
+): Record<string, unknown> {
+  const { questions = 4, finished = 2, there = 1, titles = "Session", extra = {} } = opts;
+  const names = (n: number, base: number, reasons: boolean) =>
+    Array.from({ length: Math.min(n, 3) }, (_, i) => ({
+      id: QUEUE_ID(base + i + 1),
+      title: `${titles} ${base + i + 1}`,
+      ...(reasons ? { reason: "an MCP form" } : {}),
+    }));
+  const starts = [
+    ...(questions
+      ? [
+          {
+            value: "Start with the questions",
+            label: "Start with the questions",
+            first: "questions",
+          },
+        ]
+      : []),
+    ...(finished
+      ? [
+          {
+            value: "Start with the finished ones",
+            label: "Start with the finished ones",
+            first: "finished",
+          },
+        ]
+      : []),
+  ];
+  const values = [...starts.map((s) => s.value), "Not now"];
+  return {
+    type: "object",
+    properties: { choice: { type: "string", title: "message", enum: values } },
+    required: ["choice"],
+    "x-ae-card": {
+      v: 1,
+      kind: "queue",
+      total: questions + finished + there,
+      questions: {
+        count: questions,
+        names: names(questions, 0, false),
+        more: Math.max(questions - 3, 0),
+        ...(questions ? { oldest: "2d 4h" } : {}),
+      },
+      finished: {
+        count: finished,
+        merged: Math.min(1, finished),
+        names: names(finished, 10, false),
+        more: Math.max(finished - 3, 0),
+      },
+      there: { count: there, names: names(there, 20, true), more: Math.max(there - 3, 0) },
+      starts,
+      notnow: { value: "Not now", label: "Not now" },
+      ...extra,
+    },
+  };
+}

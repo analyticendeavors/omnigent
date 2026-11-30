@@ -240,6 +240,11 @@ export const AE_SETTING_HINTS = {
     hint: "The master chat writes when a session failed and stayed stopped 10 minutes, or a deploy will restart working sessions. Default: on.",
     source: "tooltip",
   },
+  "master.cards_per_call": {
+    label: "Card by card",
+    hint: "On: the master chat's walk shows one card per tool call, so a long walk never times out. Off: all cards in one call. Default: off.",
+    source: "tooltip",
+  },
   "chat.suggestion_keys": {
     label: "Suggestion keys",
     hint: "Next and Previous step through the composer's suggestions when it offers several. Defaults Alt+] and Alt+[. Change records a new combo.",
