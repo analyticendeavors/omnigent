@@ -76,6 +76,57 @@ describe("AeRailConnectors", () => {
     expect(state.refresh).toHaveBeenCalledTimes(1);
   });
 
+  function renderClaude(mcpServers: { name: string; status: string }[]) {
+    state.session = { harness: "claude-native" };
+    state.snapshot = {
+      loading: false,
+      data: { available: true, observedAt: new Date().toISOString(), mcpServers },
+    };
+    return render(<AeRailConnectors sessionId="s1" />);
+  }
+
+  it("gives a claude.ai connector that needs sign-in a link and a help line", () => {
+    renderClaude([
+      { name: "claude.ai task-store", status: "needs-auth" },
+      { name: "claude.ai ae-rules", status: "connected" },
+    ]);
+    const link = screen.getByRole("link", {
+      name: "Sign in to claude.ai task-store on claude.ai, opens in your browser",
+    });
+    expect(link.getAttribute("href")).toBe("https://claude.ai/customize/connectors");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByText("Opens claude.ai. Start a new chat after.")).toBeTruthy();
+    expect(screen.getByText("needs sign-in").className).toBe("sr-only");
+    expect(screen.getByTitle("claude.ai task-store: needs sign-in")).toBeTruthy();
+    expect(screen.getByText("1 needs sign-in").className).toContain("text-amber-700");
+  });
+
+  it("keeps the words, with no link, for any other server that needs sign-in", () => {
+    renderClaude([
+      { name: "plaud-test", status: "needs-auth" },
+      { name: "claude.ai ae-rules", status: "connected" },
+    ]);
+    expect(screen.getByText("needs sign-in").className).not.toContain("sr-only");
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/Opens claude\.ai/)).toBeNull();
+    expect(screen.getByText("1 needs sign-in")).toBeTruthy();
+  });
+
+  it("counts every server that needs sign-in, and lets a failure win", () => {
+    const waiting = [
+      { name: "claude.ai task-store", status: "needs-auth" },
+      { name: "plaud-test", status: "needs-auth" },
+    ];
+    renderClaude(waiting);
+    expect(screen.getByText("2 needs sign-in")).toBeTruthy();
+    cleanup();
+    renderClaude([...waiting, { name: "raymcp", status: "failed" }]);
+    expect(screen.getByText("1 of 3 failed").className).toContain("text-destructive");
+    expect(screen.queryByText(/\d needs sign-in/)).toBeNull();
+  });
+
   it("does not probe while folded but keeps the cached summary", () => {
     state.session = { harness: "claude-native" };
     state.snapshot = {

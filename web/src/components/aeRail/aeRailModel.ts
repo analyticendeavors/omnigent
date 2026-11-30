@@ -95,11 +95,13 @@ export function aeRailConnectorRows(
 export function aeRailConnectorCounts(rows: readonly AeRailConnectorRow[]): {
   connected: number;
   failed: number;
+  needsAuth: number;
   total: number;
 } {
   return {
     connected: rows.filter((row) => row.status === "connected").length,
     failed: rows.filter((row) => row.status === "failed").length,
+    needsAuth: rows.filter((row) => row.status === "needs-auth").length,
     total: rows.length,
   };
 }

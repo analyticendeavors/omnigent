@@ -3,6 +3,7 @@
 
 import { aeContextIdentity, useAeContextSnapshot } from "@/components/aeContextUsage";
 import { useSession } from "@/hooks/useSession";
+import { CLAUDE_AI_CONNECTORS_URL, isClaudeAiConnector } from "@/lib/aeClaudeConnectors";
 import { relativeTime } from "@/lib/relativeTime";
 import { type AeRailSectionProps, useAeRailSectionActive } from "@/lib/aeSessionRail";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,7 @@ import {
   aeRailConnectorCounts,
   aeRailConnectorRows,
   aeRailHarnessKind,
+  type AeRailConnectorRow,
   type AeRailMcpTone,
 } from "./aeRailModel";
 import { useAeRailCodexMcp } from "./aeRailQueries";
@@ -80,6 +82,63 @@ function useConnectorSource(sessionId: string, active: boolean): Source & { kind
   return { kind, servers: undefined, observedAt: null, loading: false, error: null, refresh() {} };
 }
 
+function ConnectorRow({ row }: { row: AeRailConnectorRow }) {
+  const signIn = row.status === "needs-auth" && isClaudeAiConnector(row.name);
+  return (
+    <>
+      <AeRailRow
+        title={`${row.name}: ${row.word}`}
+        icon={
+          <span
+            aria-hidden="true"
+            className={cn("ml-1 mr-0.5 size-2 shrink-0 rounded-full", TONE_DOT[row.tone])}
+          />
+        }
+        trailing={
+          signIn ? (
+            <>
+              <span className="sr-only">{row.word}</span>
+              <SignInLink name={row.name} />
+            </>
+          ) : (
+            <AeRailMeta className={TONE_WORD[row.tone]}>{row.word}</AeRailMeta>
+          )
+        }
+      >
+        {row.name}
+      </AeRailRow>
+      {signIn && (
+        // The left padding is the dot's width plus the row gap, so it lines up with the name.
+        <p className="-mt-1 truncate pb-1 pl-5.5 text-xs text-amber-800 dark:text-amber-400/80">
+          Opens claude.ai. Start a new chat after.
+        </p>
+      )}
+    </>
+  );
+}
+
+function SignInLink({ name }: { name: string }) {
+  return (
+    <a
+      href={CLAUDE_AI_CONNECTORS_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      // Starts with the visible words; an sr-only suffix lost its space ("Sign into").
+      aria-label={`Sign in to ${name} on claude.ai, opens in your browser`}
+      className={cn(
+        "relative flex h-5 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-semibold pointer-coarse:h-9",
+        "border-amber-600/50 bg-amber-500/10 dark:border-amber-400/50 dark:bg-amber-400/10",
+        "hover:bg-amber-500/20 hover:text-amber-800 dark:hover:bg-amber-400/20 dark:hover:text-amber-300",
+        "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        AE_RAIL_TONE_TEXT.warning,
+      )}
+    >
+      Sign in
+      <AeRailIcon name="arrowUpRight" className="size-3" />
+    </a>
+  );
+}
+
 export function AeRailConnectors({ sessionId }: AeRailSectionProps) {
   const active = useAeRailSectionActive("connectors");
   const source = useConnectorSource(sessionId, active);
@@ -91,6 +150,8 @@ export function AeRailConnectors({ sessionId }: AeRailSectionProps) {
       <span className="text-destructive">
         {counts.failed} of {counts.total} failed
       </span>
+    ) : counts.needsAuth > 0 ? (
+      <span className={AE_RAIL_TONE_TEXT.warning}>{counts.needsAuth} needs sign-in</span>
     ) : (
       `${counts.connected} connected`
     );
@@ -103,21 +164,7 @@ export function AeRailConnectors({ sessionId }: AeRailSectionProps) {
       <AeRailMuted>Connector status is reported for Claude Code and Codex sessions.</AeRailMuted>
     );
   } else if (rows.length > 0) {
-    body = rows.map((row) => (
-      <AeRailRow
-        key={row.name}
-        title={`${row.name}: ${row.word}`}
-        icon={
-          <span
-            aria-hidden="true"
-            className={cn("ml-1 mr-0.5 size-2 shrink-0 rounded-full", TONE_DOT[row.tone])}
-          />
-        }
-        trailing={<AeRailMeta className={TONE_WORD[row.tone]}>{row.word}</AeRailMeta>}
-      >
-        {row.name}
-      </AeRailRow>
-    ));
+    body = rows.map((row) => <ConnectorRow key={row.name} row={row} />);
   } else if (source.loading) {
     body = <AeRailMuted>Checking connectors…</AeRailMuted>;
   } else if (source.error) {

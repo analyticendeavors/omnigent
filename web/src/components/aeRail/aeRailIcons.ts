@@ -260,6 +260,11 @@ export const AE_RAIL_ICONS = {
     ["path", { d: "M11 13l9 -9" }],
     ["path", { d: "M15 4h5v5" }],
   ],
+  // arrow-up-right
+  arrowUpRight: [
+    ["path", { d: "M17 7l-10 10" }],
+    ["path", { d: "M8 7l9 0l0 9" }],
+  ],
   // player-pause
   pause: [
     [

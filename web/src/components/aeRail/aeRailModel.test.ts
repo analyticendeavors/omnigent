@@ -106,7 +106,12 @@ describe("connectors", () => {
       ["off", "muted", "disabled"],
       ["odd", "muted", "unknown"],
     ]);
-    expect(aeRailConnectorCounts(rows)).toEqual({ connected: 2, failed: 1, total: 7 });
+    expect(aeRailConnectorCounts(rows)).toEqual({
+      connected: 2,
+      failed: 1,
+      needsAuth: 1,
+      total: 7,
+    });
     expect(aeRailConnectorRows(undefined)).toEqual([]);
   });
 });
