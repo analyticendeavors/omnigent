@@ -311,6 +311,7 @@ describe("isAeSharepointFileUrl", () => {
     "https://contoso-my.sharepoint.com/personal/pat_example_com/Documents/Videos/My%20Short%20(Pat).mp4",
     "https://contoso.sharepoint.com/sites/team/Shared%20Documents/clip.MP4",
     "https://contoso.sharepoint.com/sites/t/a%28b%29%20c.mp4",
+    "https://contoso.sharepoint.com/a.mp4",
   ])("accepts %s", (url) => {
     expect(isAeSharepointFileUrl(url)).toBe(true);
   });
@@ -345,6 +346,11 @@ describe("isAeSharepointFileUrl", () => {
     ["aspx path-info", "https://contoso.sharepoint.com/sites/x/SitePages/Home.aspx/x.mp4"],
     ["ashx path-info", "https://contoso.sharepoint.com/h.ASHX/x.mp4"],
     ["encoded aspx path-info", "https://contoso.sharepoint.com/h%2Easpx/x.mp4"],
+    ["aspx with a trailing dot", "https://contoso.sharepoint.com/h.aspx./x.mp4"],
+    ["aspx with an encoded trailing space", "https://contoso.sharepoint.com/h.aspx%20/x.mp4"],
+    ["aspx with dots and spaces", "https://contoso.sharepoint.com/h.ASPX.%20./x.mp4"],
+    ["a nameless file", "https://contoso.sharepoint.com/.mp4"],
+    ["a nameless file in a folder", "https://contoso.sharepoint.com/a/.mp4"],
     ["a query that ends in .mp4", "https://contoso.sharepoint.com/a?x=.mp4"],
     ["a fragment that ends in .mp4", "https://contoso.sharepoint.com/a#.mp4"],
     ["a backslash", "https://contoso.sharepoint.com/a\\b.mp4"],
