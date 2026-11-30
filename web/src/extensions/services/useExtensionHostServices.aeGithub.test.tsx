@@ -227,3 +227,32 @@ describe("navigation.openExternal and the Social card links", () => {
     expect(open).not.toHaveBeenCalled();
   });
 });
+
+describe("navigation.openExternal and a SharePoint video file", () => {
+  let open: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    open = vi.spyOn(window, "open").mockReturnValue({ opener: window } as unknown as Window);
+  });
+
+  afterEach(() => {
+    open.mockRestore();
+  });
+
+  it("opens a SharePoint .mp4 link", async () => {
+    const url =
+      "https://contoso-my.sharepoint.com/personal/pat_example_com/Documents/My%20Short%20(Pat).mp4";
+    await expect(openExternal()?.({ url }, signal())).resolves.toBeNull();
+    expect(open).toHaveBeenCalledWith(url, "_blank");
+  });
+
+  it("refuses a SharePoint link that is not a video file", async () => {
+    await expect(
+      openExternal()?.(
+        { url: "https://contoso.sharepoint.com/sites/team/SitePages/Home.aspx" },
+        signal(),
+      ),
+    ).rejects.toMatchObject({ code: "PermissionDenied" });
+    expect(open).not.toHaveBeenCalled();
+  });
+});

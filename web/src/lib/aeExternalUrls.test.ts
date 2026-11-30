@@ -5,6 +5,7 @@ import {
   isAeFabricAdminLinkUrl,
   isAeGithubLinkUrl,
   isAeLinkedinShareUrl,
+  isAeSharepointFileUrl,
   isAeYoutubePostsUrl,
 } from "./aeExternalUrls";
 
@@ -77,7 +78,10 @@ describe("isAeGithubLinkUrl", () => {
     ["an upper-case alert list", "https://github.com/a/b/security/Dependabot"],
     ["an encoded alert path", "https://github.com/a/b/security/%64ependabot"],
     ["a dot-segment owner on the alert list", "https://github.com/../x/security/dependabot"],
-    ["a lookalike host on the alert list", "https://github.com.evil.example/a/b/security/dependabot"],
+    [
+      "a lookalike host on the alert list",
+      "https://github.com.evil.example/a/b/security/dependabot",
+    ],
   ])("rejects %s", (_name, url) => {
     expect(isAeGithubLinkUrl(url)).toBe(false);
   });
@@ -298,5 +302,48 @@ describe("isAeYoutubePostsUrl", () => {
     ["a trailing newline", `${POSTS}\n`],
   ])("rejects %s", (_name, url) => {
     expect(isAeYoutubePostsUrl(url)).toBe(false);
+  });
+});
+
+describe("isAeSharepointFileUrl", () => {
+  it.each([
+    "https://contoso.sharepoint.com/sites/team/Shared%20Documents/clips/My%20Short%20(Pat)%20v2.mp4",
+    "https://contoso-my.sharepoint.com/personal/pat_example_com/Documents/Videos/My%20Short%20(Pat).mp4",
+    "https://contoso.sharepoint.com/sites/team/Shared%20Documents/clip.MP4",
+  ])("accepts %s", (url) => {
+    expect(isAeSharepointFileUrl(url)).toBe(true);
+  });
+
+  it.each([
+    ["not a string", 42],
+    ["http", "http://contoso.sharepoint.com/sites/t/a.mp4"],
+    ["a query", "https://contoso.sharepoint.com/sites/t/a.mp4?download=1"],
+    ["a fragment", "https://contoso.sharepoint.com/sites/t/a.mp4#t=5"],
+    ["a port", "https://contoso.sharepoint.com:8443/sites/t/a.mp4"],
+    ["userinfo", `https://pat${"@"}contoso.sharepoint.com/sites/t/a.mp4`],
+    ["a lookalike suffix", "https://sharepoint.com.example.org/sites/t/a.mp4"],
+    ["a lookalike prefix", "https://example-sharepoint.com/sites/t/a.mp4"],
+    ["a lookalike tld", "https://x.sharepoint.com.evil/sites/t/a.mp4"],
+    ["a two-label subdomain", "https://a.b.sharepoint.com/sites/t/a.mp4"],
+    ["a punycode label", "https://xn--contoso-9ya.sharepoint.com/sites/t/a.mp4"],
+    ["a folder", "https://contoso.sharepoint.com/sites/t/Shared%20Documents/"],
+    ["a page", "https://contoso.sharepoint.com/sites/t/a.mp4.html"],
+    ["no path", "https://contoso.sharepoint.com"],
+    ["a raw space", "https://contoso.sharepoint.com/sites/t/My Short.mp4"],
+    ["a dot segment", "https://contoso.sharepoint.com/sites/t/../a.mp4"],
+    ["a path over 1,500 characters", `https://contoso.sharepoint.com/${"a".repeat(1497)}.mp4`],
+  ])("refuses %s", (_name, url) => {
+    expect(isAeSharepointFileUrl(url)).toBe(false);
+  });
+
+  it("accepts a path of exactly 1,500 characters", () => {
+    expect(isAeSharepointFileUrl(`https://contoso.sharepoint.com/${"a".repeat(1495)}.mp4`)).toBe(
+      true,
+    );
+  });
+
+  it("refuses a string the browser reads back differently", () => {
+    // The URL parser rewrites a bare "{" to "%7B", so the string fails the round trip.
+    expect(isAeSharepointFileUrl("https://contoso.sharepoint.com/sites/t/a{b.mp4")).toBe(false);
   });
 });

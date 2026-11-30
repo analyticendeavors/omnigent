@@ -10,6 +10,7 @@ import {
   isAeFabricAdminLinkUrl,
   isAeGithubLinkUrl,
   isAeLinkedinShareUrl,
+  isAeSharepointFileUrl,
   isAeYoutubePostsUrl,
 } from "@/lib/aeExternalUrls";
 import { fetchPullRequestInfo } from "@/hooks/usePullRequests";
@@ -133,7 +134,8 @@ export function useExtensionHostServices(extension: ExtensionCatalogItem) {
             !isAeDatabricksLinkUrl(url) &&
             !isAeAzureCostLinkUrl(url) &&
             !isAeLinkedinShareUrl(url) &&
-            !isAeYoutubePostsUrl(url))
+            !isAeYoutubePostsUrl(url) &&
+            !isAeSharepointFileUrl(url))
         ) {
           throw new ExtensionHostServiceError(
             "PermissionDenied",

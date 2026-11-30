@@ -203,6 +203,42 @@ export function isAeYoutubePostsUrl(url: unknown): url is string {
   }
 }
 
+// SharePoint video file (omnigent-ae patch, 2026-11-29). The Social card's
+// collaborator reminder offers "Get the file" for a Short's LinkedIn cut, a
+// video the box archived to SharePoint, which the allowlists above refused, so
+// the button could only fall back to "Copy link". One shape is admitted: a link
+// to an .mp4 file on a one-label SharePoint host, `<label>.sharepoint.com` or
+// the personal-site form `<label>-my.sharepoint.com` (the same label rule
+// covers both). It is https with no userinfo, port, query or fragment, and a
+// punycode label (xn--) is refused so a lookalike tenant cannot show in the
+// address bar as Unicode. The path is printable ASCII with no space (percent
+// escapes as the browser writes them, parentheses allowed), at most 1,500
+// characters, and must end in .mp4 in any letter case, so the button only ever
+// opens a video file and any other SharePoint page stays refused. The worst an
+// extension can do with it is open a video file link in a new tab; SharePoint
+// asks the signed-in person to sign in, and shows nothing otherwise.
+const SHAREPOINT_FILE_LINK =
+  /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.sharepoint\.com(\/[!-~]{0,1499})$/;
+
+/**
+ * True for `https://<label>.sharepoint.com/<path>` and
+ * `https://<label>-my.sharepoint.com/<path>` where the path ends in `.mp4`, and
+ * nothing else (no query, fragment, port, userinfo, or other file type).
+ */
+export function isAeSharepointFileUrl(url: unknown): url is string {
+  if (typeof url !== "string") return false;
+  const match = SHAREPOINT_FILE_LINK.exec(url);
+  if (!match || url.startsWith("https://xn--")) return false;
+  const path = match[1];
+  if (/[?#]/.test(path) || !/\.mp4$/i.test(path)) return false;
+  // The browser must read the string as the same URL, character for character.
+  try {
+    return new URL(url).href === url;
+  } catch {
+    return false;
+  }
+}
+
 /** The error code `navigation.openExternal` rejects with when no tab opened. */
 export const AE_POPUP_BLOCKED = "PopupBlocked";
 
