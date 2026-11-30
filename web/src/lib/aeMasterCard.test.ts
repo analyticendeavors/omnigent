@@ -6,6 +6,16 @@ type Obj = Record<string, unknown>;
 const choice = (card: Obj, i: number) => (card.choices as Obj[])[i];
 const enumOf = (schema: Obj) => ((schema.properties as Obj).choice as Obj).enum as string[];
 
+describe("aeMasterCardOf session id", () => {
+  it("refuses an id that is not exactly 32 hex characters", () => {
+    const schema = cardSchema() as Obj;
+    const card = schema["x-ae-card"] as Obj;
+    expect(aeMasterCardOf(schema)).not.toBeNull();
+    (card.session as Obj).id = `${"a".repeat(32)}#x`;
+    expect(aeMasterCardOf(schema)).toBeNull();
+  });
+});
+
 describe("aeMasterCardOf accepts", () => {
   it("two choices with every optional key", () => {
     const card = aeMasterCardOf(cardSchema());

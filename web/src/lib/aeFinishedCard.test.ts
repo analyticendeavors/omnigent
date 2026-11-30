@@ -35,6 +35,13 @@ describe("aeFinishedCardOf", () => {
     for (const edit of bad) expect(aeFinishedCardOf(changed(finishedSchema(2), edit))).toBeNull();
   });
 
+  it("refuses a session id that is not exactly 32 hex characters", () => {
+    const schema = finishedSchema() as Obj;
+    const rows = (schema["x-ae-card"] as Obj).rows as { session: Obj }[];
+    rows[0].session.id = `${"a".repeat(32)}?x`;
+    expect(aeFinishedCardOf(schema)).toBeNull();
+  });
+
   it("is never the question card, and the question parser never reads it", () => {
     expect(aeMasterCardOf(finishedSchema())).toBeNull();
   });

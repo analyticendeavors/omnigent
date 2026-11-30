@@ -9,7 +9,6 @@
 
 import { useContext, useSyncExternalStore } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import { isSessionPath } from "@/lib/aeSessionLinks";
 import { readAeMasterChatId } from "@/lib/aeMasterChat";
 
 /** The key of the card's data inside the pop-up's `requestedSchema`. */
@@ -21,6 +20,9 @@ export const AE_RECOMMENDS_SUFFIX = " (the session recommends)";
 export const AE_CARD_MAX_CHOICES = 4;
 /** Progress pips are drawn for up to this many questions. */
 export const AE_CARD_MAX_PIPS = 12;
+
+/** A session id is exactly 32 lowercase hex characters: a link built from it cannot carry a query. */
+const SESSION_ID = /^[0-9a-f]{32}$/;
 
 const CAPS = {
   title: 80,
@@ -144,7 +146,7 @@ export function aeMasterCardOf(
   const session = exact(card.session, ["id", "title"]);
   const sessionId = session && text(session.id, 64);
   const title = session && text(session.title, CAPS.title);
-  if (!sessionId || !title || !isSessionPath(`/c/${sessionId}`)) return null;
+  if (!sessionId || !title || !SESSION_ID.test(sessionId)) return null;
   let topic: string | null = null;
   if ("topic" in card && (topic = text(card.topic, CAPS.topic)) === null) return null;
   let quote: string | null = null;
@@ -285,7 +287,7 @@ function parseFinishedRow(raw: unknown, index: number): AeFinishedRow | null {
   const session = exact(r.session, ["id", "title"]);
   const id = session && text(session.id, 64);
   const title = session && text(session.title, CAPS.title);
-  if (!id || !title || !isSessionPath(`/c/${id}`)) return null;
+  if (!id || !title || !SESSION_ID.test(id)) return null;
   let pr: AeFinishedRow["pr"] = null;
   if ("pr" in r) {
     const p = exact(r.pr, ["number", "more", "state"]);
@@ -475,7 +477,7 @@ export function aeAskCardOf(
     const s = exact(card.session, ["id", "title"]);
     const id = s && text(s.id, 64);
     const title = s && text(s.title, ASK_CAPS.title);
-    if (!id || !title || !isSessionPath(`/c/${id}`)) return null;
+    if (!id || !title || !SESSION_ID.test(id)) return null;
     session = { id, title };
   }
   if (!session && choices.some((c) => c.relay)) return null;
@@ -607,7 +609,7 @@ function parseQueueGroup(
     const e = exact(item, ["id", "title"], withReasons ? ["reason"] : []);
     const id = e && text(e.id, 64);
     const title = e && text(e.title, CAPS.title);
-    if (!e || !id || !title || !isSessionPath(`/c/${id}`)) return null;
+    if (!e || !id || !title || !SESSION_ID.test(id)) return null;
     let reason: string | null = null;
     if (withReasons) {
       if (typeof e.reason !== "string" || !QUEUE_REASONS.has(e.reason)) return null;

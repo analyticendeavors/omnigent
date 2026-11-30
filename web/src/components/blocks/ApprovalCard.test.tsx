@@ -9,7 +9,13 @@ import { buildBubbles, type RenderItem } from "@/lib/renderItems";
 import { parseEventLines } from "@/lib/sse";
 import { useChatStore } from "@/store/chatStore";
 import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
-import { askSchema, cardSchema, changed, finishedSchema } from "@/lib/aeMasterCardFixture";
+import {
+  askSchema,
+  cardSchema,
+  changed,
+  finishedSchema,
+  queueSchema,
+} from "@/lib/aeMasterCardFixture";
 import { ApprovalCard, ElicitationCard } from "./ApprovalCard";
 
 afterEach(() => {
@@ -2257,6 +2263,51 @@ describe("ApprovalCard — the master chat's own ask card (2026-11-29)", () => {
       response: { action: "accept", content: { choice: "Upload now" } },
     });
     expect(screen.getByTestId("ae-ask-answered").textContent).toContain('You picked "Upload now"');
+  });
+});
+
+describe("ApprovalCard — the master chat's queue card (2026-11-30)", () => {
+  const MASTER = "feedfeedfeedfeedfeedfeedfeedfeed";
+  const renderQueue = (
+    over: {
+      conversationId?: string;
+      requester?: { sessionId: string; ancestorSessionId: string } | null;
+    } = {},
+  ) => {
+    const client = new QueryClient();
+    client.setQueryData(AE_MASTER_CHAT_QUERY_KEY, { sessionId: MASTER, waiting: 0, unseen: false });
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ApprovalCard
+            elicitationId="elic_queue"
+            message="Master chat"
+            phase="pre_tool_use"
+            policyName="claude_native_permission"
+            contentPreview=""
+            requestedSchema={queueSchema()}
+            status="pending"
+            response={null}
+            conversationId={over.conversationId ?? MASTER}
+            requester={over.requester ?? null}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it("draws the queue card in the registered master chat, with no Reject", () => {
+    renderQueue();
+    expect(screen.getByTestId("ae-queue-card")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+  });
+
+  it("never draws it in another chat or for a mirrored child prompt", () => {
+    renderQueue({ conversationId: "0123456789abcdef0123456789abcdef" });
+    expect(screen.queryByTestId("ae-queue-card")).toBeNull();
+    cleanup();
+    renderQueue({ requester: { sessionId: "conv_child", ancestorSessionId: MASTER } });
+    expect(screen.queryByTestId("ae-queue-card")).toBeNull();
   });
 });
 

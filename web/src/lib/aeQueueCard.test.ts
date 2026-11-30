@@ -75,6 +75,12 @@ describe("aeQueueCardOf", () => {
       (s) =>
         void ((s["x-ae-card"].there.names as Record<string, unknown>[])[0].reason = "mcp_form"),
     ],
+    [
+      "a session id that carries a query",
+      (s) =>
+        void ((s["x-ae-card"].questions.names as Record<string, unknown>[])[0].id =
+          `${"a".repeat(32)}?x`),
+    ],
     ["merged above the count", (s) => void (s["x-ae-card"].finished.merged = 9)],
     ["a long oldest", (s) => void (s["x-ae-card"].questions.oldest = "o".repeat(41))],
     [

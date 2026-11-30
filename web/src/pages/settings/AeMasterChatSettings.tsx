@@ -56,7 +56,8 @@ function useMasterSave() {
   return { state, saving, write };
 }
 
-const CELL = "flex h-12 min-w-0 items-center gap-2 px-3.5 whitespace-nowrap";
+const CELL =
+  "flex h-12 min-w-0 items-center gap-1.5 px-1.5 whitespace-nowrap @min-[640px]:gap-2 @min-[640px]:px-3.5";
 
 function Card() {
   const { state, saving, write } = useMasterSave();
@@ -78,11 +79,15 @@ function Card() {
 
   const briefAt = state?.master_brief_at ?? DEFAULT_BRIEF_AT;
   return (
-    // Two columns only when the card itself is wide enough for both cells on one line: from a
-    // 768 px window up the settings sit beside the sidebar, so the viewport width says little.
+    // The cells share a row only when the card itself is wide enough: the brief takes a full row
+    // from 340 px (the two switches share the next), and all three sit in one row from 640 px.
+    // The settings sit beside the sidebar from a 768 px window up, so the viewport says little.
     <div ref={card} id="master-chat" className="@container" data-testid="ae-master-chat">
-      <div className="grid grid-cols-1 divide-y divide-border @min-[640px]:grid-cols-3 @min-[640px]:divide-x @min-[640px]:divide-y-0">
-        <div className={CELL} data-testid="ae-master-brief">
+      <div className="grid grid-cols-1 @min-[340px]:grid-cols-2 @min-[640px]:grid-cols-3">
+        <div
+          className={`${CELL} @min-[340px]:col-span-2 @min-[640px]:col-span-1`}
+          data-testid="ae-master-brief"
+        >
           <ClockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span id={briefLabel} className="text-ui font-medium">
             {AE_SETTING_HINTS["master.brief"].label}
@@ -121,8 +126,14 @@ function Card() {
             </SelectContent>
           </Select>
         </div>
-        <div className={CELL} data-testid="ae-master-alerts">
-          <BellIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <div
+          className={`${CELL} border-t border-border @min-[640px]:border-t-0 @min-[640px]:border-l`}
+          data-testid="ae-master-alerts"
+        >
+          <BellIcon
+            className="hidden size-4 shrink-0 text-muted-foreground @min-[640px]:block"
+            aria-hidden="true"
+          />
           <span id={alertsLabel} className="text-ui font-medium">
             {AE_SETTING_HINTS["master.alerts"].label}
           </span>
@@ -138,8 +149,14 @@ function Card() {
             componentId="settings.general.master_alerts"
           />
         </div>
-        <div className={CELL} data-testid="ae-master-cards">
-          <Layers2Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <div
+          className={`${CELL} border-t border-border @min-[340px]:border-l @min-[640px]:border-t-0`}
+          data-testid="ae-master-cards"
+        >
+          <Layers2Icon
+            className="hidden size-4 shrink-0 text-muted-foreground @min-[640px]:block"
+            aria-hidden="true"
+          />
           <span id={cardsLabel} className="text-ui font-medium">
             {AE_SETTING_HINTS["master.cards_per_call"].label}
           </span>
