@@ -114,7 +114,9 @@ export function AeQueueCard({
       <ul className="flex min-w-0 flex-col gap-1.5">
         <Group
           testId="ae-queue-questions"
-          label={card.questions.count === 1 ? "question to pass on" : "questions to pass on"}
+          label={
+            card.questions.count === 1 ? "question to answer here" : "questions to answer here"
+          }
           group={card.questions}
           note={card.questions.oldest ? `oldest ${card.questions.oldest}` : null}
         />

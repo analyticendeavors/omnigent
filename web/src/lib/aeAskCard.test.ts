@@ -20,7 +20,10 @@ describe("aeAskCardOf", () => {
     expect(plain.choices[0].means).toBe("Hold the slot");
   });
 
-  const refusals: [string, (card: Record<string, unknown>, schema: Record<string, unknown>) => void][] = [
+  const refusals: [
+    string,
+    (card: Record<string, unknown>, schema: Record<string, unknown>) => void,
+  ][] = [
     ["a ref chip", (c) => void (c.ref = "7Q2K")],
     ["a place in the walk", (c) => void (c.position = 2)],
     ["an unknown key", (c) => void (c.topic = "x")],
@@ -64,6 +67,10 @@ describe("aeAskCardOf", () => {
     ],
     ["a bad session id", (c) => void (c.session = { id: "a/b", title: "x" })],
     ["a long title", (c) => void (c.session = { id: SESSION_ID, title: "t".repeat(81) })],
+    [
+      "a session id that carries a query",
+      (c) => void (c.session = { id: `${SESSION_ID}?x`, title: "Episode 4 redraw" }),
+    ],
     ["Skip without Stop", (c) => void delete c.stop],
     [
       "Not now beside a walk",

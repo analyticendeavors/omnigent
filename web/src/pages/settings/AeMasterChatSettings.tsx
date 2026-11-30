@@ -56,8 +56,10 @@ function useMasterSave() {
   return { state, saving, write };
 }
 
+/** A label shrinks and wraps inside its fixed-height cell, so no cell ever overflows. */
+const LABEL = "min-w-0 text-ui font-medium leading-tight whitespace-normal";
 const CELL =
-  "flex h-12 min-w-0 items-center gap-1.5 px-1.5 whitespace-nowrap @min-[640px]:gap-2 @min-[640px]:px-3.5";
+  "flex h-12 min-w-0 items-center gap-1.5 px-3 whitespace-nowrap @min-[640px]:gap-2 @min-[640px]:px-3.5";
 
 function Card() {
   const { state, saving, write } = useMasterSave();
@@ -83,13 +85,13 @@ function Card() {
     // from 340 px (the two switches share the next), and all three sit in one row from 640 px.
     // The settings sit beside the sidebar from a 768 px window up, so the viewport says little.
     <div ref={card} id="master-chat" className="@container" data-testid="ae-master-chat">
-      <div className="grid grid-cols-1 @min-[340px]:grid-cols-2 @min-[640px]:grid-cols-3">
+      <div className="grid grid-cols-1 @min-[300px]:grid-cols-2 @min-[640px]:grid-cols-3">
         <div
-          className={`${CELL} @min-[340px]:col-span-2 @min-[640px]:col-span-1`}
+          className={`${CELL} @min-[300px]:col-span-2 @min-[640px]:col-span-1`}
           data-testid="ae-master-brief"
         >
           <ClockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span id={briefLabel} className="text-ui font-medium">
+          <span id={briefLabel} className={LABEL}>
             {AE_SETTING_HINTS["master.brief"].label}
           </span>
           <AeHint id="master.brief" />
@@ -134,41 +136,39 @@ function Card() {
             className="hidden size-4 shrink-0 text-muted-foreground @min-[640px]:block"
             aria-hidden="true"
           />
-          <span id={alertsLabel} className="text-ui font-medium">
+          <span id={alertsLabel} className={LABEL}>
             {AE_SETTING_HINTS["master.alerts"].label}
           </span>
           <AeHint id="master.alerts" />
-          <span className="flex-1" />
           <Switch
             aria-labelledby={alertsLabel}
             checked={state?.master_alerts !== false}
             disabled={!loaded || saving}
             onCheckedChange={(next) => void write({ master_alerts: next })}
             data-testid="ae-master-alerts-toggle"
-            className="shrink-0"
+            className="ml-auto shrink-0"
             componentId="settings.general.master_alerts"
           />
         </div>
         <div
-          className={`${CELL} border-t border-border @min-[340px]:border-l @min-[640px]:border-t-0`}
+          className={`${CELL} border-t border-border @min-[300px]:border-l @min-[640px]:border-t-0`}
           data-testid="ae-master-cards"
         >
           <Layers2Icon
             className="hidden size-4 shrink-0 text-muted-foreground @min-[640px]:block"
             aria-hidden="true"
           />
-          <span id={cardsLabel} className="text-ui font-medium">
+          <span id={cardsLabel} className={LABEL}>
             {AE_SETTING_HINTS["master.cards_per_call"].label}
           </span>
           <AeHint id="master.cards_per_call" />
-          <span className="flex-1" />
           <Switch
             aria-labelledby={cardsLabel}
             checked={state?.master_cards_per_call === 1}
             disabled={!loaded || saving}
             onCheckedChange={(next) => void write({ master_cards_per_call: next ? 1 : null })}
             data-testid="ae-master-cards-toggle"
-            className="shrink-0"
+            className="ml-auto shrink-0"
             componentId="settings.general.master_cards_per_call"
           />
         </div>
