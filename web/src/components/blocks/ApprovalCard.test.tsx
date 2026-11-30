@@ -9,7 +9,7 @@ import { buildBubbles, type RenderItem } from "@/lib/renderItems";
 import { parseEventLines } from "@/lib/sse";
 import { useChatStore } from "@/store/chatStore";
 import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
-import { cardSchema, changed, finishedSchema } from "@/lib/aeMasterCardFixture";
+import { askSchema, cardSchema, changed, finishedSchema } from "@/lib/aeMasterCardFixture";
 import { ApprovalCard, ElicitationCard } from "./ApprovalCard";
 
 afterEach(() => {
@@ -2184,6 +2184,79 @@ describe("ApprovalCard — the master chat's finished list (2026-11-29)", () => 
     expect(screen.getByTestId("ae-finished-answered").textContent).toContain(
       'You picked "Close 1 ticked"',
     );
+  });
+});
+
+describe("ApprovalCard — the master chat's own ask card (2026-11-29)", () => {
+  const MASTER = "feedfeedfeedfeedfeedfeedfeedfeed";
+  const renderAsk = (
+    over: {
+      conversationId?: string;
+      schema?: Record<string, unknown>;
+      requester?: { sessionId: string; ancestorSessionId: string } | null;
+      status?: "pending" | "responded";
+      response?: { action: "accept" | "decline"; content?: Record<string, unknown> } | null;
+    } = {},
+  ) => {
+    const client = new QueryClient();
+    client.setQueryData(AE_MASTER_CHAT_QUERY_KEY, { sessionId: MASTER, waiting: 0, unseen: false });
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ApprovalCard
+            elicitationId="elic_ask"
+            message="Written by the master chat"
+            phase="pre_tool_use"
+            policyName="claude_native_permission"
+            contentPreview=""
+            requestedSchema={over.schema ?? askSchema(undefined, { session: true })}
+            status={over.status ?? "pending"}
+            response={over.response ?? null}
+            conversationId={over.conversationId ?? MASTER}
+            requester={over.requester ?? null}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it("draws the ask card in the master chat, with no Reject", () => {
+    renderAsk();
+    expect(screen.getByTestId("ae-ask-card")).toBeDefined();
+    expect(screen.queryByTestId("ae-question-card")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+  });
+
+  it("keeps the plain Question with Reject in another chat or for a mirrored prompt", () => {
+    renderAsk({ conversationId: "0123456789abcdef0123456789abcdef" });
+    expect(screen.queryByTestId("ae-ask-card")).toBeNull();
+    expect(screen.getByTestId("approval-card-choices")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDefined();
+    cleanup();
+    renderAsk({ requester: { sessionId: "conv_child", ancestorSessionId: MASTER } });
+    expect(screen.queryByTestId("ae-ask-card")).toBeNull();
+  });
+
+  it("never lets an ask block draw the checked question card, nor the reverse", () => {
+    renderAsk({
+      schema: changed(
+        askSchema(undefined, { session: true }),
+        (card) => void (card.kind = "question"),
+      ),
+    });
+    expect(screen.queryByTestId("ae-question-card")).toBeNull();
+    expect(screen.queryByTestId("ae-ask-card")).toBeNull();
+    cleanup();
+    renderAsk({ schema: cardSchema() });
+    expect(screen.queryByTestId("ae-ask-card")).toBeNull();
+  });
+
+  it("folds an answered ask to one line", () => {
+    renderAsk({
+      status: "responded",
+      response: { action: "accept", content: { choice: "Upload now" } },
+    });
+    expect(screen.getByTestId("ae-ask-answered").textContent).toContain('You picked "Upload now"');
   });
 });
 

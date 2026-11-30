@@ -119,3 +119,50 @@ export function finishedSchema(count = 3, extra: Obj = {}): Record<string, unkno
     },
   };
 }
+
+export interface AskFixtureChoice {
+  label: string;
+  means?: string;
+  recommended?: boolean;
+  relay?: boolean;
+}
+
+/** A tool-shaped ask pop-up schema (2026-11-29): a walk when `walk` is true, else Not now. */
+export function askSchema(
+  choices: AskFixtureChoice[] = [
+    { label: "Hold for the thumbnail", recommended: true, relay: true },
+    { label: "Upload now", relay: true },
+  ],
+  opts: { walk?: boolean; session?: boolean; waited?: string; extra?: Obj } = {},
+): Record<string, unknown> {
+  const { walk = false, session = false, waited, extra = {} } = opts;
+  const rows = choices.map((c) => ({
+    value: `${c.label}${c.recommended ? " (Recommended)" : ""}`,
+    label: c.label,
+    recommended: c.recommended === true,
+    ...(c.means ? { means: c.means } : {}),
+    ...(c.relay ? { relay: true } : {}),
+  }));
+  const footers = walk
+    ? {
+        skip: { value: "Skip this one (ask me again later)", label: "Skip" },
+        stop: { value: "Stop for now (keep the other 8 for later)", label: "Stop, 8 more wait" },
+      }
+    : { notnow: { value: "Not now, nothing is sent", label: "Not now, nothing is sent" } };
+  const values = [...rows.map((r) => r.value), ...Object.values(footers).map((f) => f.value)];
+  return {
+    type: "object",
+    properties: { choice: { type: "string", title: "message", enum: values } },
+    required: ["choice"],
+    "x-ae-card": {
+      v: 1,
+      kind: "ask",
+      question: "It asked in plain text: upload both cuts now, or hold for the thumbnail?",
+      choices: rows,
+      ...(session ? { session: { id: SESSION_ID, title: "Episode 4 redraw" } } : {}),
+      ...(waited ? { waited } : {}),
+      ...footers,
+      ...extra,
+    },
+  };
+}

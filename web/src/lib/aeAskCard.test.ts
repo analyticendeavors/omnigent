@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import { aeAskAnsweredLine, aeAskCardOf, AE_ASK_NOT_NOW } from "@/lib/aeMasterCard";
+import { askSchema, changed, SESSION_ID } from "@/lib/aeMasterCardFixture";
+
+const walk = () => askSchema(undefined, { walk: true, session: true, waited: "2d 14h" });
+
+describe("aeAskCardOf", () => {
+  it("reads a walk ask about a session and a plain ask", () => {
+    const card = aeAskCardOf(walk())!;
+    expect(card.session).toEqual({ id: SESSION_ID, title: "Episode 4 redraw" });
+    expect(card.waited).toBe("2d 14h");
+    expect(card.choices[0]).toMatchObject({ label: "Hold for the thumbnail", recommended: true });
+    expect(card.stop?.label).toBe("Stop, 8 more wait");
+    expect(card.notNow).toBeNull();
+    const plain = aeAskCardOf(
+      askSchema([{ label: "Wait", means: "Hold the slot", recommended: true }, { label: "Park" }]),
+    )!;
+    expect(plain.notNow?.value).toBe(AE_ASK_NOT_NOW);
+    expect(plain.skip).toBeNull();
+    expect(plain.choices[0].means).toBe("Hold the slot");
+  });
+
+  const refusals: [string, (card: Record<string, unknown>, schema: Record<string, unknown>) => void][] = [
+    ["a ref chip", (c) => void (c.ref = "7Q2K")],
+    ["a place in the walk", (c) => void (c.position = 2)],
+    ["an unknown key", (c) => void (c.topic = "x")],
+    ["another version", (c) => void (c.v = 2)],
+    ["the question kind", (c) => void (c.kind = "question")],
+    ["an empty question", (c) => void (c.question = "")],
+    ["a long question", (c) => void (c.question = "q".repeat(401))],
+    [
+      "a long label",
+      (c) => void ((c.choices as Record<string, unknown>[])[0].label = "l".repeat(81)),
+    ],
+    [
+      "a value that is not the label",
+      (c) => void ((c.choices as Record<string, unknown>[])[1].value = "Other"),
+    ],
+    [
+      "a numbered value",
+      (c) => void ((c.choices as Record<string, unknown>[])[1].value = "1. Upload now"),
+    ],
+    [
+      "a recommended choice that is not first",
+      (c, schema) => {
+        const rows = c.choices as Record<string, unknown>[];
+        rows[0].recommended = false;
+        rows[0].value = "Hold for the thumbnail";
+        rows[1].recommended = true;
+        rows[1].value = "Upload now (Recommended)";
+        // Keep the enum in step, so only the not-first rule can refuse it.
+        const props = schema.properties as { choice: { enum: string[] } };
+        props.choice.enum[0] = "Hold for the thumbnail";
+        props.choice.enum[1] = "Upload now (Recommended)";
+      },
+    ],
+    [
+      "a relay tile with a meaning",
+      (c) => void ((c.choices as Record<string, unknown>[])[0].means = "x"),
+    ],
+    [
+      "a relay that is not true",
+      (c) => void ((c.choices as Record<string, unknown>[])[0].relay = 1),
+    ],
+    ["a bad session id", (c) => void (c.session = { id: "a/b", title: "x" })],
+    ["a long title", (c) => void (c.session = { id: SESSION_ID, title: "t".repeat(81) })],
+    ["Skip without Stop", (c) => void delete c.stop],
+    [
+      "Not now beside a walk",
+      (c) => void (c.notnow = { value: AE_ASK_NOT_NOW, label: AE_ASK_NOT_NOW }),
+    ],
+  ];
+  it.each(refusals)("refuses %s", (_name, edit) => {
+    expect(aeAskCardOf(changed(walk(), edit))).toBeNull();
+  });
+
+  it("refuses relay and waited without a session, waited outside a walk, a reworded Not now", () => {
+    const rows = [{ label: "A", relay: true }, { label: "B" }];
+    expect(aeAskCardOf(askSchema(rows))).toBeNull();
+    expect(
+      aeAskCardOf(askSchema(undefined, { walk: true, waited: "1h", session: false })),
+    ).toBeNull();
+    expect(aeAskCardOf(askSchema(undefined, { session: true, waited: "1h" }))).toBeNull();
+    const reworded = changed(askSchema(), (c) => {
+      c.notnow = { value: "Never mind", label: "Never mind" };
+    });
+    expect(aeAskCardOf(reworded)).toBeNull();
+  });
+
+  it("refuses an enum that disagrees with the card", () => {
+    const schema = walk();
+    const props = schema.properties as { choice: { enum: string[] } };
+    props.choice.enum = [...props.choice.enum].reverse();
+    expect(aeAskCardOf(schema)).toBeNull();
+    props.choice.enum = props.choice.enum.slice(1);
+    expect(aeAskCardOf(schema)).toBeNull();
+  });
+
+  it("refuses five choices, none, and a card with no key", () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({ label: `L${i}` }));
+    expect(aeAskCardOf(askSchema(many))).toBeNull();
+    expect(aeAskCardOf(askSchema([]))).toBeNull();
+    expect(aeAskCardOf({ type: "object" })).toBeNull();
+    expect(aeAskCardOf(null)).toBeNull();
+  });
+});
+
+describe("aeAskAnsweredLine", () => {
+  const card = aeAskCardOf(walk())!;
+  const plain = aeAskCardOf(askSchema([{ label: "Wait" }, { label: "Park" }]))!;
+  const line = (c: typeof card, action: string, choice?: string, reason?: string) =>
+    aeAskAnsweredLine(c, { action, reason, content: choice ? { choice } : null }).text;
+  it("never says sent", () => {
+    expect(line(card, "accept", "Hold for the thumbnail (Recommended)")).toBe(
+      'You picked "Hold for the thumbnail"',
+    );
+    expect(line(card, "accept", card.skip!.value)).toBe("Skipped");
+    expect(line(card, "accept", card.stop!.value)).toBe("Stopped here");
+    expect(line(plain, "accept", AE_ASK_NOT_NOW)).toBe("Not now");
+    expect(line(card, "decline")).toBe("Dismissed");
+    expect(line(card, "auto_resolved", undefined, "unanswered")).toBe("Expired, not answered");
+    expect(line(card, "auto_resolved")).toBe("Closed elsewhere");
+    expect(line(card, "accept", "something else")).toBe("Closed elsewhere");
+  });
+});

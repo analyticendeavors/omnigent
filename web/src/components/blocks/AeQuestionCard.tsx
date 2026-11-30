@@ -13,9 +13,12 @@ import {
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  AE_ASK_NOTICE,
   AE_CARD_FIELD,
   AE_CARD_MAX_PIPS,
   aeAnsweredLine,
+  aeAskAnsweredLine,
+  type AeAskCardData,
   type AeQuestionCardData,
 } from "@/lib/aeMasterCard";
 import { Link, useLocation } from "@/lib/routing";
@@ -240,6 +243,175 @@ export function AeAnsweredQuestion({
         )}
       />
       <span className={cn(WRAP, "min-w-0 font-medium text-foreground")}>{card.session.title}</span>
+      <span className={cn(WRAP, "min-w-0")}>· {text}</span>
+    </div>
+  );
+}
+
+/**
+ * The master chat's own question (2026-11-29): the agent's words, so the card says so, has no ref,
+ * no place in a walk and no numbers, and every choice is a tile whose label is bold. A relay tile
+ * says exactly what it sends; Skip and Stop belong to a walk, Not now to a plain question.
+ */
+export function AeAskCard({
+  card,
+  onChoose,
+  className,
+}: {
+  card: AeAskCardData;
+  onChoose: (content: Record<string, string>) => void;
+  className?: string;
+}) {
+  const [sent, setSent] = useState(false);
+  const ids = useId();
+  const pick = (value: string) => () => {
+    if (sent) return;
+    setSent(true);
+    onChoose({ [AE_CARD_FIELD]: value });
+  };
+  const footers = [card.skip, card.stop, card.notNow].filter((f) => f !== null);
+  return (
+    <div
+      data-testid="ae-ask-card"
+      className={cn(
+        "@container/mcard flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-lg border bg-card px-4 py-3.5 text-card-foreground",
+        className,
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <MessageCircleQuestionMark className="size-4 shrink-0 text-yellow-600 dark:text-yellow-400" />
+          <span className="font-semibold">Master chat asks</span>
+        </div>
+        <span className="text-xs text-muted-foreground" data-testid="ae-ask-notice">
+          {AE_ASK_NOTICE}
+        </span>
+      </div>
+      {card.session && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+          <SessionLink
+            id={card.session.id}
+            className={cn(
+              WRAP,
+              "min-w-0 font-medium text-foreground underline underline-offset-4 decoration-muted-foreground",
+            )}
+          >
+            {card.session.title}
+          </SessionLink>
+          {card.waited && (
+            <span className="max-w-full min-w-0 truncate">waiting {card.waited}</span>
+          )}
+        </div>
+      )}
+      <fieldset className="flex min-w-0 flex-col gap-2.5 border-0 p-0" disabled={sent}>
+        <legend className={cn(WRAP, "mb-2.5 max-w-full p-0 text-base leading-snug font-semibold")}>
+          {card.question}
+        </legend>
+        <div className="grid grid-cols-1 gap-2.5 pt-1 @md/mcard:grid-cols-2">
+          {card.choices.map((choice, i) => {
+            const lineId = `${ids}-${i}`;
+            const line = choice.relay
+              ? `Sends exactly "${choice.label}" to ${card.session?.title ?? ""}`
+              : choice.means;
+            return (
+              <button
+                key={choice.value}
+                type="button"
+                aria-label={choice.value}
+                aria-describedby={line ? lineId : undefined}
+                disabled={sent}
+                onClick={pick(choice.value)}
+                data-recommended={choice.recommended ? "true" : "false"}
+                className={cn(
+                  "relative flex h-full w-full min-w-0 flex-col items-start gap-1 rounded-lg border bg-muted/40 px-3 py-2.5 text-left",
+                  "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60",
+                  choice.recommended && "border-primary",
+                )}
+              >
+                {choice.recommended && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-2.5 right-3 rounded-full border border-primary bg-card px-2 text-[11.5px] leading-[19px] whitespace-nowrap text-primary"
+                  >
+                    Recommended
+                  </span>
+                )}
+                <span className={cn(WRAP, "min-w-0 max-w-full font-semibold")}>{choice.label}</span>
+                {line && (
+                  <span
+                    id={lineId}
+                    className={cn(WRAP, "min-w-0 max-w-full text-sm text-muted-foreground")}
+                  >
+                    {line}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {footers.map((footer) => (
+          <Button
+            key={footer.value}
+            size="sm"
+            variant="ghost"
+            className={cn(
+              WRAP,
+              "h-auto min-h-8 max-w-full min-w-0 py-1 text-left whitespace-normal text-muted-foreground",
+            )}
+            aria-label={footer.value}
+            disabled={sent}
+            onClick={pick(footer.value)}
+          >
+            {footer.label}
+          </Button>
+        ))}
+        {card.session && (
+          <SessionLink
+            id={card.session.id}
+            className="ml-auto inline-flex items-center gap-1 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground"
+          >
+            Open the session
+            <ExternalLinkIcon className="size-3.5 shrink-0" aria-hidden="true" />
+          </SessionLink>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** An answered ask card, folded to one line. It never says sent. */
+export function AeAnsweredAsk({
+  card,
+  response,
+  className,
+}: {
+  card: AeAskCardData;
+  response: { action: string; reason?: string; content?: Record<string, unknown> | null };
+  className?: string;
+}) {
+  const { text, kind } = aeAskAnsweredLine(card, response);
+  const Icon = kind === "pick" ? CheckIcon : kind === "expired" ? ClockIcon : InfoIcon;
+  return (
+    <div
+      data-testid="ae-ask-answered"
+      data-state="responded"
+      data-kind={kind}
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-x-1.5 rounded-lg border border-muted px-4 py-2 text-sm text-muted-foreground",
+        className,
+      )}
+    >
+      <Icon
+        className={cn(
+          "size-4 shrink-0",
+          kind === "pick" ? "text-success" : "text-muted-foreground",
+        )}
+      />
+      <span className={cn(WRAP, "min-w-0 font-medium text-foreground")}>
+        {card.session ? card.session.title : "Master chat asks"}
+      </span>
       <span className={cn(WRAP, "min-w-0")}>· {text}</span>
     </div>
   );

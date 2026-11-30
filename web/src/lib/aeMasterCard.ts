@@ -272,11 +272,11 @@ export interface AeFinishedCardData {
 }
 
 function parseFinishedRow(raw: unknown, index: number): AeFinishedRow | null {
-  const r = exact(raw, ["key", "n", "session", "status", "age", "ticked"], [
-    "pr",
-    "pr_unknown",
-    "line",
-  ]);
+  const r = exact(
+    raw,
+    ["key", "n", "session", "status", "age", "ticked"],
+    ["pr", "pr_unknown", "line"],
+  );
   if (!r) return null;
   const n = whole(r.n);
   const age = text(r.age, CAPS.waited);
@@ -393,4 +393,148 @@ export function useAeFinishedCard(
   const masterId = useAeMasterChatIdIfCached();
   if (mirrored || !conversationId || conversationId !== masterId) return null;
   return aeFinishedCardOf(requestedSchema);
+}
+
+// The master chat's own ask card (2026-11-29, patch 0477). Unlike the two cards above, the server
+// checks nothing here: the master chat agent wrote these words and the tool only builds the shape
+// (`ae_omni_policies.ask_card`). So the parser is strict the other way round: it refuses a ref,
+// a place in a walk, "The session recommends", and any card whose parts disagree, and the card
+// says in a fixed line that nothing was checked.
+
+/** The way out of an ask that is not a walk. Fixed here: the data cannot reword it. */
+export const AE_ASK_NOT_NOW = "Not now, nothing is sent";
+/** The line under the ask card's header. Fixed here, never from the data. */
+export const AE_ASK_NOTICE = "Written by the master chat, not checked by the server";
+const ASK_RECOMMENDED = " (Recommended)";
+const ASK_CAPS = { label: 80, means: 200, question: 400, title: 80 } as const;
+
+export interface AeAskChoice {
+  value: string;
+  label: string;
+  means: string | null;
+  recommended: boolean;
+  relay: boolean;
+}
+
+export interface AeAskCardData {
+  question: string;
+  choices: AeAskChoice[];
+  session: { id: string; title: string } | null;
+  waited: string | null;
+  /** In a walk: Skip and Stop; otherwise null and `notNow` is set. */
+  skip: { value: string; label: string } | null;
+  stop: { value: string; label: string } | null;
+  notNow: { value: string; label: string } | null;
+}
+
+function parseAskChoice(raw: unknown): AeAskChoice | null {
+  const c = exact(raw, ["value", "label", "recommended"], ["means", "relay"]);
+  if (!c) return null;
+  const label = text(c.label, ASK_CAPS.label);
+  if (!label || typeof c.recommended !== "boolean") return null;
+  if (c.value !== `${label}${c.recommended ? ASK_RECOMMENDED : ""}`) return null;
+  let means: string | null = null;
+  if ("means" in c && (means = text(c.means, ASK_CAPS.means)) === null) return null;
+  if ("relay" in c && c.relay !== true) return null;
+  const relay = "relay" in c;
+  if (relay && means !== null) return null; // a relay tile's line is the tool's, never prose
+  return { value: c.value as string, label, means, recommended: c.recommended, relay };
+}
+
+/**
+ * The ask card in a pop-up's `requestedSchema`, or null unless every rule holds: the version and
+ * kind; exactly the allowed keys (so no `ref`, no `position`, no `topic`); one to four choices
+ * whose values are the label or the label plus " (Recommended)"; at most one recommended and only
+ * the first; `relay` and `waited` only with a session, `waited` only in a walk; either Skip and
+ * Stop (a walk) or the one fixed Not now button; every string within its cap; and the schema's own
+ * enum listing exactly the choices then the footer values.
+ */
+export function aeAskCardOf(
+  requestedSchema: Record<string, unknown> | null | undefined,
+): AeAskCardData | null {
+  if (!requestedSchema || !(AE_CARD_KEY in requestedSchema)) return null;
+  const card = exact(
+    requestedSchema[AE_CARD_KEY],
+    ["v", "kind", "question", "choices"],
+    ["session", "waited", "skip", "stop", "notnow"],
+  );
+  if (!card || card.v !== 1 || card.kind !== "ask") return null;
+  const question = text(card.question, ASK_CAPS.question);
+  if (!question || !Array.isArray(card.choices)) return null;
+  if (card.choices.length < 1 || card.choices.length > AE_CARD_MAX_CHOICES) return null;
+  const choices: AeAskChoice[] = [];
+  for (const raw of card.choices) {
+    const choice = parseAskChoice(raw);
+    if (!choice) return null;
+    choices.push(choice);
+  }
+  if (choices.some((c, i) => c.recommended && i !== 0)) return null;
+  if (new Set(choices.map((c) => c.value)).size !== choices.length) return null;
+  let session: AeAskCardData["session"] = null;
+  if ("session" in card) {
+    const s = exact(card.session, ["id", "title"]);
+    const id = s && text(s.id, 64);
+    const title = s && text(s.title, ASK_CAPS.title);
+    if (!id || !title || !isSessionPath(`/c/${id}`)) return null;
+    session = { id, title };
+  }
+  if (!session && choices.some((c) => c.relay)) return null;
+  const walk = "skip" in card || "stop" in card;
+  if (walk === "notnow" in card) return null; // exactly one of a walk's footers or Not now
+  let skip: AeAskCardData["skip"] = null;
+  let stop: AeAskCardData["stop"] = null;
+  let notNow: AeAskCardData["notNow"] = null;
+  if (walk) {
+    skip = parseFooter(card.skip);
+    stop = parseFooter(card.stop);
+    if (!skip || !stop) return null;
+  } else {
+    notNow = parseFooter(card.notnow);
+    if (!notNow || notNow.value !== AE_ASK_NOT_NOW || notNow.label !== AE_ASK_NOT_NOW) return null;
+  }
+  let waited: string | null = null;
+  if ("waited" in card) {
+    if (!session || !walk) return null;
+    if ((waited = text(card.waited, CAPS.waited)) === null) return null;
+  }
+  const props = requestedSchema.properties;
+  const field = isObj(props) ? props[AE_CARD_FIELD] : null;
+  const offered = isObj(field) && field.type === "string" ? field.enum : null;
+  const footers = walk ? [skip?.value, stop?.value] : [notNow?.value];
+  const expected = [...choices.map((c) => c.value), ...footers];
+  if (!Array.isArray(offered) || offered.length !== expected.length) return null;
+  if (!expected.every((value, i) => offered[i] === value)) return null;
+  return { question, choices, session, waited, skip, stop, notNow };
+}
+
+/** The answered ask card in one line. It never says sent: only the tool knows what it posted. */
+export function aeAskAnsweredLine(
+  card: AeAskCardData,
+  response: { action: string; reason?: string; content?: Record<string, unknown> | null },
+): { text: string; kind: AeAnsweredKind } {
+  if (response.action === "decline" || response.action === "cancel")
+    return { text: "Dismissed", kind: "dismissed" };
+  if (response.action === "auto_resolved")
+    return response.reason === "unanswered"
+      ? { text: "Expired, not answered", kind: "expired" }
+      : { text: "Closed elsewhere", kind: "elsewhere" };
+  const picked = response.content?.[AE_CARD_FIELD];
+  if (card.skip && picked === card.skip.value) return { text: "Skipped", kind: "skip" };
+  if (card.stop && picked === card.stop.value) return { text: "Stopped here", kind: "stop" };
+  if (card.notNow && picked === card.notNow.value) return { text: "Not now", kind: "dismissed" };
+  const choice = card.choices.find((c) => c.value === picked);
+  return choice
+    ? { text: `You picked "${choice.label}"`, kind: "pick" }
+    : { text: "Closed elsewhere", kind: "elsewhere" };
+}
+
+/** The ask card to draw for this pop-up, under the same master chat rules as the other cards. */
+export function useAeAskCard(
+  requestedSchema: Record<string, unknown> | null | undefined,
+  conversationId: string | null | undefined,
+  mirrored: boolean,
+): AeAskCardData | null {
+  const masterId = useAeMasterChatIdIfCached();
+  if (mirrored || !conversationId || conversationId !== masterId) return null;
+  return aeAskCardOf(requestedSchema);
 }
