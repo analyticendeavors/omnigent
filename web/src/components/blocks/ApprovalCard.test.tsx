@@ -2797,7 +2797,7 @@ describe("ApprovalCard: review round 1 (2026-12-01)", () => {
     );
     const cell = screen.getByTitle(answer);
     expect(cell.className).toContain("truncate");
-    expect(cell.className).toContain("max-w-[60%]");
+    expect(cell.className).toContain("max-w-full");
   });
 
   it("still names who asked on an answered choice card from a sub-agent", () => {
