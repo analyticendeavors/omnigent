@@ -72,7 +72,7 @@ describe("ApprovalCard code under the message", () => {
     expect(screen.getByRole("button", { name: /approve/i })).toBeDefined();
   });
 
-  it("keeps a written tool-call policy's command in view on its peek line", () => {
+  it("keeps a written tool-call policy's command in view", () => {
     card({
       message: "Confirm before pushing.",
       phase: "tool_call",
@@ -80,9 +80,7 @@ describe("ApprovalCard code under the message", () => {
       preview: '{"command": "git push --force origin main"}',
     });
     expect(screen.getByText("Confirm before pushing.")).toBeDefined();
-    expect(screen.getByTestId("approval-command-peek").textContent).toBe(
-      "git push --force origin main",
-    );
+    expect(previewOf(/git push --force origin main/).hidden).toBe(false);
   });
 
   it("folds a native tool prompt's command behind a summary line", () => {
