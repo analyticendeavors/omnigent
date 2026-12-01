@@ -49,22 +49,26 @@ export function AeAnsweredLine({
       )}
     >
       {lead}
-      <div className="flex min-w-0 items-center gap-2 text-ui">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-ui">
         <span className="shrink-0">{icon}</span>
         {question && (
-          <span className="min-w-[40%] flex-1 truncate text-muted-foreground" title={question}>
+          <span
+            className="min-w-0 flex-1 basis-[11rem] truncate text-muted-foreground"
+            title={question}
+          >
             {question}
           </span>
         )}
-        {/* A long answer is cut inside the row, never wider than 60% of it. */}
+        {/* The row wraps: a short answer sits beside the question, a long one takes its own line
+            and is cut only at the full row width. */}
         <span
-          className={cn("min-w-0 truncate font-medium", question && "max-w-[60%]")}
+          className="min-w-0 max-w-full truncate font-medium"
           title={typeof answer === "string" ? answer : undefined}
         >
           {answer}
         </span>
         {tag && (
-          <span className="min-w-0 max-w-[30%] truncate text-sm text-muted-foreground" title={tag}>
+          <span className="min-w-0 max-w-full truncate text-sm text-muted-foreground" title={tag}>
             · {tag}
           </span>
         )}
