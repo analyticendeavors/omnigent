@@ -55,15 +55,31 @@ export interface AeServerNoteRow {
   orphan: (typeof ORPHANS)[number] | null;
 }
 
-export interface AeServerNoteData {
-  topic: "stopped" | "deploy";
+/** What the server watcher posts an urgent note about. */
+export const AE_WATCH_TOPICS = ["disk", "unit", "host"] as const;
+export type AeWatchTopic = (typeof AE_WATCH_TOPICS)[number];
+const DETAIL_CAP = 300;
+
+interface AeServerNoteBase {
   at: string;
   night: boolean;
-  restartAt: string | null;
-  rows: AeServerNoteRow[];
-  /** Families beyond the rows shown. */
+  /** Families, or watcher findings, beyond the rows shown. */
   more: number;
 }
+
+export interface AeFamilyNoteData extends AeServerNoteBase {
+  topic: "stopped" | "deploy";
+  restartAt: string | null;
+  rows: AeServerNoteRow[];
+}
+
+export interface AeWatchNoteData extends AeServerNoteBase {
+  topic: AeWatchTopic;
+  restartAt: null;
+  rows: { topic: AeWatchTopic; detail: string }[];
+}
+
+export type AeServerNoteData = AeFamilyNoteData | AeWatchNoteData;
 
 export interface AeServerNotes {
   sessionId: string | null;
@@ -105,7 +121,7 @@ function parseHelper(raw: unknown): AeServerNoteRow["helper"] {
 
 const ROW_KEYS = ["id", "title", "chip", "lead", "helpers", "stopped", "helper", "at", "orphan"];
 
-function parseRow(raw: unknown, topic: AeServerNoteData["topic"]): AeServerNoteRow | null {
+function parseRow(raw: unknown, topic: AeFamilyNoteData["topic"]): AeServerNoteRow | null {
   const r = exact(raw, ROW_KEYS);
   if (!r || !matches(r.id, SESSION_ID) || !isText(r.title, TITLE_CAP)) return null;
   const { id, title, chip, lead, helpers, stopped, at, orphan } = r;
@@ -135,7 +151,8 @@ export function aeServerNoteOf(raw: unknown): AeServerNoteData | null {
   const c = exact(raw, CARD_KEYS);
   if (!c || c.v !== 1 || c.kind !== "note") return null;
   const { topic, at, night, more } = c;
-  if (!isOne(topic, ["stopped", "deploy"] as const) || !matches(at, CLOCK)) return null;
+  const topics = ["stopped", "deploy", ...AE_WATCH_TOPICS] as const;
+  if (!isOne(topic, topics) || !matches(at, CLOCK)) return null;
   if (typeof night !== "boolean" || !isCount(more, MORE_MAX)) return null;
   const restartAt = c.restart_at;
   if (topic === "deploy" ? !matches(restartAt, CLOCK) || night : restartAt !== null) return null;
@@ -143,6 +160,16 @@ export function aeServerNoteOf(raw: unknown): AeServerNoteData | null {
   if (c.rows.length > AE_SERVER_NOTE_MAX_ROWS) return null;
   // Families are counted past the rows only when the rows are full.
   if (more > 0 && c.rows.length !== AE_SERVER_NOTE_MAX_ROWS) return null;
+  if (isOne(topic, AE_WATCH_TOPICS)) {
+    const found: AeWatchNoteData["rows"] = [];
+    for (const entry of c.rows) {
+      const r = exact(entry, ["topic", "detail"]);
+      if (!r || !isOne(r.topic, AE_WATCH_TOPICS) || !isText(r.detail, DETAIL_CAP)) return null;
+      found.push({ topic: r.topic, detail: r.detail });
+    }
+    if (found[0].topic !== topic) return null;
+    return { topic, at, night, restartAt: null, rows: found, more };
+  }
   const rows: AeServerNoteRow[] = [];
   for (const entry of c.rows) {
     const row = parseRow(entry, topic);

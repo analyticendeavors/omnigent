@@ -81,6 +81,8 @@ import { AeApprovalSummary } from "./AeApprovalSummary";
 import { AeChoiceButtons } from "./AeChoiceButtons";
 import { AeClampedMessage } from "./AeClampedMessage";
 import { AeAnsweredFinished, AeFinishedListCard } from "./AeFinishedListCard";
+import { AeAnsweredFixes, AeFixListCard } from "./AeFixListCard";
+import { useAeFixCard } from "@/lib/aeFixCard";
 import { AeAnsweredQueue, AeQueueCard } from "./AeQueueCard";
 import { AeAnsweredAsk, AeAnsweredQuestion, AeAskCard, AeQuestionCard } from "./AeQuestionCard";
 import { AeSlotsFullBody } from "./AeSlotsFullBody";
@@ -375,6 +377,7 @@ export function ApprovalCard({
   const aeChoice = isSchemaForm ? aeChoiceField(requestedSchema) : null;
   const aeCard = useAeMasterCard(requestedSchema, conversationId, requester != null);
   const aeFinished = useAeFinishedCard(requestedSchema, conversationId, requester != null);
+  const aeFixes = useAeFixCard(requestedSchema, conversationId, requester != null);
   const aeAsk = useAeAskCard(requestedSchema, conversationId, requester != null);
   const aeQueue = useAeQueueCard(requestedSchema, conversationId, requester != null);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
@@ -566,6 +569,8 @@ export function ApprovalCard({
       return <AeAnsweredQueue card={aeQueue} response={response} className={className} />;
     if (aeFinished)
       return <AeAnsweredFinished card={aeFinished} response={response} className={className} />;
+    if (aeFixes)
+      return <AeAnsweredFixes card={aeFixes} response={response} className={className} />;
     const autoResolved = response.action === "auto_resolved";
     const promptExpired = autoResolved && response.reason === "unanswered";
     const accepted = response.action === "accept";
@@ -746,6 +751,8 @@ export function ApprovalCard({
     return (
       <AeFinishedListCard card={aeFinished} onChoose={submitSchemaAnswers} className={className} />
     );
+  if (aeFixes)
+    return <AeFixListCard card={aeFixes} onChoose={submitSchemaAnswers} className={className} />;
 
   // AE: every approval, from any harness, leads with a plain-English line.
   const aeSummary =

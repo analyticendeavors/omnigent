@@ -63,12 +63,12 @@ export interface AeQuestionCardData {
 
 type Obj = Record<string, unknown>;
 
-function isObj(value: unknown): value is Obj {
+export function isObj(value: unknown): value is Obj {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The object when it has exactly these keys (required ones and any of the optional), else null. */
-function exact(value: unknown, required: string[], optional: string[] = []): Obj | null {
+export function exact(value: unknown, required: string[], optional: string[] = []): Obj | null {
   if (!isObj(value)) return null;
   const allowed = new Set([...required, ...optional]);
   if (Object.keys(value).some((key) => !allowed.has(key))) return null;
@@ -76,12 +76,12 @@ function exact(value: unknown, required: string[], optional: string[] = []): Obj
 }
 
 /** A string of 1 to `cap` characters (code points, as the server counts them), else null. */
-function text(value: unknown, cap: number): string | null {
+export function text(value: unknown, cap: number): string | null {
   if (typeof value !== "string" || value === "") return null;
   return Array.from(value).length <= cap ? value : null;
 }
 
-function whole(value: unknown): number | null {
+export function whole(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) ? value : null;
 }
 
@@ -101,7 +101,7 @@ function parseChoice(raw: unknown, index: number): AeCardChoice | null {
   return { value, n, label, means, recommended: c.recommended };
 }
 
-function parseFooter(raw: unknown): { value: string; label: string } | null {
+export function parseFooter(raw: unknown): { value: string; label: string } | null {
   const f = exact(raw, ["value", "label"]);
   const value = f && text(f.value, CAPS.value);
   const label = f && text(f.label, CAPS.footer);
