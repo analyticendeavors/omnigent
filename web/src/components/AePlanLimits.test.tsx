@@ -1450,3 +1450,113 @@ describe("AePlanLimitsPopover", () => {
     expect(authenticatedFetch).not.toHaveBeenCalled();
   });
 });
+
+describe("AeLimitsHarnessBlock refresh button", () => {
+  const claude = ANSWER.harnesses.claude!;
+
+  /** A render that keeps its QueryClient, so the test can see which keys were invalidated. */
+  function renderWithClient(ui: ReactElement) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const view = rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+    return { ...view, invalidate };
+  }
+
+  beforeEach(() => {
+    vi.mocked(authenticatedFetch).mockReset();
+  });
+
+  it("sits right of the age in the popover and the rail, for Claude and an admin only", () => {
+    const { unmount } = renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={claude} now={NOW} canRefresh />,
+    );
+    const button = screen.getByRole("button", { name: "Refresh usage" });
+    expect(button.getAttribute("title")).toBe("Get a new reading now");
+    const age = screen.getByText(formatAgo(claude.observed_at, NOW));
+    expect(age.parentElement?.contains(button)).toBe(true);
+    unmount();
+
+    renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={claude} now={NOW} canRefresh short />,
+    );
+    expect(screen.getByRole("button", { name: "Refresh usage" })).toBeTruthy();
+    cleanup();
+
+    // A non-admin (no flag) and a Codex block get no button.
+    renderWithClient(<AeLimitsHarnessBlock harness="claude" snapshot={claude} now={NOW} />);
+    expect(screen.queryByRole("button", { name: "Refresh usage" })).toBeNull();
+    cleanup();
+    renderWithClient(
+      <AeLimitsHarnessBlock harness="codex" snapshot={claude} now={NOW} canRefresh />,
+    );
+    expect(screen.queryByRole("button", { name: "Refresh usage" })).toBeNull();
+  });
+
+  it("spins and disables while the host reads, then reloads the readings", async () => {
+    let finish: (res: Response) => void = () => {};
+    vi.mocked(authenticatedFetch).mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { invalidate } = renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={claude} now={NOW} canRefresh />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Refresh usage" }) as HTMLButtonElement).disabled,
+      ).toBe(true),
+    );
+    expect(
+      screen.getByRole("button", { name: "Refresh usage" }).querySelector(".animate-spin"),
+    ).not.toBeNull();
+    const [url, init] = vi.mocked(authenticatedFetch).mock.calls[0]!;
+    expect(url).toBe("/v1/ae/limits/refresh");
+    expect(init?.method).toBe("POST");
+    finish(new Response(JSON.stringify({ ok: true, status: 0 }), { status: 200 }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Refresh usage" }) as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toContainEqual(["ae-limits"]);
+    expect(keys).toContainEqual(["ae-limit-accounts"]);
+    expect(screen.queryByTestId("ae-limits-refresh-error")).toBeNull();
+  });
+
+  it("says why on one muted line when the host cannot refresh", async () => {
+    vi.mocked(authenticatedFetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: { code: "refresh_unavailable", message: "The refresh service is not set up." },
+        }),
+        { status: 503 },
+      ),
+    );
+    renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={claude} now={NOW} canRefresh />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    const line = await screen.findByTestId("ae-limits-refresh-error");
+    expect(line.textContent).toBe("The refresh service is not set up.");
+    expect(line.className).toContain("text-muted-foreground");
+  });
+
+  it("reports a relay that ran but failed, without a toast", async () => {
+    vi.mocked(authenticatedFetch).mockResolvedValue(
+      new Response(JSON.stringify({ ok: false, status: 1, message: "Did not finish." }), {
+        status: 200,
+      }),
+    );
+    renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={claude} now={NOW} canRefresh />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    expect((await screen.findByTestId("ae-limits-refresh-error")).textContent).toBe(
+      "Did not finish.",
+    );
+  });
+});
