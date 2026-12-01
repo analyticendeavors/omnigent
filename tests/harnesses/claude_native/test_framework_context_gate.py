@@ -429,3 +429,15 @@ def test_a_changing_progress_count_never_resends_the_notice(monkeypatch, capsys,
     changed = notice(0, True).replace("- Progress: Always.", "- Progress: Never.")
     assert changed != notice(0, True)
     assert _is_marker(_prompt(monkeypatch, capsys, tmp_path / "True", changed)) is False
+
+
+@pytest.mark.parametrize("source", ["compact", "resume"])
+def test_a_resend_drops_the_old_progress_count(monkeypatch, capsys, tmp_path, source) -> None:
+    line = (
+        "- Progress: 3 new messages are not placed in the record; file each with set_progress.\n"
+    )
+    head, tail = BODY + "\n", "- Last line."
+    assert _prompt(monkeypatch, capsys, tmp_path, head + line + tail) == head + line + tail
+    assert _start(monkeypatch, capsys, tmp_path, source) == head + tail
+    marker = _prompt(monkeypatch, capsys, tmp_path, head + line + tail)
+    assert _is_marker(marker) and "Progress: 3 new messages" in marker

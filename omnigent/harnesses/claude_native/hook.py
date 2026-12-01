@@ -1307,7 +1307,10 @@ def _gate_notice(
     refresh = since + 1 >= FRAMEWORK_REFRESH_EVERY and not in_turn
     if changed or rewound or refresh or not locked:
         with contextlib.suppress(OSError):
-            (bridge_dir / CLAUDE_FRAMEWORK_LAST_FILE).write_text(notice, encoding="utf-8")
+            # A resend must not repeat an old count; the next prompt carries the new one.
+            (bridge_dir / CLAUDE_FRAMEWORK_LAST_FILE).write_text(
+                _PROGRESS_LINE.sub("", notice), encoding="utf-8"
+            )
         _write_framework_state(
             bridge_dir,
             {
