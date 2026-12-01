@@ -632,7 +632,8 @@ export function ApprovalCard({
     // nothing was rejected, the card was only set aside.
     const plainDecline =
       response.action === "decline" &&
-      !(typeof response.content?.feedback === "string" && response.content.feedback);
+      !(typeof response.content?.feedback === "string" && response.content.feedback) &&
+      !("reason" in response && response.reason);
     if (aeChoice && aeChoiceParts && aeChoiceParts.question) {
       const choice = aeChoice.choices.find((c) => c.value === selectedAnswer);
       if (choice || plainDecline) {
@@ -649,6 +650,8 @@ export function ApprovalCard({
             answer={choice ? aeOptionLabel(choice.fullLabel).text : "Dismissed, no answer given"}
             reading={aeChoiceParts.reading}
             plainReading
+            lead={requesterLine}
+            tag={policyLabel}
             className={className}
           />
         );
@@ -674,6 +677,8 @@ export function ApprovalCard({
           }
           reading={planMarkdown}
           readingLabel="Plan"
+          lead={requesterLine}
+          tag={policyLabel}
           className={className}
         >
           {planRejectionFeedback !== null && (
@@ -694,11 +699,14 @@ export function ApprovalCard({
             className,
           )}
         >
-          {Object.entries(submittedAnswers).map(([q, ans]) => {
-            const parts = aeSplitReading(q);
+          {requesterLine}
+          {Object.entries(submittedAnswers).map(([key, ans]) => {
+            // A key is the question's id when it has one, else its text (as the form keys it).
+            const asked = askPayload.questions.find((q) => (q.id ? q.id : q.question) === key);
+            const parts = aeSplitReading(asked?.question ?? key);
             return (
               <AeAnsweredLine
-                key={q}
+                key={key}
                 bare
                 icon={<CheckIcon className="size-4 text-success" />}
                 question={parts.question}
@@ -714,8 +722,12 @@ export function ApprovalCard({
       return (
         <AeAnsweredLine
           icon={<InfoIcon className="size-4 text-muted-foreground" />}
-          question={aeSplitReading(askPayload.questions[0]!.question).question}
+          question={`${aeSplitReading(askPayload.questions[0]!.question).question}${
+            askPayload.questions.length > 1 ? ` and ${askPayload.questions.length - 1} more` : ""
+          }`}
           answer="Dismissed, no answer given"
+          lead={requesterLine}
+          tag={policyLabel}
           className={className}
         />
       );
@@ -1022,7 +1034,9 @@ export function ApprovalCard({
               </div>
             ) : aeChoice ? (
               <AeChoiceButtons
-                field={aeChoice}
+                field={
+                  aeChoiceParts?.descriptionInReading ? { ...aeChoice, description: "" } : aeChoice
+                }
                 message={aeChoiceParts?.question ?? message}
                 onChoose={submitSchemaAnswers}
                 onReject={() => submitBinary("decline")}

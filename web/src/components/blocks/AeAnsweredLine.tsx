@@ -14,6 +14,8 @@ export function AeAnsweredLine({
   plainReading = false,
   readingLabel,
   bare = false,
+  lead,
+  tag,
   className,
   children,
 }: {
@@ -28,6 +30,10 @@ export function AeAnsweredLine({
   readingLabel?: string;
   /** Part of a list of lines inside one card: no border or test id of its own. */
   bare?: boolean;
+  /** Who asked (a sub-agent's card), drawn above the line. */
+  lead?: ReactNode;
+  /** The policy that asked, muted after the answer. */
+  tag?: string;
   className?: string;
   /** More under the line, e.g. quoted feedback. */
   children?: ReactNode;
@@ -42,14 +48,22 @@ export function AeAnsweredLine({
         className,
       )}
     >
+      {lead}
       <div className="flex min-w-0 items-center gap-2 text-ui">
         <span className="shrink-0">{icon}</span>
         {question && (
-          <span className="min-w-0 truncate text-muted-foreground" title={question}>
+          <span className="min-w-[40%] flex-1 truncate text-muted-foreground" title={question}>
             {question}
           </span>
         )}
-        <span className="shrink-0 font-medium">{answer}</span>
+        {/* A long answer is cut inside the row, never wider than 60% of it. */}
+        <span
+          className={cn("min-w-0 truncate font-medium", question && "max-w-[60%]")}
+          title={typeof answer === "string" ? answer : undefined}
+        >
+          {answer}
+        </span>
+        {tag && <span className="shrink-0 text-sm text-muted-foreground">· {tag}</span>}
       </div>
       {children}
       {reading && (
