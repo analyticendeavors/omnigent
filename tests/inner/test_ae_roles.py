@@ -471,7 +471,9 @@ def test_balanced_wording_matches_the_contract(prefs: dict[str, Any]) -> None:
         + " "
         + ae_roles._SUBAGENT_ROLE
         + " "
-        + ae_roles._REPORT_REVIEW,
+        + ae_roles._REPORT_REVIEW
+        + " "
+        + ae_roles._PROGRESS_RECORD,
         "- Lead: you, on the session model.",
         "- Planner (design, architecture, unknown root cause): opus, high.",
         "- Reviewer (reviews, verifying a finding, fix checks): sonnet, medium.",
@@ -751,7 +753,8 @@ def test_a_single_agent_reviewer_gets_one_line() -> None:
         "goes to an existing session." in text
     )
     assert "sys_session_create" not in text
-    assert "child session" not in text
+    # The first line is the standing tools text, whose progress sentence names child sessions.
+    assert "child session" not in text.split("\n", 1)[1]
     assert "dual-review" not in text
 
 
@@ -1277,3 +1280,32 @@ def test_the_roles_block_never_carries_the_judge_line(prefs: dict[str, Any]) -> 
         assert "judge" not in roles
         assert "ask_judge" not in (render_roles(roles) or "")
         assert "ask_judge" not in (render_roles({**roles, "judge": True}) or "")
+
+
+def test_unplaced_messages_add_one_progress_line_for_a_lead_only(
+    prefs: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def block(count: int, labels: dict[str, str] | None = None, **kw: Any) -> list[str]:
+        monkeypatch.setattr(ae_roles, "_progress_unplaced", lambda store, sid: count)
+        notice = team_notice(conversation(labels, **kw), owner_store())
+        return (render_team_notice(notice) or "").splitlines()
+
+    assert not [ln for ln in block(0) if ln.startswith("- Progress:")]
+    one, three = block(1), block(3)
+    expected = (
+        "- Progress: 1 new message is not placed in the record; file it as an ask or a reply "
+        "with set_progress."
+    )
+    assert one[one.index(expected) - 1].startswith("- Lead:")
+    assert (
+        "- Progress: 3 new messages are not placed in the record; file each as an ask or a "
+        "reply with set_progress."
+    ) in three
+    picks = block(1, team_label(roles={"preset": "lead-picks"}))
+    assert expected in picks and picks[-1] != expected
+    assert expected not in block(1, labels={"ae.orch": "conv_lead"})
+
+
+def test_a_broken_progress_module_never_blocks_the_notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "ae_omni_policies", None)
+    assert ae_roles._progress_unplaced(owner_store(), "conv") == 0
