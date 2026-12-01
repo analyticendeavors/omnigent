@@ -300,7 +300,7 @@ describe("AeActionDock", () => {
     }
   });
 
-  it("Merge on the strip opens the list with the confirm in its line", async () => {
+  it("Merge on the strip opens a tray holding only the confirm", async () => {
     serve({ 180: card(180) });
     renderDock([`Opened ${url(180)}`]);
     fireEvent.click(await screen.findByTestId("ae-dock-merge"));
@@ -308,6 +308,9 @@ describe("AeActionDock", () => {
     expect(within(list).getByRole("group", { name: "Confirm merge" })).toBeTruthy();
     expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
     expect(screen.getByTestId("ae-dock-caret").getAttribute("aria-expanded")).toBe("true");
+    // The strip keeps the item, its Merge pressed; the tray does not repeat the line.
+    expect(within(list).queryByTestId("ae-dock-merge")).toBeNull();
+    expect(screen.getByTestId("ae-dock-merge")).toHaveAttribute("aria-expanded", "true");
     // Opened only for the confirm: Cancel returns to the strip.
     fireEvent.click(within(list).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
@@ -1291,7 +1294,8 @@ describe("the dock with the chat's progress", () => {
     expect(button.parentElement).toBe(screen.getByTestId("ae-action-dock"));
     expect(button).toHaveClass("order-first", "flex-1", "min-w-0");
     expect(button).toHaveAccessibleName(/^Progress: 2 of 7 done, .*\. Open the timeline$/);
-    expect(screen.getByTestId("ae-dock-caret")).toBeTruthy();
+    expect(screen.getByTestId("ae-timeline-caret")).toBeTruthy();
+    expect(screen.queryByTestId("ae-dock-caret")).toBeNull();
     expect(screen.queryByTestId("ae-dock-row")).toBeNull();
     // The chips' icon-only rule keys on this marker.
     expect(screen.getByTestId("ae-action-dock")).toHaveAttribute("data-ae-dock-items");
@@ -1305,36 +1309,83 @@ describe("the dock with the chat's progress", () => {
     expect(row).toHaveAttribute("data-ae-dock-row");
     expect(row).toHaveTextContent("Run the inotify fix now or park it?");
     expect(within(row).queryByTestId("ae-progress-track")).toBeNull();
-    expect(within(row).queryByTestId("ae-dock-caret")).toBeNull();
+    expect(within(row).getByTestId("ae-dock-caret")).toBeTruthy();
     expect(await within(row).findByTestId("ae-dock-badge")).toBeTruthy();
   });
 
-  it("the tray shows the list, then the timeline, in one scroll area", async () => {
+  async function renderBoth() {
     serveWithProgress({ 180: card(180) });
     renderDock([`Opened ${url(180)}`], [question]);
-    await screen.findByTestId("ae-progress-track");
     await screen.findByTestId("ae-dock-badge");
-    fireEvent.click(screen.getByTestId("ae-dock-caret"));
-    const scroll = screen.getByTestId("ae-dock-scroll");
-    expect(scroll).toHaveClass("max-h-[60dvh]", "overflow-y-auto");
-    const list = within(scroll).getByTestId("ae-dock-list");
-    expect(list.className).not.toContain("max-h-");
-    const timeline = within(scroll).getByTestId("ae-progress-sheet");
-    expect(list.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(scroll.textContent).toMatch(/^Needs you.*Timeline.*2 of 7 done/);
-    // The second row stays, so the card keeps its height.
+    return {
+      track: await screen.findByTestId("ae-progress-track"),
+      timelineCaret: screen.getByTestId("ae-timeline-caret"),
+      listCaret: screen.getByTestId("ae-dock-caret"),
+    };
+  }
+
+  it("the timeline tray never renders the dock's list", async () => {
+    const { track } = await renderBoth();
+    fireEvent.click(track);
+    const tray = screen.getByTestId("ae-dock-tray");
+    expect(tray).toHaveAttribute("data-ae-tray", "timeline");
+    expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("max-h-[60dvh]", "overflow-y-auto");
+    expect(within(tray).getByTestId("ae-progress-sheet")).toBeTruthy();
+    expect(screen.queryByTestId("ae-dock-list")).toBeNull();
+    // The row keeps its lead item while the timeline is open.
+    expect(screen.getByTestId("ae-dock-row")).toHaveTextContent("Run the inotify fix now");
+  });
+
+  it("the dock tray never renders the timeline", async () => {
+    const { listCaret } = await renderBoth();
+    fireEvent.click(listCaret);
+    const tray = screen.getByTestId("ae-dock-tray");
+    expect(tray).toHaveAttribute("data-ae-tray", "dock");
+    expect(within(tray).getByTestId("ae-dock-list")).toHaveClass("max-h-[120px]");
+    expect(screen.queryByTestId("ae-progress-sheet")).toBeNull();
+    expect(within(tray).queryByRole("heading", { level: 2 })).toBeNull();
     expect(screen.getByTestId("ae-dock-row")).toHaveTextContent("2 waiting");
   });
 
-  it("the progress button opens the tray at the timeline", async () => {
-    serveWithProgress({});
-    renderDock([], [question]);
-    const button = await screen.findByTestId("ae-progress-track");
-    const offset = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(40);
-    fireEvent.click(button);
-    expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByTestId("ae-dock-scroll").scrollTop).toBe(40);
-    offset.mockRestore();
+  it("opening one tray closes the other, and each caret says which is open", async () => {
+    const { track, timelineCaret, listCaret } = await renderBoth();
+    const expanded = () =>
+      [track, timelineCaret, listCaret].map((el) => el.getAttribute("aria-expanded"));
+    expect(timelineCaret).toHaveAccessibleName("Show the progress timeline");
+    expect(listCaret).toHaveAccessibleName("Show all 2 waiting");
+    fireEvent.click(timelineCaret);
+    expect(expanded()).toEqual(["true", "true", "false"]);
+    expect(timelineCaret).toHaveAttribute("aria-controls", screen.getByTestId("ae-dock-tray").id);
+    expect(listCaret).not.toHaveAttribute("aria-controls");
+    fireEvent.click(listCaret);
+    expect(expanded()).toEqual(["false", "false", "true"]);
+    expect(screen.getAllByTestId("ae-dock-tray")).toHaveLength(1);
+    expect(listCaret).toHaveAttribute("aria-controls", screen.getByTestId("ae-dock-tray").id);
+    expect(timelineCaret).not.toHaveAttribute("aria-controls");
+    fireEvent.click(timelineCaret);
+    expect(expanded()).toEqual(["true", "true", "false"]);
+    expect(screen.queryByTestId("ae-dock-list")).toBeNull();
+    fireEvent.click(timelineCaret);
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+  });
+
+  it("Merge pressed on the strip over the timeline swaps in only the confirm", async () => {
+    serveWithProgress({ 180: card(180) });
+    renderDock([`Opened ${url(180)}`]);
+    const track = await screen.findByTestId("ae-progress-track");
+    const merge = await screen.findByTestId("ae-dock-merge");
+    fireEvent.click(track);
+    fireEvent.click(screen.getByTestId("ae-dock-merge"));
+    expect(screen.queryByTestId("ae-progress-sheet")).toBeNull();
+    expect(track).toHaveAttribute("aria-expanded", "false");
+    const list = screen.getByTestId("ae-dock-list");
+    expect(within(list).getByRole("group", { name: "Confirm merge" })).toBeTruthy();
+    expect(within(list).queryByTestId("ae-dock-merge")).toBeNull();
+    expect(screen.getByTestId("ae-dock-row")).not.toHaveTextContent("waiting");
+    expect(merge).toBeTruthy();
+    // A second press closes it.
+    fireEvent.click(screen.getByTestId("ae-dock-merge"));
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
   });
 
   it("a second press on the progress button closes the tray", async () => {
@@ -1343,7 +1394,7 @@ describe("the dock with the chat's progress", () => {
     const button = await screen.findByTestId("ae-progress-track");
     fireEvent.click(button);
     expect(button).toHaveAccessibleName(/\. Close the timeline$/);
-    const caret = screen.getByTestId("ae-dock-caret");
+    const caret = screen.getByTestId("ae-timeline-caret");
     expect(caret).toHaveAttribute("aria-controls", screen.getByTestId("ae-dock-tray").id);
     fireEvent.click(button);
     expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
@@ -1406,12 +1457,12 @@ describe("the dock with the chat's progress", () => {
     }
   });
 
-  it("names the tray's sections with headings above the timeline's own", async () => {
+  it("heads the timeline tray above the sheet's own heading", async () => {
     serveWithProgress({});
     renderDock([], [question]);
     fireEvent.click(await screen.findByTestId("ae-progress-track"));
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(names).toEqual(["Needs you", "Timeline"]);
+    expect(names).toEqual(["Timeline"]);
   });
 
   it("Escape without progress hands focus from the tray to the caret", async () => {

@@ -168,7 +168,7 @@ export function aeProgressSegments(view: AeProgressView): AeProgressState[] {
 
 export function aeAskCounts(ask: AeProgressAsk): string {
   const counted = ask.checkpoints.filter(isCounted);
-  return `${counted.filter((s) => s.state === "done").length} of ${counted.length}`;
+  return `${counted.filter((s) => s.state === "done").length} / ${counted.length}`;
 }
 
 function clockFormat(locale?: string): Intl.DateTimeFormat {
@@ -184,17 +184,6 @@ function onItsDay(clock: string, epochS: number, nowMs: number, locale?: string)
 
 export function aeClock(epochS: number, locale?: string, nowMs = Date.now()): string {
   return onItsDay(clockFormat(locale).format(epochS * 1000), epochS, nowMs, locale);
-}
-
-/** The clock without its AM/PM, for a time already past ("done 1:12"). */
-export function aeShortClock(epochS: number, locale?: string, nowMs = Date.now()): string {
-  const clock = clockFormat(locale)
-    .formatToParts(epochS * 1000)
-    .filter((part) => part.type !== "dayPeriod")
-    .map((part) => part.value)
-    .join("")
-    .trim();
-  return onItsDay(clock, epochS, nowMs, locale);
 }
 
 export const aeAboutClock = (epochS: number, locale?: string, nowMs?: number) =>
@@ -236,20 +225,20 @@ export function aeStepTime(
   const left = figure === null ? null : Math.max(1, Math.round(figure));
   switch (step.state) {
     case "done":
-      return step.endedAt === null ? "done" : `done ${aeShortClock(step.endedAt, locale, nowMs)}`;
+      // The row's check mark already says done.
+      return step.endedAt === null ? "done" : aeClock(step.endedAt, locale, nowMs);
     case "running":
       if (step.over) return "running over";
-      if (left !== null) return `about ${left} min left`;
+      if (left !== null) return `${left} min left`;
       // With no figure, how long it has run is the intended wording, not "unknown".
       return step.startedAt === null ? "running" : minutesIn(step.startedAt, nowMs);
     case "needs_you":
-      return "your step";
+      return "yours";
     case "next":
-      if (left !== null) return `about ${left} min`;
-      // A wait on the user or a pull request has no length: the finish stops there.
-      return step.kind === "wait" && (step.owner === "user" || step.owner.startsWith("pr:"))
-        ? "clock stops here"
-        : "time unknown";
+      if (left !== null) return `~${left} min`;
+      // A wait on the user or a pull request has no length: name what ends it.
+      if (step.kind === "wait" && step.owner === "user") return "yours";
+      return step.kind === "wait" && step.owner.startsWith("pr:") ? "on merge" : "unknown";
     default:
       return step.state;
   }

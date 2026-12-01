@@ -180,7 +180,20 @@ function StepRow({
           </button>
         )}
       </span>
-      <span className="text-xs whitespace-nowrap text-muted-foreground">{time}</span>
+      {/* One minimum width, so the times line up as a column; only the running one has colour. */}
+      <span
+        data-testid="ae-progress-time"
+        className={cn(
+          "min-w-19 text-right text-xs whitespace-nowrap tabular-nums",
+          step.state === "running"
+            ? "font-medium text-brand-accent"
+            : step.state === "next" || step.state === "needs_you"
+              ? "text-muted-foreground/70"
+              : "text-muted-foreground",
+        )}
+      >
+        {time}
+      </span>
       {line}
       {unfolded && owner.kind === "session" && <ChildSteps id={childId} sessionId={owner.id} />}
     </li>
@@ -218,7 +231,7 @@ function AskGroup({
         <span title={ask.title} className="min-w-0 truncate font-semibold">
           {ask.title}
         </span>
-        <span className="text-xs font-normal whitespace-nowrap text-muted-foreground">
+        <span className="rounded-full border border-border px-1.5 text-xs leading-[18px] font-semibold whitespace-nowrap text-muted-foreground tabular-nums">
           {aeAskCounts(ask)}
         </span>
       </h4>

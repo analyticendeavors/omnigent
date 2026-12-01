@@ -111,7 +111,7 @@ describe("progress track", () => {
     const header = within(sheet).getByRole("heading", { level: 3 }).nextElementSibling;
     expect(header).toHaveTextContent(/^about /);
     expect(header).toHaveClass("text-muted-foreground");
-    expect(rowOf("Your Merge click").getByText("clock stops here")).toBeInTheDocument();
+    expect(rowOf("Your Merge click").getByText("yours")).toBeInTheDocument();
   });
 
   it("never says it needs the user once the wait is reached", async () => {
@@ -124,8 +124,8 @@ describe("progress track", () => {
     const sheet = await openSheet();
     expect(sheet.textContent).not.toMatch(/needs you|clock stops here/i);
     expect(within(sheet).getByRole("heading", { level: 3 }).nextElementSibling).toBeNull();
-    const yours = rowOf("Your Merge click").getByText("your step");
-    expect(yours).toHaveClass("text-muted-foreground");
+    const yours = rowOf("Your Merge click").getByText("yours");
+    expect(yours).toHaveClass("text-muted-foreground/70");
     expect(yours).not.toHaveClass(...amber);
     expect(within(sheet).getByText("+10 min")).toHaveClass(...amber);
     expect(within(sheet).getByText(/^Finish moved from/)).toHaveClass(...amber);
@@ -160,7 +160,7 @@ describe("progress track", () => {
     expect(sheet).toHaveTextContent(
       "Finish unknown: no measured time yet for Three reviews and fixes",
     );
-    expect(rowOf("Three reviews and fixes").getByText("time unknown")).toBeInTheDocument();
+    expect(rowOf("Three reviews and fixes").getByText("unknown")).toBeInTheDocument();
     expect(rowOf("Date format setting").getAllByText(/min in$/)).not.toHaveLength(0);
   });
 
@@ -187,7 +187,7 @@ describe("progress sheet", () => {
     const groups = within(sheet).getAllByRole("heading", { level: 4 });
     expect(groups).toHaveLength(3);
     expect(groups[0]).toHaveTextContent(/Ask 1 · /);
-    expect(groups[0]).toHaveTextContent("2 of 5");
+    expect(groups[0]).toHaveTextContent("2 / 5");
     expect(groups[0]).not.toHaveTextContent("min");
     expect(groups[1]).toHaveTextContent(/Ask 2 · added .*\+10 min/);
     expect(groups[2]).toHaveTextContent("+5 min");

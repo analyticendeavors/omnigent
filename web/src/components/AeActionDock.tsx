@@ -614,8 +614,8 @@ function DockConfirm({
 
 const Caret = forwardRef<
   HTMLButtonElement,
-  { open: boolean; total: number; controls?: string; onClick: () => void }
->(function Caret({ open, total, controls, onClick }, ref) {
+  { open: boolean; total: number; controls?: string; testId?: string; onClick: () => void }
+>(function Caret({ open, total, controls, testId = "ae-dock-caret", onClick }, ref) {
   // No total: the tray holds only the progress timeline.
   const label = open
     ? total
@@ -633,7 +633,7 @@ const Caret = forwardRef<
       aria-controls={controls}
       aria-label={label}
       onClick={onClick}
-      data-testid="ae-dock-caret"
+      data-testid={testId}
     >
       <AeTablerSvg node={open ? AE_ICON_CHEVRON_DOWN : AE_ICON_CHEVRON_UP} className="size-4" />
     </button>
@@ -690,14 +690,14 @@ function useAeBadgeCompaction(
 }
 
 /**
- * With the timeline in it the tray also stops short of the viewport's top. The
+ * The timeline tray also stops short of the viewport's top. The
  * cap is written to the element, so it holds before the scroll to the timeline.
  */
-function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean, capped: boolean) {
+function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean) {
   useLayoutEffect(() => {
     const scroller = ref.current;
     const tray = scroller?.parentElement;
-    if (!open || !capped || !scroller || !tray) return;
+    if (!open || !scroller || !tray) return;
     const measure = () => {
       const box = tray.getBoundingClientRect();
       // The tray sits on the bar, so its bottom is the bar's top. Its own
@@ -725,7 +725,7 @@ function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean, capp
       window.removeEventListener("resize", measure);
       scroller.style.maxHeight = "";
     };
-  }, [ref, open, capped]);
+  }, [ref, open]);
 }
 
 /** Nothing outside a query client (isolated composer tests render without one). */
@@ -766,19 +766,19 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const { items, dismiss } = useAeActionDockItems(sessionId, questionsOnScreen);
   // Always starts closed: an open tray left over from an earlier visit would
   // cover the newest lines of the chat.
-  const [open, setOpen] = useState(false);
+  // One tray at a time: the timeline, the dock's list, or only a merge confirm
+  // opened from the strip.
+  const [openTray, setOpenTray] = useState<"timeline" | "list" | "confirm" | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [scrollTo, setScrollTo] = useState<AeDockKind | "timeline" | null>(null);
+  const [scrollTo, setScrollTo] = useState<AeDockKind | null>(null);
   const [scrollChild, setScrollChild] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const timelineRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLButtonElement>(null);
   const caretRef = useRef<HTMLButtonElement>(null);
   const trayId = useId();
   const { data: view } = useAeProgress(sessionId ?? null);
   const progress = aeProgressShows(view) ? view : null;
-  const hasProgress = progress !== null;
   // One clock for the progress button, its label and the timeline.
   const nowMs = useAeProgressNow();
   const [tray, setTray] = useState<HTMLDivElement | null>(null);
@@ -786,33 +786,32 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const leadRef = useRef<HTMLDivElement>(null);
   const badgesRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
-  const openedForConfirm = useRef(false);
   // The rail's Answer button opens the tray at the line it names.
   useAeDockReveal((kind, childId) => {
-    openedForConfirm.current = false;
     setConfirming(null);
-    setOpen(true);
+    setOpenTray("list");
     setScrollTo(kind);
     setScrollChild(childId ?? null);
   });
   const now = Date.now();
-  // Before the scroll below, which needs the final height.
-  useAeTrayCap(scrollerRef, open, hasProgress);
+  const summary = aeDockSummary(items);
+  const timelineOpen = openTray === "timeline" && progress !== null;
+  const dockOpen = (openTray === "list" || openTray === "confirm") && summary !== null;
+  const open = timelineOpen || dockOpen;
+  const listOpen = dockOpen && openTray === "list";
+  // Before paint, so the capped height holds from the first frame.
+  useAeTrayCap(scrollerRef, timelineOpen);
   useLayoutEffect(() => {
-    // With progress the whole tray scrolls; without it the list does.
-    const scroller = hasProgress ? scrollerRef.current : listRef.current;
-    if (!open || !scrollTo || !scroller) return;
-    let target: HTMLElement | null | undefined = timelineRef.current;
-    if (scrollTo !== "timeline") {
-      const lines = scroller.querySelectorAll<HTMLElement>(`[data-kind="${scrollTo}"]`);
-      // A reveal naming a child goes to that child's line, else to the first of the kind.
-      target =
-        (scrollChild && [...lines].find((el) => el.dataset.child === scrollChild)) || lines[0];
-    }
+    const scroller = listRef.current;
+    if (!dockOpen || !scrollTo || !scroller) return;
+    const lines = scroller.querySelectorAll<HTMLElement>(`[data-kind="${scrollTo}"]`);
+    // A reveal naming a child goes to that child's line, else to the first of the kind.
+    const target =
+      (scrollChild && [...lines].find((el) => el.dataset.child === scrollChild)) || lines[0];
     if (target) scroller.scrollTop = target.offsetTop;
     setScrollTo(null);
     setScrollChild(null);
-  }, [open, scrollTo, scrollChild, hasProgress]);
+  }, [dockOpen, scrollTo, scrollChild]);
   // Escape closes the tray, and abandons a confirm in it.
   useEffect(() => {
     if (!open) return;
@@ -820,9 +819,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       if (event.key !== "Escape") return;
       // Focus inside the tray would be lost with it.
       if (tray?.contains(document.activeElement)) (trackRef.current ?? caretRef.current)?.focus();
-      openedForConfirm.current = false;
       setConfirming(null);
-      setOpen(false);
+      setOpenTray(null);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -835,7 +833,6 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       ?.scrollIntoView?.({ block: "nearest" });
   }, [open, confirming]);
 
-  const summary = aeDockSummary(items);
   const confirmOpen = items.some((item) => item.key === confirming);
   // A child's prompt carries a whole card, so the opened list gets up to half the screen too.
   const tallList = confirmOpen || items.some((item) => item.kind === "childPrompt");
@@ -844,21 +841,24 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   useEffect(() => {
     if (!confirming || confirmOpen) return;
     setConfirming(null);
-    if (openedForConfirm.current) setOpen(false);
-    openedForConfirm.current = false;
+    setOpenTray((was) => (was === "confirm" ? null : was));
   }, [confirming, confirmOpen]);
+  // With nothing left to list, a later item must not reopen the tray by itself.
+  const listEmptied = progress !== null && summary === null;
+  useEffect(() => {
+    if (listEmptied) setOpenTray((was) => (was === "timeline" ? was : null));
+  }, [listEmptied]);
   useAeBadgeCompaction(
     leadRef,
     badgesRef,
     compact,
     setCompact,
-    summary ? `${open}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}` : "",
+    summary ? `${listOpen}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}` : "",
   );
   if (!summary && !progress) return null;
-  const toggle = (next: boolean, kind: AeDockKind | "timeline" | null = null) => {
-    openedForConfirm.current = false;
+  const toggle = (next: "timeline" | "list" | null, kind: AeDockKind | null = null) => {
     setConfirming(null);
-    setOpen(next);
+    setOpenTray(next);
     setScrollTo(kind);
   };
   const confirmFor = (item: AeDockItem) =>
@@ -868,9 +868,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
         sessionId={sessionId}
         onDone={() => {
           setConfirming(null);
-          // Opened only for the confirm: back to the strip, the saved choice untouched.
-          if (openedForConfirm.current) setOpen(false);
-          openedForConfirm.current = false;
+          // Opened only for the confirm: back to the strip.
+          setOpenTray((was) => (was === "confirm" ? null : was));
         }}
       />
     ) : null;
@@ -881,20 +880,25 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       confirming={confirming === item.key}
       onMerge={() => {
         // The strip has no room for the confirm step: it opens in the list.
-        if (!open) {
-          openedForConfirm.current = true;
-          setOpen(true);
-          setConfirming(item.key);
+        if (listOpen) {
+          setConfirming((key) => (key === item.key ? null : item.key));
           return;
         }
-        setConfirming((key) => (key === item.key ? null : item.key));
+        // The strip has no room for the confirm step: it opens in a tray of its
+        // own, and a second press closes it.
+        const closing = dockOpen && confirming === item.key;
+        setOpenTray(closing ? null : "confirm");
+        setConfirming(closing ? null : item.key);
       }}
       onDismiss={() => dismiss(item.anchor)}
-      onOpenTray={() => toggle(true, item.kind)}
+      onOpenTray={() => toggle("list", item.kind)}
       limitActions={limitActions}
     />
   );
-  const lead = summary?.lead;
+  // While the strip's confirm is up, the row keeps showing the item it confirms.
+  const confirmItem =
+    openTray === "confirm" ? items.find((item) => item.key === confirming) : undefined;
+  const lead = confirmItem ?? summary?.lead;
   const liveNotice = lead?.kind === "deploy" && lead.deploy.state === "live";
   const total = summary?.total ?? 0;
   // Rendered inside the composer's workspace bar: `contents`, so each part is
@@ -916,9 +920,9 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           ref={trackRef}
           view={progress}
           nowMs={nowMs}
-          open={open}
-          controls={open ? trayId : undefined}
-          onClick={() => toggle(!open, open ? null : "timeline")}
+          open={timelineOpen}
+          controls={timelineOpen ? trayId : undefined}
+          onClick={() => toggle(timelineOpen ? null : "timeline")}
         />
       )}
       {summary && lead && (
@@ -935,7 +939,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             className="flex min-w-0 flex-1 items-center gap-1.5 text-xs md:gap-2"
             data-testid="ae-dock-lead"
           >
-            {open ? (
+            {listOpen ? (
               <span className="shrink-0 font-semibold">{aeDockCountText(total)}</span>
             ) : (
               <span
@@ -957,7 +961,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
               </span>
             )}
           </div>
-          {!open && summary.badges.length > 0 && (
+          {!listOpen && summary.badges.length > 0 && (
             <div ref={badgesRef} className="flex shrink-0 items-center gap-1 text-xs md:gap-1.5">
               {summary.badges.map((badge) => (
                 <button
@@ -968,7 +972,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
                     KIND_STYLE[badge.kind].tint,
                   )}
                   title={badge.label}
-                  onClick={() => toggle(true, badge.kind)}
+                  onClick={() => toggle("list", badge.kind)}
                   data-testid="ae-dock-badge"
                   data-compact={compact ? "" : undefined}
                 >
@@ -984,16 +988,26 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
               ))}
             </div>
           )}
+          {/* With progress, row 1's caret is the timeline's, so the list has its own. */}
+          {progress && (
+            <Caret
+              open={dockOpen}
+              total={total}
+              controls={dockOpen ? trayId : undefined}
+              onClick={() => toggle(dockOpen ? null : "list")}
+            />
+          )}
         </div>
       )}
       {progress || !liveNotice || open || total > 1 ? (
         <span className="order-last flex shrink-0 items-center">
           <Caret
             ref={caretRef}
-            open={open}
-            total={total}
-            controls={open ? trayId : undefined}
-            onClick={() => toggle(!open)}
+            open={progress ? timelineOpen : dockOpen}
+            total={progress ? 0 : total}
+            controls={(progress ? timelineOpen : dockOpen) ? trayId : undefined}
+            testId={progress ? "ae-timeline-caret" : undefined}
+            onClick={() => toggle(open && (!progress || timelineOpen) ? null : progress ? "timeline" : "list")}
           />
         </span>
       ) : null}
@@ -1006,31 +1020,28 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           )}
           ref={setTray}
           data-testid="ae-dock-tray"
+          data-ae-tray={timelineOpen ? "timeline" : "dock"}
         >
-          {/* Always here, so an item's card keeps its state when progress arrives. */}
           <div
             ref={scrollerRef}
             className={
-              progress
+              timelineOpen
                 ? "relative max-h-[60dvh] overflow-y-auto overscroll-contain border-b border-border/60"
                 : "contents"
             }
             data-testid="ae-dock-scroll"
           >
-            {progress && summary && <h2 className={cn(TRAY_HEADING, "pt-1")}>Needs you</h2>}
-            {summary && (
+            {dockOpen && (
               <ul
                 ref={listRef}
                 className={cn(
-                  !progress && [
-                    "relative overflow-x-hidden overflow-y-auto overscroll-contain",
-                    // Four lines; a confirm or a child's prompt gets up to half the screen to show whole.
-                    tallList ? "max-h-[50vh]" : "max-h-[120px]",
-                  ],
+                  "relative overflow-x-hidden overflow-y-auto overscroll-contain",
+                  // Four lines; a confirm or a child's prompt gets up to half the screen to show whole.
+                  tallList ? "max-h-[50vh]" : "max-h-[120px]",
                 )}
                 data-testid="ae-dock-list"
               >
-                {items.map((item, index) => (
+                {(listOpen ? items : confirmItem ? [confirmItem] : []).map((item, index) => (
                   <li
                     key={item.key}
                     data-kind={item.kind}
@@ -1041,22 +1052,25 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
                     {item.kind === "childPrompt" ? (
                       <AeDockChildPrompt item={item} />
                     ) : (
-                      <div className="flex h-[30px] min-w-0 items-center gap-2">
-                        <ItemIcon item={item} />
-                        <ItemBody item={item} now={now} expanded />
-                        <span className="flex-1" />
-                        {actions(item, true)}
-                      </div>
+                      // The strip already shows the item its confirm is for.
+                      listOpen && (
+                        <div className="flex h-[30px] min-w-0 items-center gap-2">
+                          <ItemIcon item={item} />
+                          <ItemBody item={item} now={now} expanded />
+                          <span className="flex-1" />
+                          {actions(item, true)}
+                        </div>
+                      )
                     )}
                     {confirmFor(item)}
                   </li>
                 ))}
               </ul>
             )}
-            {progress && (
-              <div ref={timelineRef} className={cn(summary && "mt-1 border-t border-border")}>
-                <h2 className={cn(TRAY_HEADING, "pt-2")}>Timeline</h2>
-                <AeProgressSheet view={progress} nowMs={nowMs} />
+            {timelineOpen && (
+              <div>
+                <h2 className={cn(TRAY_HEADING, "pt-1")}>Timeline</h2>
+                <AeProgressSheet view={progress!} nowMs={nowMs} />
               </div>
             )}
           </div>

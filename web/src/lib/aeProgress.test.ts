@@ -15,7 +15,6 @@ import {
   aeProgressSegments,
   aeProgressShows,
   aeProgressSteps,
-  aeShortClock,
   aeStartsAfter,
   aeStepTime,
   aeTrackLabel,
@@ -82,16 +81,17 @@ describe("parseAeProgress", () => {
 describe("progress words", () => {
   it("tells clock times in the viewer's locale", () => {
     expect(plain(aeAboutClock(epoch(14, 30), "en-US", NOW))).toBe("about 2:30 PM");
-    expect(aeShortClock(epoch(13, 12), "en-US", NOW)).toBe("1:12");
     expect(aeAboutClock(epoch(14, 30), "de-DE", NOW)).toBe("about 14:30");
   });
 
   it("tells each row's time", () => {
     const time = (id: string) => plain(aeStepTime(byId(id), NOW, "en-US"));
-    expect(time("c1")).toBe("done 1:12");
-    expect(time("c3")).toBe("about 7 min left");
-    expect(time("c4")).toBe("about 17 min");
-    expect(time("c5")).toBe("your step");
+    expect(time("c1")).toBe("1:12 PM");
+    expect(time("c3")).toBe("7 min left");
+    expect(time("c4")).toBe("~17 min");
+    expect(time("c5")).toBe("yours");
+    expect(aeStepTime({ ...byId("c1"), endedAt: null }, NOW)).toBe("done");
+    expect(aeStepTime({ ...byId("c1"), state: "dropped" }, NOW)).toBe("dropped");
     const running = byId("c3");
     expect(aeStepTime({ ...running, over: true }, NOW)).toBe("running over");
     expect(aeStepTime({ ...running, remainingMin: null }, NOW)).toBe("9 min in");
@@ -105,26 +105,26 @@ describe("progress words", () => {
     );
     expect(aeUnknownFinishText({ ...unknown, unknownStep: "gone" })).toBe("Finish unknown");
     expect(aeUnknownFinishText(full)).toBeNull();
-    expect(aeStepTime(byId("c4", unknown), NOW)).toBe("time unknown");
+    expect(aeStepTime(byId("c4", unknown), NOW)).toBe("unknown");
     expect(aeStepTime(byId("c6", unknown), NOW)).toBe("4 min in");
-    expect(aeStepTime(byId("c5", unknown), NOW)).toBe("your step");
+    expect(aeStepTime(byId("c5", unknown), NOW)).toBe("yours");
     expect(aeTrackLabel(unknown)).toBe("Progress: 2 of 7 done, finish unknown. Open the timeline");
   });
 
   it("reads a figure under a minute as 1, and only a missing one as unknown", () => {
     for (const remainingMin of [0.2, 0.7, 0]) {
-      expect(aeStepTime({ ...byId("c3"), remainingMin }, NOW)).toBe("about 1 min left");
-      expect(aeStepTime({ ...byId("c4"), remainingMin }, NOW)).toBe("about 1 min");
+      expect(aeStepTime({ ...byId("c3"), remainingMin }, NOW)).toBe("1 min left");
+      expect(aeStepTime({ ...byId("c4"), remainingMin }, NOW)).toBe("~1 min");
     }
-    expect(aeStepTime({ ...byId("c4"), remainingMin: null }, NOW)).toBe("time unknown");
-    expect(aeStepTime({ ...byId("c4"), remainingMin: undefined }, NOW)).toBe("time unknown");
+    expect(aeStepTime({ ...byId("c4"), remainingMin: null }, NOW)).toBe("unknown");
+    expect(aeStepTime({ ...byId("c4"), remainingMin: undefined }, NOW)).toBe("unknown");
   });
 
   it("names the weekday of a time that is not today", () => {
     const afterMidnight = { ...full, finishAt: epoch(25, 0) };
     expect(plain(aeFinishText(afterMidnight, "en-US", NOW))).toBe("about 1:00 AM Tue");
     const yesterday = { ...byId("c1"), endedAt: epoch(-1, 12) };
-    expect(aeStepTime(yesterday, NOW, "en-US")).toBe("done 11:12 Sun");
+    expect(plain(aeStepTime(yesterday, NOW, "en-US"))).toBe("11:12 PM Sun");
   });
 
   it("tells the finish, or nothing", () => {
@@ -148,14 +148,14 @@ describe("progress words", () => {
   });
 
   it.each([
-    ["wait", "user", "clock stops here"],
-    ["wait", "pr:example/orders-app#12", "clock stops here"],
-    ["wait", "session:conv_builder", "time unknown"],
-    ["build", "user", "time unknown"],
+    ["wait", "user", "yours"],
+    ["wait", "pr:example/orders-app#12", "on merge"],
+    ["wait", "session:conv_builder", "unknown"],
+    ["build", "user", "unknown"],
   ])("times a next %s step of %s as %s", (kind, owner, told) => {
     const row = { ...byId("c4"), remainingMin: null, kind, owner };
     expect(aeStepTime(row, NOW)).toBe(told);
-    expect(aeStepTime({ ...row, remainingMin: 5 }, NOW)).toBe("about 5 min");
+    expect(aeStepTime({ ...row, remainingMin: 5 }, NOW)).toBe("~5 min");
   });
 
   it("summarises the track", () => {
@@ -197,7 +197,7 @@ describe("progress words", () => {
       checkpoints: [...ask.checkpoints, { ...byId("c1"), state: "dropped" as const }],
     };
     expect(aeProgressSegments({ ...full, asks: [dropped] })).toHaveLength(5);
-    expect(aeAskCounts(dropped)).toBe("2 of 5");
+    expect(aeAskCounts(dropped)).toBe("2 / 5");
   });
 
   it("heads asks, unplaced messages and waiting steps", () => {
