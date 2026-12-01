@@ -1,16 +1,14 @@
-// AE: one button per choice for a single-choice form prompt. Detection and
+// AE: one tile per choice for a single-choice form prompt. Detection and
 // labels live in `@/lib/aeChoiceButtons`; the card passes `onChoose` the same
 // submit path the schema form uses, and `onReject` its own decline.
+// 2026-12-01: tiles that fill the width, and one quiet Dismiss when no choice declines.
 
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  aeChoiceIsNo,
-  aeChoiceIsPrimary,
-  aeChoiceRepeatsMessage,
-  type AeChoiceField,
-} from "@/lib/aeChoiceButtons";
+import { aeChoiceRepeatsMessage, type AeChoiceField } from "@/lib/aeChoiceButtons";
 import { cn } from "@/lib/utils";
+import { AeActionTile } from "./AeActionTile";
+import { aeTileGridClass } from "./AeOptionTile";
 
 export function AeChoiceButtons({
   field,
@@ -19,7 +17,7 @@ export function AeChoiceButtons({
   onReject,
 }: {
   field: AeChoiceField;
-  /** The card's message; a legend that only repeats its end is hidden (kept for screen readers). */
+  /** The question the card shows; a legend that only repeats its end is hidden (kept for screen readers). */
   message?: string;
   onChoose: (content: Record<string, string>) => void;
   onReject: () => void;
@@ -53,34 +51,27 @@ export function AeChoiceButtons({
           {field.description}
         </span>
       )}
-      <div className="flex min-w-0 flex-wrap gap-2">
-        {field.choices.map((choice, index) => (
-          <Button
-            key={choice.value}
-            size="sm"
-            variant={
-              aeChoiceIsPrimary(choice, index)
-                ? "default"
-                : aeChoiceIsNo(choice)
-                  ? "outline"
-                  : "secondary"
-            }
-            // A long label wraps inside the card instead of running past the screen.
-            className="h-auto min-h-7 max-w-full min-w-0 shrink justify-start py-0.5 text-left whitespace-normal"
-            title={choice.fullLabel}
-            aria-label={choice.fullLabel}
-            disabled={sent}
-            onClick={once(() => onChoose({ [field.name]: choice.value }))}
-          >
-            {choice.label}
-          </Button>
-        ))}
-        {field.needsReject && (
-          <Button size="sm" variant="ghost" disabled={sent} onClick={once(onReject)}>
-            Reject
-          </Button>
-        )}
+      <div className="@container/askq min-w-0">
+        <div className={aeTileGridClass(field.choices.length)}>
+          {field.choices.map((choice, index) => (
+            <AeActionTile
+              key={choice.value}
+              index={index + 1}
+              label={choice.label}
+              title={choice.fullLabel}
+              disabled={sent}
+              onClick={once(() => onChoose({ [field.name]: choice.value }))}
+            />
+          ))}
+        </div>
       </div>
+      {field.needsReject && (
+        <div className="flex justify-end">
+          <Button size="sm" variant="ghost" disabled={sent} onClick={once(onReject)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
     </fieldset>
   );
 }

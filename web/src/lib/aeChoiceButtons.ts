@@ -33,9 +33,17 @@ export interface AeChoiceField {
 
 const DECLINE_LIKE = /^(no|decline|cancel|deny|reject)\b/i;
 
+/** The one value that declines by its exact spelling: the "Send it" card's "Do not send". */
+// (The server constant `DO_NOT_SEND` in mcp.py has this value.)
+const DECLINE_VALUE = "Do not send";
+
 /** Whether a choice's value or full label reads as a decline. */
 export function aeChoiceDeclines(choice: AeChoice): boolean {
-  return DECLINE_LIKE.test(choice.value.trim()) || DECLINE_LIKE.test(choice.fullLabel.trim());
+  return (
+    choice.value === DECLINE_VALUE ||
+    DECLINE_LIKE.test(choice.value.trim()) ||
+    DECLINE_LIKE.test(choice.fullLabel.trim())
+  );
 }
 
 /** The most values a choice may have and still read better as buttons than a select. */
