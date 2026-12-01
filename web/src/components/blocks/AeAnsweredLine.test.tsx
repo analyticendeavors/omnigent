@@ -20,10 +20,10 @@ describe("AeAnsweredLine", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("cuts a long policy tag to 30% of the row with the whole text in its title", () => {
+  it("cuts a long policy tag at the row width with the whole text in its title", () => {
     render(<AeAnsweredLine icon={<i />} answer="Yes" tag="a very long policy label" />);
     const tag = screen.getByTitle("a very long policy label");
     expect(tag.className).toContain("truncate");
-    expect(tag.className).toContain("max-w-[30%]");
+    expect(tag.className).toContain("max-w-full");
   });
 });
