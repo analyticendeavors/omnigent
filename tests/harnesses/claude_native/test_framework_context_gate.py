@@ -395,3 +395,37 @@ def test_an_interrupt_just_before_the_boundary_gets_the_refresh(
     with log.open("a") as handle:
         handle.write(json.dumps({"uuid": "b", "text": "[Request interrupted by user]"}) + "\n")
     assert _prompt(monkeypatch, capsys, tmp_path, transcript=log) == BODY
+
+
+def test_a_changing_progress_count_never_resends_the_notice(monkeypatch, capsys, tmp_path) -> None:
+    from tests.inner.test_ae_roles import BALANCED, CURRENT
+
+    def notice(count: int, picks: bool = False) -> str:
+        roles: dict = {"preset": BALANCED, "custom": False, "current": CURRENT}
+        if picks:
+            summary = {"title": "Progress", "when_to_use": "Always.", "roles": {}, "rules": {}}
+            roles = {"lead_picks": True, "presets": [summary], "current": CURRENT}
+        if count:
+            roles["progress_unplaced"] = count
+        return render_team_notice({"ae_team": {"mode": "auto", "members": []}, "ae_roles": roles})
+
+    for picks in (False, True):
+        bridge = tmp_path / str(picks)
+        bridge.mkdir()
+        full = notice(0, picks)
+        assert _prompt(monkeypatch, capsys, bridge, full) == full
+        for count, shown in (
+            (1, "Progress: 1 new message is not placed"),
+            (2, "Progress: 2 new messages are not placed"),
+            (0, None),
+        ):
+            marker = _prompt(monkeypatch, capsys, bridge, notice(count, picks))
+            assert _is_marker(marker), marker
+            if shown:
+                assert shown in marker and marker.endswith("with set_progress."), marker
+            else:
+                assert "Progress:" not in marker
+    # A preset that happens to be titled "Progress" still counts in the hash.
+    changed = notice(0, True).replace("- Progress: Always.", "- Progress: Never.")
+    assert changed != notice(0, True)
+    assert _is_marker(_prompt(monkeypatch, capsys, tmp_path / "True", changed)) is False
