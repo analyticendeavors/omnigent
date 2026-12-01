@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { aeServerNoteOf, fetchAeServerNotes } from "@/lib/aeServerNote";
+import { aeServerNoteOf, fetchAeServerNotes, type AeServerNoteRow } from "@/lib/aeServerNote";
 import {
   deployCard,
   deployRow,
@@ -16,13 +16,16 @@ afterEach(() => fetchMock.mockReset());
 
 const five = [1, 2, 3, 4, 5].map((n) => stoppedRow({ id: String(n).repeat(32) }));
 
+/** The first row of a stopped or deploy note. */
+const familyRow = (raw: unknown) => aeServerNoteOf(raw)?.rows[0] as AeServerNoteRow | undefined;
+
 describe("aeServerNoteOf", () => {
   it("reads a stopped note, a deploy note, a helper-only row and an orphan", () => {
-    expect(aeServerNoteOf(noteCard())?.rows[0]?.helper?.at).toBe("Nov 29 23:55");
+    expect(familyRow(noteCard())?.helper?.at).toBe("Nov 29 23:55");
     expect(aeServerNoteOf(deployCard())?.restartAt).toBe("09:10");
-    expect(aeServerNoteOf(noteCard({ rows: [helperOnlyRow()] }))?.rows[0]?.at).toBeNull();
+    expect(familyRow(noteCard({ rows: [helperOnlyRow()] }))?.at).toBeNull();
     const orphan = stoppedRow({ id: NOTE_ORPHAN, orphan: "missing" });
-    expect(aeServerNoteOf(noteCard({ rows: [orphan] }))?.rows[0]?.orphan).toBe("missing");
+    expect(familyRow(noteCard({ rows: [orphan] }))?.orphan).toBe("missing");
     expect(aeServerNoteOf(noteCard({ rows: five, more: 3, night: true }))?.more).toBe(3);
   });
 
@@ -114,5 +117,30 @@ describe("fetchAeServerNotes", () => {
     expect((await fetchAeServerNotes()).notes.size).toBe(0);
     answer(500, {});
     await expect(fetchAeServerNotes()).rejects.toThrow("500");
+  });
+});
+
+describe("a watcher note", () => {
+  const watchNote = (over: Record<string, unknown> = {}) =>
+    noteCard({ topic: "disk", rows: [{ topic: "disk", detail: "box:new" }], ...over });
+
+  it("reads the disk, unit and host rows", () => {
+    for (const topic of ["disk", "unit", "host"]) {
+      const card = watchNote({ topic, rows: [{ topic, detail: "x" }] });
+      expect(aeServerNoteOf(card)?.rows).toEqual([{ topic, detail: "x" }]);
+    }
+  });
+
+  it("refuses anything else", () => {
+    for (const bad of [
+      watchNote({ topic: "memory" }),
+      watchNote({ rows: [{ topic: "unit", detail: "x" }] }),
+      watchNote({ rows: [{ topic: "disk", detail: "" }] }),
+      watchNote({ rows: [{ topic: "disk", detail: "x".repeat(301) }] }),
+      watchNote({ rows: [{ topic: "disk", detail: "x", url: "y" }] }),
+      watchNote({ restart_at: "09:10" }),
+      watchNote({ more: 1 }),
+    ])
+      expect(aeServerNoteOf(bad)).toBeNull();
   });
 });

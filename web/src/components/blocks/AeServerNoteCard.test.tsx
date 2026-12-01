@@ -13,6 +13,8 @@ import type * as Identity from "@/lib/identity";
 import { buildBubbles } from "@/lib/renderItems";
 import { parseEvent } from "@/lib/sse";
 import { FileViewerContext } from "@/shell/FileViewerContext";
+import { aeServerNoteOf } from "@/lib/aeServerNote";
+import { AeServerNoteCard } from "./AeServerNoteCard";
 import { BlockRenderer } from "./BlockRenderer";
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -218,5 +220,24 @@ describe("a server note in the master chat", () => {
       .filter((line) => line.includes("while rendering a different component"));
     errors.mockRestore();
     expect(warned).toEqual([]);
+  });
+});
+
+describe("a watcher note card", () => {
+  it("draws each need with the Admin Center link and no markup from the data", () => {
+    const note = aeServerNoteOf(
+      noteCard({ topic: "unit", night: true, rows: [{ topic: "unit", detail: "<b>x</b>" }] }),
+    )!;
+    render(
+      <MemoryRouter>
+        <AeServerNoteCard note={note} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("A unit failed")).toBeDefined();
+    expect(screen.getByText("<b>x</b>")).toBeDefined();
+    expect(screen.getByText("Found since midnight.")).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Open the Admin Center" }).getAttribute("href"),
+    ).toContain("/fabric");
   });
 });
