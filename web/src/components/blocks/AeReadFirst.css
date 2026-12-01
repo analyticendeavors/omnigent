@@ -1,0 +1,75 @@
+/* Tables in a question's "Read first" reading (omnigent-ae, 2026-12-01); the class is set only
+ * on a question's reading, so plan and choice cards keep the shared table. Cells wrap to the
+ * card's width with no toolbar or boxed surface, so nothing scrolls sideways. On a narrow card
+ * each row becomes a small card with its column names; a two-column table stacks as label and
+ * value pairs, its header row included. */
+.ae-read-first [data-streamdown="table-wrapper"] {
+  margin: 0.5rem 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.ae-read-first [data-streamdown="table-wrapper"] > div {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.ae-read-first [data-streamdown="table"] thead {
+  background: transparent;
+}
+.ae-read-first [data-streamdown="table-header-cell"],
+.ae-read-first [data-streamdown="table-cell"] {
+  padding: 0.375rem 0.75rem 0.375rem 0;
+  vertical-align: top;
+  white-space: normal;
+}
+.ae-read-first [data-streamdown="table-header-cell"] {
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+
+@container askq (max-width: 32rem) {
+  .ae-read-first [data-streamdown="table"],
+  .ae-read-first [data-streamdown="table"] :is(thead, tbody, tr, th, td) {
+    display: block;
+    width: 100%;
+  }
+  /* Hidden from sight only, so screen readers keep the column headers. */
+  .ae-read-first [data-streamdown="table"]:not([data-ae-pairs]) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .ae-read-first [data-streamdown="table"] :is(thead, tbody) {
+    border: 0;
+  }
+  .ae-read-first [data-streamdown="table"] tr {
+    margin: 0 0 0.5rem;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+  }
+  .ae-read-first [data-streamdown="table"] :is(th, td) {
+    padding: 0.0625rem 0;
+    border: 0;
+  }
+  .ae-read-first [data-streamdown="table"] :is(th, td):first-child {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .ae-read-first [data-streamdown="table"]:not([data-ae-pairs])
+    td:not(:first-child)[data-ae-label]:not([data-ae-label=""])::before {
+    content: attr(data-ae-label) ": ";
+    color: var(--muted-foreground);
+  }
+  .ae-read-first [data-streamdown="table"][data-ae-pairs] th:not(:first-child) {
+    color: inherit;
+    font-weight: inherit;
+  }
+}

@@ -115,6 +115,19 @@ export const ReadingTableFourOptions = reading(
   ["All five (Recommended)", "First four only", "Typo only", "Keep as written"],
 );
 
+export const ReadingTwoColumnTable = reading(
+  "Merge pull request 719 now?",
+  [
+    "Pull request 719 is green and ready.",
+    "| What it changes | Send it card, MCP choice cards, plan card and answered lines get the same frame as question cards, with one header, one reading box and one answered line |",
+    "|---|---|",
+    "| Review | 3 reviewers, 17 findings over three rounds, 0 high; 16 fixed, 1 low accepted |",
+    "| Browser checks | Phone scroll probe passes; no overflow at 358 px and 760 px |",
+    "| CI | 10 of 10 pass on the final head |",
+  ].join("\n"),
+  ["Merge now (Recommended)", "Hold"],
+);
+
 export const LongReadingThreeOptions = reading(
   "How should the failing import be fixed?",
   [

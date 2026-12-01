@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
 import { AskUserQuestionForm } from "./AskUserQuestionForm";
@@ -32,6 +32,70 @@ describe("AskUserQuestionForm reading and tiles", () => {
     expect(
       screen.getByTestId("ask-user-question-section").querySelector("legend")?.textContent,
     ).toBe("Which should apply?");
+  });
+
+  it("flows the reading at full height, with no table toolbar and labelled cells (2026-12-01)", () => {
+    draw();
+    const block = screen.getByTestId("ask-user-question-reading");
+    // No scroll box of its own: the chat is the only scroller.
+    expect(block.className).not.toMatch(/max-h|overflow-auto/);
+    expect(block.hasAttribute("tabindex")).toBe(false);
+    expect(block.querySelector('[title="View fullscreen"]')).toBeNull();
+    const table = block.querySelector("table")!;
+    // Two columns: the header row is the first label and value pair on a narrow card.
+    expect(table.hasAttribute("data-ae-pairs")).toBe(true);
+    const cells = Array.from(table.querySelectorAll("tbody td"), (td) =>
+      td.getAttribute("data-ae-label"),
+    );
+    expect(cells).toEqual(["#", "Fix"]);
+    expect(table.getAttribute("role")).toBe("table");
+    expect(table.querySelector("thead th")?.getAttribute("role")).toBe("columnheader");
+    expect(table.querySelector("tbody td")?.getAttribute("role")).toBe("cell");
+  });
+
+  it("offers a jump to the question while it is below the screen (2026-12-01)", () => {
+    const observers: { cb: IntersectionObserverCallback; el?: Element }[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        cb: IntersectionObserverCallback;
+        constructor(cb: IntersectionObserverCallback) {
+          this.cb = cb;
+          observers.push({ cb });
+        }
+        observe(el: Element) {
+          observers.at(-1)!.el = el;
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      draw();
+      expect(screen.queryByTestId("ask-user-question-jump")).toBeNull();
+      const { cb, el } = observers.at(-1)!;
+      expect(el).toBe(screen.getByTestId("ask-user-question-progress").parentElement);
+      const report = (isIntersecting: boolean, top: number) =>
+        act(() =>
+          cb(
+            [{ isIntersecting, boundingClientRect: { top } } as IntersectionObserverEntry],
+            {} as IntersectionObserver,
+          ),
+        );
+      report(false, 900);
+      const jump = screen.getByTestId("ask-user-question-jump");
+      expect(jump.textContent).toBe("Jump to the question");
+      const scrolled = vi.fn();
+      (el as HTMLElement).scrollIntoView = scrolled;
+      fireEvent.click(jump);
+      expect(scrolled).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+      report(true, 300);
+      expect(screen.queryByTestId("ask-user-question-jump")).toBeNull();
+      // Scrolled past above: no pill either.
+      report(false, -400);
+      expect(screen.queryByTestId("ask-user-question-jump")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("draws no reading block for a question with no marker", () => {

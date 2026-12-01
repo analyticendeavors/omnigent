@@ -2,16 +2,61 @@
 // question string carries above its `Question:` line, drawn as markdown over the choices. A
 // long reading scrolls inside the box; a wide table or code line scrolls sideways in it.
 // 2026-12-01: choice and plan cards use the same box (`plain`, `tall`, `label`, `children`).
+// 2026-12-01: a question's reading (`question`) flows at full height, since on a phone the
+// capped box scrolled inside the scrolling chat. Its tables wrap with no toolbar
+// (AeReadFirst.css) and a pill jumps to the question; the card itself opens at its top
+// (useAeRevealTop in ApprovalCard).
 
-import type { ReactNode } from "react";
+import "./AeReadFirst.css";
+import { ArrowDownIcon } from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { aeLabelReadingTables } from "@/lib/aeReadingLayout";
 import { cn } from "@/lib/utils";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
+
+const NO_TABLE_TOOLBAR = { table: false } as const;
+
+function JumpToQuestion() {
+  const anchor = useRef<HTMLDivElement>(null);
+  const [target, setTarget] = useState<HTMLElement | null>(null);
+  const [offScreen, setOffScreen] = useState(false);
+  useLayoutEffect(() => {
+    const next = anchor.current?.nextElementSibling;
+    setTarget(next instanceof HTMLElement ? next : null);
+  }, []);
+  useEffect(() => {
+    if (!target || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      // Off screen below only: a question scrolled past above needs no pill.
+      setOffScreen(!!entry && !entry.isIntersecting && entry.boundingClientRect.top > 0);
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [target]);
+  return (
+    // Zero height and sticky, so the pill floats at the bottom of the chat without taking space.
+    <div ref={anchor} className="pointer-events-none sticky bottom-0 z-10 -mt-2 h-0">
+      {offScreen && target && (
+        <button
+          type="button"
+          onClick={() => target.scrollIntoView({ block: "start", behavior: "smooth" })}
+          data-testid="ask-user-question-jump"
+          className="pointer-events-auto absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-foreground px-3.5 py-2 text-sm font-semibold text-background shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Jump to the question
+          <ArrowDownIcon className="size-4" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function AeReadFirst({
   reading,
   plain = false,
   tall = false,
   label = "Read first",
+  question = false,
   children,
 }: {
   reading: string;
@@ -21,32 +66,53 @@ export function AeReadFirst({
   tall?: boolean;
   /** Replaces the "Read first" heading. */
   label?: string;
+  /** A question's reading: it flows uncapped, with the jump pill. */
+  question?: boolean;
   /** Drawn in place of the text, for content with its own renderer. */
   children?: ReactNode;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  const flows = question;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    aeLabelReadingTables(el);
+    const observer = new MutationObserver(() => aeLabelReadingTables(el));
+    observer.observe(el, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [reading]);
   return (
-    <div
-      role="region"
-      aria-label={label}
-      // Focusable so the keyboard can scroll a long reading.
-      tabIndex={0}
-      data-testid="ask-user-question-reading"
-      className={cn(
-        "mb-1 flex min-w-0 flex-col gap-2 overflow-auto rounded-lg border border-l-[3px] border-l-primary bg-muted/40 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        tall ? "max-h-[min(65vh,40rem)]" : "max-h-[min(50vh,26rem)]",
-      )}
-    >
-      <span className="shrink-0 text-xs font-bold tracking-wider text-primary uppercase">
-        {label}
-      </span>
-      <div className="min-w-0 text-ui text-foreground [overflow-wrap:anywhere]">
-        {children ??
-          (plain ? (
-            <div className="break-words whitespace-pre-wrap">{reading}</div>
-          ) : (
-            <FilePathAwareMessageResponse>{reading}</FilePathAwareMessageResponse>
-          ))}
+    <>
+      <div
+        ref={box}
+        role="region"
+        aria-label={label}
+        // Focusable so the keyboard can scroll a long reading.
+        tabIndex={flows ? undefined : 0}
+        data-testid="ask-user-question-reading"
+        className={cn(
+          "mb-1 flex min-w-0 flex-col gap-2 rounded-lg border border-l-[3px] border-l-primary bg-muted/40 px-4 py-3",
+          flows && "ae-read-first",
+          !flows &&
+            "overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          !flows && (tall ? "max-h-[min(65vh,40rem)]" : "max-h-[min(50vh,26rem)]"),
+        )}
+      >
+        <span className="shrink-0 text-xs font-bold tracking-wider text-primary uppercase">
+          {label}
+        </span>
+        <div className="min-w-0 text-ui text-foreground [overflow-wrap:anywhere]">
+          {children ??
+            (plain ? (
+              <div className="break-words whitespace-pre-wrap">{reading}</div>
+            ) : (
+              <FilePathAwareMessageResponse controls={flows ? NO_TABLE_TOOLBAR : undefined}>
+                {reading}
+              </FilePathAwareMessageResponse>
+            ))}
+        </div>
       </div>
-    </div>
+      {flows && <JumpToQuestion />}
+    </>
   );
 }
