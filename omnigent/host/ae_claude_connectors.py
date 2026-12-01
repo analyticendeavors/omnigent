@@ -19,10 +19,11 @@ import shutil
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NamedTuple, TypedDict
 
 from omnigent.inner._proc import remember_process_group, spawn_kwargs
 from omnigent.inner._subprocess_lifecycle import terminate_subprocess
+from omnigent.onboarding.claude_accounts import CLAUDE_PROVIDER_ENV_KEYS
 from omnigent.runner.identity import strip_runner_auth_secrets
 
 PROBE_TIMEOUT_SECONDS = 25.0
@@ -46,6 +47,10 @@ _ARGS = (
     '{"disableAllHooks": true}',
 )
 _SESSION_ENV_VARS = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT")
+_TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
+# The ``CLAUDE_CODE_*`` variables that say how Claude signs in, not which session this is.
+_KEPT_ENV_VARS = (*CLAUDE_PROVIDER_ENV_KEYS, _TOKEN_VAR)
+_CLI_LOGIN_LABEL = "Claude Code login"
 
 
 class ClaudeConnectorsResult(TypedDict):
@@ -87,10 +92,21 @@ def sanitize(servers: list[Any]) -> tuple[list[dict[str, str]], bool]:
 
 
 def _cwd() -> Path:
-    """The probe's own empty folder, so no project's servers or settings apply."""
+    """The probe's own folder, emptied, so nothing left in it changes a read.
+
+    The path is fixed so Claude's own bookkeeping gains one project, not one per read.
+    """
     cache = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
     path = cache / "omnigent" / "ae-claude-connectors"
+    if path.is_symlink() or (path.exists() and not path.is_dir()):
+        path.unlink()
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for entry in path.iterdir():
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    path.chmod(0o700)
     return path
 
 
@@ -98,7 +114,8 @@ def _child_env(account_env: dict[str, str]) -> dict[str, str]:
     env = {
         key: value
         for key, value in strip_runner_auth_secrets(dict(os.environ)).items()
-        if key not in _SESSION_ENV_VARS and not key.startswith(("CLAUDE_CODE_", "OMNIGENT_"))
+        if key in _KEPT_ENV_VARS
+        or (key not in _SESSION_ENV_VARS and not key.startswith(("CLAUDE_CODE_", "OMNIGENT_")))
     }
     env.update(account_env)
     return env
@@ -116,7 +133,7 @@ async def _ask_claude(binary: str, env: dict[str, str]) -> tuple[bool, list[Any]
     process = await asyncio.create_subprocess_exec(
         binary,
         *_ARGS,
-        cwd=_cwd(),
+        cwd=await asyncio.to_thread(_cwd),
         env=env,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
@@ -167,6 +184,7 @@ async def _ask_claude(binary: str, env: dict[str, str]) -> tuple[bool, list[Any]
                 if _signed_out(account):
                     return False, []
                 polls = 0
+                previous: set[tuple[str, str]] | None = None
                 while True:
                     await asyncio.sleep(POLL_SECONDS)
                     listed = (await request("mcp_status")).get("mcpServers")
@@ -174,15 +192,20 @@ async def _ask_claude(binary: str, env: dict[str, str]) -> tuple[bool, list[Any]
                         raise ValueError("Claude sent no server list")
                     servers = listed
                     polls += 1
+                    seen = {
+                        (str(s.get("name")), str(s.get("status")))
+                        for s in servers
+                        if isinstance(s, dict)
+                    }
+                    # Account connectors can join the list late, so it must also hold still.
                     if (
                         polls >= MIN_POLLS
                         and servers
-                        and not any(
-                            isinstance(s, dict) and s.get("status") in ("pending", "connecting")
-                            for s in servers
-                        )
+                        and seen == previous
+                        and not any(status in ("pending", "connecting") for _, status in seen)
                     ):
                         break
+                    previous = seen
                     # A host with no servers at all never lists one.
                     if polls >= MIN_POLLS * 3 and not servers:
                         break
@@ -197,24 +220,37 @@ async def _ask_claude(binary: str, env: dict[str, str]) -> tuple[bool, list[Any]
         )
 
 
-def _account() -> tuple[str, dict[str, str]]:
-    """The host's active Claude account name (``""``: the CLI login) and its label."""
+class _Snapshot(NamedTuple):
+    """The host's active account, read once for the cache key, the answer and the child."""
+
+    name: str
+    account: dict[str, str]
+    # ``None``: the chosen account could not be used.
+    env: dict[str, str] | None
+
+
+def _snapshot() -> _Snapshot:
     from omnigent.onboarding import claude_accounts
 
     name = claude_accounts._read()["active"] or ""
-    if not name:
-        return "", {"label": "Claude Code login", "kind": "cli_login"}
-    return name, {"label": claude_accounts.account_label(name)[:MAX_NAME], "kind": "token"}
-
-
-def _account_env() -> dict[str, str]:
-    from omnigent.onboarding.claude_accounts import account_env_for_launch
-
+    # A provider key (an API key, Bedrock, Vertex) outranks the account choice.
+    provider = any(os.environ.get(key) for key in CLAUDE_PROVIDER_ENV_KEYS)
+    env: dict[str, str] | None = None
+    with contextlib.suppress(Exception):  # an account error never leaves the host
+        # Naming the account just read keeps a switch from slipping in between.
+        env = claude_accounts.account_env_for_launch(
+            dict(os.environ), account_name=None if provider else name
+        )
+        if env and not env.get(_TOKEN_VAR, "").strip():
+            env = None
+    label = _CLI_LOGIN_LABEL
+    if name and not provider:
+        label = claude_accounts.account_label(name)[:MAX_NAME]
     # The token, if any, goes into the child's environment and nowhere else.
-    env = account_env_for_launch(dict(os.environ), account_name=None)
-    if env and not env.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip():
-        raise RuntimeError("the account has no token")
-    return env
+    token = (env or {}).get(_TOKEN_VAR) or (
+        os.environ.get(_TOKEN_VAR) if not name and not provider else None
+    )
+    return _Snapshot(name, {"label": label, "kind": "token" if token else "cli_login"}, env)
 
 
 class HostClaudeConnectors:
@@ -226,35 +262,42 @@ class HostClaudeConnectors:
 
     def _cached(self, name: str, max_age: float) -> ClaudeConnectorsResult | None:
         entry = self._cache.get(name)
-        if entry is None or time.monotonic() - entry[0] >= max_age:
+        if entry is None:
+            return None
+        if entry[1]["state"] != "ok":
+            # Bad news is soon out of date: someone is probably fixing it.
+            max_age = min(max_age, REFRESH_FLOOR_SECONDS)
+        if time.monotonic() - entry[0] >= max_age:
             return None
         return entry[1]
 
     async def probe(self, *, refresh: bool = False) -> ClaudeConnectorsResult:
         """Return the connectors list; raise when Claude could not be asked."""
-        name, account = await asyncio.to_thread(_account)
+        snapshot = await asyncio.to_thread(_snapshot)
+        name = snapshot.name
         max_age = REFRESH_FLOOR_SECONDS if refresh else PROBE_CACHE_SECONDS
         while True:
             if cached := self._cached(name, max_age):
                 return cached
             if self._flight is None or self._flight[1].done():
-                self._flight = (name, asyncio.create_task(self._read_and_cache(name, account)))
+                reading = asyncio.create_task(self._read_and_cache(snapshot))
+                # Read a failure nobody waited for, so asyncio never logs its text.
+                reading.add_done_callback(lambda done: done.cancelled() or done.exception())
+                self._flight = (name, reading)
             flying, task = self._flight
             if flying == name:
                 # A caller that joins gets the same answer, or the same failure.
                 return await asyncio.shield(task)
             await asyncio.wait([task])
 
-    async def _read_and_cache(self, name: str, account: dict[str, str]) -> ClaudeConnectorsResult:
-        result = await self._read_once(account)
-        self._cache[name] = (time.monotonic(), result)
+    async def _read_and_cache(self, snapshot: _Snapshot) -> ClaudeConnectorsResult:
+        result = await self._read_once(snapshot)
+        self._cache[snapshot.name] = (time.monotonic(), result)
         return result
 
-    async def _read_once(self, account: dict[str, str]) -> ClaudeConnectorsResult:
+    async def _read_once(self, snapshot: _Snapshot) -> ClaudeConnectorsResult:
         state, signed_in, servers = "ok", False, []
-        env: dict[str, str] | None = None
-        with contextlib.suppress(Exception):  # an account error never leaves the host
-            env = await asyncio.to_thread(_account_env)
+        account, env = snapshot.account, snapshot.env
         if env is None:
             state = "account_unavailable"
         else:

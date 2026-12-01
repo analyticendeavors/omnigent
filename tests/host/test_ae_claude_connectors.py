@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
 import os
@@ -13,6 +14,8 @@ import pytest
 
 from omnigent.host import ae_claude_connectors as probe_module
 from omnigent.host.ae_claude_connectors import HostClaudeConnectors, sanitize
+from omnigent.onboarding import claude_accounts
+from omnigent.onboarding.claude_accounts import CLAUDE_PROVIDER_ENV_KEYS
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake claude needs a shebang")
 
@@ -35,6 +38,7 @@ mode = json.loads((out / "mode.json").read_text())
 with (out / "runs.jsonl").open("a") as runs:
     runs.write(json.dumps({{"argv": sys.argv[1:], "env": sorted(os.environ),
         "token": os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"), "cwd": os.getcwd()}}) + "\\n")
+(out / "cwd.json").write_text(json.dumps(sorted(os.listdir("."))))
 if mode.get("hang"):
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     (out / "child.pid").write_text(str(child.pid))
@@ -45,7 +49,9 @@ for line in sys.stdin:
     if subtype == "initialize":
         body = {{"account": mode["account"]}}
     else:
-        body = {{"mcpServers": mode["servers"]}}
+        polls = int(message["request_id"]) - 1
+        late = mode.get("late", []) if polls >= mode.get("late_from", 0) else []
+        body = {{"mcpServers": mode["servers"] + late}}
     print(json.dumps({{"type": "system", "subtype": "noise"}}))
     print(json.dumps({{"type": "control_response", "response": {{"subtype": "success",
         "request_id": message["request_id"], "response": body}}}}), flush=True)
@@ -80,16 +86,13 @@ def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Fake:
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "inherited")
     monkeypatch.setattr(probe_module, "POLL_SECONDS", 0.01)
 
-    def account() -> tuple[str, dict[str, str]]:
+    def snapshot() -> probe_module._Snapshot:
         kind = "token" if state.active else "cli_login"
-        return state.active, {"label": state.active or "Claude Code login", "kind": kind}
+        account = {"label": state.active or "Claude Code login", "kind": kind}
+        env = {"CLAUDE_CODE_OAUTH_TOKEN": _TOKEN} if state.active else {}
+        return probe_module._Snapshot(state.active, account, env)
 
-    monkeypatch.setattr(probe_module, "_account", account)
-    monkeypatch.setattr(
-        probe_module,
-        "_account_env",
-        lambda: {"CLAUDE_CODE_OAUTH_TOKEN": _TOKEN} if state.active else {},
-    )
+    monkeypatch.setattr(probe_module, "_snapshot", snapshot)
     return state
 
 
@@ -168,10 +171,11 @@ async def test_signed_out(fake: _Fake, account: object) -> None:
 async def test_unavailable_account_starts_nothing(
     fake: _Fake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fail() -> dict[str, str]:
-        raise RuntimeError(_TOKEN)
-
-    monkeypatch.setattr(probe_module, "_account_env", fail)
+    monkeypatch.setattr(
+        probe_module,
+        "_snapshot",
+        lambda: probe_module._Snapshot("Backup", {"label": "Backup", "kind": "cli_login"}, None),
+    )
     result = await HostClaudeConnectors().probe()
     assert result["state"] == "account_unavailable"
     assert _TOKEN not in json.dumps(result)
@@ -262,3 +266,145 @@ async def test_joined_callers_share_one_failure(
     results = await asyncio.gather(host.probe(), host.probe(), return_exceptions=True)
     assert [type(r) for r in results] == [ValueError, ValueError]
     assert len(asked) == 1
+
+
+async def test_a_late_server_is_not_missed(fake: _Fake) -> None:
+    late = {"name": "claude.ai late", "status": "connected", "scope": "claudeai"}
+    # It joins on the poll that would otherwise be the last.
+    fake.set(late=[late], late_from=probe_module.MIN_POLLS)
+    result = await HostClaudeConnectors().probe()
+    assert [r["name"] for r in result["connectors"]][-1] == "claude.ai late"
+
+
+@pytest.mark.parametrize("planted", ["files", "symlink", "file"])
+async def test_the_probe_folder_is_emptied_before_each_read(fake: _Fake, planted: str) -> None:
+    path = fake.root / "cache" / "omnigent" / "ae-claude-connectors"
+    outside = fake.root / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("keep")
+    path.parent.mkdir(parents=True)
+    if planted == "files":
+        (path / ".claude").mkdir(parents=True)
+        (path / ".claude" / "settings.json").write_text("{}")
+        (path / ".mcp.json").write_text("{}")
+        (path / "link").symlink_to(outside)
+        path.chmod(0o755)
+    elif planted == "symlink":
+        path.symlink_to(outside)
+    else:
+        path.write_text("not a folder")
+    await HostClaudeConnectors().probe()
+    assert json.loads((fake.root / "cwd.json").read_text()) == []
+    assert not path.is_symlink() and path.stat().st_mode & 0o777 == 0o700
+    assert (outside / "keep").read_text() == "keep"
+
+
+def test_child_environment_keeps_how_claude_signs_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    kept = (*CLAUDE_PROVIDER_ENV_KEYS, "CLAUDE_CODE_OAUTH_TOKEN")
+    for key in (*kept, "CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT"):
+        monkeypatch.setenv(key, "set")
+    env = probe_module._child_env({})
+    assert all(env[key] == "set" for key in kept)
+    assert not {"CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT"} & set(env)
+
+
+@pytest.mark.parametrize(
+    "active,provider,ambient,label,kind,usable",
+    [
+        ("", False, False, "Claude Code login", "cli_login", True),
+        ("", False, True, "Claude Code login", "token", True),
+        ("Backup", False, False, "Backup label", "token", True),
+        ("Backup", True, False, "Claude Code login", "cli_login", True),
+        ("Gone", False, False, "Gone label", "cli_login", False),
+    ],
+)
+def test_snapshot_says_what_the_child_will_use(
+    monkeypatch: pytest.MonkeyPatch,
+    active: str,
+    provider: bool,
+    ambient: bool,
+    label: str,
+    kind: str,
+    usable: bool,
+) -> None:
+    for key in (*CLAUDE_PROVIDER_ENV_KEYS, "CLAUDE_CODE_OAUTH_TOKEN"):
+        monkeypatch.delenv(key, raising=False)
+    if provider:
+        monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+    if ambient:
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", _TOKEN)
+    reads: list[str] = []
+
+    def read() -> dict:
+        # A switch right after the first read must change nothing.
+        reads.append(active if not reads else "Switched")
+        return {"active": reads[-1], "accounts": ["Backup", "Switched"]}
+
+    monkeypatch.setattr(claude_accounts, "_read", read)
+    monkeypatch.setattr(claude_accounts, "is_shared", lambda name: False)
+    monkeypatch.setattr(claude_accounts, "account_label", lambda name: f"{name} label")
+    monkeypatch.setattr(claude_accounts.secrets, "load_secret", lambda key: f"{_TOKEN}:{key}")
+    snapshot = probe_module._snapshot()
+    assert snapshot.name == active
+    assert snapshot.account == {"label": label, "kind": kind}
+    assert (snapshot.env is not None) is usable
+    if active == "Backup" and not provider:
+        assert snapshot.env["CLAUDE_CODE_OAUTH_TOKEN"].endswith("claude-oauth-Backup")
+
+
+@pytest.mark.parametrize("state", ["ok", "not_signed_in", "account_unavailable"])
+async def test_bad_news_is_cached_briefly(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(probe_module.time, "monotonic", lambda: now[0])
+    host = HostClaudeConnectors()
+    reads: list[int] = []
+
+    async def read_once(snapshot: object) -> dict:
+        reads.append(1)
+        return {"state": state}
+
+    monkeypatch.setattr(host, "_read_once", read_once)
+    await host.probe()
+    now[0] += 29
+    await host.probe()
+    assert len(reads) == 1
+    now[0] += 2
+    await host.probe()
+    assert len(reads) == (1 if state == "ok" else 2)
+    now[0] += 301
+    await host.probe()
+    assert len(reads) == (2 if state == "ok" else 3)
+
+
+async def test_a_failure_nobody_waited_for_is_read(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def ask(binary: str, env: dict[str, str]) -> tuple[bool, list]:
+        started.set()
+        await release.wait()
+        raise ValueError("synthetic-private-error")
+
+    monkeypatch.setattr(probe_module, "_ask_claude", ask)
+    unread: list[dict] = []
+    loop = asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: unread.append(context))
+    try:
+        host = HostClaudeConnectors()
+        caller = asyncio.create_task(host.probe())
+        await started.wait()
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        release.set()
+        assert host._flight is not None
+        await asyncio.wait([host._flight[1]])
+        host._flight = None
+        gc.collect()
+        assert not unread
+    finally:
+        loop.set_exception_handler(previous)
