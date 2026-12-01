@@ -4,7 +4,6 @@
 // anything up; this page sends no words. omnigent-ae, 2026-11-30.
 
 import { authenticatedFetch } from "@/lib/identity";
-import { describeFailure } from "@/shell/AeStatusMenu";
 
 export interface AeSessionDone {
   status: "review" | "reference";
@@ -14,12 +13,20 @@ export interface AeSessionDone {
   reason?: string;
 }
 
+/** The status line, plus the reason from this route's `{error: {code, message}}` body. */
+async function failureText(res: Response): Promise<string> {
+  const status = `${res.status} ${res.statusText}`.trim();
+  const body = (await res.json().catch(() => null)) as { error?: { message?: unknown } } | null;
+  const message = body?.error?.message;
+  return typeof message === "string" && message ? `${status}: ${message}` : status;
+}
+
 /** Mark the session done; throws with the server's answer. */
 export async function markAeSessionDone(sessionId: string): Promise<AeSessionDone> {
   const res = await authenticatedFetch(`/v1/ae/sessions/${encodeURIComponent(sessionId)}/done`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error(await describeFailure(res));
+  if (!res.ok) throw new Error(await failureText(res));
   return (await res.json()) as AeSessionDone;
 }
 
