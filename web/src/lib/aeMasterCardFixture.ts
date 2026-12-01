@@ -234,3 +234,65 @@ export function queueSchema(
     },
   };
 }
+
+const FIX_VALUES = ["Fix ticked", "Leave all", "Stop"];
+
+/** A server-shaped fix-list pop-up schema: a ticked side chat, an unticked box fix, and a box
+ * finding with no fix. */
+export function fixSchema(extra: Obj = {}): Record<string, unknown> {
+  const box = { topic: "box", family: null, what: "box" };
+  const rows = [
+    {
+      key: "f1",
+      n: 1,
+      topic: "sessions",
+      family: { id: "a".repeat(32), title: "Lead one" },
+      what: "side_chat",
+      subject: "Side talk",
+      fix: "close_side",
+      label: "Close side chat",
+      ticked: true,
+    },
+    {
+      key: "f2",
+      n: 2,
+      ...box,
+      subject: "sample: folder of topic/two",
+      fix: "host",
+      label: "Remove it",
+      ticked: false,
+    },
+    {
+      key: "f3",
+      n: 3,
+      ...box,
+      subject: "sample: unsent work on topic/three",
+      fix: null,
+      label: "",
+      ticked: false,
+    },
+  ];
+  const properties: Obj = {
+    f1: { type: "boolean", title: "Side talk", default: true },
+    f2: { type: "boolean", title: "sample", default: false },
+    choice: { type: "string", title: "message", enum: FIX_VALUES },
+  };
+  const [fix, leave, stop] = FIX_VALUES.map((value) => ({ value, label: value }));
+  return {
+    type: "object",
+    properties,
+    required: ["choice"],
+    "x-ae-card": {
+      v: 1,
+      kind: "fixes",
+      ref: "7Q2K",
+      total: 3,
+      more: 0,
+      rows,
+      fix,
+      leave,
+      stop,
+      ...extra,
+    },
+  };
+}
