@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { aeInvalidateClaudeConnectors } from "@/hooks/useAeClaudeConnectors";
 import { authenticatedFetch } from "@/lib/identity";
 import {
   aeFetchSharedClaudeAccounts,
@@ -352,6 +353,7 @@ export function useStoreCredential(hostId: string) {
       );
       // A written/adopted credential changes what's adoptable — refetch it.
       void queryClient.invalidateQueries({ queryKey: ["detected-credentials", hostId] });
+      aeInvalidateClaudeConnectors(queryClient, hostId);
     },
   });
 }
@@ -365,6 +367,7 @@ export function useInvalidateDetectedCredentials(): () => void {
   const queryClient = useQueryClient();
   return () => {
     void queryClient.invalidateQueries({ queryKey: ["detected-credentials"] });
+    aeInvalidateClaudeConnectors(queryClient);
   };
 }
 

@@ -50,6 +50,7 @@ export function AeClaudeConnectorsCard({ host }: { host: Host }) {
     enabled: ask,
   });
   const [expanded, setExpanded] = useState(false);
+  const [seenAt, setSeenAt] = useState(dataUpdatedAt);
   const tick = useNow();
 
   const status = error instanceof ApiError ? error.status : undefined;
@@ -72,6 +73,11 @@ export function AeClaudeConnectorsCard({ host }: { host: Host }) {
     attention === 0 &&
     listed.account_connectors_readable &&
     !listed.truncated;
+  // Each new answer with nothing to report starts folded again.
+  if (foldable && dataUpdatedAt !== seenAt) {
+    setSeenAt(dataUpdatedAt);
+    setExpanded(false);
+  }
   const folded = foldable && !expanded;
   const firstCount = Math.max(attention, FIRST_ROWS);
   const shown = expanded ? rows : rows.slice(0, firstCount);
@@ -81,7 +87,7 @@ export function AeClaudeConnectorsCard({ host }: { host: Host }) {
   let message: string | null = null;
   if (!online) message = `Reconnect ${host.name} to check connectors.`;
   else if (!installed) message = `Install Claude Code on ${host.name} first.`;
-  else if (isFetching && !answer) message = "Checking connectors…";
+  else if (isFetching && rows.length === 0) message = "Checking connectors…";
   else if (status === 501) message = `Update OmniGent on ${host.name} to list connectors.`;
   else if (status === 502 || status === 504) message = "Claude did not answer in time.";
   else if (error) message = "Could not check connectors.";
@@ -175,7 +181,7 @@ function ToggleButton({
       type="button"
       aria-expanded={expanded}
       onClick={onClick}
-      className="cursor-pointer rounded-sm text-xs text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-9"
+      className="cursor-pointer rounded-sm text-xs underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-9"
     >
       {children}
     </button>
@@ -199,13 +205,16 @@ function ConnectorTable({ rows }: { rows: AeClaudeConnector[] }) {
             <th scope="col" className={head}>
               Status
             </th>
-            {/* The link's column has no visible heading. */}
-            <td />
+            <th scope="col">
+              <span className="sr-only">Action</span>
+            </th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={`${row.source}:${row.name}`} className="border-b last:border-b-0">
+          {rows.map((row, index) => (
+            // Two servers can share a source and a name; rows hold no state of their own.
+            // oxlint-disable-next-line react/no-array-index-key
+            <tr key={`${row.source}:${row.name}:${index}`} className="border-b last:border-b-0">
               <th scope="row" className={cn(cell, "text-left font-normal")}>
                 <span className="flex items-center gap-2">
                   <span

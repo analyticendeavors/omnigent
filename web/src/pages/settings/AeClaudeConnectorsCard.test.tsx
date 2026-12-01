@@ -39,9 +39,9 @@ const reply = (over: Partial<AeClaudeConnectors> = {}) =>
 const fail = (status: number) =>
   vi.mocked(authenticatedFetch).mockImplementation(async () => new Response(null, { status }));
 
-function mount(host: Host = HOST) {
+function mount(host: Host = HOST, client = new QueryClient()) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <AeClaudeConnectorsCard host={host} />
     </QueryClientProvider>,
   );
@@ -92,8 +92,11 @@ describe("connectors card", () => {
 
   it.each([403, 404])("hides the card on a %i", async (status) => {
     fail(status);
-    const { container } = mount();
-    await waitFor(() => expect(container.textContent).toBe(""));
+    const client = new QueryClient();
+    const { container } = mount(HOST, client);
+    // The card is on screen while loading, so wait for the read to settle first.
+    await waitFor(() => expect(client.getQueryCache().getAll()[0]?.state.status).toBe("error"));
+    expect(container.textContent).toBe("");
   });
 
   it.each([
@@ -148,6 +151,7 @@ describe("connectors card", () => {
       "Connector",
       "Comes from",
       "Status",
+      "Action",
     ]);
   });
 
@@ -207,6 +211,60 @@ describe("connectors card", () => {
     expect(less.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(less);
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("marks the refresh button busy and spins it while a read runs", async () => {
+    vi.mocked(authenticatedFetch).mockReturnValue(new Promise(() => {}));
+    mount();
+    expect(refreshButton()!.getAttribute("aria-disabled")).toBe("true");
+    expect(refreshButton()!.querySelector("svg")!.classList).toContain("animate-spin");
+    cleanup();
+    reply({ connectors: [row("example-server", "failed")] });
+    mount();
+    await screen.findByRole("table");
+    expect(refreshButton()!.getAttribute("aria-disabled")).toBe("false");
+    expect(refreshButton()!.querySelector("svg")!.classList).not.toContain("animate-spin");
+  });
+
+  it.each([502, 504])("says it is checking while retrying after a %i", async (status) => {
+    fail(status);
+    mount();
+    await screen.findByText("Claude did not answer in time.");
+    vi.mocked(authenticatedFetch).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(refreshButton()!);
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe("Checking connectors…"),
+    );
+  });
+
+  it("folds again when a refresh finds everything connected", async () => {
+    const six = ["a", "b", "c", "d", "e", "f"].map((name) => row(name));
+    reply({ connectors: [...six, row("g", "failed")] });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Show 2 more" }));
+    expect(names()).toHaveLength(7);
+    reply({ connectors: six });
+    fireEvent.click(refreshButton()!);
+    const showAll = await screen.findByRole("button", { name: "Show all" });
+    expect(screen.queryByRole("table")).toBeNull();
+    // "Show N more" is collapsed too when attention comes back.
+    reply({ connectors: [...six, row("g", "failed")] });
+    await new Promise((done) => {
+      setTimeout(done, 5);
+    });
+    fireEvent.click(refreshButton()!);
+    await screen.findByRole("button", { name: "Show 2 more" });
+    expect(showAll.isConnected).toBe(false);
+  });
+
+  it("draws two rows that share a source and a name", async () => {
+    const log = vi.spyOn(console, "error");
+    reply({ connectors: [row("twin", "failed"), row("twin", "failed")] });
+    mount();
+    await screen.findByRole("table");
+    expect(names()).toEqual(["twin", "twin"]);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it("asks for a fresh read from the refresh button and keeps rows if it fails", async () => {
