@@ -372,6 +372,10 @@ export function ApprovalCard({
   const optionLabels = askPayload === null ? extractOptionLabels(requestedSchema) : [];
   const shortOptionLabels = aeShortChoiceLabels(optionLabels);
   const isAskUserQuestion = askPayload !== null;
+  // Claude's own question card, the one whose decline feedback reaches the model: it alone
+  // offers "Explain more" and reads as having asked for it.
+  const aeCanExplainMore =
+    !isExitPlanMode && isAskUserQuestion && policyName === "claude_native_permission";
   const isMultiChoice = optionLabels.length > 0;
   // Any other schema that names fields: a free-form string, several
   // properties, an enum under a name other than ``answer``. These used to
@@ -594,7 +598,7 @@ export function ApprovalCard({
     // (flat ``{[question]: answer}``) — matches MCP's
     // ElicitResult.content shape.
     const submittedAnswers =
-      isAskUserQuestion && response.content && Object.keys(response.content).length > 0
+      accepted && isAskUserQuestion && response.content && Object.keys(response.content).length > 0
         ? response.content
         : null;
     const selectedAnswer =
@@ -640,7 +644,7 @@ export function ApprovalCard({
       // Dismissed without deciding — neither approved nor rejected.
       icon = <InfoIcon className="size-4 text-muted-foreground" />;
       label = "Cancelled";
-    } else if (aeIsExplainMore(response)) {
+    } else if (aeCanExplainMore && aeIsExplainMore(response)) {
       icon = <InfoIcon className="size-4 text-muted-foreground" />;
       label = "Asked for more detail";
     } else if (submittedAnswers !== null) {
@@ -859,10 +863,8 @@ export function ApprovalCard({
             questions={askPayload.questions}
             onSubmit={submitAnswers}
             onReject={() => submitBinary("decline")}
-            // Claude's hook hands the model a decline's feedback; other harnesses' cards
-            // drawn here (Cursor, Antigravity) drop it.
             onExplainMore={
-              policyName === "claude_native_permission"
+              aeCanExplainMore
                 ? () => submit(elicitationId, "decline", { feedback: AE_EXPLAIN_MORE_FEEDBACK })
                 : undefined
             }

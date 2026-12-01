@@ -2489,4 +2489,26 @@ describe("ApprovalCard explain more", () => {
     expect(screen.getByText("Asked for more detail")).toBeDefined();
     expect(screen.queryByText("Rejected")).toBeNull();
   });
+
+  it.each([
+    [
+      "a plan card",
+      "claude_native_permission",
+      { askUserQuestion: undefined, exitPlanMode: { plan: "# Plan" } },
+      "Plan rejected",
+    ],
+    ["a Cursor question card", "cursor_native_permission", {}, "Rejected"],
+  ])("keeps the rejected label on %s", (_name, policyName, over, label) => {
+    render(
+      <ApprovalCard
+        {...question}
+        {...over}
+        policyName={policyName}
+        status="responded"
+        response={{ action: "decline", content: { feedback: AE_EXPLAIN_MORE_FEEDBACK } }}
+      />,
+    );
+    expect(screen.getByText(label)).toBeDefined();
+    expect(screen.queryByText("Asked for more detail")).toBeNull();
+  });
 });

@@ -233,6 +233,19 @@ export function AskUserQuestionForm({
   const customRowChecked = customSelected[currentKey] ?? false;
   const customRowValue = customInputs[currentKey] ?? "";
 
+  const cancelButton = (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={onReject}
+      className={onExplainMore ? undefined : "ml-auto"}
+      componentId="question.cancel"
+    >
+      <XIcon className="mr-1 size-3.5" />
+      Cancel
+    </Button>
+  );
+
   return (
     <div
       className="@container/askq flex min-w-0 flex-col gap-2 text-foreground"
@@ -377,28 +390,23 @@ export function AskUserQuestionForm({
             Submit
           </Button>
         )}
-        {onExplainMore && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={onExplainMore}
-            className="ml-auto"
-            data-testid="ask-user-question-explain-more"
-            componentId="question.explain_more"
-          >
-            Explain more
-          </Button>
+        {onExplainMore ? (
+          // One group, so a narrow card wraps both buttons together and keeps them right.
+          <div className="ml-auto flex gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={onExplainMore}
+              data-testid="ask-user-question-explain-more"
+              componentId="question.explain_more"
+            >
+              Explain more
+            </Button>
+            {cancelButton}
+          </div>
+        ) : (
+          cancelButton
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={onReject}
-          className={onExplainMore ? undefined : "ml-auto"}
-          componentId="question.cancel"
-        >
-          <XIcon className="mr-1 size-3.5" />
-          Cancel
-        </Button>
       </div>
     </div>
   );
