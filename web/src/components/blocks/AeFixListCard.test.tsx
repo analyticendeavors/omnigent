@@ -24,6 +24,7 @@ describe("AeFixListCard", () => {
   it("gives a box only to a row with a fix, and says so on the others", () => {
     draw();
     expect(screen.getByRole("group", { name: "Fixes" })).toBeDefined();
+    expect(screen.getByText(/An answer from the iPhone app is not counted/)).toBeDefined();
     expect(screen.getAllByTestId("ae-fix-row")).toHaveLength(3);
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     expect(screen.getByText("No fix offered; open it to decide")).toBeDefined();

@@ -125,6 +125,9 @@ export function AeFixListCard({
           </li>
         ))}
       </ul>
+      <p className="text-xs text-muted-foreground">
+        Answer from the desktop app or a browser. An answer from the iPhone app is not counted.
+      </p>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <Button
           size="sm"
