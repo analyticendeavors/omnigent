@@ -36,9 +36,11 @@ function WatchRows({ note }: { note: AeWatchNoteData }) {
   return (
     <>
       <ul className="flex min-w-0 flex-col gap-1.5">
-        {note.rows.map((row) => (
+        {note.rows.map((row, index) => (
           <li
-            key={`${row.topic}:${row.detail}`}
+            // Two rows may read the same; the list never changes once posted.
+            // eslint-disable-next-line react/no-array-index-key
+            key={index}
             className="flex min-w-0 flex-col gap-0.5 rounded-md border bg-muted/30 px-2.5 py-2"
           >
             <span className="text-xs text-muted-foreground">{WATCH_WORDS[row.topic]}</span>
