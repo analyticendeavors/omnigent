@@ -9,11 +9,18 @@ import logging
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from omnigent.host import ae_claude_connectors as probe_module
 from omnigent.host.ae_claude_connectors import HostClaudeConnectors, sanitize
+from omnigent.host.connect import HostProcess
+from omnigent.host.frames import (
+    HostAeClaudeConnectorsFrame,
+    HostAeClaudeConnectorsResultFrame,
+    encode_host_frame,
+)
 from omnigent.onboarding import claude_accounts
 from omnigent.onboarding.claude_accounts import CLAUDE_PROVIDER_ENV_KEYS
 
@@ -297,6 +304,29 @@ async def test_the_probe_folder_is_emptied_before_each_read(fake: _Fake, planted
     assert json.loads((fake.root / "cwd.json").read_text()) == []
     assert not path.is_symlink() and path.stat().st_mode & 0o777 == 0o700
     assert (outside / "keep").read_text() == "keep"
+
+
+async def test_a_failed_folder_clean_up_sends_only_a_fixed_failure(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> Path:
+        raise OSError("private folder detail")
+
+    monkeypatch.setattr(probe_module, "_cwd", broken)
+    host = SimpleNamespace(_ae_claude_connectors=HostClaudeConnectors())
+    frame = HostAeClaudeConnectorsFrame(request_id="r1")
+    reply = await HostProcess._handle_ae_claude_connectors(host, frame)
+    assert reply == HostAeClaudeConnectorsResultFrame(request_id="r1", status="failed")
+    assert "private folder detail" not in encode_host_frame(reply)
+    assert fake.runs() == []
+
+
+def test_child_environment_prefers_the_account_over_ambient_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "ambient")
+    env = probe_module._child_env({"CLAUDE_CODE_OAUTH_TOKEN": "x"})
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "x"
 
 
 def test_child_environment_keeps_how_claude_signs_in(monkeypatch: pytest.MonkeyPatch) -> None:
