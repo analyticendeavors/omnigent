@@ -305,6 +305,7 @@ import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { ConnectionIndicator } from "./ChatIndicators";
 import { AeModelChangeBand } from "@/components/AeModelChangeBand";
+import { AeProgressTrack } from "@/components/aeProgress/AeProgressTrack";
 import { Transcript } from "@/components/chat/Transcript";
 import { useForkDialog } from "@/shell/ForkDialogContext";
 
@@ -3684,6 +3685,8 @@ function ComposerImpl(
           bottom corners when the surface below is at least as wide,
           otherwise page background shows and the tray floats detached. */}
       <div className={cn("mx-auto", COMPOSER_COLUMN_WIDTH)}>
+        {/* AE: the chat's progress track; draws nothing without a view. */}
+        <AeProgressTrack sessionId={composerSessionId} />
         {/* Queued messages — peeks above the workspace bar like the
             sub-agent tray. Lists follow-ups held while the agent is busy;
             drains FIFO on idle. Scope to this conversation so a queue held
