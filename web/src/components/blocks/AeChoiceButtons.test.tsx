@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { AeChoiceField } from "@/lib/aeChoiceButtons";
 import { AeChoiceButtons } from "./AeChoiceButtons";
@@ -18,15 +18,38 @@ const field: AeChoiceField = {
 };
 
 describe("AeChoiceButtons on a phone", () => {
-  it("lets a long label wrap and shrink instead of running past the card", () => {
+  it("lets a long label wrap inside a tile that cannot outgrow its column", () => {
     render(<AeChoiceButtons field={field} onChoose={vi.fn()} onReject={vi.fn()} />);
-    const button = screen.getByRole("button", { name: "Fix it now" });
-    // jsdom has no layout: these classes are what keep the button inside the column.
-    expect(button.className).toContain("whitespace-normal");
-    expect(button.className).toContain("max-w-full");
-    expect(button.className).toContain("min-w-0");
-    expect(button.className).toContain("h-auto");
-    expect(button.className).not.toContain("whitespace-nowrap");
-    expect(button.parentElement?.className).toContain("min-w-0");
+    const tile = screen.getByRole("button", { name: "Fix it now" });
+    // jsdom has no layout: these classes are what keep the tile inside the column.
+    expect(tile.className).toContain("min-w-0");
+    expect(tile.className).not.toContain("whitespace-nowrap");
+    expect(tile.textContent).toContain(long);
+    expect(tile.parentElement?.parentElement?.className).toContain("min-w-0");
+  });
+
+  it("sends exactly the tile's value, once, and draws no Dismiss when a choice declines", () => {
+    const onChoose = vi.fn();
+    const onReject = vi.fn();
+    render(<AeChoiceButtons field={field} onChoose={onChoose} onReject={onReject} />);
+    const tile = screen.getByRole("button", { name: "Park it" });
+    fireEvent.click(tile);
+    fireEvent.click(tile);
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith({ q: "b" });
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(onReject).not.toHaveBeenCalled();
+  });
+
+  it("draws one Dismiss that calls onReject when no choice declines", () => {
+    const onReject = vi.fn();
+    render(
+      <AeChoiceButtons
+        field={{ ...field, needsReject: true }}
+        onChoose={vi.fn()}
+        onReject={onReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onReject).toHaveBeenCalledOnce();
   });
 });
