@@ -25,9 +25,15 @@ describe("markAeSessionDone", () => {
     });
   });
 
-  it("throws with the status line and the server's detail", async () => {
-    vi.mocked(authenticatedFetch).mockResolvedValue(answer({ detail: "no" }, 502));
-    await expect(markAeSessionDone("s1")).rejects.toThrow("502: no");
+  it("throws with the server's reason", async () => {
+    const error = { message: "marking the session done failed: 403" };
+    vi.mocked(authenticatedFetch).mockResolvedValue(answer({ error }, 502));
+    await expect(markAeSessionDone("s1")).rejects.toThrow("marking the session done failed: 403");
+  });
+
+  it("throws with the status line when the body gives no reason", async () => {
+    vi.mocked(authenticatedFetch).mockResolvedValue(new Response("<html>", { status: 502 }));
+    await expect(markAeSessionDone("s1")).rejects.toThrow("502");
   });
 });
 
