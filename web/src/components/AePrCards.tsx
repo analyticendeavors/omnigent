@@ -301,8 +301,9 @@ function MergedNote({
           <span className="text-muted-foreground">{aeSessionDoneText(review.data)}</span>
         ) : (
           <>
-            {/* Optional, so an outline button, with the hint on screen for touch. */}
-            <span className="ml-auto flex items-center gap-x-2">
+            {/* Optional, so an outline button, with the hint on screen for touch. On a
+                narrow card the hint goes under the button so it stays on one line. */}
+            <span className="flex flex-col items-start gap-1 @[30rem]/aepr:ml-auto @[30rem]/aepr:flex-row @[30rem]/aepr:items-center @[30rem]/aepr:gap-x-2">
               <Button
                 variant="outline"
                 className={TOUCH}
