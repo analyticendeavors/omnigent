@@ -1559,4 +1559,71 @@ describe("AeLimitsHarnessBlock refresh button", () => {
       "Did not finish.",
     );
   });
+
+  it("notes a skipped login on one muted line, which a newer reading clears", async () => {
+    vi.mocked(authenticatedFetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({ ok: true, status: 0, counts: { read: 1, skipped: 2, unreadable: 0 } }),
+        { status: 200 },
+      ),
+    );
+    const view = renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={claude} now={NOW} canRefresh />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    const line = await screen.findByTestId("ae-limits-refresh-error");
+    expect(line.textContent).toBe(
+      "A login was read moments ago or is being read now; this updates within a minute.",
+    );
+    view.rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <AeLimitsHarnessBlock
+          harness="claude"
+          snapshot={{ ...claude, observed_at: new Date(NOW - 1000).toISOString() }}
+          now={NOW}
+          canRefresh
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByTestId("ae-limits-refresh-error")).toBeNull();
+  });
+
+  it("clears the error line on the next click", async () => {
+    vi.mocked(authenticatedFetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, status: 1, message: "Did not finish." }), {
+        status: 200,
+      }),
+    );
+    renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={claude} now={NOW} canRefresh />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    await screen.findByTestId("ae-limits-refresh-error");
+    vi.mocked(authenticatedFetch).mockImplementation(() => new Promise<Response>(() => {}));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    await waitFor(() => expect(screen.queryByTestId("ae-limits-refresh-error")).toBeNull());
+  });
+
+  it("maps a network failure to a plain line", async () => {
+    vi.mocked(authenticatedFetch).mockRejectedValue(new TypeError("Failed to fetch"));
+    renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={claude} now={NOW} canRefresh />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    expect((await screen.findByTestId("ae-limits-refresh-error")).textContent).toBe(
+      "Could not reach the server; try again.",
+    );
+  });
+
+  it("offers the button to an admin before the first reading, in both layouts", () => {
+    const { unmount } = renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={null} now={NOW} canRefresh />,
+    );
+    expect(screen.getByRole("button", { name: "Refresh usage" })).toBeTruthy();
+    unmount();
+    renderWithClient(
+      <AeLimitsHarnessBlock harness="claude" snapshot={null} now={NOW} canRefresh short />,
+    );
+    expect(screen.getByRole("button", { name: "Refresh usage" })).toBeTruthy();
+  });
 });
