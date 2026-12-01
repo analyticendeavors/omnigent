@@ -2837,6 +2837,11 @@ describe("ApprovalCard: review round 1 (2026-12-01)", () => {
     expect(screen.queryByText("Dismissed, no answer given")).toBeNull();
   });
 
+  it("does not read a decline that carries a reason as Dismissed", () => {
+    render(choiceCard({ status: "responded", response: { action: "decline", reason: "x" } }));
+    expect(screen.queryByText("Dismissed, no answer given")).toBeNull();
+  });
+
   it("says how many more questions a Cancel set aside", () => {
     render(
       <ApprovalCard

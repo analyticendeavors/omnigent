@@ -63,7 +63,11 @@ export function AeAnsweredLine({
         >
           {answer}
         </span>
-        {tag && <span className="shrink-0 text-sm text-muted-foreground">· {tag}</span>}
+        {tag && (
+          <span className="min-w-0 max-w-[30%] truncate text-sm text-muted-foreground" title={tag}>
+            · {tag}
+          </span>
+        )}
       </div>
       {children}
       {reading && (
