@@ -14,16 +14,16 @@ const INVALIDATE_THROTTLE_MS = 2_000;
 
 export const aeProgressQueryKey = (sessionId: string | null) => ["ae-progress", sessionId] as const;
 
-/** Null is "no view": not the owner, a server without the route, or no network. */
+/** The answers that mean "no view here": not the owner, or a server without the route. */
+const NO_VIEW_STATUSES = [401, 403, 404];
+
+/** Throws on any other failure, so react-query keeps the last good view. */
 async function fetchAeProgress(sessionId: string): Promise<AeProgressView | null> {
-  try {
-    const res = await authenticatedFetch(
-      `/v1/ae/sessions/${encodeURIComponent(sessionId)}/progress`,
-    );
-    return res.ok ? parseAeProgress(await res.json()) : null;
-  } catch {
-    return null;
-  }
+  const res = await authenticatedFetch(`/v1/ae/sessions/${encodeURIComponent(sessionId)}/progress`);
+  if (NO_VIEW_STATUSES.includes(res.status)) return null;
+  const view = res.ok ? parseAeProgress(await res.json()) : null;
+  if (!view) throw new Error(`Could not read this chat's progress (HTTP ${res.status}).`);
+  return view;
 }
 
 export function useAeProgress(sessionId: string | null, enabled = true) {
@@ -39,6 +39,8 @@ export function useAeProgress(sessionId: string | null, enabled = true) {
     retry: false,
     // react-query holds the timer while the tab is hidden.
     refetchInterval: (q) => {
+      // "No view" stops the timer; a change in the open chat still asks again.
+      if (q.state.data === null) return false;
       const working =
         status === null
           ? (q.state.data?.counts.running ?? 0) > 0
