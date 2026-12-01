@@ -32,6 +32,7 @@ import { type AePrDeploy, aeHasDeployState, aePrDeployQuery } from "@/lib/aePrDe
 import { type AePrCard, aePrUrlsIn, fetchAePrCard, parseAePrUrl } from "@/lib/aePrs";
 import type { AnyBlock } from "@/lib/blocks";
 import { aeFamilyPrompts } from "@/lib/aeFamilyPrompts";
+import { aeSplitReading } from "@/lib/aeReadFirst";
 import { useChatStore } from "@/store/chatStore";
 
 // ── pending questions, published by the transcript ─────────────────────
@@ -76,7 +77,7 @@ export function useAePublishDockQuestions(
       })),
       ...codex.map(({ itemId, questions: asked }) => ({
         id: itemId,
-        message: asked[0]?.title ?? null,
+        message: asked[0] ? aeSplitReading(asked[0].title).question : null,
       })),
     ]);
     return () => publish(conversationId, null);
