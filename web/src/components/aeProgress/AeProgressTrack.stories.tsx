@@ -21,6 +21,11 @@ import {
 } from "./aeProgressSample";
 
 const SESSION = "conv_progress_story";
+const OPENER = {
+  timeline: "ae-progress-track",
+  list: "ae-dock-caret",
+  merge: "ae-dock-merge",
+};
 const REPO = "example/shop";
 
 /** A green, mergeable pull request: one "ready to merge" item in the dock. */
@@ -58,7 +63,7 @@ interface FrameProps {
   answer: object;
   /** The pull requests the chat has opened; each is an item in the dock. */
   prs: AePrCard[];
-  open: boolean;
+  open: keyof typeof OPENER | false;
 }
 
 /** The workspace bar as the chat mounts it, answered from samples at its 1:55 PM. */
@@ -110,11 +115,11 @@ function Frame({ answer, prs, open }: FrameProps) {
     });
     return made;
   });
-  // The tray starts shut in the app, so an open story clicks the caret once it is there.
+  // The trays start shut in the app, so an open story clicks its opener once it is there.
   useEffect(() => {
     if (!open) return;
     const timer = setTimeout(
-      () => document.querySelector<HTMLElement>('[data-testid="ae-dock-caret"]')?.click(),
+      () => document.querySelector<HTMLElement>(`[data-testid="${OPENER[open]}"]`)?.click(),
       1200,
     );
     return () => clearTimeout(timer);
@@ -162,23 +167,24 @@ export const NoRecordOneItem: Story = {
   args: { answer: AE_PROGRESS_NO_RECORD_SAMPLE, prs: [card(57)] },
 };
 export const NoRecordOneItemOpen: Story = {
-  args: { ...NoRecordOneItem.args, open: true },
+  args: { ...NoRecordOneItem.args, open: "list" },
 };
 export const RecordAlone: Story = {};
-export const RecordAloneOpen: Story = { args: { open: true } };
+export const RecordAloneOpen: Story = { args: { open: "timeline" } };
 export const RecordOneItem: Story = { args: { prs: [card(57)] } };
-export const RecordOneItemOpen: Story = { args: { prs: [card(57)], open: true } };
+export const RecordOneItemMerge: Story = { args: { prs: [card(57)], open: "merge" } };
+export const RecordOneItemOpen: Story = { args: { prs: [card(57)], open: "timeline" } };
 export const RecordThreeItems: Story = { args: { prs: [card(57), card(58), draft(59)] } };
 export const RecordThreeItemsOpen: Story = {
-  args: { prs: [card(57), card(58), draft(59)], open: true },
+  args: { prs: [card(57), card(58), draft(59)], open: "list" },
 };
 export const Unknown: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE } };
-export const UnknownOpen: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE, open: true } };
+export const UnknownOpen: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE, open: "timeline" } };
 export const TwelveSteps: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE } };
 export const Tomorrow: Story = {
   args: { answer: AE_PROGRESS_TOMORROW_SAMPLE, prs: [card(57)] },
 };
 export const WaitAheadOpen: Story = {
-  args: { answer: AE_PROGRESS_WAIT_AHEAD_SAMPLE, open: true },
+  args: { answer: AE_PROGRESS_WAIT_AHEAD_SAMPLE, open: "timeline" },
 };
-export const NeedsYouOpen: Story = { args: { answer: AE_PROGRESS_NEEDS_YOU_SAMPLE, open: true } };
+export const NeedsYouOpen: Story = { args: { answer: AE_PROGRESS_NEEDS_YOU_SAMPLE, open: "timeline" } };
