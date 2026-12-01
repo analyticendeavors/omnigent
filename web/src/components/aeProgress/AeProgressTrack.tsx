@@ -4,10 +4,8 @@
 import { Fragment, forwardRef, useEffect, useState } from "react";
 import {
   AE_PROGRESS_MAX_DOTS,
-  AE_PROGRESS_WARN_TEXT,
   aeCountText,
   aeFinishText,
-  aeNeedsYou,
   aeProgressSegments,
   aeTrackLabel,
   aeTrackSummary,
@@ -102,14 +100,7 @@ function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
       {finish !== null && (
         <span
           data-testid="ae-progress-finish"
-          className={cn(
-            "shrink-0",
-            aeNeedsYou(view, nowMs)
-              ? cn("font-semibold", AE_PROGRESS_WARN_TEXT)
-              : view.finishUnknown
-                ? "text-muted-foreground"
-                : "font-semibold",
-          )}
+          className={cn("shrink-0", view.finishUnknown ? "text-muted-foreground" : "font-semibold")}
         >
           {/* A space for the read-out text, as before the dots. */} {finish}
         </span>
@@ -146,7 +137,7 @@ export const AeProgressTrack = forwardRef<
       ref={ref}
       type="button"
       data-testid="ae-progress-track"
-      aria-label={aeTrackLabel(view, undefined, nowMs)}
+      aria-label={aeTrackLabel(view, undefined, nowMs, open)}
       aria-expanded={open}
       aria-controls={controls}
       onClick={onClick}

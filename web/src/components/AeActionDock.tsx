@@ -708,7 +708,20 @@ function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean, capp
     };
     measure();
     window.addEventListener("resize", measure);
+    // The bar moves up when it gains its second row or the message box grows.
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(measure);
+      const bar = tray.offsetParent;
+      // The composer card is the bar's neighbour, so look from their shared parents.
+      let composer: Element | null = null;
+      for (let up = bar?.parentElement; up && !composer; up = up.parentElement) {
+        composer = up.querySelector("[data-composer-card]");
+      }
+      for (const el of [bar, composer]) if (el) observer.observe(el);
+    }
     return () => {
+      observer?.disconnect();
       window.removeEventListener("resize", measure);
       scroller.style.maxHeight = "";
     };

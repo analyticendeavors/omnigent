@@ -57,6 +57,16 @@ export const RememberWebDomain: Story = {
   },
 };
 
+export const RememberLongToolName: Story = {
+  args: {
+    message: "Claude wants to set the session's status.",
+    phase: "pre_tool_use",
+    policyName: "claude_native_permission",
+    contentPreview: 'mcp__ae__omni_set_status({"status":"working"})',
+    rememberScope: { tool: "mcp__ae__omni_set_status" },
+  },
+};
+
 export const CodexCommand: Story = {
   args: {
     message: "Codex wants to run the focused frontend checks.",

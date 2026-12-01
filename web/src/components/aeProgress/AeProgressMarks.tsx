@@ -7,14 +7,13 @@ const MARK: Record<AeProgressState, string> = {
   next: "border-muted-foreground/40",
   running: "border-brand-accent",
   done: "border-success bg-success text-background",
-  needs_you: "border-warning bg-warning text-black",
+  needs_you: "border-muted-foreground/40",
   dropped: "border-muted-foreground/40 text-muted-foreground",
   parked: "border-muted-foreground/40 text-muted-foreground",
 };
 
 const GLYPH: Partial<Record<AeProgressState, string>> = {
   done: "✓",
-  needs_you: "!",
   parked: "–",
   dropped: "–",
 };
@@ -52,7 +51,7 @@ const SEGMENT: Record<AeProgressState, string> = {
   next: "bg-border",
   running: "bg-brand-accent",
   done: "bg-success",
-  needs_you: "bg-warning",
+  needs_you: "bg-border",
   dropped: "bg-border",
   parked: "bg-border",
 };

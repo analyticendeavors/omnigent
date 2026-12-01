@@ -8,7 +8,7 @@ export const AE_PROGRESS_STATE_LABEL: Record<AeProgressState, string> = {
   next: "Next",
   running: "Running",
   done: "Done",
-  needs_you: "Needs you",
+  needs_you: "Your step",
   dropped: "Dropped",
   parked: "Parked",
 };
@@ -209,7 +209,8 @@ export const aeNeedsYou = (view: AeProgressView, nowMs = Date.now()) =>
 
 /** The one finish the track and the sheet header tell; null when there is none to tell. */
 export function aeFinishText(view: AeProgressView, locale?: string, nowMs?: number): string | null {
-  if (aeNeedsYou(view, nowMs)) return "needs you";
+  // A wait on the user is a plan entry, not a request: only the dock's own items ask.
+  if (aeNeedsYou(view, nowMs)) return null;
   if (view.finishUnknown) return "finish unknown";
   return view.finishAt === null ? null : aeAboutClock(view.finishAt, locale, nowMs);
 }
@@ -227,7 +228,6 @@ export function aeUnknownFinishText(view: AeProgressView, nowMs?: number): strin
 /** The time text on the right of a row. */
 export function aeStepTime(
   step: AeProgressRow & { remainingMin?: number | null; over?: boolean },
-  view: AeProgressView,
   nowMs: number,
   locale?: string,
 ): string {
@@ -243,8 +243,7 @@ export function aeStepTime(
       // With no figure, how long it has run is the intended wording, not "unknown".
       return step.startedAt === null ? "running" : minutesIn(step.startedAt, nowMs);
     case "needs_you":
-      if (view.waitsOnUser) return "clock stops here";
-      return view.finishAt === null ? "needs you" : aeAboutClock(view.finishAt, locale, nowMs);
+      return "your step";
     case "next":
       if (left !== null) return `about ${left} min`;
       // A wait on the user or a pull request has no length: the finish stops there.
@@ -308,10 +307,15 @@ export function aeTrackSummary(view: AeProgressView): { now: string | null; more
   return { now: running[0]?.name ?? null, more: running[0] ? more : 0 };
 }
 
-export function aeTrackLabel(view: AeProgressView, locale?: string, nowMs?: number): string {
+export function aeTrackLabel(
+  view: AeProgressView,
+  locale?: string,
+  nowMs?: number,
+  open = false,
+): string {
   const count = `${aeCountText(view)} done`;
   const finish = aeFinishText(view, locale, nowMs);
-  return `Progress: ${[count, finish].filter(Boolean).join(", ")}. Open the timeline`;
+  return `Progress: ${[count, finish].filter(Boolean).join(", ")}. ${open ? "Close" : "Open"} the timeline`;
 }
 
 export function aeMovedText(view: AeProgressView, locale?: string, nowMs?: number): string | null {

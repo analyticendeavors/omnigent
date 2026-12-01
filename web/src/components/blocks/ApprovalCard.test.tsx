@@ -509,6 +509,31 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
     );
   });
 
+  it("lets a long remember target wrap inside the card", () => {
+    render(
+      <ApprovalCard
+        elicitationId="elic_long"
+        message="Claude wants to call **Bash**"
+        phase="pre_tool_use"
+        policyName="claude_native_permission"
+        contentPreview="Bash({})"
+        requestedSchema={{}}
+        status="pending"
+        response={null}
+        rememberScope={{ tool: "mcp__ae__omni_set_status" }}
+      />,
+    );
+    // jsdom cannot measure width, so this pins the classes that do the wrapping.
+    expect(screen.getByTestId("approval-card-remember")).toHaveClass(
+      "h-auto",
+      "min-h-7",
+      "max-w-full",
+      "shrink",
+      "whitespace-normal",
+      "wrap-anywhere",
+    );
+  });
+
   it("submits {action: 'accept', content: {remember: true}} on click", () => {
     // The server reads ``content.remember`` to emit the ``addRules``
     // permission update; it re-derives the scope itself, so the client

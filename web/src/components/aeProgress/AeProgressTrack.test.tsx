@@ -7,6 +7,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 
 import { authenticatedFetch } from "@/lib/identity";
 import { AeActionDock } from "@/components/AeActionDock";
+import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
@@ -87,7 +88,7 @@ describe("progress track", () => {
     expect(screen.queryByTestId(absent)).toBeNull();
   });
 
-  it("draws a bar past twelve steps, and warns when the chat needs the user", async () => {
+  it("draws a bar past twelve steps, with no finish once a wait is reached", async () => {
     const ask = AE_PROGRESS_SAMPLE.asks[0]!;
     const many = Array.from({ length: 13 }, (_, i) => ({ ...ask.checkpoints[0], id: `m${i}` }));
     const asks = [{ ...ask, checkpoints: many }];
@@ -95,11 +96,7 @@ describe("progress track", () => {
     await track();
     expect(screen.queryByTestId("ae-progress-dots")).toBeNull();
     expect(screen.getByTestId("ae-progress-bar").children).toHaveLength(13);
-    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent("needs you");
-    expect(screen.getByTestId("ae-progress-finish")).toHaveClass(
-      "text-amber-700",
-      "dark:text-amber-400",
-    );
+    expect(screen.queryByTestId("ae-progress-finish")).toBeNull();
   });
 
   it("keeps the clock time while the wait on the user is ahead", async () => {
@@ -117,24 +114,40 @@ describe("progress track", () => {
     expect(rowOf("Your Merge click").getByText("clock stops here")).toBeInTheDocument();
   });
 
-  it("says it needs you once the wait is reached, in readable amber", async () => {
+  it("never says it needs the user once the wait is reached", async () => {
     setup(AE_PROGRESS_NEEDS_YOU_SAMPLE);
     const row = await track();
     const amber = ["text-amber-700", "dark:text-amber-400"] as const;
-    expect(screen.getByTestId("ae-progress-finish")).toHaveClass(...amber);
-    expect(row).toHaveAccessibleName(/, needs you\. Open the timeline$/);
-    expect(row.textContent).toContain("+1 more needs you");
+    expect(screen.queryByTestId("ae-progress-finish")).toBeNull();
+    expect(row).toHaveAccessibleName("Progress: 2 of 7 done. Open the timeline");
+    expect(row.textContent).not.toMatch(/needs you/i);
     const sheet = await openSheet();
-    const header = within(sheet).getByRole("heading", { level: 3 }).nextElementSibling;
-    expect(header).toHaveTextContent("needs you");
-    expect(header).toHaveClass(...amber);
-    expect(rowOf("Your Merge click").getByText("clock stops here")).toHaveClass(...amber);
+    expect(sheet.textContent).not.toMatch(/needs you|clock stops here/i);
+    expect(within(sheet).getByRole("heading", { level: 3 }).nextElementSibling).toBeNull();
+    const yours = rowOf("Your Merge click").getByText("your step");
+    expect(yours).toHaveClass("text-muted-foreground");
+    expect(yours).not.toHaveClass(...amber);
     expect(within(sheet).getByText("+10 min")).toHaveClass(...amber);
     expect(within(sheet).getByText(/^Finish moved from/)).toHaveClass(...amber);
     const stale = within(sheet).getByText(/^New message at/, {
       selector: "[class~='text-amber-700']",
     });
     expect(stale).toHaveClass(...amber);
+  });
+
+  it("draws the user's own step exactly like a next step", () => {
+    const { container } = render(
+      <>
+        <AeProgressMark state="next" />
+        <AeProgressMark state="needs_you" />
+        <AeProgressBar segments={["next", "needs_you"]} />
+      </>,
+    );
+    const [next, yours] = container.querySelectorAll("[data-state-mark]");
+    expect(yours!.className).toBe(next!.className);
+    expect(yours!.innerHTML).toBe(next!.innerHTML);
+    const [nextBar, yourBar] = container.querySelectorAll("[data-segment]");
+    expect(yourBar!.className).toBe(nextBar!.className);
   });
 
   it("says the finish is unknown, on the track and in the sheet", async () => {
@@ -178,7 +191,7 @@ describe("progress sheet", () => {
     expect(groups[0]).not.toHaveTextContent("min");
     expect(groups[1]).toHaveTextContent(/Ask 2 · added .*\+10 min/);
     expect(groups[2]).toHaveTextContent("+5 min");
-    expect(within(sheet).getByRole("img", { name: "Needs you" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("img", { name: "Your step" })).toBeInTheDocument();
   });
 
   it("writes each owner's small line", async () => {

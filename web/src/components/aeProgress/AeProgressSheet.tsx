@@ -9,7 +9,6 @@ import {
   aeCountText,
   AE_PROGRESS_WARN_TEXT,
   aeFinishText,
-  aeNeedsYou,
   aeMovedText,
   aeProgressOwner,
   aeProgressSegments,
@@ -96,7 +95,7 @@ function ownerLine(
 const SUB_TIME: Partial<Record<AeProgressRow["state"], string>> = {
   done: "done",
   running: "running",
-  needs_you: "needs you",
+  needs_you: "your step",
 };
 
 /** A child chat's own steps, read only while its row is folded open. */
@@ -181,14 +180,7 @@ function StepRow({
           </button>
         )}
       </span>
-      <span
-        className={cn(
-          "text-xs whitespace-nowrap",
-          step.state === "needs_you" ? AE_PROGRESS_WARN_TEXT : "text-muted-foreground",
-        )}
-      >
-        {time}
-      </span>
+      <span className="text-xs whitespace-nowrap text-muted-foreground">{time}</span>
       {line}
       {unfolded && owner.kind === "session" && <ChildSteps id={childId} sessionId={owner.id} />}
     </li>
@@ -235,7 +227,7 @@ function AskGroup({
           <StepRow
             key={step.id || `step-${position}`}
             step={step}
-            time={aeStepTime(step, view, nowMs)}
+            time={aeStepTime(step, nowMs)}
             line={ownerLine(step, aeStartsAfter(step, steps), nowMs)}
           />
         ))}
@@ -298,14 +290,7 @@ export function AeProgressSheet({ view, nowMs }: { view: AeProgressView; nowMs: 
           {`${aeCountText(view)} done${running > 0 ? ` · ${running} running` : ""}`}
         </h3>
         {finish !== null && (
-          <span
-            className={cn(
-              "text-xs whitespace-nowrap",
-              aeNeedsYou(view, nowMs) ? AE_PROGRESS_WARN_TEXT : "text-muted-foreground",
-            )}
-          >
-            {finish}
-          </span>
+          <span className="text-xs whitespace-nowrap text-muted-foreground">{finish}</span>
         )}
       </div>
       {unknown !== null && <p className="mt-1 text-xs text-muted-foreground">{unknown}</p>}

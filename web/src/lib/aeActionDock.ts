@@ -467,13 +467,16 @@ export function aeWaitingText(item: AeDockWaiting): string {
   return item.receipt.word;
 }
 
+/** The least the tray scrolls in: with no room above the bar it still shows something. */
+const AE_TRAY_MIN_HEIGHT = 96;
+
 /**
  * The tray's scroll height in px: at most 60% of the viewport, and no more than
  * fits above the bar with a gap at the top. Null while the bar is unmeasured.
  */
 export function aeTrayMaxHeight(viewport: number, barTop: number, chrome: number): number | null {
   if (barTop <= 0) return null;
-  return Math.max(0, Math.floor(Math.min(viewport * 0.6, barTop - 8 - chrome)));
+  return Math.max(AE_TRAY_MIN_HEIGHT, Math.floor(Math.min(viewport * 0.6, barTop - 8 - chrome)));
 }
 
 /** The dock's header and accessible name: "3 waiting". */

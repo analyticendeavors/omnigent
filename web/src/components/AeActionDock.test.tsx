@@ -1342,12 +1342,68 @@ describe("the dock with the chat's progress", () => {
     renderDock([], [question]);
     const button = await screen.findByTestId("ae-progress-track");
     fireEvent.click(button);
+    expect(button).toHaveAccessibleName(/\. Close the timeline$/);
     const caret = screen.getByTestId("ae-dock-caret");
     expect(caret).toHaveAttribute("aria-controls", screen.getByTestId("ae-dock-tray").id);
     fireEvent.click(button);
     expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(caret).not.toHaveAttribute("aria-controls");
+  });
+
+  it("the open tray's cap follows the bar and the message box as they change size", async () => {
+    const observers: { fire: () => void; targets: Element[]; disconnected: boolean }[] = [];
+    class StubObserver {
+      targets: Element[] = [];
+      disconnected = false;
+      fire: () => void;
+      constructor(fire: () => void) {
+        this.fire = fire;
+        observers.push(this);
+      }
+      observe(target: Element) {
+        this.targets.push(target);
+      }
+      unobserve() {}
+      disconnect() {
+        this.disconnected = true;
+      }
+    }
+    vi.stubGlobal("ResizeObserver", StubObserver);
+    // jsdom lays nothing out: the bar stands in as the offset parent, and every
+    // box ends where the bar's top is said to be.
+    const bar = document.createElement("div");
+    const composer = document.createElement("div");
+    composer.setAttribute("data-composer-card", "");
+    document.body.append(bar, composer);
+    const parent = vi
+      .spyOn(HTMLElement.prototype, "offsetParent", "get")
+      .mockImplementation(() => bar);
+    let barTop = 300;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ top: 0, bottom: barTop }) as DOMRect);
+    try {
+      serveWithProgress({});
+      renderDock([], [question]);
+      const button = await screen.findByTestId("ae-progress-track");
+      fireEvent.click(button);
+      const scroll = screen.getByTestId("ae-dock-scroll");
+      expect(scroll.style.maxHeight).toBe("292px");
+      const cap = observers.find((one) => one.targets.includes(bar))!;
+      expect(cap.targets).toEqual([bar, composer]);
+      barTop = 200;
+      act(() => cap.fire());
+      expect(scroll.style.maxHeight).toBe("192px");
+      fireEvent.click(button);
+      expect(cap.disconnected).toBe(true);
+    } finally {
+      parent.mockRestore();
+      rect.mockRestore();
+      bar.remove();
+      composer.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("names the tray's sections with headings above the timeline's own", async () => {

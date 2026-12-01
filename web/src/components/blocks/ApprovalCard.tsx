@@ -260,6 +260,10 @@ interface ApprovalCardProps {
 
 const EMPTY_CODEX_PERSIST_MODES: CodexPersistMode[] = [];
 
+/** A long label wraps inside its button row; a one-line one keeps the sm button's 28px. */
+const WRAPPING_BUTTON =
+  "h-auto min-h-7 max-w-full shrink py-[3px] text-left leading-5 wrap-anywhere whitespace-normal [&>svg]:mt-0.5 [&>svg]:self-start";
+
 export function ApprovalCard({
   elicitationId,
   message,
@@ -467,6 +471,7 @@ export function ApprovalCard({
         <Button
           size="sm"
           variant="outline"
+          className={WRAPPING_BUTTON}
           onClick={() => submitCodexPersist("always")}
           componentId="approval.approve_always"
         >
@@ -478,6 +483,7 @@ export function ApprovalCard({
         <Button
           size="sm"
           variant="outline"
+          className={WRAPPING_BUTTON}
           onClick={submitAutoMode}
           title="Approve this request and let Claude review future tool permissions automatically for this session"
           componentId="approval.approve_auto_mode"
@@ -490,6 +496,7 @@ export function ApprovalCard({
         <Button
           size="sm"
           variant="outline"
+          className={WRAPPING_BUTTON}
           onClick={submitAllowAllEdits}
           componentId="approval.approve_allow_edits"
         >
@@ -501,6 +508,7 @@ export function ApprovalCard({
         <Button
           size="sm"
           variant="outline"
+          className={WRAPPING_BUTTON}
           onClick={submitRemember}
           title={rememberTitle}
           data-testid="approval-card-remember"
