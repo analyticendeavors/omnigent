@@ -26,6 +26,19 @@ export const PolicyApproval: Story = {
   },
 };
 
+export const DestructiveLongCommand: Story = {
+  args: {
+    message: "Claude wants to call **Bash**",
+    phase: "pre_tool_use",
+    policyName: "claude_native_permission",
+    contentPreview: `Bash(${JSON.stringify({
+      command:
+        "S=/tmp/scratch/skip2; rm -rf $S/fr2 $S/prof2; mkdir -p $S/fr2 $S/prof2; time node scripts/render_motion.mjs --chrome-command '[\"chrome\", \"--no-sandbox\", \"--headless\"]' --out $S/fr2 --profile $S/prof2 --frames 120 --width 1080 --height 1920",
+      description: "Run the frame capture straight from the shell to see its real behaviour",
+    })})`,
+  },
+};
+
 export const NativeEditPermission: Story = {
   args: {
     message: "Claude wants to update the authentication callback.",
