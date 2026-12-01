@@ -1,8 +1,7 @@
-// The timeline sheet the track raises: the steps grouped by the user's asks.
+// The timeline in the action dock's tray: the steps grouped by the user's asks.
 
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { PopoverContent } from "@/components/ui/popover";
 import { useAeProgress } from "@/hooks/useAeProgress";
 import {
   aeAskCounts,
@@ -281,18 +280,22 @@ function Unplaced({ messages }: { messages: AeProgressUnplaced[] }) {
   );
 }
 
-function SheetBody({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
+/** Draws a view that has a record (`aeProgressShows`). */
+export function AeProgressSheet({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   const unknown = aeUnknownFinishText(view, nowMs);
   const finish = unknown === null ? aeFinishText(view, undefined, nowMs) : null;
   const moved = aeMovedText(view);
   const { running } = view.counts;
   return (
-    <>
+    <div
+      role="region"
+      aria-label="Progress timeline"
+      data-testid="ae-progress-sheet"
+      className="py-2 text-sm"
+    >
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="min-w-0 font-semibold">
-          {view.hasRecord
-            ? `${aeCountText(view)} done${running > 0 ? ` · ${running} running` : ""}`
-            : "No plan yet"}
+          {`${aeCountText(view)} done${running > 0 ? ` · ${running} running` : ""}`}
         </h2>
         {finish !== null && (
           <span
@@ -306,62 +309,18 @@ function SheetBody({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
         )}
       </div>
       {unknown !== null && <p className="mt-1 text-xs text-muted-foreground">{unknown}</p>}
-      {view.hasRecord ? (
-        <>
-          <AeProgressBar segments={aeProgressSegments(view)} className="mt-2 gap-[3px]" />
-          {moved && <p className={cn("mt-2 text-xs", AE_PROGRESS_WARN_TEXT)}>{moved}</p>}
-          {view.asks.map((ask, index) => (
-            <AskGroup
-              key={ask.id || `ask-${index}`}
-              ask={ask}
-              index={index}
-              view={view}
-              nowMs={nowMs}
-            />
-          ))}
-        </>
-      ) : (
-        <>
-          <ul className="mt-1">
-            {view.rows.map((row, index) => (
-              <StepRow
-                // oxlint-disable-next-line react/no-array-index-key -- rows carry no id of their own
-                key={index}
-                step={row}
-                time={aeStepTime(row, view, nowMs)}
-                line={ownerLine(row, null, nowMs)}
-              />
-            ))}
-          </ul>
-          {view.hidden > 0 && (
-            <p className="pl-6.5 text-xs text-muted-foreground">plus {view.hidden} more</p>
-          )}
-        </>
-      )}
+      <AeProgressBar segments={aeProgressSegments(view)} className="mt-2 gap-[3px]" />
+      {moved && <p className={cn("mt-2 text-xs", AE_PROGRESS_WARN_TEXT)}>{moved}</p>}
+      {view.asks.map((ask, index) => (
+        <AskGroup
+          key={ask.id || `ask-${index}`}
+          ask={ask}
+          index={index}
+          view={view}
+          nowMs={nowMs}
+        />
+      ))}
       <Unplaced messages={view.unplaced} />
-    </>
-  );
-}
-
-/** Must sit inside the track's `Popover`; opens upward at the track's width. */
-export function AeProgressSheet({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
-  return (
-    <PopoverContent
-      side="top"
-      align="start"
-      sideOffset={6}
-      collisionPadding={8}
-      aria-label="Progress timeline"
-      data-testid="ae-progress-sheet"
-      tabIndex={-1}
-      // Focus the sheet, so opening it does not ring the first fold button.
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        (event.currentTarget as HTMLElement).focus();
-      }}
-      className="block max-h-[min(60dvh,var(--radix-popover-content-available-height))] w-(--radix-popover-trigger-width) overflow-y-auto overscroll-contain rounded-xl px-3.5 py-3 text-sm"
-    >
-      <SheetBody view={view} nowMs={nowMs} />
-    </PopoverContent>
+    </div>
   );
 }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 
 import { authenticatedFetch } from "@/lib/identity";
-import { AeProgressTrack } from "./AeProgressTrack";
+import { AeActionDock } from "@/components/AeActionDock";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
@@ -28,7 +28,7 @@ function setup(answer: object | null) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <AeProgressTrack sessionId="conv_progress_track" />
+        <AeActionDock sessionId="conv_progress_track" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -37,7 +37,7 @@ function setup(answer: object | null) {
 const track = () => screen.findByTestId("ae-progress-track");
 async function openSheet() {
   fireEvent.click(await track());
-  return screen.findByRole("dialog", { name: "Progress timeline" });
+  return screen.findByRole("region", { name: "Progress timeline" });
 }
 const rowOf = (name: string) => within(screen.getByText(name).closest("li")!);
 
@@ -151,37 +151,16 @@ describe("progress track", () => {
     expect(rowOf("Date format setting").getAllByText(/min in$/)).not.toHaveLength(0);
   });
 
-  it("says there is no plan yet without a record", async () => {
-    setup(AE_PROGRESS_NO_RECORD_SAMPLE);
-    const row = await track();
-    expect(row).toHaveTextContent("No plan yet · 2 of 15 · Now: Builder chat");
-    expect(screen.queryByTestId("ae-progress-finish")).toBeNull();
-    expect(screen.queryByTestId("ae-progress-dots")).toBeNull();
-    const sheet = await openSheet();
-    expect(within(sheet).getByRole("heading", { name: "No plan yet" })).toBeInTheDocument();
-    expect(sheet).toHaveTextContent("plus 12 more");
-    expect(within(sheet).getByRole("link", { name: "Pull request #12" })).toHaveAttribute(
-      "target",
-      "_blank",
-    );
-  });
-
   it.each([
     ["no view", null],
     ["no record and no rows", { has_record: false, rows: [] }],
+    ["no record, whatever rows the server built", AE_PROGRESS_NO_RECORD_SAMPLE],
   ])("draws nothing with %s", async (_what, answer) => {
     const { container } = setup(answer);
     await waitFor(() => expect(fetched).toHaveBeenCalled());
     await new Promise((done) => {
       setTimeout(done, 20);
     });
-    expect(container).toBeEmptyDOMElement();
-  });
-});
-
-describe("progress track without a query client", () => {
-  it("draws nothing instead of throwing", () => {
-    const { container } = render(<AeProgressTrack sessionId="conv_progress_track" />);
     expect(container).toBeEmptyDOMElement();
   });
 });
@@ -243,17 +222,6 @@ describe("progress sheet", () => {
     expect(stale).toHaveClass("border-warning", "border-dashed");
   });
 
-  it("turns the caret only while the sheet is open", async () => {
-    setup(AE_PROGRESS_SAMPLE);
-    await track();
-    const caret = () => screen.getByTestId("ae-progress-caret");
-    expect(caret()).not.toHaveClass("rotate-180");
-    const sheet = await openSheet();
-    expect(caret()).toHaveClass("rotate-180");
-    fireEvent.keyDown(sheet, { key: "Escape" });
-    await waitFor(() => expect(caret()).not.toHaveClass("rotate-180"));
-  });
-
   it("keys rows with an empty id apart", async () => {
     const errors = vi.spyOn(console, "error");
     const ask = AE_PROGRESS_SAMPLE.asks[0]!;
@@ -270,13 +238,28 @@ describe("progress sheet", () => {
     expect(errors.mock.calls.filter((call) => /\bkey\b/.test(call.join(" ")))).toEqual([]);
   });
 
-  it("closes on Escape and hands focus back to the track", async () => {
+  it("names the caret for the timeline, and closes from it", async () => {
+    setup(AE_PROGRESS_SAMPLE);
+    await openSheet();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse the progress timeline" }));
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show the progress timeline" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("closes on Escape and hands focus back to the progress button", async () => {
     setup(AE_PROGRESS_SAMPLE);
     const sheet = await openSheet();
-    expect(screen.getByTestId("ae-progress-track")).toHaveAttribute("aria-controls", sheet.id);
-    expect(screen.getByTestId("ae-progress-track")).toHaveAttribute("aria-expanded", "true");
-    fireEvent.keyDown(sheet, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(screen.getByTestId("ae-progress-track")).toHaveFocus());
+    const button = screen.getByTestId("ae-progress-track");
+    expect(button).toHaveAttribute("aria-controls", screen.getByTestId("ae-dock-tray").id);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const fold = within(sheet).getByRole("button", { name: "Show the steps of Builder chat" });
+    fold.focus();
+    fireEvent.keyDown(fold, { key: "Escape" });
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+    expect(button).toHaveFocus();
+    expect(button).not.toHaveAttribute("aria-controls");
   });
 });

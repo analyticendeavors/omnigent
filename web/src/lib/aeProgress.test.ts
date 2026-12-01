@@ -50,7 +50,10 @@ describe("parseAeProgress", () => {
   it("reads a no-record view", () => {
     expect(bare).toMatchObject({ hasRecord: false, hidden: 12, finishAt: null });
     expect(bare.rows).toHaveLength(3);
-    expect(aeProgressShows(bare)).toBe(true);
+    // No record, no progress, whatever rows the server built.
+    expect(aeProgressShows(bare)).toBe(false);
+    expect(aeProgressShows(full)).toBe(true);
+    expect(aeProgressShows(null)).toBe(false);
   });
 
   it("takes every missing field", () => {
@@ -157,11 +160,9 @@ describe("progress words", () => {
 
   it("summarises the track", () => {
     expect(aeTrackSummary(full)).toEqual({ now: "Button and menu built", more: 1 });
-    expect(aeTrackSummary(bare)).toEqual({ now: "Builder chat", more: 0 });
     expect(plain(aeTrackLabel(full, "en-US", NOW))).toBe(
       "Progress: 2 of 7 done, about 2:30 PM. Open the timeline",
     );
-    expect(aeTrackLabel(bare)).toBe("Progress: no plan yet, 2 of 15 done. Open the timeline");
   });
 
   it("says how far the finish moved", () => {

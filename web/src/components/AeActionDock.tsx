@@ -1,10 +1,12 @@
 // The action dock: what waits on the user in this chat (a question, a pull
 // request ready to merge or still open, a merge on its way to the box), inside the composer's
-// workspace bar, and an account near its usage limit. The most urgent item sits after the folder and PR chips with
-// its button, a badge per other kind sits before the bar's right cluster, and
-// the caret opens a list as a tray above the bar (designs E1 and D3b). A question
-// hides while its own card is on screen; every other item stays, wherever the
-// feed is scrolled. Nothing waiting draws nothing.
+// workspace bar, and an account near its usage limit. The bar's first row holds
+// the chat's progress, when it has a record, and the caret. While something
+// waits a second row holds the most urgent item with its button and a badge per
+// other kind. The caret opens one tray above the bar: the list, then the
+// progress timeline. A question hides while its own card is on screen; every
+// other item stays, wherever the feed is scrolled. Nothing waiting and no
+// progress draws nothing.
 
 import { QueryClientContext, useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
@@ -12,12 +14,15 @@ import {
   forwardRef,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { ConfirmMerge, MERGED_TEXT } from "@/components/AePrCards";
 import { AeDockChildPrompt } from "@/components/AeDockChildPrompt";
+import { AeProgressSheet } from "@/components/aeProgress/AeProgressSheet";
+import { AeProgressTrack, useAeProgressNow } from "@/components/aeProgress/AeProgressTrack";
 import { useAeDockReveal } from "@/lib/aeDockReveal";
 import { AePrLinkHoverCard } from "@/components/AePrLinkHoverCard";
 import { COMPOSER_CONTENT_INSET_CLASS } from "@/components/composer/ChatComposer";
@@ -32,6 +37,7 @@ import { showToast } from "@/components/ui/toast";
 import { useAeActionDockItems, useAeQuestionsOnScreen } from "@/hooks/useAeActionDockItems";
 import { useAeDockLift } from "@/hooks/useAeDockLift";
 import { useAeMarkReady } from "@/hooks/useAeMarkReady";
+import { useAeProgress } from "@/hooks/useAeProgress";
 import { useAeSwitchClaudeAccount } from "@/hooks/useAeSwitchClaudeAccount";
 import { useAeUpdateBranch } from "@/hooks/useAeUpdateBranch";
 import {
@@ -72,6 +78,7 @@ import {
   postAeHandoffSnooze,
 } from "@/lib/aeCompactSuggestion";
 import { aeLimitGateShort, aeLimitGateText } from "@/lib/aeLimitGate";
+import { aeProgressShows } from "@/lib/aeProgress";
 import { AeCompactButton } from "@/components/aeRail/AeCompactButton";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
 import type { AeReceiptTone } from "@/lib/aePrReceipt";
@@ -110,6 +117,7 @@ const KIND_STYLE: Record<AeDockKind, { icon: AeTablerIconNode; tone: string; tin
 };
 
 const ACTION = "h-6 shrink-0 px-2 text-xs";
+const TRAY_HEADING = "text-[11.5px] tracking-wider text-muted-foreground uppercase";
 
 /** What the limit item's buttons do; ChatPage supplies the model menu opener. */
 export interface AeLimitActions {
@@ -235,15 +243,7 @@ function ItemBody({ item, now, expanded }: { item: AeDockItem; now: number; expa
           #{item.number}
         </a>
       </AePrLinkHoverCard>
-      {/* A phone drops the detail beside a button that names the state; a waiting line has no such button. */}
-      <span
-        className={cn(
-          "min-w-0 truncate text-muted-foreground",
-          !expanded && item.kind !== "waiting" && "hidden md:inline",
-        )}
-        title={detail}
-        data-ae-lead-text=""
-      >
+      <span className="min-w-0 truncate text-muted-foreground" title={detail} data-ae-lead-text="">
         {detail}
       </span>
     </>
@@ -612,12 +612,20 @@ function DockConfirm({
 }
 
 function Caret({ open, total, onClick }: { open: boolean; total: number; onClick: () => void }) {
+  // No total: the tray holds only the progress timeline.
+  const label = open
+    ? total
+      ? "Collapse the waiting list"
+      : "Collapse the progress timeline"
+    : total
+      ? `Show all ${total} waiting`
+      : "Show the progress timeline";
   return (
     <button
       type="button"
       className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
       aria-expanded={open}
-      aria-label={open ? "Collapse the waiting list" : `Show all ${total} waiting`}
+      aria-label={label}
       onClick={onClick}
       data-testid="ae-dock-caret"
     >
@@ -715,9 +723,18 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // cover the newest lines of the chat.
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [scrollTo, setScrollTo] = useState<AeDockKind | null>(null);
+  const [scrollTo, setScrollTo] = useState<AeDockKind | "timeline" | null>(null);
   const [scrollChild, setScrollChild] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLButtonElement>(null);
+  const trayId = useId();
+  const { data: view } = useAeProgress(sessionId ?? null);
+  const progress = aeProgressShows(view) ? view : null;
+  const hasProgress = progress !== null;
+  // One clock for the progress button, its label and the timeline.
+  const nowMs = useAeProgressNow();
   const [tray, setTray] = useState<HTMLDivElement | null>(null);
   useAeDockLift(tray);
   const leadRef = useRef<HTMLDivElement>(null);
@@ -734,27 +751,34 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   });
   const now = Date.now();
   useLayoutEffect(() => {
-    if (!open || !scrollTo || !listRef.current) return;
-    const lines = listRef.current.querySelectorAll<HTMLElement>(`[data-kind="${scrollTo}"]`);
-    // A reveal naming a child goes to that child's line, else to the first of the kind.
-    const line =
-      (scrollChild && [...lines].find((el) => el.dataset.child === scrollChild)) || lines[0];
-    if (line) listRef.current.scrollTop = line.offsetTop;
+    // With progress the whole tray scrolls; without it the list does.
+    const scroller = hasProgress ? scrollerRef.current : listRef.current;
+    if (!open || !scrollTo || !scroller) return;
+    let target: HTMLElement | null | undefined = timelineRef.current;
+    if (scrollTo !== "timeline") {
+      const lines = scroller.querySelectorAll<HTMLElement>(`[data-kind="${scrollTo}"]`);
+      // A reveal naming a child goes to that child's line, else to the first of the kind.
+      target =
+        (scrollChild && [...lines].find((el) => el.dataset.child === scrollChild)) || lines[0];
+    }
+    if (target) scroller.scrollTop = target.offsetTop;
     setScrollTo(null);
     setScrollChild(null);
-  }, [open, scrollTo, scrollChild]);
+  }, [open, scrollTo, scrollChild, hasProgress]);
   // Escape closes the tray, and abandons a confirm in it.
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // Focus inside the tray would be lost with it.
+      if (tray?.contains(document.activeElement)) trackRef.current?.focus();
       openedForConfirm.current = false;
       setConfirming(null);
       setOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, tray]);
   // An open confirm scrolls into view inside the (taller) list, so Confirm is reachable.
   useLayoutEffect(() => {
     if (!open || !confirming) return;
@@ -782,8 +806,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     setCompact,
     summary ? `${open}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}` : "",
   );
-  if (!summary) return null;
-  const toggle = (next: boolean, kind: AeDockKind | null = null) => {
+  if (!summary && !progress) return null;
+  const toggle = (next: boolean, kind: AeDockKind | "timeline" | null = null) => {
     openedForConfirm.current = false;
     setConfirming(null);
     setOpen(next);
@@ -822,80 +846,110 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       limitActions={limitActions}
     />
   );
-  const { lead } = summary;
-  const liveNotice = lead.kind === "deploy" && lead.deploy.state === "live";
+  const lead = summary?.lead;
+  const liveNotice = lead?.kind === "deploy" && lead.deploy.state === "live";
+  const total = summary?.total ?? 0;
   // Rendered inside the composer's workspace bar: `contents`, so each part is
-  // one of the bar's own flex items (the caret goes last, after the bar's
-  // right cluster). The list opens as a tray above the bar.
+  // one of the bar's own flex items (progress first, the caret last, after the
+  // bar's right cluster). The row of what waits sits along the bar's bottom
+  // (the bar grows for it), and the tray opens above the bar.
   return (
     <div
       data-testid="ae-action-dock"
+      // The workspace chips drop to icons while the dock shares the bar.
       data-ae-dock-items=""
       data-ae-dock-open={open ? "" : undefined}
       role="region"
-      aria-label={`Action dock: ${aeDockCountText(summary.total)}`}
+      aria-label={`Action dock: ${total ? aeDockCountText(total) : "progress"}`}
       className="contents text-xs"
     >
-      <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border md:mx-0" />
-      <div
-        ref={leadRef}
-        className="flex min-w-0 flex-1 items-center gap-1.5 text-xs md:gap-2"
-        data-testid="ae-dock-lead"
-      >
-        {open ? (
-          <span className="shrink-0 font-semibold">{aeDockCountText(summary.total)}</span>
-        ) : (
-          <span
-            className={cn(
-              "flex min-w-0 items-center gap-1.5 overflow-hidden md:gap-2",
-              liveNotice && "h-6 rounded-md bg-emerald-500/15 pr-0.5 pl-1.5",
-            )}
-            data-testid={liveNotice ? "ae-dock-live" : undefined}
+      {progress && (
+        <AeProgressTrack
+          ref={trackRef}
+          view={progress}
+          nowMs={nowMs}
+          open={open}
+          controls={open ? trayId : undefined}
+          onClick={() => {
+            // An open tray only scrolls, so a confirm in it stays.
+            if (open) setScrollTo("timeline");
+            else toggle(true, "timeline");
+          }}
+        />
+      )}
+      {summary && lead && (
+        <div
+          data-ae-dock-row=""
+          data-testid="ae-dock-row"
+          className={cn(
+            "absolute inset-x-0 bottom-0 flex h-7 items-center gap-1.5 border-t border-border/60 md:h-[30px] md:gap-2",
+            COMPOSER_CONTENT_INSET_CLASS,
+          )}
+        >
+          <div
+            ref={leadRef}
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-xs md:gap-2"
+            data-testid="ae-dock-lead"
           >
-            <ItemIcon item={lead} />
-            <ItemBody item={lead} now={now} expanded={liveNotice} />
-            {actions(lead, false)}
-            {summary.more > 0 && (
-              <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-                +{summary.more}
-                <span className="hidden md:inline"> more</span>
+            {open ? (
+              <span className="shrink-0 font-semibold">{aeDockCountText(total)}</span>
+            ) : (
+              <span
+                className={cn(
+                  "flex min-w-0 items-center gap-1.5 overflow-hidden md:gap-2",
+                  liveNotice && "h-6 rounded-md bg-emerald-500/15 pr-0.5 pl-1.5",
+                )}
+                data-testid={liveNotice ? "ae-dock-live" : undefined}
+              >
+                <ItemIcon item={lead} />
+                <ItemBody item={lead} now={now} expanded={liveNotice} />
+                {actions(lead, false)}
+                {summary.more > 0 && (
+                  <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+                    +{summary.more}
+                    <span className="hidden md:inline"> more</span>
+                  </span>
+                )}
               </span>
             )}
-          </span>
-        )}
-      </div>
-      {!open && summary.badges.length > 0 && (
-        <div ref={badgesRef} className="flex shrink-0 items-center gap-1 text-xs md:gap-1.5">
-          {summary.badges.map((badge) => (
-            <button
-              key={badge.kind}
-              type="button"
-              className={cn(
-                "flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-foreground hover:brightness-125",
-                KIND_STYLE[badge.kind].tint,
-              )}
-              title={badge.label}
-              onClick={() => toggle(true, badge.kind)}
-              data-testid="ae-dock-badge"
-              data-compact={compact ? "" : undefined}
-            >
-              <AeTablerSvg
-                node={KIND_STYLE[badge.kind].icon}
-                className={cn("size-3.5", KIND_STYLE[badge.kind].tone)}
-              />
-              <span className={cn("hidden", !compact && "md:inline")}>{badge.label}</span>
-              <span className={cn("font-semibold", !compact && "md:hidden")}>{badge.count}</span>
-            </button>
-          ))}
+          </div>
+          {!open && summary.badges.length > 0 && (
+            <div ref={badgesRef} className="flex shrink-0 items-center gap-1 text-xs md:gap-1.5">
+              {summary.badges.map((badge) => (
+                <button
+                  key={badge.kind}
+                  type="button"
+                  className={cn(
+                    "flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-foreground hover:brightness-125",
+                    KIND_STYLE[badge.kind].tint,
+                  )}
+                  title={badge.label}
+                  onClick={() => toggle(true, badge.kind)}
+                  data-testid="ae-dock-badge"
+                  data-compact={compact ? "" : undefined}
+                >
+                  <AeTablerSvg
+                    node={KIND_STYLE[badge.kind].icon}
+                    className={cn("size-3.5", KIND_STYLE[badge.kind].tone)}
+                  />
+                  <span className={cn("hidden", !compact && "md:inline")}>{badge.label}</span>
+                  <span className={cn("font-semibold", !compact && "md:hidden")}>
+                    {badge.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
-      {!liveNotice || open || summary.total > 1 ? (
+      {progress || !liveNotice || open || total > 1 ? (
         <span className="order-last flex shrink-0 items-center">
-          <Caret open={open} total={summary.total} onClick={() => toggle(!open)} />
+          <Caret open={open} total={total} onClick={() => toggle(!open)} />
         </span>
       ) : null}
       {open && (
         <div
+          id={trayId}
           className={cn(
             "composer-workspace-surface absolute -right-px bottom-full -left-px z-10 rounded-t-2xl border border-b-0 border-border pt-1",
             COMPOSER_CONTENT_INSET_CLASS,
@@ -903,38 +957,59 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           ref={setTray}
           data-testid="ae-dock-tray"
         >
-          <ul
-            ref={listRef}
-            className={cn(
-              "relative",
-              "overflow-x-hidden overflow-y-auto overscroll-contain",
-              // Four lines; a confirm or a child's prompt gets up to half the screen to show whole.
-              tallList ? "max-h-[50vh]" : "max-h-[120px]",
-            )}
-            data-testid="ae-dock-list"
+          {/* Always here, so an item's card keeps its state when progress arrives. */}
+          <div
+            ref={scrollerRef}
+            className={
+              progress
+                ? "relative max-h-[60dvh] overflow-y-auto overscroll-contain border-b border-border/60"
+                : "contents"
+            }
+            data-testid="ae-dock-scroll"
           >
-            {items.map((item, index) => (
-              <li
-                key={item.key}
-                data-kind={item.kind}
-                data-child={item.kind === "childPrompt" ? item.childId : undefined}
-                className={cn(index > 0 && "border-t border-border/60")}
-                data-testid="ae-dock-line"
-              >
-                {item.kind === "childPrompt" ? (
-                  <AeDockChildPrompt item={item} />
-                ) : (
-                  <div className="flex h-[30px] min-w-0 items-center gap-2">
-                    <ItemIcon item={item} />
-                    <ItemBody item={item} now={now} expanded />
-                    <span className="flex-1" />
-                    {actions(item, true)}
-                  </div>
+            {progress && summary && <p className={cn(TRAY_HEADING, "pt-1")}>Needs you</p>}
+            {summary && (
+              <ul
+                ref={listRef}
+                className={cn(
+                  !progress && [
+                    "relative overflow-x-hidden overflow-y-auto overscroll-contain",
+                    // Four lines; a confirm or a child's prompt gets up to half the screen to show whole.
+                    tallList ? "max-h-[50vh]" : "max-h-[120px]",
+                  ],
                 )}
-                {confirmFor(item)}
-              </li>
-            ))}
-          </ul>
+                data-testid="ae-dock-list"
+              >
+                {items.map((item, index) => (
+                  <li
+                    key={item.key}
+                    data-kind={item.kind}
+                    data-child={item.kind === "childPrompt" ? item.childId : undefined}
+                    className={cn(index > 0 && "border-t border-border/60")}
+                    data-testid="ae-dock-line"
+                  >
+                    {item.kind === "childPrompt" ? (
+                      <AeDockChildPrompt item={item} />
+                    ) : (
+                      <div className="flex h-[30px] min-w-0 items-center gap-2">
+                        <ItemIcon item={item} />
+                        <ItemBody item={item} now={now} expanded />
+                        <span className="flex-1" />
+                        {actions(item, true)}
+                      </div>
+                    )}
+                    {confirmFor(item)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {progress && (
+              <div ref={timelineRef} className={cn(summary && "mt-1 border-t border-border")}>
+                <p className={cn(TRAY_HEADING, "pt-2")}>Timeline</p>
+                <AeProgressSheet view={progress} nowMs={nowMs} />
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

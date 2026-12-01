@@ -2,7 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { AeProgressTrack } from "./AeProgressTrack";
+import { AeActionDock } from "@/components/AeActionDock";
+import { ComposerWorkspaceBar } from "@/components/composer/ComposerControls";
+import { ComposerPrLink } from "@/components/composer/ComposerPrLink";
+import { ComposerWorkspaceStatus } from "@/components/composer/ComposerWorkspaceStatus";
+import type { AePrCard } from "@/lib/aePrs";
+import { useChatStore } from "@/store/chatStore";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
@@ -15,34 +20,128 @@ import {
   AE_PROGRESS_WAIT_AHEAD_SAMPLE,
 } from "./aeProgressSample";
 
-/** Answers the progress route from the sample, and pins the clock to its 1:55 PM. */
-function Frame({ answer, open }: { answer: object; open: boolean }) {
+const SESSION = "conv_progress_story";
+const REPO = "example/shop";
+
+/** A green, mergeable pull request: one "ready to merge" item in the dock. */
+function card(number: number): AePrCard {
+  return {
+    repo: REPO,
+    number,
+    url: `https://github.com/${REPO}/pull/${number}`,
+    title: "Add a date format setting to the order export",
+    state: "open",
+    draft: false,
+    author: null,
+    head_ref: `topic-${number}`,
+    base_ref: "main",
+    head_sha: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    ci: { state: "passing", passing: 5, failing: 0, pending: 0, total: 5 },
+    mergeable: { state: "clean", detail: "" },
+    review: { state: "none", approvals: 0, changes_requested: 0, requested: [] },
+    merge: {
+      methods: ["squash"],
+      default_method: "squash",
+      recommended_method: "squash",
+      recommended_reason: "Feature branch into main.",
+      allowed: true,
+      reason: null,
+    },
+  };
+}
+
+/** A pull request still a draft: a second kind of item, so the row shows a badge. */
+const draft = (number: number): AePrCard => ({ ...card(number), draft: true });
+
+interface FrameProps {
+  /** What the progress route answers. */
+  answer: object;
+  /** The pull requests the chat has opened; each is an item in the dock. */
+  prs: AePrCard[];
+  open: boolean;
+}
+
+/** The workspace bar as the chat mounts it, answered from samples at its 1:55 PM. */
+function Frame({ answer, prs, open }: FrameProps) {
   const [real] = useState(() => {
     const saved = { fetch: window.fetch, now: Date.now };
     Date.now = () => AE_PROGRESS_SAMPLE_NOW_MS;
     window.fetch = async (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (!url.includes("/progress")) return saved.fetch(input, init);
-      return Response.json(url.includes("conv_builder") ? AE_PROGRESS_CHILD_SAMPLE : answer);
+      if (url.includes("/progress")) {
+        return Response.json(url.includes("conv_builder") ? AE_PROGRESS_CHILD_SAMPLE : answer);
+      }
+      const pr = /\/v1\/ae\/prs\/[^/]+\/[^/]+\/(\d+)$/.exec(url);
+      const found = pr && prs.find((one) => one.number === Number(pr[1]));
+      if (found) return Response.json(found);
+      return url.includes("/v1/") ? new Response("{}", { status: 404 }) : saved.fetch(input, init);
     };
+    useChatStore.setState({
+      conversationId: SESSION,
+      blocks: prs.map((one, index) => ({
+        type: "text_done",
+        ctx: {
+          agent: null,
+          depth: 0,
+          turn: 1,
+          timestamp: 0,
+          responseId: "r1",
+          itemId: `m${index}`,
+        },
+        fullText: `Opened ${one.url}`,
+        hasCodeBlocks: false,
+      })),
+    });
     return saved;
   });
   useEffect(
     () => () => {
       window.fetch = real.fetch;
       Date.now = real.now;
+      useChatStore.setState({ conversationId: null, blocks: [] });
     },
     [real],
   );
-  const [client] = useState(() => new QueryClient());
+  const [client] = useState(() => {
+    const made = new QueryClient();
+    made.setQueryData(["github-info", SESSION], {
+      available: true,
+      prs: prs.map((one) => ({ url: one.url })),
+    });
+    return made;
+  });
+  // The tray starts shut in the app, so an open story clicks the caret once it is there.
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(
+      () => document.querySelector<HTMLElement>('[data-testid="ae-dock-caret"]')?.click(),
+      1200,
+    );
+    return () => clearTimeout(timer);
+  }, [open]);
   return (
     <QueryClientProvider client={client}>
-      <div className="flex h-[900px] w-[min(768px,100vw-3rem)] flex-col justify-end">
-        {/* The sheet's "Open chat" links need a router. */}
+      <div className="flex h-[820px] w-[min(768px,100vw-2rem)] flex-col justify-end">
+        {/* The timeline's "Open chat" links need a router. */}
         <MemoryRouter>
-          <AeProgressTrack sessionId="conv_progress_story" defaultOpen={open} />
+          <ComposerWorkspaceBar data-testid="composer-workspace-controls">
+            <ComposerWorkspaceStatus
+              workspacePath="~/repos/shop"
+              worktreePath="~/repos/shop-wt/export"
+              isWorktree
+              branch="feat/date-format"
+              branchState="branch"
+              creationBranch="main"
+              showWorktree
+            />
+            <ComposerPrLink state="ready" prCount={1} prNumber={57} onOpen={() => {}} />
+            <AeActionDock sessionId={SESSION} />
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <span aria-hidden className="size-4 rounded-full border-2 border-muted-foreground" />
+            </div>
+          </ComposerWorkspaceBar>
         </MemoryRouter>
-        <div className="mx-3 rounded-2xl border border-border bg-card px-3 pt-3 pb-8 text-sm text-muted-foreground">
+        <div className="relative rounded-2xl border border-border bg-card px-3 pt-3 pb-8 text-sm text-muted-foreground">
           Send a follow-up
         </div>
       </div>
@@ -53,22 +152,33 @@ function Frame({ answer, open }: { answer: object; open: boolean }) {
 const meta = {
   title: "AE/Progress track",
   component: Frame,
-  args: { answer: AE_PROGRESS_SAMPLE, open: false },
+  args: { answer: AE_PROGRESS_SAMPLE, prs: [], open: false },
 } satisfies Meta<typeof Frame>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Track: Story = {};
-export const Sheet: Story = { args: { open: true } };
-export const UnknownTrack: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE } };
-export const UnknownSheet: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE, open: true } };
-export const NoRecordTrack: Story = { args: { answer: AE_PROGRESS_NO_RECORD_SAMPLE } };
-export const NoRecordSheet: Story = { args: { answer: AE_PROGRESS_NO_RECORD_SAMPLE, open: true } };
-export const TwelveStepsTrack: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE } };
-export const TwelveStepsSheet: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE, open: true } };
-export const TomorrowTrack: Story = { args: { answer: AE_PROGRESS_TOMORROW_SAMPLE } };
-export const WaitAheadSheet: Story = {
+export const NoRecordOneItem: Story = {
+  args: { answer: AE_PROGRESS_NO_RECORD_SAMPLE, prs: [card(57)] },
+};
+export const NoRecordOneItemOpen: Story = {
+  args: { ...NoRecordOneItem.args, open: true },
+};
+export const RecordAlone: Story = {};
+export const RecordAloneOpen: Story = { args: { open: true } };
+export const RecordOneItem: Story = { args: { prs: [card(57)] } };
+export const RecordOneItemOpen: Story = { args: { prs: [card(57)], open: true } };
+export const RecordThreeItems: Story = { args: { prs: [card(57), card(58), draft(59)] } };
+export const RecordThreeItemsOpen: Story = {
+  args: { prs: [card(57), card(58), draft(59)], open: true },
+};
+export const Unknown: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE } };
+export const UnknownOpen: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE, open: true } };
+export const TwelveSteps: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE } };
+export const Tomorrow: Story = {
+  args: { answer: AE_PROGRESS_TOMORROW_SAMPLE, prs: [card(57)] },
+};
+export const WaitAheadOpen: Story = {
   args: { answer: AE_PROGRESS_WAIT_AHEAD_SAMPLE, open: true },
 };
-export const NeedsYouSheet: Story = { args: { answer: AE_PROGRESS_NEEDS_YOU_SAMPLE, open: true } };
+export const NeedsYouOpen: Story = { args: { answer: AE_PROGRESS_NEEDS_YOU_SAMPLE, open: true } };

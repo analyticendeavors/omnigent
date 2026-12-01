@@ -1,11 +1,7 @@
-// The one-row progress track above the message box; a click raises the
-// timeline sheet from it.
+// The progress part of the workspace bar's first row; a click opens the
+// action dock's tray at the timeline.
 
-import { Fragment, useContext, useEffect, useState } from "react";
-import { QueryClientContext } from "@tanstack/react-query";
-import { ChevronUpIcon } from "lucide-react";
-import { Popover, PopoverTrigger } from "@/components/ui/popover";
-import { useAeProgress } from "@/hooks/useAeProgress";
+import { Fragment, forwardRef, useEffect, useState } from "react";
 import {
   AE_PROGRESS_MAX_DOTS,
   AE_PROGRESS_WARN_TEXT,
@@ -13,7 +9,6 @@ import {
   aeFinishText,
   aeNeedsYou,
   aeProgressSegments,
-  aeProgressShows,
   aeTrackLabel,
   aeTrackSummary,
   type AeProgressState,
@@ -21,10 +16,9 @@ import {
 } from "@/lib/aeProgress";
 import { cn } from "@/lib/utils";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
-import { AeProgressSheet } from "./AeProgressSheet";
 
 // The dots cannot shrink, so a row too narrow for them draws the bar instead.
-// The bar can shrink to nothing: the count, finish and caret never clip.
+// The bar can shrink to nothing: the count and finish never clip.
 const NARROW = {
   few: { dots: "@max-[340px]:hidden", bar: "@max-[340px]:flex" },
   many: { dots: "@max-[380px]:hidden", bar: "@max-[380px]:flex" },
@@ -93,18 +87,10 @@ function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   const finish = aeFinishText(view, undefined, nowMs);
   return (
     <>
-      {view.hasRecord && (
-        <Dots segments={aeProgressSegments(view)} gone={barGone(aeCountText(view), finish)} />
-      )}
+      <Dots segments={aeProgressSegments(view)} gone={barGone(aeCountText(view), finish)} />
       {/* The words share one box, so both forms space their "·" alike. */}
       <span className="flex grow items-center gap-1 text-muted-foreground">
-        {view.hasRecord ? (
-          <span className="shrink-0 font-semibold text-foreground">{aeCountText(view)}</span>
-        ) : (
-          <span className="shrink-0">
-            <span className="font-semibold text-foreground">No plan yet</span> · {aeCountText(view)}
-          </span>
-        )}
+        <span className="shrink-0 font-semibold text-foreground">{aeCountText(view)}</span>
         {now !== null && (
           <span data-testid="ae-progress-now" className="flex w-0 min-w-0 grow @max-[420px]:hidden">
             {/* The leading spaces are for the read-out text; the layout drops them. */}
@@ -133,7 +119,7 @@ function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
 }
 
 /** The time, re-read every 30 s: a wait is reached, and "4 min in" moves, with no new data. */
-function useNow(): number {
+export function useAeProgressNow(): number {
   const [, setTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setTick((tick) => tick + 1), 30_000);
@@ -142,48 +128,33 @@ function useNow(): number {
   return Date.now();
 }
 
-function Track({ sessionId, defaultOpen }: { sessionId: string; defaultOpen: boolean }) {
-  const { data: view } = useAeProgress(sessionId);
-  const [open, setOpen] = useState(defaultOpen);
-  // One clock for the track, its label and the sheet, so the three agree.
-  const nowMs = useNow();
-  if (!aeProgressShows(view)) return null;
+export const AeProgressTrack = forwardRef<
+  HTMLButtonElement,
+  {
+    view: AeProgressView;
+    nowMs: number;
+    open: boolean;
+    /** The tray's id, while it is open. */
+    controls?: string;
+    onClick: () => void;
+  }
+>(function AeProgressTrack({ view, nowMs, open, controls, onClick }, ref) {
   return (
-    <div className="@container mx-3 mb-1.5 w-auto">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          {/* type="button": this sits inside the composer's form. */}
-          <button
-            type="button"
-            data-testid="ae-progress-track"
-            aria-label={aeTrackLabel(view, undefined, nowMs)}
-            className="flex h-[34px] w-full items-center gap-3 overflow-hidden @max-[420px]:gap-2 @max-[300px]:gap-1.5 @max-[300px]:px-2 rounded-[10px] border border-border bg-card px-3 text-left text-sm whitespace-nowrap text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <TrackRow view={view} nowMs={nowMs} />
-            <ChevronUpIcon
-              aria-hidden="true"
-              data-testid="ae-progress-caret"
-              className={cn("size-3.5 shrink-0 text-muted-foreground", open && "rotate-180")}
-            />
-          </button>
-        </PopoverTrigger>
-        <AeProgressSheet view={view} nowMs={nowMs} />
-      </Popover>
-    </div>
+    // type="button": this sits inside the composer's form. The container
+    // queries inside measure this button, so its row is a child.
+    <button
+      ref={ref}
+      type="button"
+      data-testid="ae-progress-track"
+      aria-label={aeTrackLabel(view, undefined, nowMs)}
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onClick}
+      className="@container order-first flex h-6 min-w-0 flex-1 cursor-pointer rounded-md text-left text-sm text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="flex w-full min-w-0 items-center gap-3 overflow-hidden whitespace-nowrap @max-[420px]:gap-2 @max-[300px]:gap-1.5">
+        <TrackRow view={view} nowMs={nowMs} />
+      </span>
+    </button>
   );
-}
-
-export function AeProgressTrack({
-  sessionId,
-  defaultOpen = false,
-}: {
-  sessionId: string | null;
-  defaultOpen?: boolean;
-}) {
-  // The composer also renders without a query client (its own tests, a bare embed).
-  const client = useContext(QueryClientContext);
-  // Keyed, so a switch of chat starts with the sheet shut.
-  return client && sessionId ? (
-    <Track key={sessionId} sessionId={sessionId} defaultOpen={defaultOpen} />
-  ) : null;
-}
+});

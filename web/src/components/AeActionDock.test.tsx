@@ -28,6 +28,7 @@ import { resetAeCompactPlans, startAeCompactPlan } from "@/lib/aeCompactPlan";
 import { aeRevealDock } from "@/lib/aeDockReveal";
 import { AE_ACCOUNT_FOLLOW_UP_DELAYS_MS } from "@/lib/aeClaudeAccount";
 import { AeActionDock } from "./AeActionDock";
+import { AE_PROGRESS_SAMPLE } from "./aeProgress/aeProgressSample";
 import { ComposerWorkspaceBar } from "./composer/ComposerControls";
 import { ComposerPrLink } from "./composer/ComposerPrLink";
 
@@ -163,6 +164,13 @@ function serveLive() {
     return json(card(194, { state: "merged" }));
   });
 }
+
+/** Every request but the progress read, which the dock makes for any chat. */
+const readsBesidesProgress = () =>
+  vi
+    .mocked(authenticatedFetch)
+    .mock.calls.map(([input]) => String(input))
+    .filter((path) => !path.endsWith("/progress"));
 
 const question: Question = {
   elicitationId: "e1",
@@ -568,7 +576,7 @@ describe("AeActionDock", () => {
       });
     });
     expect(screen.queryByTestId("ae-action-dock")).toBeNull();
-    expect(authenticatedFetch).not.toHaveBeenCalled();
+    expect(readsBesidesProgress()).toEqual([]);
   });
 
   it("lists a pull request linked twice with different casing once", async () => {
@@ -1159,7 +1167,7 @@ describe("the Compact card", () => {
     ["a Codex chat", { "omnigent.wrapper": "codex-native-ui" }],
   ])("shows no card for %s with a stale suggest label", async (_name, extra) => {
     const view = renderDock([], [], { ...SUGGEST, ...extra });
-    await waitFor(() => expect(authenticatedFetch).not.toHaveBeenCalled());
+    await waitFor(() => expect(readsBesidesProgress()).toEqual([]));
     expect(view.container.querySelector("[data-testid=ae-dock-lead]")).toBeNull();
     expect(view.container.querySelector("[data-testid=ae-dock-compact]")).toBeNull();
   });
@@ -1262,5 +1270,81 @@ describe("the Compact card", () => {
     } finally {
       window.removeEventListener("omnigent:toast", listen);
     }
+  });
+});
+
+describe("the dock with the chat's progress", () => {
+  /** The dock's own routes, plus a progress view for this chat. */
+  function serveWithProgress(cards: Record<number, AePrCard>) {
+    serve(cards);
+    const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
+    vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
+      String(input).endsWith("/progress") ? json(AE_PROGRESS_SAMPLE) : routes(input, init),
+    );
+  }
+
+  it("record alone: progress and a caret in the bar, no second row", async () => {
+    serveWithProgress({});
+    renderDock([]);
+    const button = await screen.findByTestId("ae-progress-track");
+    expect(button.parentElement).toBe(screen.getByTestId("ae-action-dock"));
+    expect(button).toHaveClass("order-first", "flex-1", "min-w-0");
+    expect(button).toHaveAccessibleName(/^Progress: 2 of 7 done, .*\. Open the timeline$/);
+    expect(screen.getByTestId("ae-dock-caret")).toBeTruthy();
+    expect(screen.queryByTestId("ae-dock-row")).toBeNull();
+    // The chips' icon-only rule keys on this marker.
+    expect(screen.getByTestId("ae-action-dock")).toHaveAttribute("data-ae-dock-items");
+  });
+
+  it("record and an item: both rows, the item's sentence in the second", async () => {
+    serveWithProgress({ 180: card(180) });
+    renderDock([`Opened ${url(180)}`], [question]);
+    await screen.findByTestId("ae-progress-track");
+    const row = await screen.findByTestId("ae-dock-row");
+    expect(row).toHaveAttribute("data-ae-dock-row");
+    expect(row).toHaveTextContent("Run the inotify fix now or park it?");
+    expect(within(row).queryByTestId("ae-progress-track")).toBeNull();
+    expect(within(row).queryByTestId("ae-dock-caret")).toBeNull();
+    expect(await within(row).findByTestId("ae-dock-badge")).toBeTruthy();
+  });
+
+  it("the tray shows the list, then the timeline, in one scroll area", async () => {
+    serveWithProgress({ 180: card(180) });
+    renderDock([`Opened ${url(180)}`], [question]);
+    await screen.findByTestId("ae-progress-track");
+    await screen.findByTestId("ae-dock-badge");
+    fireEvent.click(screen.getByTestId("ae-dock-caret"));
+    const scroll = screen.getByTestId("ae-dock-scroll");
+    expect(scroll).toHaveClass("max-h-[60dvh]", "overflow-y-auto");
+    const list = within(scroll).getByTestId("ae-dock-list");
+    expect(list.className).not.toContain("max-h-");
+    const timeline = within(scroll).getByTestId("ae-progress-sheet");
+    expect(list.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(scroll.textContent).toMatch(/^Needs you.*Timeline.*2 of 7 done/);
+    // The second row stays, so the card keeps its height.
+    expect(screen.getByTestId("ae-dock-row")).toHaveTextContent("2 waiting");
+  });
+
+  it("the progress button opens the tray at the timeline", async () => {
+    serveWithProgress({});
+    renderDock([], [question]);
+    const button = await screen.findByTestId("ae-progress-track");
+    const offset = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(40);
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("ae-dock-scroll").scrollTop).toBe(40);
+    offset.mockRestore();
+  });
+
+  it("no record: no progress, and the list keeps its own sizes", async () => {
+    serve({ 180: card(180) });
+    renderDock([`Opened ${url(180)}`]);
+    await screen.findByTestId("ae-dock-merge");
+    expect(screen.queryByTestId("ae-progress-track")).toBeNull();
+    fireEvent.click(screen.getByTestId("ae-dock-caret"));
+    expect(screen.getByTestId("ae-dock-list")).toHaveClass("max-h-[120px]");
+    expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("contents");
+    expect(screen.queryByTestId("ae-progress-sheet")).toBeNull();
+    expect(screen.queryByText("Needs you")).toBeNull();
   });
 });

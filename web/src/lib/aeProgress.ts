@@ -151,9 +151,9 @@ export function parseAeProgress(raw: unknown): AeProgressView | null {
   };
 }
 
-/** The view has something to draw: a record, or at least one server-built row. */
+/** Progress is drawn only for a chat with a record: no list, no progress. */
 export const aeProgressShows = (view: AeProgressView | null | undefined): view is AeProgressView =>
-  !!view && (view.hasRecord || view.rows.length > 0);
+  !!view && view.hasRecord;
 
 export function aeProgressSteps(view: AeProgressView): AeProgressCheckpoint[] {
   return view.asks.flatMap((ask) => ask.checkpoints);
@@ -302,7 +302,7 @@ export const aeCountText = (view: AeProgressView) => `${view.counts.done} of ${v
 
 /** The middle of the track: the running step, and how many more run beside it. */
 export function aeTrackSummary(view: AeProgressView): { now: string | null; more: number } {
-  const steps: AeProgressRow[] = view.hasRecord ? aeProgressSteps(view) : view.rows;
+  const steps: AeProgressRow[] = aeProgressSteps(view);
   const running = steps.filter((step) => step.state === "running");
   const more = Math.max(view.counts.running, running.length) - 1;
   return { now: running[0]?.name ?? null, more: running[0] ? more : 0 };
@@ -311,10 +311,7 @@ export function aeTrackSummary(view: AeProgressView): { now: string | null; more
 export function aeTrackLabel(view: AeProgressView, locale?: string, nowMs?: number): string {
   const count = `${aeCountText(view)} done`;
   const finish = aeFinishText(view, locale, nowMs);
-  const told = view.hasRecord
-    ? [count, finish].filter(Boolean).join(", ")
-    : `no plan yet, ${count}`;
-  return `Progress: ${told}. Open the timeline`;
+  return `Progress: ${[count, finish].filter(Boolean).join(", ")}. Open the timeline`;
 }
 
 export function aeMovedText(view: AeProgressView, locale?: string, nowMs?: number): string | null {
