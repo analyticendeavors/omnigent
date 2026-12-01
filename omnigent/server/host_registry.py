@@ -40,6 +40,7 @@ from omnigent.db.account_authority import (
 from omnigent.db.db_models import InvalidUuidError, current_workspace_id, uuid_to_bytes
 from omnigent.host.frames import (
     CAP_CODEX_SIDE_CHAT,
+    HostAeClaudeConnectorsResultFrame,
     HostHelloFrame,
     HostMcpServersResultFrame,
     HostMcpToolsResultFrame,
@@ -139,6 +140,14 @@ def _fail_pending_mcp_tools(conn: HostConnection) -> None:
     """Settle probes immediately when their host connection disappears."""
     while conn.pending_mcp_tools:
         _request_id, future = conn.pending_mcp_tools.popitem()
+        if not future.done():
+            future.set_exception(ConnectionError("host disconnected"))
+
+
+def _fail_pending_ae_claude_connectors(conn: HostConnection) -> None:
+    """Settle connector reads immediately when their host connection disappears."""
+    while conn.pending_ae_claude_connectors:
+        _request_id, future = conn.pending_ae_claude_connectors.popitem()
         if not future.done():
             future.set_exception(ConnectionError("host disconnected"))
 
@@ -483,6 +492,9 @@ class HostConnection:
     pending_mcp_tools: dict[str, asyncio.Future[HostMcpToolsResultFrame]] = field(
         default_factory=dict
     )
+    pending_ae_claude_connectors: dict[str, asyncio.Future[HostAeClaudeConnectorsResultFrame]] = (
+        field(default_factory=dict)
+    )
     pending_mcp_servers: dict[str, asyncio.Future[HostMcpServersResultFrame]] = field(
         default_factory=dict,
     )
@@ -587,6 +599,7 @@ class HostRegistry:
                 _fail_pending_plugins(old)
                 _fail_pending_skill_content(old)
                 _fail_pending_mcp_tools(old)
+                _fail_pending_ae_claude_connectors(old)
                 _fail_pending_skills(old)
                 _fail_pending_mcp_servers(old)
             self._hosts[key] = conn
@@ -635,6 +648,7 @@ class HostRegistry:
         _fail_pending_plugins(removed)
         _fail_pending_skill_content(removed)
         _fail_pending_mcp_tools(removed)
+        _fail_pending_ae_claude_connectors(removed)
         _fail_pending_skills(removed)
         _fail_pending_mcp_servers(removed)
         return True

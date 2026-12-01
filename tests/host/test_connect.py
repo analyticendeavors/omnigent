@@ -38,6 +38,8 @@ from omnigent.host.connect import (
 from omnigent.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     WORKSPACE_MISSING_ERROR_CODE,
+    HostAeClaudeConnectorsFrame,
+    HostAeClaudeConnectorsResultFrame,
     HostConnectionErrorFrame,
     HostCreateDirFrame,
     HostCreateDirResultFrame,
@@ -8760,6 +8762,33 @@ async def test_host_mcp_tools_failure_is_private(monkeypatch, caplog, error, sta
     )
     assert result.status == status
     assert "synthetic-private-config" not in encode_host_frame(result) + caplog.text
+
+
+async def test_host_answers_ae_claude_connectors_over_the_tunnel(monkeypatch, caplog):
+    async def probe(self, *, refresh):
+        if refresh:
+            raise RuntimeError("synthetic-private-error")
+        return {
+            "account": {"label": "Claude Code login", "kind": "cli_login"},
+            "state": "ok",
+            "checked_at": "2026-01-01T00:00:00+00:00",
+            "account_connectors_readable": True,
+            "connectors": [],
+            "truncated": False,
+        }
+
+    monkeypatch.setattr("omnigent.host.ae_claude_connectors.HostClaudeConnectors.probe", probe)
+    host = _make_host_process()
+    ws = _RecordingWS()
+    for refresh, status in ((False, "ok"), (True, "failed")):
+        host._start_frame_task(
+            ws, encode_host_frame(HostAeClaudeConnectorsFrame("c", refresh=refresh))
+        )
+        await _drain_frame_tasks(host)
+        result = decode_host_frame(ws.sent[-1])
+        assert isinstance(result, HostAeClaudeConnectorsResultFrame)
+        assert (result.request_id, result.status) == ("c", status)
+    assert "synthetic-private-error" not in ws.sent[-1] + caplog.text
 
 
 @pytest.mark.parametrize(

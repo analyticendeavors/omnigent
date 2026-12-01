@@ -62,6 +62,8 @@ from omnigent.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     HOST_CAPABILITIES,
     WORKSPACE_MISSING_ERROR_CODE,
+    HostAeClaudeConnectorsFrame,
+    HostAeClaudeConnectorsResultFrame,
     HostConnectionErrorFrame,
     HostCreateDirFrame,
     HostCreateDirResultFrame,
@@ -1189,6 +1191,9 @@ class HostProcess:
         from omnigent.host.mcp_tools import HostMcpTools
 
         self._mcp_tools = HostMcpTools()
+        from omnigent.host.ae_claude_connectors import HostClaudeConnectors
+
+        self._ae_claude_connectors = HostClaudeConnectors()
         # Retain the host's refreshable auth context after the first tunnel
         # handshake so runner launches can reuse its warm bearer. Failed or
         # unavailable resolution is not latched, allowing a later reconnect
@@ -3439,6 +3444,17 @@ class HostProcess:
             )
         return HostMcpToolsResultFrame(request_id=frame.request_id, status="ok", **result)
 
+    async def _handle_ae_claude_connectors(
+        self, frame: HostAeClaudeConnectorsFrame
+    ) -> HostAeClaudeConnectorsResultFrame:
+        try:
+            result = await self._ae_claude_connectors.probe(refresh=frame.refresh)
+        except Exception:  # noqa: BLE001 — only a fixed status leaves the host
+            return HostAeClaudeConnectorsResultFrame(request_id=frame.request_id, status="failed")
+        return HostAeClaudeConnectorsResultFrame(
+            request_id=frame.request_id, status="ok", **result
+        )
+
     def _fetch_skill_bundle(self, frame: HostSkillsFrame) -> httpx.Response:
         """Read the bound session bundle using this host's existing credentials."""
         from urllib.parse import quote
@@ -5017,6 +5033,8 @@ class HostProcess:
         elif isinstance(frame, HostMcpToolsFrame):
             tools_result = await self._handle_mcp_tools(frame)
             await ws.send(encode_host_frame(tools_result))
+        elif isinstance(frame, HostAeClaudeConnectorsFrame):
+            await ws.send(encode_host_frame(await self._handle_ae_claude_connectors(frame)))
         elif isinstance(frame, HostHarnessStartupFrame):
             startup_result = await asyncio.to_thread(self._handle_harness_startup, frame)
             await ws.send(encode_host_frame(startup_result))

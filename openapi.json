@@ -877,6 +877,112 @@
         "title": "ChildSessionSummary",
         "type": "object"
       },
+      "ClaudeConnector": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "claude_account",
+              "this_machine"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "connected",
+              "needs_sign_in",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "status"
+        ],
+        "title": "ClaudeConnector",
+        "type": "object"
+      },
+      "ClaudeConnectorAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "cli_login",
+              "token"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "kind"
+        ],
+        "title": "ClaudeConnectorAccount",
+        "type": "object"
+      },
+      "ClaudeConnectorsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ClaudeConnectorAccount"
+          },
+          "account_connectors_readable": {
+            "title": "Account Connectors Readable",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "maxLength": 40,
+            "title": "Checked At",
+            "type": "string"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ClaudeConnector"
+            },
+            "maxItems": 200,
+            "title": "Connectors",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_signed_in",
+              "account_unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account",
+          "state",
+          "checked_at",
+          "account_connectors_readable",
+          "connectors",
+          "truncated"
+        ],
+        "title": "ClaudeConnectorsResponse",
+        "type": "object"
+      },
       "ClearCodexGoalResponse": {
         "description": "Response body for `DELETE /v1/sessions/{id}/codex_goal`.",
         "properties": {
@@ -10693,6 +10799,58 @@
           }
         },
         "summary": "Get Host",
+        "tags": [
+          "hosts"
+        ]
+      }
+    },
+    "/v1/hosts/{host_id}/claude-connectors": {
+      "get": {
+        "operationId": "get_claude_connectors_v1_hosts__host_id__claude_connectors_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host_id",
+            "required": true,
+            "schema": {
+              "title": "Host Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeConnectorsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Claude Connectors",
         "tags": [
           "hosts"
         ]

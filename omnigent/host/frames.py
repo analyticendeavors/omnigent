@@ -58,6 +58,7 @@ CAP_HARNESS_STARTUP = "harness_startup"
 CAP_PLUGINS = "plugins"
 CAP_SKILL_CONTENT = "skill_content"
 CAP_MCP_TOOLS = "mcp_tools"
+CAP_AE_CLAUDE_CONNECTORS = "ae_claude_connectors"
 
 # Every capability THIS build supports; reported verbatim in the hello frame.
 HOST_CAPABILITIES: list[str] = [
@@ -66,6 +67,7 @@ HOST_CAPABILITIES: list[str] = [
     CAP_PLUGINS,
     CAP_SKILL_CONTENT,
     CAP_MCP_TOOLS,
+    CAP_AE_CLAUDE_CONNECTORS,
     CAP_MCP_INVENTORY,
     CAP_HARNESS_STARTUP,
 ]
@@ -159,6 +161,8 @@ class HostFrameKind(str, Enum):
     SKILL_CONTENT_RESULT = "host.skill_content_result"
     MCP_TOOLS = "host.mcp_tools"
     MCP_TOOLS_RESULT = "host.mcp_tools_result"
+    AE_CLAUDE_CONNECTORS = "host.ae_claude_connectors"
+    AE_CLAUDE_CONNECTORS_RESULT = "host.ae_claude_connectors_result"
     HARNESS_STARTUP = "host.harness_startup"
     HARNESS_STARTUP_RESULT = "host.harness_startup_result"
     MCP_SERVERS = "host.mcp_servers"
@@ -1137,6 +1141,28 @@ class HostMcpToolsResultFrame:
 
 
 @dataclass
+class HostAeClaudeConnectorsFrame:
+    """Server → host: ask Claude which connectors it can reach, only on demand."""
+
+    request_id: str
+    refresh: bool = False
+
+
+@dataclass
+class HostAeClaudeConnectorsResultFrame:
+    """Host → server: connector names, sources and statuses, without config."""
+
+    request_id: str
+    status: str
+    account: dict[str, str] = field(default_factory=dict)
+    state: str = "account_unavailable"
+    checked_at: str = ""
+    account_connectors_readable: bool = False
+    connectors: list[dict[str, str]] = field(default_factory=list)
+    truncated: bool = False
+
+
+@dataclass
 class HostImportedLocalSession:
     """One local transcript the host read, normalized for import.
 
@@ -1302,6 +1328,8 @@ HostFrame = (
     | HostSkillContentResultFrame
     | HostMcpToolsFrame
     | HostMcpToolsResultFrame
+    | HostAeClaudeConnectorsFrame
+    | HostAeClaudeConnectorsResultFrame
     | HostHarnessStartupFrame
     | HostHarnessStartupResultFrame
     | HostMcpServersFrame
@@ -1779,6 +1807,28 @@ def encode_host_frame(frame: HostFrame) -> str:
                 "error": frame.error,
             }
         )
+    if isinstance(frame, HostAeClaudeConnectorsFrame):
+        return _encode_payload(
+            {
+                "kind": HostFrameKind.AE_CLAUDE_CONNECTORS.value,
+                "request_id": frame.request_id,
+                "refresh": frame.refresh,
+            }
+        )
+    if isinstance(frame, HostAeClaudeConnectorsResultFrame):
+        return _encode_payload(
+            {
+                "kind": HostFrameKind.AE_CLAUDE_CONNECTORS_RESULT.value,
+                "request_id": frame.request_id,
+                "status": frame.status,
+                "account": frame.account,
+                "state": frame.state,
+                "checked_at": frame.checked_at,
+                "account_connectors_readable": frame.account_connectors_readable,
+                "connectors": frame.connectors,
+                "truncated": frame.truncated,
+            }
+        )
     if isinstance(frame, HostHarnessStartupFrame):
         return _encode_payload(
             {
@@ -2220,6 +2270,13 @@ def _decode_known_host_frame(
             )
         case HostFrameKind.MCP_TOOLS_RESULT:
             return _decode_mcp_tools_result(msg)
+        case HostFrameKind.AE_CLAUDE_CONNECTORS:
+            return HostAeClaudeConnectorsFrame(
+                request_id=_required_str(msg, "request_id"),
+                refresh=_required_bool(msg, "refresh"),
+            )
+        case HostFrameKind.AE_CLAUDE_CONNECTORS_RESULT:
+            return _decode_ae_claude_connectors_result(msg)
         case HostFrameKind.IMPORT_LOCAL:
             return _decode_import_local(msg)
         case HostFrameKind.IMPORT_LOCAL_BY_ID:
@@ -2939,6 +2996,37 @@ def _decode_mcp_tools_result(msg: _JsonObject) -> HostMcpToolsResultFrame:
         return HostMcpToolsResultFrame(
             request_id=request_id, status="failed", error="malformed MCP tools reply"
         )
+
+
+def _decode_ae_claude_connectors_result(msg: _JsonObject) -> HostAeClaudeConnectorsResultFrame:
+    request_id = _required_str(msg, "request_id")
+    try:
+        status = _required_str(msg, "status")
+        if status != "ok":
+            return HostAeClaudeConnectorsResultFrame(request_id=request_id, status=status)
+        account = msg.get("account")
+        raw = msg.get("connectors")
+        if not isinstance(account, dict) or not isinstance(raw, list) or len(raw) > 200:
+            raise ValueError("invalid connector list")
+        connectors: list[dict[str, str]] = []
+        for row in raw:
+            if not isinstance(row, dict):
+                raise ValueError("invalid connector")
+            connectors.append(
+                {key: _required_str(row, key) for key in ("name", "source", "status")}
+            )
+        return HostAeClaudeConnectorsResultFrame(
+            request_id=request_id,
+            status=status,
+            account={key: _required_str(account, key) for key in ("label", "kind")},
+            state=_required_str(msg, "state"),
+            checked_at=_required_str(msg, "checked_at"),
+            account_connectors_readable=_required_bool(msg, "account_connectors_readable"),
+            connectors=connectors,
+            truncated=_required_bool(msg, "truncated"),
+        )
+    except ValueError:
+        return HostAeClaudeConnectorsResultFrame(request_id=request_id, status="failed")
 
 
 def _decode_import_local(msg: _JsonObject) -> HostImportLocalFrame:

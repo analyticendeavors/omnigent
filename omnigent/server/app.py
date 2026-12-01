@@ -3908,6 +3908,9 @@ def create_app(
     # not enabled (host connects get 404), rather than silently broken.
     if host_store is not None:
         from omnigent.server.host_connect_observers import notify_host_connected
+        from omnigent.server.routes.ae_claude_connectors import (
+            create_ae_claude_connectors_router,
+        )
         from omnigent.server.routes.harness_startup import create_harness_startup_router
         from omnigent.server.routes.host_tunnel import create_host_tunnel_router
         from omnigent.server.routes.hosts import create_hosts_router
@@ -3982,6 +3985,13 @@ def create_app(
         )
         app.include_router(
             create_mcp_tools_router(host_registry, host_store, auth_provider=auth_provider),
+            prefix="/v1",
+            tags=["hosts"],
+        )
+        app.include_router(
+            create_ae_claude_connectors_router(
+                host_registry, host_store, auth_provider=auth_provider
+            ),
             prefix="/v1",
             tags=["hosts"],
         )

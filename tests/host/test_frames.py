@@ -9,6 +9,8 @@ import pytest
 from omnigent.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     WORKSPACE_MISSING_ERROR_CODE,
+    HostAeClaudeConnectorsFrame,
+    HostAeClaudeConnectorsResultFrame,
     HostConnectionErrorFrame,
     HostCreateDirFrame,
     HostCreateDirResultFrame,
@@ -2426,6 +2428,56 @@ def test_mcp_tools_allow_list_and_correlated_malformed_result():
     frame = decode_host_frame(json.dumps(payload))
     assert isinstance(frame, HostMcpToolsResultFrame)
     assert (frame.request_id, frame.status, frame.tools) == ("m", "failed", [])
+
+
+_CONNECTORS = {
+    "account": {"label": "Claude Code login", "kind": "cli_login"},
+    "state": "ok",
+    "checked_at": "2026-01-01T00:00:00+00:00",
+    "account_connectors_readable": True,
+    "connectors": [{"name": "docs", "source": "this_machine", "status": "connected"}],
+    "truncated": False,
+}
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        HostAeClaudeConnectorsFrame("c"),
+        HostAeClaudeConnectorsFrame("c", refresh=True),
+        HostAeClaudeConnectorsResultFrame("c", "ok", **_CONNECTORS),
+        HostAeClaudeConnectorsResultFrame("c", "failed"),
+    ],
+)
+def test_ae_claude_connectors_round_trip(frame):
+    assert decode_host_frame(encode_host_frame(frame)) == frame
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"connectors": "private"},
+        {"connectors": [{"name": "docs"}]},
+        {"connectors": [_CONNECTORS["connectors"][0]] * 201},
+        {"account": None},
+        {"truncated": "yes"},
+    ],
+)
+def test_ae_claude_connectors_allow_list_and_correlated_malformed_result(broken):
+    payload = {
+        "kind": "host.ae_claude_connectors_result",
+        "request_id": "c",
+        "status": "ok",
+        **_CONNECTORS,
+        "connectors": [{**_CONNECTORS["connectors"][0], "config": {"url": "private"}}],
+        "account": {**_CONNECTORS["account"], "email": "private"},
+    }
+    assert decode_host_frame(json.dumps(payload)) == HostAeClaudeConnectorsResultFrame(
+        "c", "ok", **_CONNECTORS
+    )
+    assert decode_host_frame(
+        json.dumps({**payload, **broken})
+    ) == HostAeClaudeConnectorsResultFrame("c", "failed")
 
 
 def test_legacy_runner_exit_has_unknown_connection_history() -> None:
