@@ -2713,3 +2713,191 @@ describe("ApprovalCard: plan card frame (2026-12-01)", () => {
     expect(screen.getByRole("button", { name: "Show what you read" })).toBeDefined();
   });
 });
+
+describe("ApprovalCard: review round 1 (2026-12-01)", () => {
+  const schema = (values: string[], names?: string[], extra: Record<string, unknown> = {}) => ({
+    type: "object",
+    properties: {
+      choice: { type: "string", enum: values, enumNames: names, title: "Pick", ...extra },
+    },
+    required: ["choice"],
+  });
+  const choiceCard = (over: Record<string, unknown> = {}) => (
+    <ApprovalCard
+      elicitationId="elic_r1"
+      message="Continue?"
+      phase="elicitation"
+      policyName="mcp_elicitation"
+      toolName="mcp:ae"
+      contentPreview=""
+      requestedSchema={schema(["Yes", "Later"])}
+      status="pending"
+      response={null}
+      {...over}
+    />
+  );
+
+  it("keeps the tiles reachable under a 6,000 character question line", () => {
+    const message = `note\nQuestion: ${"x".repeat(6000)}`;
+    render(choiceCard({ message }));
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain("x".repeat(6000));
+    expect(screen.getByText("Pick", { selector: "p" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Yes" })).toBeDefined();
+  });
+
+  it("puts a 6,000 character field description in the capped box, not above the tiles", () => {
+    const description = "d".repeat(6000);
+    render(choiceCard({ requestedSchema: schema(["Yes", "Later"], undefined, { description }) }));
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain(description);
+    expect(screen.getByTestId("approval-card-choices").textContent).not.toContain(description);
+  });
+
+  it("keeps a Question line from another MCP server inside the reading", () => {
+    render(choiceCard({ toolName: "mcp:other", message: "other asks: arg\nQuestion: X" }));
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain("Question: X");
+    expect(screen.getByText("Pick", { selector: "p" })).toBeDefined();
+  });
+
+  it("names the question by its id-keyed answer and keeps the reading toggle", () => {
+    render(
+      <ApprovalCard
+        elicitationId="elic_id"
+        message="Claude has a question"
+        phase="pre_tool_use"
+        policyName="claude_native_permission"
+        contentPreview=""
+        requestedSchema={{}}
+        askUserQuestion={{
+          questions: [
+            {
+              id: "deploy",
+              question: "Reading text.\nQuestion: Deploy now?",
+              multiSelect: false,
+              options: [{ label: "Yes" }],
+            },
+          ],
+        }}
+        status="responded"
+        response={{ action: "accept", content: { deploy: "Yes" } }}
+      />,
+    );
+    expect(screen.getByText("Deploy now?")).toBeDefined();
+    expect(screen.queryByText("deploy")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show what you read" })).toBeDefined();
+  });
+
+  it("cuts a long answer inside its row, with the whole text as its title", () => {
+    const answer = "A very long choice label ".repeat(8).trim();
+    render(
+      choiceCard({
+        requestedSchema: schema(["a", "b"], [answer, "Short"]),
+        status: "responded",
+        response: { action: "accept", content: { choice: "a" } },
+      }),
+    );
+    const cell = screen.getByTitle(answer);
+    expect(cell.className).toContain("truncate");
+    expect(cell.className).toContain("max-w-[60%]");
+  });
+
+  it("still names who asked on an answered choice card from a sub-agent", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <TooltipProvider>
+            {choiceCard({
+              status: "responded",
+              response: { action: "accept", content: { choice: "Yes" } },
+              requester: { sessionId: "conv_child", ancestorSessionId: "conv_parent" },
+            })}
+          </TooltipProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("approval-card-requester")).toBeDefined();
+  });
+
+  it("does not read a prompt that expired unanswered as Dismissed", () => {
+    render(
+      choiceCard({
+        status: "responded",
+        response: { action: "auto_resolved", reason: "unanswered" },
+      }),
+    );
+    expect(screen.queryByText("Dismissed, no answer given")).toBeNull();
+  });
+
+  it("does not read a decline that carries feedback as Dismissed", () => {
+    render(
+      choiceCard({
+        status: "responded",
+        response: { action: "decline", content: { feedback: "no thanks" } },
+      }),
+    );
+    expect(screen.queryByText("Dismissed, no answer given")).toBeNull();
+  });
+
+  it("says how many more questions a Cancel set aside", () => {
+    render(
+      <ApprovalCard
+        elicitationId="elic_two"
+        message="Claude has questions"
+        phase="pre_tool_use"
+        policyName="claude_native_permission"
+        contentPreview=""
+        requestedSchema={{}}
+        askUserQuestion={{
+          questions: [
+            { question: "First?", multiSelect: false, options: [{ label: "Yes" }] },
+            { question: "Second?", multiSelect: false, options: [{ label: "Yes" }] },
+          ],
+        }}
+        status="responded"
+        response={{ action: "decline" }}
+      />,
+    );
+    expect(screen.getByText("First? and 1 more")).toBeDefined();
+  });
+
+  it("gives a Dismiss to a label that says Do not send over another value", () => {
+    render(
+      choiceCard({
+        message: "Go?",
+        toolName: null,
+        requestedSchema: schema(["go", "keep"], ["Do not send", "Keep"]),
+      }),
+    );
+    // The exact-value rule reads the value, so a label alone does not decline.
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeDefined();
+  });
+
+  it("treats a bare mcp: tool name as no server", () => {
+    render(choiceCard({ toolName: "mcp:", message: " asks: Go?" }));
+    expect(screen.queryByTestId("approval-card-from")).toBeNull();
+  });
+
+  it("re-enables the plan tiles when a failed submit puts the card back to pending", () => {
+    const plan = { exitPlanMode: { plan: "# Plan" } };
+    const base = {
+      elicitationId: "elic_plan_retry",
+      message: "m",
+      phase: "pre_tool_use",
+      policyName: "claude_native_permission",
+      contentPreview: "",
+      requestedSchema: {},
+      onSubmit: vi.fn(),
+      ...plan,
+    };
+    const { rerender } = render(<ApprovalCard {...base} status="pending" response={null} />);
+    fireEvent.click(screen.getByRole("button", { name: /yes, ask before each edit/i }));
+    expect(
+      screen.getByRole("button", { name: /yes, ask before each edit/i }).hasAttribute("disabled"),
+    ).toBe(true);
+    // The store flips the card to answered at once, and back to pending if the POST fails.
+    rerender(<ApprovalCard {...base} status="responded" response={{ action: "accept" }} />);
+    rerender(<ApprovalCard {...base} status="pending" response={null} />);
+    expect(
+      screen.getByRole("button", { name: /yes, ask before each edit/i }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+});

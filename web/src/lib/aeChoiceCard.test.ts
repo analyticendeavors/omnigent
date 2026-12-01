@@ -17,7 +17,7 @@ describe("aeChoiceCardParts", () => {
 
   it("splits a reading from its marker line", () => {
     const parts = aeChoiceCardParts("note line\n\nQuestion: Send it?", "mcp:ae", field);
-    expect(parts).toEqual({ server: null, reading: "note line", question: "Send it?" });
+    expect(parts).toMatchObject({ server: null, reading: "note line", question: "Send it?" });
   });
 
   it("shows a short one-line message whole as the question", () => {
@@ -26,7 +26,7 @@ describe("aeChoiceCardParts", () => {
 
   it("puts a long message with no marker in the reading, with the field title as question", () => {
     const long = "x".repeat(300);
-    expect(aeChoiceCardParts(long, undefined, field)).toEqual({
+    expect(aeChoiceCardParts(long, undefined, field)).toMatchObject({
       server: null,
       reading: long,
       question: "Which one?",
@@ -41,5 +41,41 @@ describe("aeChoiceCardParts", () => {
 
   it("falls back to the field title when there is no message", () => {
     expect(aeChoiceCardParts("", undefined, field).question).toBe("Which one?");
+  });
+
+  it("ignores a marker whose question is long or has a line break", () => {
+    const long = `note\nQuestion: ${"x".repeat(6000)}`;
+    const parts = aeChoiceCardParts(long, "mcp:ae", field);
+    expect(parts.reading).toBe(long);
+    expect(parts.question).toBe("Which one?");
+    const multi = aeChoiceCardParts("note\nQuestion: a\nb", "mcp:ae", field);
+    expect(multi.reading).toContain("Question: a");
+    expect(multi.question).toBe("Which one?");
+  });
+
+  it("moves a long field description into the reading", () => {
+    const description = "d".repeat(6000);
+    const parts = aeChoiceCardParts("note\n\nQuestion: Go?", "mcp:ae", { ...field, description });
+    expect(parts.descriptionInReading).toBe(true);
+    expect(parts.reading).toBe(`note\n\n${description}`);
+    expect(aeChoiceCardParts("Go?", undefined, { ...field, description: "short" })).toMatchObject({
+      descriptionInReading: false,
+      reading: "",
+    });
+  });
+
+  it("honours the marker only for AE's own server or a non-MCP card", () => {
+    const msg = "other asks: tool arg\nQuestion: X";
+    const other = aeChoiceCardParts(msg, "mcp:other", field);
+    expect(other.reading).toContain("Question: X");
+    expect(other.question).toBe("Which one?");
+    expect(aeChoiceCardParts("a\nQuestion: X", "mcp:ae", field).question).toBe("X");
+    expect(aeChoiceCardParts("a\nQuestion: X", undefined, field).question).toBe("X");
+  });
+
+  it("treats a bare `mcp:` tool name as another server", () => {
+    const parts = aeChoiceCardParts(" asks: a\nQuestion: X", "mcp:", field);
+    expect(parts.server).toBeNull();
+    expect(parts.question).toBe("Which one?");
   });
 });

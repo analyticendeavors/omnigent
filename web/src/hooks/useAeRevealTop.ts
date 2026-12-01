@@ -1,6 +1,7 @@
 // A pending card taller than the chat view opens at its top, not its bottom (omnigent-ae,
-// 2026-12-01). Runs once per elicitation id; does nothing outside a conversation (Inbox,
-// tests, stories) or when the card fits.
+// 2026-12-01). Measured on mount, on the next frame and when the card first resizes, because
+// the chat has not scrolled to a new card when it mounts. Once per elicitation id; stops at
+// the first reveal or the first scroll by hand. Does nothing outside a conversation.
 
 import { useContext, useLayoutEffect, type RefObject } from "react";
 import { ConversationScrollLockContext } from "@/components/ai-elements/conversation";
@@ -25,25 +26,48 @@ export function useAeRevealTop(
   const lock = useContext(ConversationScrollLockContext);
   useLayoutEffect(() => {
     const card = ref.current;
-    if (!pending || !lock || !card) return;
+    if (!pending || !lock || !card || revealed.has(elicitationId)) return;
     const scroller = scrollParent(card);
     if (!scroller) return;
-    const reveal = aeShouldRevealTop({
-      atBottom: lock.state.isAtBottom,
-      cardTop: card.getBoundingClientRect().top,
-      scrollerTop: scroller.getBoundingClientRect().top,
-      done: revealed.has(elicitationId),
-    });
-    if (!reveal) return;
-    revealed.add(elicitationId);
-    // Same recipe as the "Worked for" fold: release the bottom lock and hold scroll anchoring.
-    lock.stopScroll();
-    lock.state.isAtBottom = false;
-    lock.state.escapedFromLock = true;
-    scroller.style.overflowAnchor = "none";
-    window.setTimeout(() => {
-      scroller.style.overflowAnchor = "";
-    }, HOLD_MS);
-    card.scrollIntoView?.({ block: "start" });
+    let userScrolled = false;
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      for (const type of HAND_EVENTS) scroller.removeEventListener(type, onHand);
+    };
+    const attempt = () => {
+      const reveal = aeShouldRevealTop({
+        atBottom: lock.state.isAtBottom,
+        cardHeight: card.getBoundingClientRect().height,
+        viewHeight: scroller.clientHeight,
+        done: revealed.has(elicitationId),
+        userScrolled,
+      });
+      if (!reveal) return;
+      revealed.add(elicitationId);
+      stop();
+      // Same recipe as the "Worked for" fold: release the bottom lock and hold scroll anchoring.
+      lock.stopScroll();
+      lock.state.isAtBottom = false;
+      lock.state.escapedFromLock = true;
+      scroller.style.overflowAnchor = "none";
+      window.setTimeout(() => {
+        scroller.style.overflowAnchor = "";
+      }, HOLD_MS);
+      card.scrollIntoView?.({ block: "start" });
+    };
+    const onHand = () => {
+      userScrolled = true;
+      stop();
+    };
+    const HAND_EVENTS = ["wheel", "touchmove", "keydown"] as const;
+    for (const type of HAND_EVENTS) scroller.addEventListener(type, onHand, { passive: true });
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => attempt());
+    observer?.observe(card);
+    attempt();
+    frame = requestAnimationFrame(attempt);
+    return stop;
   }, [ref, pending, elicitationId, lock]);
 }

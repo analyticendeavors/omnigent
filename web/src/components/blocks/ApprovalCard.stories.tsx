@@ -271,3 +271,21 @@ export const AnsweredRebuiltNoMessage: Story = {
     response: { action: "accept", content: { choice: "Send it" } },
   },
 };
+
+export const AnsweredLongAnswer: Story = {
+  args: {
+    ...sendArgs,
+    toolName: null,
+    message: "Which plan should the build use?",
+    requestedSchema: choiceSchema(
+      ["a", "b"],
+      [
+        "Rebuild every index from scratch and then run the whole suite twice on both machines",
+        "Keep it",
+      ],
+      "Plan",
+    ),
+    status: "responded",
+    response: { action: "accept", content: { choice: "a" } },
+  },
+};
