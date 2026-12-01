@@ -27,3 +27,21 @@ describe("AeActionTile", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 });
+
+describe("AeActionTile accessible name", () => {
+  it("is the full label when one is given, else the visible text", () => {
+    render(
+      <>
+        <AeActionTile
+          index={1}
+          label="Long label (Recommended)"
+          title="Long label"
+          onClick={vi.fn()}
+        />
+        <AeActionTile index={2} label="Plain" onClick={vi.fn()} />
+      </>,
+    );
+    expect(screen.getByRole("button", { name: "Long label" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Plain" })).toBeDefined();
+  });
+});

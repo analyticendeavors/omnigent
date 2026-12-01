@@ -8,6 +8,8 @@ import { aeSplitReading } from "@/lib/aeReadFirst";
 /** A message this short, on one line, is the question itself. */
 const SHORT_MESSAGE_MAX = 240;
 const FALLBACK_QUESTION = "Choose one:";
+/** The tool name of AE's own MCP server: the only one whose `Question:` line is believed. */
+export const AE_MCP_TOOL_NAME = "mcp:ae";
 
 export interface AeChoiceCardParts {
   /** The MCP server named by `toolName` whose prefix was stripped; null otherwise. */
@@ -15,17 +17,20 @@ export interface AeChoiceCardParts {
   /** Plain text to read first; empty when there is none. */
   reading: string;
   question: string;
+  /** The field's description was long, so it sits at the end of the reading. */
+  descriptionInReading: boolean;
 }
 
 export function aeChoiceCardParts(
   message: string,
   toolName: string | null | undefined,
-  field: Pick<AeChoiceField, "title">,
+  field: Pick<AeChoiceField, "title"> & { description?: string },
 ): AeChoiceCardParts {
   let rest = message;
   let server: string | null = null;
-  if (toolName?.startsWith("mcp:")) {
-    const name = toolName.slice(4);
+  const isMcp = Boolean(toolName?.startsWith("mcp:"));
+  if (isMcp) {
+    const name = toolName!.slice(4);
     const prefix = `${name} asks: `;
     if (name !== "" && message.startsWith(prefix)) {
       server = name;
@@ -33,19 +38,30 @@ export function aeChoiceCardParts(
     }
   }
   const title = field.title.trim();
-  if (rest.trim() === "") return { server, reading: "", question: title };
-  const split = aeSplitReading(rest);
-  // A marker line was found: its reading is above, its question below.
-  if (split.reading !== "" || split.question !== rest) {
-    return { server, reading: split.reading, question: split.question };
-  }
-  if (rest.length <= SHORT_MESSAGE_MAX && !rest.includes("\n")) {
-    return { server, reading: "", question: rest };
-  }
-  const repeats = aeChoiceRepeatsMessage({ title } as AeChoiceField, rest);
-  return {
+  const description = (field.description ?? "").trim();
+  const descriptionInReading = description.length > SHORT_MESSAGE_MAX;
+  const withDescription = (reading: string) =>
+    descriptionInReading ? [reading, description].filter(Boolean).join("\n\n") : reading;
+  const done = (reading: string, question: string): AeChoiceCardParts => ({
     server,
-    reading: rest.replace(/\s+$/, ""),
-    question: title !== "" && !repeats ? title : FALLBACK_QUESTION,
-  };
+    reading: withDescription(reading),
+    question,
+    descriptionInReading,
+  });
+  if (rest.trim() === "") return done("", title);
+  // Another MCP server's words are not believed: its message may carry a tool argument with
+  // a line break and a `Question:` line of its own.
+  const believed = !isMcp || toolName === AE_MCP_TOOL_NAME;
+  if (believed) {
+    const split = aeSplitReading(rest);
+    // A marker line was found: its reading is above, its question below. A question that is
+    // long or runs over several lines is outside text, so the marker is ignored.
+    const found = split.reading !== "" || split.question !== rest;
+    if (found && split.question.length <= SHORT_MESSAGE_MAX && !split.question.includes("\n")) {
+      return done(split.reading, split.question);
+    }
+  }
+  if (rest.length <= SHORT_MESSAGE_MAX && !rest.includes("\n")) return done("", rest);
+  const repeats = aeChoiceRepeatsMessage({ title } as AeChoiceField, rest);
+  return done(rest.replace(/\s+$/, ""), title !== "" && !repeats ? title : FALLBACK_QUESTION);
 }
