@@ -156,7 +156,7 @@ function StepRow({
   return (
     <li className="grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-2 py-1">
       <AeProgressMark state={step.state} />
-      <span className="flex min-w-0 items-center gap-1">
+      <span className={cn("flex min-w-0 items-center gap-1", !time && "col-span-2")}>
         <span
           title={step.name}
           className={cn(
@@ -181,19 +181,21 @@ function StepRow({
         )}
       </span>
       {/* One minimum width, so the times line up as a column; only the running one has colour. */}
-      <span
-        data-testid="ae-progress-time"
-        className={cn(
-          "min-w-20 text-right text-xs whitespace-nowrap tabular-nums",
-          step.state === "running"
-            ? "font-medium text-brand-accent"
-            : step.state === "next" || step.state === "needs_you"
-              ? "text-muted-foreground/70"
-              : "text-muted-foreground",
-        )}
-      >
-        {time}
-      </span>
+      {time && (
+        <span
+          data-testid="ae-progress-time"
+          className={cn(
+            "min-w-20 text-right text-xs whitespace-nowrap tabular-nums",
+            step.state === "running"
+              ? "font-medium text-brand-accent"
+              : step.state === "next" || step.state === "needs_you"
+                ? "text-muted-foreground/70"
+                : "text-muted-foreground",
+          )}
+        >
+          {time}
+        </span>
+      )}
       {line}
       {unfolded && owner.kind === "session" && <ChildSteps id={childId} sessionId={owner.id} />}
     </li>

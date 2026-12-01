@@ -225,8 +225,8 @@ export function aeStepTime(
   const left = figure === null ? null : Math.max(1, Math.round(figure));
   switch (step.state) {
     case "done":
-      // The row's check mark already says done.
-      return step.endedAt === null ? "done" : aeClock(step.endedAt, locale, nowMs);
+      // The row's check mark already says done; with no end time there is nothing to add.
+      return step.endedAt === null ? "" : aeClock(step.endedAt, locale, nowMs);
     case "running":
       if (step.over) return "running over";
       if (left !== null) return `${left} min left`;

@@ -90,7 +90,7 @@ describe("progress words", () => {
     expect(time("c3")).toBe("7 min left");
     expect(time("c4")).toBe("~17 min");
     expect(time("c5")).toBe("yours");
-    expect(aeStepTime({ ...byId("c1"), endedAt: null }, NOW)).toBe("done");
+    expect(aeStepTime({ ...byId("c1"), endedAt: null }, NOW)).toBe("");
     expect(aeStepTime({ ...byId("c1"), state: "dropped" }, NOW)).toBe("dropped");
     const running = byId("c3");
     expect(aeStepTime({ ...running, over: true }, NOW)).toBe("running over");

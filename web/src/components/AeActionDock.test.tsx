@@ -300,17 +300,21 @@ describe("AeActionDock", () => {
     }
   });
 
-  it("Merge on the strip opens a tray holding only the confirm", async () => {
+  it("Merge on the strip opens the list with the confirm in its line", async () => {
     serve({ 180: card(180) });
     renderDock([`Opened ${url(180)}`]);
     fireEvent.click(await screen.findByTestId("ae-dock-merge"));
     const list = screen.getByTestId("ae-dock-list");
     expect(within(list).getByRole("group", { name: "Confirm merge" })).toBeTruthy();
-    expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+    // No progress record: the whole line is in the list and the row counts.
+    expect(within(list).getByTestId("ae-dock-merge")).toHaveAttribute("aria-expanded", "true");
+    expect(within(list).getByTestId("ae-dock-merge")).not.toHaveAttribute("aria-controls");
+    expect(screen.getByTestId("ae-dock-row")).toHaveTextContent("1 waiting");
     expect(screen.getByTestId("ae-dock-caret").getAttribute("aria-expanded")).toBe("true");
-    // The strip keeps the item, its Merge pressed; the tray does not repeat the line.
-    expect(within(list).queryByTestId("ae-dock-merge")).toBeNull();
-    expect(screen.getByTestId("ae-dock-merge")).toHaveAttribute("aria-expanded", "true");
+    // Folding the confirm keeps the list open.
+    fireEvent.click(within(list).getByTestId("ae-dock-merge"));
+    expect(screen.queryByRole("group", { name: "Confirm merge" })).toBeNull();
+    fireEvent.click(within(list).getByTestId("ae-dock-merge"));
     // Opened only for the confirm: Cancel returns to the strip.
     fireEvent.click(within(list).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
@@ -1366,6 +1370,127 @@ describe("the dock with the chat's progress", () => {
     expect(expanded()).toEqual(["true", "true", "false"]);
     expect(screen.queryByTestId("ae-dock-list")).toBeNull();
     fireEvent.click(timelineCaret);
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+  });
+
+  async function renderMerge() {
+    serveWithProgress({ 180: card(180) });
+    const view = renderDock([`Opened ${url(180)}`]);
+    await screen.findByTestId("ae-progress-track");
+    const merge = await screen.findByTestId("ae-dock-merge");
+    return { ...view, merge };
+  }
+  /** Moves the pull request to a state, as a poll would. */
+  function setPr(qc: QueryClient, state: "open" | "closed") {
+    const [query] = qc.getQueryCache().findAll({
+      predicate: (q) => q.queryKey[0] === "ae-pr" && q.queryKey[2] === 180,
+    });
+    act(() => qc.setQueryData(query!.queryKey, card(180, { state })));
+  }
+
+  it("Merge on the strip opens a tray holding only the confirm", async () => {
+    const { merge } = await renderMerge();
+    fireEvent.click(merge);
+    const tray = screen.getByTestId("ae-dock-tray");
+    expect(within(tray).getByRole("group", { name: "Confirm merge" })).toBeTruthy();
+    // The strip keeps the item, its Merge pressed; the tray does not repeat the line.
+    expect(within(tray).queryByTestId("ae-dock-merge")).toBeNull();
+    expect(merge).toHaveAttribute("aria-expanded", "true");
+    expect(merge).toHaveAttribute("aria-controls", tray.id);
+    fireEvent.click(within(tray).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+    expect(merge).not.toHaveAttribute("aria-controls");
+  });
+
+  it("the list caret reads closed over the confirm tray, and swaps in the list", async () => {
+    const { merge } = await renderMerge();
+    fireEvent.click(merge);
+    const caret = screen.getByTestId("ae-dock-caret");
+    expect(caret).toHaveAttribute("aria-expanded", "false");
+    expect(caret).not.toHaveAttribute("aria-controls");
+    expect(caret).toHaveAccessibleName("Show all 1 waiting");
+    fireEvent.click(caret);
+    expect(caret).toHaveAttribute("aria-expanded", "true");
+    const list = screen.getByTestId("ae-dock-list");
+    expect(within(list).getByTestId("ae-dock-merge")).toBeTruthy();
+    expect(within(list).queryByRole("group", { name: "Confirm merge" })).toBeNull();
+  });
+
+  it("Escape hands focus back to the Merge button that opened the confirm", async () => {
+    const { merge } = await renderMerge();
+    fireEvent.click(merge);
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    cancel.focus();
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+    expect(merge).toHaveFocus();
+  });
+
+  it.each(["ae-dock-caret", "ae-timeline-caret"])(
+    "Escape hands focus back to %s when it opened the tray",
+    async (testId) => {
+      await renderMerge();
+      const caret = screen.getByTestId(testId);
+      fireEvent.click(caret);
+      const tray = screen.getByTestId("ae-dock-tray");
+      const inside = within(tray).getAllByRole("button")[0]!;
+      inside.focus();
+      fireEvent.keyDown(inside, { key: "Escape" });
+      expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+      expect(caret).toHaveFocus();
+    },
+  );
+
+  it("never leaves an empty tray behind when the confirmed item goes away", async () => {
+    // A second item stays, so the dock still has something to list.
+    serveWithProgress({ 180: card(180), 181: card(181) });
+    const { qc } = renderDock([`Opened ${url(180)} and ${url(181)}`]);
+    await screen.findByTestId("ae-progress-track");
+    await waitFor(() => expect(screen.getByTestId("ae-dock-lead").textContent).toContain("#180"));
+    fireEvent.click(screen.getByTestId("ae-dock-merge"));
+    // The tray must leave whole: an item removed from a tray still up is the empty frame.
+    const removed: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => removed.push(...records));
+    observer.observe(screen.getByTestId("ae-dock-list"), { childList: true });
+    setPr(qc, "closed");
+    await waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
+    removed.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(removed).toEqual([]);
+  });
+
+  it("a list that empties does not reopen for the next item", async () => {
+    const { qc } = await renderMerge();
+    fireEvent.click(screen.getByTestId("ae-dock-caret"));
+    expect(screen.getByTestId("ae-dock-list")).toBeTruthy();
+    setPr(qc, "closed");
+    await waitFor(() => expect(screen.queryByTestId("ae-dock-row")).toBeNull());
+    setPr(qc, "open");
+    await screen.findByTestId("ae-dock-merge");
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+  });
+
+  it("a reveal with nothing listed does not open the next item by itself", async () => {
+    const { qc } = await renderMerge();
+    setPr(qc, "closed");
+    await waitFor(() => expect(screen.queryByTestId("ae-dock-row")).toBeNull());
+    act(() => aeRevealDock("merge"));
+    setPr(qc, "open");
+    await screen.findByTestId("ae-dock-merge");
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+  });
+
+  it("an open timeline does not come back with a later record", async () => {
+    const { qc } = await renderMerge();
+    fireEvent.click(screen.getByTestId("ae-progress-track"));
+    const [query] = qc.getQueryCache().findAll({
+      predicate: (q) => JSON.stringify(q.state.data ?? null).includes('"hasRecord":true'),
+    });
+    const record = query!.state.data;
+    act(() => qc.setQueryData(query!.queryKey, null));
+    await waitFor(() => expect(screen.queryByTestId("ae-progress-track")).toBeNull());
+    act(() => qc.setQueryData(query!.queryKey, record));
+    await screen.findByTestId("ae-progress-track");
     expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
   });
 

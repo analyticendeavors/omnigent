@@ -114,6 +114,20 @@ describe("progress track", () => {
     expect(rowOf("Your Merge click").getByText("yours")).toBeInTheDocument();
   });
 
+  it("draws no time cell on a done step with no end time", async () => {
+    const [ask, ...rest] = AE_PROGRESS_SAMPLE.asks;
+    const [first, ...others] = ask!.checkpoints;
+    setup({
+      ...AE_PROGRESS_SAMPLE,
+      asks: [{ ...ask!, checkpoints: [{ ...first!, ended_at: null }, ...others] }, ...rest],
+    });
+    await openSheet();
+    const row = screen.getByText(first!.name).closest("li")!;
+    expect(within(row).getByRole("img", { name: "Done" })).toBeInTheDocument();
+    expect(within(row).queryByTestId("ae-progress-time")).toBeNull();
+    expect(screen.getByText(first!.name).parentElement).toHaveClass("col-span-2");
+  });
+
   it("never says it needs the user once the wait is reached", async () => {
     setup(AE_PROGRESS_NEEDS_YOU_SAMPLE);
     const row = await track();

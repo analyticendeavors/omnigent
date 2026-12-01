@@ -10,6 +10,7 @@
 
 import { QueryClientContext, useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
+  type MouseEvent,
   type RefObject,
   forwardRef,
   useContext,
@@ -389,6 +390,7 @@ function ItemActions({
   item,
   confirming,
   onMerge,
+  mergeControls,
   onDismiss,
   onOpenTray,
   limitActions,
@@ -396,7 +398,9 @@ function ItemActions({
 }: {
   item: AeDockItem;
   confirming: boolean;
-  onMerge: () => void;
+  onMerge: (opener: HTMLElement) => void;
+  /** The confirm tray's id, while this Merge button's confirm is in it. */
+  mergeControls?: string;
   onDismiss: () => void;
   /** Opens the tray at this item's kind. */
   onOpenTray: () => void;
@@ -478,8 +482,9 @@ function ItemActions({
           // Pressed on the strip, its confirm in the tray above.
           className={cn(ACTION, confirming && !inList && "ring-2 ring-brand-accent ring-inset")}
           aria-expanded={confirming}
+          aria-controls={mergeControls}
           disabled={!item.card.merge.allowed}
-          onClick={onMerge}
+          onClick={(event) => onMerge(event.currentTarget)}
           title={`Merge #${item.number}`}
           data-testid="ae-dock-merge"
         >
@@ -621,7 +626,13 @@ function DockConfirm({
 
 const Caret = forwardRef<
   HTMLButtonElement,
-  { open: boolean; total: number; controls?: string; testId?: string; onClick: () => void }
+  {
+    open: boolean;
+    total: number;
+    controls?: string;
+    testId?: string;
+    onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  }
 >(function Caret({ open, total, controls, testId = "ae-dock-caret", onClick }, ref) {
   // No total: the tray holds only the progress timeline.
   const label = open
@@ -784,6 +795,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const trackRef = useRef<HTMLButtonElement>(null);
   const caretRef = useRef<HTMLButtonElement>(null);
   const trayId = useId();
+  // What opened the tray: Escape hands focus back to it.
+  const openerRef = useRef<HTMLElement | null>(null);
   const { data: view } = useAeProgress(sessionId ?? null);
   const progress = aeProgressShows(view) ? view : null;
   // One clock for the progress button, its label and the timeline.
@@ -795,6 +808,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const [compact, setCompact] = useState(false);
   // The rail's Answer button opens the tray at the line it names.
   useAeDockReveal((kind, childId) => {
+    openerRef.current = null;
     setConfirming(null);
     setOpenTray("list");
     setScrollTo(kind);
@@ -803,9 +817,17 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const now = Date.now();
   const summary = aeDockSummary(items);
   const timelineOpen = openTray === "timeline" && progress !== null;
-  const dockOpen = (openTray === "list" || openTray === "confirm") && summary !== null;
+  // "confirm": opened by Merge on the strip. With progress the tray holds only
+  // that confirm; without a record it is the list, the confirm in its line.
+  const confirmOnly = openTray === "confirm" && progress !== null;
+  // While the strip's confirm is up, the row keeps showing the item it confirms.
+  const confirmItem = confirmOnly ? items.find((item) => item.key === confirming) : undefined;
+  // Off the render where the confirmed item is gone, so no empty tray paints.
+  const dockOpen =
+    summary !== null &&
+    (confirmOnly ? confirmItem !== undefined : openTray === "list" || openTray === "confirm");
   const open = timelineOpen || dockOpen;
-  const listOpen = dockOpen && openTray === "list";
+  const listOpen = dockOpen && !confirmOnly;
   // Before paint, so the capped height holds from the first frame.
   useAeTrayCap(scrollerRef, timelineOpen);
   useLayoutEffect(() => {
@@ -825,7 +847,11 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // Focus inside the tray would be lost with it.
-      if (tray?.contains(document.activeElement)) (trackRef.current ?? caretRef.current)?.focus();
+      if (tray?.contains(document.activeElement)) {
+        const opener = openerRef.current;
+        // A strip button leaves the page when the list opens.
+        (opener?.isConnected ? opener : (trackRef.current ?? caretRef.current))?.focus();
+      }
       setConfirming(null);
       setOpenTray(null);
     };
@@ -846,15 +872,25 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // The item being confirmed went away (merged elsewhere, or its card came on
   // screen): drop the confirm, and the tray if it was opened only for it.
   useEffect(() => {
-    if (!confirming || confirmOpen) return;
-    setConfirming(null);
-    setOpenTray((was) => (was === "confirm" ? null : was));
-  }, [confirming, confirmOpen]);
+    if (confirming && !confirmOpen) {
+      setConfirming(null);
+      setOpenTray((was) => (was === "confirm" ? null : was));
+    } else if (confirmOnly && !confirming) {
+      // A record arrived over a list whose confirm was folded: nothing to show alone.
+      setOpenTray(null);
+    }
+  }, [confirming, confirmOpen, confirmOnly]);
   // With nothing left to list, a later item must not reopen the tray by itself.
   const listEmptied = progress !== null && summary === null;
   useEffect(() => {
-    if (listEmptied) setOpenTray((was) => (was === "timeline" ? was : null));
-  }, [listEmptied]);
+    // openTray too: a reveal can ask for the list while it is already empty.
+    if (listEmptied && openTray && openTray !== "timeline") setOpenTray(null);
+  }, [listEmptied, openTray]);
+  // A timeline left open must not come back by itself with a later record.
+  const hasProgress = progress !== null;
+  useEffect(() => {
+    if (!hasProgress) setOpenTray((was) => (was === "timeline" ? null : was));
+  }, [hasProgress]);
   useAeBadgeCompaction(
     leadRef,
     badgesRef,
@@ -863,7 +899,12 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     summary ? `${listOpen}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}` : "",
   );
   if (!summary && !progress) return null;
-  const toggle = (next: "timeline" | "list" | null, kind: AeDockKind | null = null) => {
+  const toggle = (
+    next: "timeline" | "list" | null,
+    opener: HTMLElement | null = null,
+    kind: AeDockKind | null = null,
+  ) => {
+    openerRef.current = opener;
     setConfirming(null);
     setOpenTray(next);
     setScrollTo(kind);
@@ -886,26 +927,26 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       item={item}
       inList={inList}
       confirming={confirming === item.key}
-      onMerge={() => {
-        // The strip has no room for the confirm step: it opens in the list.
+      mergeControls={
+        !inList && confirmOnly && dockOpen && confirming === item.key ? trayId : undefined
+      }
+      onMerge={(opener) => {
         if (listOpen) {
           setConfirming((key) => (key === item.key ? null : item.key));
           return;
         }
-        // The strip has no room for the confirm step: it opens in a tray of its
-        // own, and a second press closes it.
+        // The strip has no room for the confirm step: it opens in the tray (see
+        // confirmOnly above), and a second press closes it.
+        openerRef.current = opener;
         const closing = dockOpen && confirming === item.key;
         setOpenTray(closing ? null : "confirm");
         setConfirming(closing ? null : item.key);
       }}
       onDismiss={() => dismiss(item.anchor)}
-      onOpenTray={() => toggle("list", item.kind)}
+      onOpenTray={() => toggle("list", null, item.kind)}
       limitActions={limitActions}
     />
   );
-  // While the strip's confirm is up, the row keeps showing the item it confirms.
-  const confirmItem =
-    openTray === "confirm" ? items.find((item) => item.key === confirming) : undefined;
   const lead = confirmItem ?? summary?.lead;
   const liveNotice = lead?.kind === "deploy" && lead.deploy.state === "live";
   const total = summary?.total ?? 0;
@@ -930,7 +971,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           nowMs={nowMs}
           open={timelineOpen}
           controls={timelineOpen ? trayId : undefined}
-          onClick={() => toggle(timelineOpen ? null : "timeline")}
+          onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
         />
       )}
       {summary && lead && (
@@ -980,7 +1021,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
                     KIND_STYLE[badge.kind].tint,
                   )}
                   title={badge.label}
-                  onClick={() => toggle("list", badge.kind)}
+                  onClick={(event) => toggle("list", event.currentTarget, badge.kind)}
                   data-testid="ae-dock-badge"
                   data-compact={compact ? "" : undefined}
                 >
@@ -999,10 +1040,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           {/* With progress, row 1's caret is the timeline's, so the list has its own. */}
           {progress && (
             <Caret
-              open={dockOpen}
+              open={listOpen}
               total={total}
-              controls={dockOpen ? trayId : undefined}
-              onClick={() => toggle(dockOpen ? null : "list")}
+              controls={listOpen ? trayId : undefined}
+              onClick={(event) => toggle(listOpen ? null : "list", event.currentTarget)}
             />
           )}
         </div>
@@ -1015,7 +1056,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             total={progress ? 0 : total}
             controls={(progress ? timelineOpen : dockOpen) ? trayId : undefined}
             testId={progress ? "ae-timeline-caret" : undefined}
-            onClick={() => toggle(open && (!progress || timelineOpen) ? null : progress ? "timeline" : "list")}
+            onClick={(event) => {
+              const closing = open && (!progress || timelineOpen);
+              toggle(closing ? null : progress ? "timeline" : "list", event.currentTarget);
+            }}
           />
         </span>
       ) : null}
