@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   aeChoiceField,
-  aeChoiceIsNo,
-  aeChoiceIsPrimary,
   aeChoiceRepeatsMessage,
   aeShortChoiceLabel,
   aeShortChoiceLabels,
@@ -96,18 +94,6 @@ describe("trimSharedSuffix", () => {
   });
   it("matches whole words only", () => {
     expect(trimSharedSuffix(["Run test", "Skip contest"])).toEqual(["Run test", "Skip contest"]);
-  });
-});
-
-describe("button styles", () => {
-  const yes = { value: "yes", label: "Yes", fullLabel: "Yes" };
-  const no = { value: "No", label: "No", fullLabel: "No" };
-  it("makes only a first Yes primary and a No outline", () => {
-    expect(aeChoiceIsPrimary(yes, 0)).toBe(true);
-    expect(aeChoiceIsPrimary(yes, 1)).toBe(false);
-    expect(aeChoiceIsPrimary(no, 0)).toBe(false);
-    expect(aeChoiceIsNo(no)).toBe(true);
-    expect(aeChoiceIsNo(yes)).toBe(false);
   });
 });
 

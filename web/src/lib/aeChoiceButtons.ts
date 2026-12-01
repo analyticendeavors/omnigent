@@ -148,13 +148,3 @@ export function aeChoiceField(
     needsReject: !choices.some(aeChoiceDeclines),
   };
 }
-
-/** The first button is the primary style only when its value is an affirmative "Yes". */
-export function aeChoiceIsPrimary(choice: AeChoice, index: number): boolean {
-  return index === 0 && choice.value.trim().toLowerCase() === "yes";
-}
-
-/** A "No" value takes the outline style the card's Reject uses. */
-export function aeChoiceIsNo(choice: AeChoice): boolean {
-  return choice.value.trim().toLowerCase() === "no";
-}
