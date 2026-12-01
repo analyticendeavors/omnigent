@@ -40,6 +40,7 @@ import {
   useAeSessionContexts,
 } from "./aeSessionContext";
 import { AeCategoryBar, AeCategoryLegend } from "./AeContextCategories";
+import { AeLimitsRefreshButton, AeLimitsRefreshError, useAeLimitsRefresh } from "./AeLimitsRefresh";
 import {
   type AeContextSnapshotState,
   aeContextIdentity,
@@ -101,6 +102,8 @@ export interface AeLimitSnapshot {
 
 export interface AeLimitsAnswer {
   now: string;
+  /** Sent to an admin only: the "Refresh usage" button shows for them. */
+  can_refresh?: boolean;
   harnesses: Partial<Record<AeHarness, AeLimitSnapshot | null>>;
 }
 
@@ -877,6 +880,8 @@ interface AeLimitsBlockProps {
   lead?: boolean;
   /** Narrow rows: resets without the "Resets" word. */
   short?: boolean;
+  /** Show the "Refresh usage" button (a Claude block, for an admin). */
+  canRefresh?: boolean;
   infoOpen?: boolean;
   onInfoOpenChange?: (open: boolean) => void;
 }
@@ -901,6 +906,7 @@ function AeLimitsBlockView({
   inUse = false,
   lead = false,
   short = false,
+  canRefresh = false,
   infoOpen,
   onInfoOpenChange,
   accountMenu,
@@ -911,6 +917,8 @@ function AeLimitsBlockView({
   /** What to say while there is no snapshot to draw, instead of "No reading yet". */
   pending?: string;
 }) {
+  const refresh = useAeLimitsRefresh();
+  const showRefresh = canRefresh && harness === "claude" && !!snapshot;
   return (
     <section
       className="flex flex-col gap-2.5"
@@ -956,11 +964,14 @@ function AeLimitsBlockView({
         onInfoOpenChange={onInfoOpenChange}
         right={
           snapshot && !short ? (
-            <span
-              className="text-sm text-muted-foreground"
-              title={`Updated ${new Date(snapshot.observed_at).toLocaleString()}`}
-            >
-              {formatAgo(snapshot.observed_at, now)}
+            <span className="flex items-center gap-1">
+              <span
+                className="text-sm text-muted-foreground"
+                title={`Updated ${new Date(snapshot.observed_at).toLocaleString()}`}
+              >
+                {formatAgo(snapshot.observed_at, now)}
+              </span>
+              {showRefresh && <AeLimitsRefreshButton state={refresh} />}
             </span>
           ) : null
         }
@@ -985,13 +996,17 @@ function AeLimitsBlockView({
           )}
           {snapshot.note && <p className="text-sm text-muted-foreground">{snapshot.note}</p>}
           {short && (
-            <p
-              className="text-xs text-muted-foreground"
-              title={`Updated ${new Date(snapshot.observed_at).toLocaleString()}`}
-            >
-              Updated {formatAgo(snapshot.observed_at, now)}
-            </p>
+            <div className="flex items-center gap-1">
+              <p
+                className="text-xs text-muted-foreground"
+                title={`Updated ${new Date(snapshot.observed_at).toLocaleString()}`}
+              >
+                Updated {formatAgo(snapshot.observed_at, now)}
+              </p>
+              {showRefresh && <AeLimitsRefreshButton state={refresh} />}
+            </div>
           )}
+          {showRefresh && <AeLimitsRefreshError state={refresh} />}
           {snapshot.hint && (
             <p className="text-sm text-muted-foreground" data-testid="ae-limits-hint">
               {snapshot.hint}
@@ -1196,6 +1211,7 @@ export function AePlanLimitsPanel({
             snapshot={data?.harnesses[primary]}
             sessionId={conversationId}
             now={now}
+            canRefresh={data?.can_refresh}
             lead
             {...planInfo}
           />
