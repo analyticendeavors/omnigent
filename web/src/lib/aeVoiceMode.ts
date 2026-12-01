@@ -8,6 +8,7 @@ import {
   castAskUserQuestionPayload,
   parseAskUserQuestionPreview,
 } from "./askUserQuestion";
+import { aeSplitReading } from "./aeReadFirst";
 import { notePlayback } from "./aeVoiceEcho";
 import { holdVoiceAudioSession, releaseVoiceAudioHold } from "./aeAudioSession";
 import { logVoice } from "./aeVoiceLog";
@@ -497,7 +498,7 @@ export function isDoneWord(transcript: string): boolean {
 
 /** "Question. <text> One, <label>. Two, <label>." Descriptions are not read. */
 export function questionSpeech(question: string, labels: readonly string[]): string {
-  const text = question.trim();
+  const text = aeSplitReading(question).question.trim();
   const head = /[.?!]$/.test(text) ? text : `${text}.`;
   const options = labels.map((label, i) => {
     const l = label.trim().replace(/[.?!]+$/, "");
