@@ -196,11 +196,12 @@ describe("dropping an unpinned session onto a pinned row", () => {
 describe("unpinning from a sidebar row", () => {
   const row = (id: string) => screen.getByRole("link", { name: id }).closest("li")!;
 
-  // Sonner keeps toasts in module state across mounts. dismiss() only starts the exit; sonner
-  // removes the toast on a timer, so wait for the toast to go or the timer fires after teardown.
-  afterEach(async () => {
+  // Sonner keeps toasts in module state across mounts, so clear any toast a failed test left.
+  // Each test waits for its own toast to go first: Undo already started sonner's removal timer,
+  // and a dismiss() while that toast is still active would start a second timer that can fire
+  // after jsdom teardown ("window is not defined").
+  afterEach(() => {
     toast.dismiss();
-    await waitFor(() => expect(screen.queryByTestId("unpin-undo-toast-item")).toBeNull());
   });
 
   it.each([
@@ -238,5 +239,7 @@ describe("unpinning from a sidebar row", () => {
     await waitFor(() =>
       expect(mocks.pinFn).toHaveBeenLastCalledWith({ id: "conv_a", pinned: true, pinnedAt: 1000 }),
     );
+    // Undo closes the toast; wait for sonner's removal timer so it never outlives the test.
+    await waitFor(() => expect(screen.queryByTestId("unpin-undo-toast-item")).toBeNull());
   });
 });
