@@ -53,6 +53,11 @@ vi.mock("@/lib/agentLabels", () => ({
 vi.mock("@/shell/ClaudeAccounts", () => ({
   ClaudeAccounts: ({ host }: { host: { name: string } }) => <div>Accounts on {host.name}</div>,
 }));
+vi.mock("./AeClaudeConnectorsCard", () => ({
+  AeClaudeConnectorsCard: ({ host }: { host: { name: string } }) => (
+    <div>Connectors on {host.name}</div>
+  ),
+}));
 vi.mock("@/shell/HarnessCredentialForm", () => ({
   HarnessCredentialForm: ({ command }: { command: string }) => (
     <div>
@@ -153,5 +158,13 @@ describe("AI account settings", () => {
     expect(screen.getByText("Authentication required")).toBeTruthy();
     expect(state.models.mock.lastCall?.slice(1)).toEqual(["pi-native", false]);
     expect(screen.queryByText("codex login")).toBeNull();
+  });
+  it("mounts the connectors card for Claude only, even where writes are disabled", () => {
+    state.enabled = false;
+    render(<SettingsAiAccountsSection />);
+    expect(screen.getByText("Connectors on Laptop")).toBeTruthy();
+    expect(screen.queryByText("Accounts on Laptop")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Harness"), { target: { value: "codex-native" } });
+    expect(screen.queryByText("Connectors on Laptop")).toBeNull();
   });
 });

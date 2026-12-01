@@ -9,6 +9,7 @@ import { HarnessSetupDialog } from "@/shell/HarnessSetupDialog";
 import { ClaudeAccounts } from "@/shell/ClaudeAccounts";
 import { Button } from "@/components/ui/button";
 import { SettingsHarnessDefaults } from "./SettingsHarnessDefaults";
+import { AeClaudeConnectorsCard } from "./AeClaudeConnectorsCard";
 
 export function SettingsHarnessAccount({
   host,
@@ -73,6 +74,7 @@ export function SettingsHarnessAccount({
           </>
         )}
       </div>
+      {harness === "claude-native" && <AeClaudeConnectorsCard key={host.host_id} host={host} />}
       <SettingsHarnessDefaults key={`${host.host_id}:${harness}`} host={host} harness={harness} />
     </div>
   );
