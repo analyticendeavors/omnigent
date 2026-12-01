@@ -60,3 +60,28 @@ describe("AskUserQuestionForm reading and tiles", () => {
     });
   });
 });
+
+describe("AskUserQuestionForm explain more", () => {
+  it("is hidden unless onExplainMore is passed", () => {
+    draw();
+    expect(screen.queryByTestId("ask-user-question-explain-more")).toBeNull();
+  });
+
+  it("sits just before Cancel and calls onExplainMore once", () => {
+    const onExplainMore = vi.fn();
+    const onReject = vi.fn();
+    render(
+      <AskUserQuestionForm
+        questions={QUESTIONS}
+        onSubmit={vi.fn()}
+        onReject={onReject}
+        onExplainMore={onExplainMore}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Explain more" });
+    expect(button.nextElementSibling).toBe(screen.getByRole("button", { name: /cancel/i }));
+    fireEvent.click(button);
+    expect(onExplainMore).toHaveBeenCalledTimes(1);
+    expect(onReject).not.toHaveBeenCalled();
+  });
+});

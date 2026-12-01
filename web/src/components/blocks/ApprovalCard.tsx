@@ -51,6 +51,7 @@ import { summarizeApproval } from "@/lib/aeApprovalSummary";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
 import { aeSplitReading } from "@/lib/aeReadFirst";
+import { AE_EXPLAIN_MORE_FEEDBACK, aeIsExplainMore } from "@/lib/aeExplainMore";
 import {
   useAeAskCard,
   useAeFinishedCard,
@@ -639,6 +640,9 @@ export function ApprovalCard({
       // Dismissed without deciding — neither approved nor rejected.
       icon = <InfoIcon className="size-4 text-muted-foreground" />;
       label = "Cancelled";
+    } else if (aeIsExplainMore(response)) {
+      icon = <InfoIcon className="size-4 text-muted-foreground" />;
+      label = "Asked for more detail";
     } else if (submittedAnswers !== null) {
       icon = <CheckIcon className="size-4 text-success" />;
       label = "Submitted";
@@ -855,6 +859,13 @@ export function ApprovalCard({
             questions={askPayload.questions}
             onSubmit={submitAnswers}
             onReject={() => submitBinary("decline")}
+            // Claude's hook hands the model a decline's feedback; other harnesses' cards
+            // drawn here (Cursor, Antigravity) drop it.
+            onExplainMore={
+              policyName === "claude_native_permission"
+                ? () => submit(elicitationId, "decline", { feedback: AE_EXPLAIN_MORE_FEEDBACK })
+                : undefined
+            }
           />
         ) : isCodexCommandApproval ? (
           <>
