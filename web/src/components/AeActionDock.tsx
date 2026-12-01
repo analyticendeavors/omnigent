@@ -54,6 +54,7 @@ import {
   aeDockSummary,
   aeDraftText,
   aeMergeText,
+  aeTrayMaxHeight,
   aeWaitingText,
 } from "@/lib/aeActionDock";
 import {
@@ -611,7 +612,10 @@ function DockConfirm({
   );
 }
 
-function Caret({ open, total, onClick }: { open: boolean; total: number; onClick: () => void }) {
+const Caret = forwardRef<
+  HTMLButtonElement,
+  { open: boolean; total: number; controls?: string; onClick: () => void }
+>(function Caret({ open, total, controls, onClick }, ref) {
   // No total: the tray holds only the progress timeline.
   const label = open
     ? total
@@ -622,9 +626,11 @@ function Caret({ open, total, onClick }: { open: boolean; total: number; onClick
       : "Show the progress timeline";
   return (
     <button
+      ref={ref}
       type="button"
       className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
       aria-expanded={open}
+      aria-controls={controls}
       aria-label={label}
       onClick={onClick}
       data-testid="ae-dock-caret"
@@ -632,7 +638,7 @@ function Caret({ open, total, onClick }: { open: boolean; total: number; onClick
       <AeTablerSvg node={open ? AE_ICON_CHEVRON_DOWN : AE_ICON_CHEVRON_UP} className="size-4" />
     </button>
   );
-}
+});
 
 /**
  * Short of width, the badges drop to icon and count before the lead's text
@@ -683,6 +689,32 @@ function useAeBadgeCompaction(
   }, [leadRef, badgesRef, compact, setCompact, layoutKey]);
 }
 
+/**
+ * With the timeline in it the tray also stops short of the viewport's top. The
+ * cap is written to the element, so it holds before the scroll to the timeline.
+ */
+function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean, capped: boolean) {
+  useLayoutEffect(() => {
+    const scroller = ref.current;
+    const tray = scroller?.parentElement;
+    if (!open || !capped || !scroller || !tray) return;
+    const measure = () => {
+      const box = tray.getBoundingClientRect();
+      // The tray sits on the bar, so its bottom is the bar's top. Its own
+      // padding and border take room above the scroll area.
+      const chrome = scroller.getBoundingClientRect().top - box.top;
+      const cap = aeTrayMaxHeight(window.innerHeight, box.bottom, chrome);
+      scroller.style.maxHeight = cap === null ? "" : `${cap}px`;
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      scroller.style.maxHeight = "";
+    };
+  }, [ref, open, capped]);
+}
+
 /** Nothing outside a query client (isolated composer tests render without one). */
 export function AeActionDock({
   sessionId,
@@ -729,6 +761,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const scrollerRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLButtonElement>(null);
+  const caretRef = useRef<HTMLButtonElement>(null);
   const trayId = useId();
   const { data: view } = useAeProgress(sessionId ?? null);
   const progress = aeProgressShows(view) ? view : null;
@@ -750,6 +783,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     setScrollChild(childId ?? null);
   });
   const now = Date.now();
+  // Before the scroll below, which needs the final height.
+  useAeTrayCap(scrollerRef, open, hasProgress);
   useLayoutEffect(() => {
     // With progress the whole tray scrolls; without it the list does.
     const scroller = hasProgress ? scrollerRef.current : listRef.current;
@@ -771,7 +806,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // Focus inside the tray would be lost with it.
-      if (tray?.contains(document.activeElement)) trackRef.current?.focus();
+      if (tray?.contains(document.activeElement)) (trackRef.current ?? caretRef.current)?.focus();
       openedForConfirm.current = false;
       setConfirming(null);
       setOpen(false);
@@ -870,11 +905,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           nowMs={nowMs}
           open={open}
           controls={open ? trayId : undefined}
-          onClick={() => {
-            // An open tray only scrolls, so a confirm in it stays.
-            if (open) setScrollTo("timeline");
-            else toggle(true, "timeline");
-          }}
+          onClick={() => toggle(!open, open ? null : "timeline")}
         />
       )}
       {summary && lead && (
@@ -944,7 +975,13 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       )}
       {progress || !liveNotice || open || total > 1 ? (
         <span className="order-last flex shrink-0 items-center">
-          <Caret open={open} total={total} onClick={() => toggle(!open)} />
+          <Caret
+            ref={caretRef}
+            open={open}
+            total={total}
+            controls={open ? trayId : undefined}
+            onClick={() => toggle(!open)}
+          />
         </span>
       ) : null}
       {open && (
@@ -967,7 +1004,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             }
             data-testid="ae-dock-scroll"
           >
-            {progress && summary && <p className={cn(TRAY_HEADING, "pt-1")}>Needs you</p>}
+            {progress && summary && <h2 className={cn(TRAY_HEADING, "pt-1")}>Needs you</h2>}
             {summary && (
               <ul
                 ref={listRef}
@@ -1005,7 +1042,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             )}
             {progress && (
               <div ref={timelineRef} className={cn(summary && "mt-1 border-t border-border")}>
-                <p className={cn(TRAY_HEADING, "pt-2")}>Timeline</p>
+                <h2 className={cn(TRAY_HEADING, "pt-2")}>Timeline</h2>
                 <AeProgressSheet view={progress} nowMs={nowMs} />
               </div>
             )}

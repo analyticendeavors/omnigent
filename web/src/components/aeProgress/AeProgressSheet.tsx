@@ -209,7 +209,7 @@ function AskGroup({
   const steps: AeProgressCheckpoint[] = aeProgressSteps(view);
   return (
     <section className="mt-1 border-t border-border pt-2">
-      <h3 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2">
+      <h4 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2">
         <span className="col-span-2 flex items-center gap-2 text-[11.5px] font-normal tracking-wider whitespace-nowrap text-muted-foreground uppercase">
           {aeAskHeading(index, ask.at)}
           {index > 0 && ask.addedMin !== null && ask.addedMin > 0 && (
@@ -229,7 +229,7 @@ function AskGroup({
         <span className="text-xs font-normal whitespace-nowrap text-muted-foreground">
           {aeAskCounts(ask)}
         </span>
-      </h3>
+      </h4>
       <ul>
         {ask.checkpoints.map((step, position) => (
           <StepRow
@@ -294,9 +294,9 @@ export function AeProgressSheet({ view, nowMs }: { view: AeProgressView; nowMs: 
       className="py-2 text-sm"
     >
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="min-w-0 font-semibold">
+        <h3 className="min-w-0 font-semibold">
           {`${aeCountText(view)} done${running > 0 ? ` · ${running} running` : ""}`}
-        </h2>
+        </h3>
         {finish !== null && (
           <span
             className={cn(

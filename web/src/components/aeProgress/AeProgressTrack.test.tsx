@@ -111,7 +111,7 @@ describe("progress track", () => {
     expect(finish).not.toHaveClass("text-amber-700");
     expect(row).toHaveAccessibleName(/, about .*\. Open the timeline$/);
     const sheet = await openSheet();
-    const header = within(sheet).getByRole("heading", { level: 2 }).nextElementSibling;
+    const header = within(sheet).getByRole("heading", { level: 3 }).nextElementSibling;
     expect(header).toHaveTextContent(/^about /);
     expect(header).toHaveClass("text-muted-foreground");
     expect(rowOf("Your Merge click").getByText("clock stops here")).toBeInTheDocument();
@@ -125,7 +125,7 @@ describe("progress track", () => {
     expect(row).toHaveAccessibleName(/, needs you\. Open the timeline$/);
     expect(row.textContent).toContain("+1 more needs you");
     const sheet = await openSheet();
-    const header = within(sheet).getByRole("heading", { level: 2 }).nextElementSibling;
+    const header = within(sheet).getByRole("heading", { level: 3 }).nextElementSibling;
     expect(header).toHaveTextContent("needs you");
     expect(header).toHaveClass(...amber);
     expect(rowOf("Your Merge click").getByText("clock stops here")).toHaveClass(...amber);
@@ -171,7 +171,7 @@ describe("progress sheet", () => {
     const sheet = await openSheet();
     expect(sheet).toHaveTextContent("2 of 7 done · 2 running");
     expect(sheet).toHaveTextContent(/Finish moved from .* to .*: 2 asks added/);
-    const groups = within(sheet).getAllByRole("heading", { level: 3 });
+    const groups = within(sheet).getAllByRole("heading", { level: 4 });
     expect(groups).toHaveLength(3);
     expect(groups[0]).toHaveTextContent(/Ask 1 · /);
     expect(groups[0]).toHaveTextContent("2 of 5");
@@ -232,7 +232,7 @@ describe("progress sheet", () => {
       unplaced: AE_PROGRESS_SAMPLE.unplaced.map((message) => ({ ...message, id: "" })),
     });
     const sheet = await openSheet();
-    expect(within(sheet).getAllByRole("heading", { level: 3 })).toHaveLength(2);
+    expect(within(sheet).getAllByRole("heading", { level: 4 })).toHaveLength(2);
     expect(noId.checkpoints.length).toBeGreaterThan(1);
     expect(AE_PROGRESS_SAMPLE.unplaced.length).toBeGreaterThan(1);
     expect(errors.mock.calls.filter((call) => /\bkey\b/.test(call.join(" ")))).toEqual([]);

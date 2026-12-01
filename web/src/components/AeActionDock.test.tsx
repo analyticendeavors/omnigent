@@ -166,11 +166,12 @@ function serveLive() {
 }
 
 /** Every request but the progress read, which the dock makes for any chat. */
-const readsBesidesProgress = () =>
-  vi
-    .mocked(authenticatedFetch)
-    .mock.calls.map(([input]) => String(input))
-    .filter((path) => !path.endsWith("/progress"));
+const readsBesidesProgress = () => {
+  const paths = vi.mocked(authenticatedFetch).mock.calls.map(([input]) => String(input));
+  const progress = paths.filter((path) => path.endsWith("/progress"));
+  expect(progress).toEqual(["/v1/ae/sessions/s1/progress"]);
+  return paths.filter((path) => !progress.includes(path));
+};
 
 const question: Question = {
   elicitationId: "e1",
@@ -1334,6 +1335,38 @@ describe("the dock with the chat's progress", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("ae-dock-scroll").scrollTop).toBe(40);
     offset.mockRestore();
+  });
+
+  it("a second press on the progress button closes the tray", async () => {
+    serveWithProgress({});
+    renderDock([], [question]);
+    const button = await screen.findByTestId("ae-progress-track");
+    fireEvent.click(button);
+    const caret = screen.getByTestId("ae-dock-caret");
+    expect(caret).toHaveAttribute("aria-controls", screen.getByTestId("ae-dock-tray").id);
+    fireEvent.click(button);
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(caret).not.toHaveAttribute("aria-controls");
+  });
+
+  it("names the tray's sections with headings above the timeline's own", async () => {
+    serveWithProgress({});
+    renderDock([], [question]);
+    fireEvent.click(await screen.findByTestId("ae-progress-track"));
+    const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(names).toEqual(["Needs you", "Timeline"]);
+  });
+
+  it("Escape without progress hands focus from the tray to the caret", async () => {
+    serve({ 180: card(180) });
+    renderDock([`Opened ${url(180)}`]);
+    fireEvent.click(await screen.findByTestId("ae-dock-merge"));
+    const inside = within(screen.getByTestId("ae-dock-tray")).getAllByRole("button")[0]!;
+    inside.focus();
+    fireEvent.keyDown(inside, { key: "Escape" });
+    expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+    expect(screen.getByTestId("ae-dock-caret")).toHaveFocus();
   });
 
   it("no record: no progress, and the list keeps its own sizes", async () => {

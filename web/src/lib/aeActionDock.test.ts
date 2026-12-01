@@ -19,6 +19,7 @@ import {
   aeDockQuestions,
   aeDockQuestionText,
   aeDockSummary,
+  aeTrayMaxHeight,
   aeDockWaiting,
   aeDraftText,
   aeHolderName,
@@ -441,5 +442,19 @@ describe("a child's prompt in the dock", () => {
     )!;
     expect(summary.lead.kind).toBe("childPrompt");
     expect(summary.more).toBe(1);
+  });
+});
+
+describe("aeTrayMaxHeight", () => {
+  it.each([
+    ["a tall window: 60% of the viewport", 900, 760, 540],
+    ["a tall message box: the room above the bar", 900, 300, 287],
+    ["no room at all", 400, 10, 0],
+  ])("%s", (_name, viewport, barTop, cap) => {
+    expect(aeTrayMaxHeight(viewport, barTop, 5)).toBe(cap);
+  });
+
+  it("says nothing before the bar is measured", () => {
+    expect(aeTrayMaxHeight(900, 0, 0)).toBeNull();
   });
 });
