@@ -55,7 +55,8 @@ describe("progress track", () => {
     const row = await track();
     expect(row).toHaveTextContent("2 of 7");
     expect(row).toHaveTextContent("Now: Button and menu built");
-    expect(row).toHaveTextContent("+1 more");
+    // The raw text, as a screen reader or a copy gets it.
+    expect(row.textContent).toContain("2 of 7 · Now: Button and menu built · +1 more");
     expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^about /);
     expect(
       screen.getByTestId("ae-progress-dots").querySelectorAll("[data-state-mark]"),
@@ -112,7 +113,7 @@ describe("progress track", () => {
   it("says there is no plan yet without a record", async () => {
     setup(AE_PROGRESS_NO_RECORD_SAMPLE);
     const row = await track();
-    expect(row).toHaveTextContent("No plan yet · 2 of 15· Now: Builder chat");
+    expect(row).toHaveTextContent("No plan yet · 2 of 15 · Now: Builder chat");
     expect(screen.queryByTestId("ae-progress-finish")).toBeNull();
     expect(screen.queryByTestId("ae-progress-dots")).toBeNull();
     const sheet = await openSheet();
@@ -199,6 +200,33 @@ describe("progress sheet", () => {
     expect(fresh).toHaveTextContent("Also sort the export by order date");
     expect(fresh).not.toHaveClass("border-warning");
     expect(stale).toHaveClass("border-warning", "border-dashed");
+  });
+
+  it("turns the caret only while the sheet is open", async () => {
+    setup(AE_PROGRESS_SAMPLE);
+    await track();
+    const caret = () => screen.getByTestId("ae-progress-caret");
+    expect(caret()).not.toHaveClass("rotate-180");
+    const sheet = await openSheet();
+    expect(caret()).toHaveClass("rotate-180");
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(caret()).not.toHaveClass("rotate-180"));
+  });
+
+  it("keys rows with an empty id apart", async () => {
+    const errors = vi.spyOn(console, "error");
+    const ask = AE_PROGRESS_SAMPLE.asks[0]!;
+    const noId = { ...ask, id: "", checkpoints: ask.checkpoints.map((c) => ({ ...c, id: "" })) };
+    setup({
+      ...AE_PROGRESS_SAMPLE,
+      asks: [noId, noId],
+      unplaced: AE_PROGRESS_SAMPLE.unplaced.map((message) => ({ ...message, id: "" })),
+    });
+    const sheet = await openSheet();
+    expect(within(sheet).getAllByRole("heading", { level: 3 })).toHaveLength(2);
+    expect(noId.checkpoints.length).toBeGreaterThan(1);
+    expect(AE_PROGRESS_SAMPLE.unplaced.length).toBeGreaterThan(1);
+    expect(errors.mock.calls.filter((call) => /\bkey\b/.test(call.join(" ")))).toEqual([]);
   });
 
   it("closes on Escape and hands focus back to the track", async () => {
