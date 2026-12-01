@@ -110,13 +110,16 @@ def _cwd() -> Path:
     return path
 
 
-def _child_env(account_env: dict[str, str]) -> dict[str, str]:
+def _child_env(account_env: dict[str, str], *, ambient_token: bool = True) -> dict[str, str]:
     env = {
         key: value
         for key, value in strip_runner_auth_secrets(dict(os.environ)).items()
         if key in _KEPT_ENV_VARS
         or (key not in _SESSION_ENV_VARS and not key.startswith(("CLAUDE_CODE_", "OMNIGENT_")))
     }
+    if not ambient_token:
+        # A chat with no chosen account signs in with the default login, not this value.
+        env.pop(_TOKEN_VAR, None)
     env.update(account_env)
     return env
 
@@ -227,6 +230,8 @@ class _Snapshot(NamedTuple):
     account: dict[str, str]
     # ``None``: the chosen account could not be used.
     env: dict[str, str] | None
+    # True: no account chosen, no provider key, and the host carries a token of its own.
+    fallback: bool = False
 
 
 def _snapshot() -> _Snapshot:
@@ -247,10 +252,9 @@ def _snapshot() -> _Snapshot:
     if name and not provider:
         label = claude_accounts.account_label(name)[:MAX_NAME]
     # The token, if any, goes into the child's environment and nowhere else.
-    token = (env or {}).get(_TOKEN_VAR) or (
-        os.environ.get(_TOKEN_VAR) if not name and not provider else None
-    )
-    return _Snapshot(name, {"label": label, "kind": "token" if token else "cli_login"}, env)
+    kind = "token" if (env or {}).get(_TOKEN_VAR) else "cli_login"
+    fallback = not name and not provider and bool(os.environ.get(_TOKEN_VAR, "").strip())
+    return _Snapshot(name, {"label": label, "kind": kind}, env, fallback)
 
 
 class HostClaudeConnectors:
@@ -304,7 +308,13 @@ class HostClaudeConnectors:
             binary = os.environ.get("OMNIGENT_CLAUDE_PATH") or shutil.which("claude")
             if not binary:
                 raise FileNotFoundError("claude is not installed")
-            signed_in, servers = await _ask_claude(binary, _child_env(env))
+            # No account chosen: read as a chat does, with the default login first.
+            ambient = not snapshot.fallback
+            signed_in, servers = await _ask_claude(binary, _child_env(env, ambient_token=ambient))
+            if not signed_in and snapshot.fallback:
+                signed_in, servers = await _ask_claude(binary, _child_env(env))
+                if signed_in:
+                    account = {**account, "kind": "token"}
             if not signed_in:
                 state = "not_signed_in"
         rows, truncated = sanitize(servers)

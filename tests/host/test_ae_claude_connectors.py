@@ -54,7 +54,10 @@ for line in sys.stdin:
     message = json.loads(line)
     subtype = message["request"]["subtype"]
     if subtype == "initialize":
-        body = {{"account": mode["account"]}}
+        account = mode["account"]
+        if "account_without_token" in mode and "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ:
+            account = mode["account_without_token"]
+        body = {{"account": account}}
     else:
         polls = int(message["request_id"]) - 1
         late = mode.get("late", []) if polls >= mode.get("late_from", 0) else []
@@ -69,6 +72,7 @@ class _Fake:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.active = ""
+        self.fallback = False
         self.set()
 
     def set(self, **mode: object) -> None:
@@ -97,7 +101,7 @@ def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Fake:
         kind = "token" if state.active else "cli_login"
         account = {"label": state.active or "Claude Code login", "kind": kind}
         env = {"CLAUDE_CODE_OAUTH_TOKEN": _TOKEN} if state.active else {}
-        return probe_module._Snapshot(state.active, account, env)
+        return probe_module._Snapshot(state.active, account, env, state.fallback)
 
     monkeypatch.setattr(probe_module, "_snapshot", snapshot)
     return state
@@ -168,7 +172,48 @@ async def test_a_token_reaches_only_the_child(
     assert _TOKEN not in caplog.text
 
 
-@pytest.mark.parametrize("account", [{"tokenSource": "none", "apiProvider": "firstParty"}, None])
+_SIGNED_OUT = {"tokenSource": "none", "apiProvider": "firstParty"}
+
+
+async def test_default_login_is_read_without_the_host_token(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", _TOKEN)
+    fake.fallback = True
+    result = await HostClaudeConnectors().probe()
+    (run,) = fake.runs()
+    assert run["token"] is None
+    assert result["state"] == "ok"
+    assert result["account"] == {"label": "Claude Code login", "kind": "cli_login"}
+    assert result["account_connectors_readable"] is True
+    assert result["connectors"][0]["source"] == "claude_account"
+    assert _TOKEN not in json.dumps(result)
+
+
+async def test_host_token_is_the_fallback_when_the_default_login_is_signed_out(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", _TOKEN)
+    fake.fallback = True
+    fake.set(account_without_token=_SIGNED_OUT, servers=_SERVERS[1:])
+    result = await HostClaudeConnectors().probe()
+    assert [run["token"] for run in fake.runs()] == [None, _TOKEN]
+    assert result["state"] == "ok"
+    assert result["account"] == {"label": "Claude Code login", "kind": "token"}
+    assert result["account_connectors_readable"] is False
+    assert _TOKEN not in json.dumps(result)
+
+
+async def test_both_reads_signed_out(fake: _Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", _TOKEN)
+    fake.fallback = True
+    fake.set(account=_SIGNED_OUT)
+    result = await HostClaudeConnectors().probe()
+    assert [run["token"] for run in fake.runs()] == [None, _TOKEN]
+    assert (result["state"], result["connectors"]) == ("not_signed_in", [])
+
+
+@pytest.mark.parametrize("account", [_SIGNED_OUT, None])
 async def test_signed_out(fake: _Fake, account: object) -> None:
     fake.set(account=account)
     result = await HostClaudeConnectors().probe()
@@ -327,6 +372,16 @@ def test_child_environment_prefers_the_account_over_ambient_values(
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "ambient")
     env = probe_module._child_env({"CLAUDE_CODE_OAUTH_TOKEN": "x"})
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "x"
+    env = probe_module._child_env({"CLAUDE_CODE_OAUTH_TOKEN": "x"}, ambient_token=False)
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "x"
+
+
+def test_child_environment_can_leave_out_the_host_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in (*CLAUDE_PROVIDER_ENV_KEYS, "CLAUDE_CODE_OAUTH_TOKEN"):
+        monkeypatch.setenv(key, "set")
+    env = probe_module._child_env({}, ambient_token=False)
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    assert all(env[key] == "set" for key in CLAUDE_PROVIDER_ENV_KEYS)
 
 
 def test_child_environment_keeps_how_claude_signs_in(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -339,13 +394,13 @@ def test_child_environment_keeps_how_claude_signs_in(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.parametrize(
-    "active,provider,ambient,label,kind,usable",
+    "active,provider,ambient,label,kind,usable,fallback",
     [
-        ("", False, False, "Claude Code login", "cli_login", True),
-        ("", False, True, "Claude Code login", "token", True),
-        ("Backup", False, False, "Backup label", "token", True),
-        ("Backup", True, False, "Claude Code login", "cli_login", True),
-        ("Gone", False, False, "Gone label", "cli_login", False),
+        ("", False, False, "Claude Code login", "cli_login", True, False),
+        ("", False, True, "Claude Code login", "cli_login", True, True),
+        ("Backup", False, False, "Backup label", "token", True, False),
+        ("Backup", True, False, "Claude Code login", "cli_login", True, False),
+        ("Gone", False, False, "Gone label", "cli_login", False, False),
     ],
 )
 def test_snapshot_says_what_the_child_will_use(
@@ -356,6 +411,7 @@ def test_snapshot_says_what_the_child_will_use(
     label: str,
     kind: str,
     usable: bool,
+    fallback: bool,
 ) -> None:
     for key in (*CLAUDE_PROVIDER_ENV_KEYS, "CLAUDE_CODE_OAUTH_TOKEN"):
         monkeypatch.delenv(key, raising=False)
@@ -378,6 +434,7 @@ def test_snapshot_says_what_the_child_will_use(
     assert snapshot.name == active
     assert snapshot.account == {"label": label, "kind": kind}
     assert (snapshot.env is not None) is usable
+    assert snapshot.fallback is fallback
     if active == "Backup" and not provider:
         assert snapshot.env["CLAUDE_CODE_OAUTH_TOKEN"].endswith("claude-oauth-Backup")
 
