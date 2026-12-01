@@ -131,7 +131,9 @@ def _signed_out(account: object) -> bool:
     return account.get("tokenSource") == "none" and account.get("apiKeySource") in (None, "none")
 
 
-async def _ask_claude(binary: str, env: dict[str, str]) -> tuple[bool, list[Any]]:
+async def _ask_claude(
+    binary: str, env: dict[str, str], *, timeout: float | None = None
+) -> tuple[bool, list[Any]]:
     """Return ``(signed_in, server rows)`` from one throwaway ``claude``."""
     process = await asyncio.create_subprocess_exec(
         binary,
@@ -182,7 +184,7 @@ async def _ask_claude(binary: str, env: dict[str, str]) -> tuple[bool, list[Any]
         # The deadline also covers a server that never leaves "pending": what
         # was last listed is reported, with that server as failed.
         try:
-            async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
+            async with asyncio.timeout(PROBE_TIMEOUT_SECONDS if timeout is None else timeout):
                 account = (await request("initialize")).get("account")
                 if _signed_out(account):
                     return False, []
@@ -264,12 +266,15 @@ class HostClaudeConnectors:
         self._flight: tuple[str, asyncio.Task[ClaudeConnectorsResult]] | None = None
         self._cache: dict[str, tuple[float, ClaudeConnectorsResult]] = {}
 
-    def _cached(self, name: str, max_age: float) -> ClaudeConnectorsResult | None:
+    def _cached(
+        self, name: str, max_age: float, *, fallback: bool = False
+    ) -> ClaudeConnectorsResult | None:
         entry = self._cache.get(name)
         if entry is None:
             return None
-        if entry[1]["state"] != "ok":
-            # Bad news is soon out of date: someone is probably fixing it.
+        if entry[1]["state"] != "ok" or (fallback and entry[1]["account"]["kind"] == "token"):
+            # Bad news, or an answer read with the host's own value, is soon out
+            # of date: someone is probably signing in to the default login.
             max_age = min(max_age, REFRESH_FLOOR_SECONDS)
         if time.monotonic() - entry[0] >= max_age:
             return None
@@ -281,7 +286,7 @@ class HostClaudeConnectors:
         name = snapshot.name
         max_age = REFRESH_FLOOR_SECONDS if refresh else PROBE_CACHE_SECONDS
         while True:
-            if cached := self._cached(name, max_age):
+            if cached := self._cached(name, max_age, fallback=snapshot.fallback):
                 return cached
             if self._flight is None or self._flight[1].done():
                 reading = asyncio.create_task(self._read_and_cache(snapshot))
@@ -310,9 +315,12 @@ class HostClaudeConnectors:
                 raise FileNotFoundError("claude is not installed")
             # No account chosen: read as a chat does, with the default login first.
             ambient = not snapshot.fallback
+            started = time.monotonic()
             signed_in, servers = await _ask_claude(binary, _child_env(env, ambient_token=ambient))
             if not signed_in and snapshot.fallback:
-                signed_in, servers = await _ask_claude(binary, _child_env(env))
+                # Both reads share one limit, so the caller's wait is not passed.
+                left = max(PROBE_TIMEOUT_SECONDS - (time.monotonic() - started), 1.0)
+                signed_in, servers = await _ask_claude(binary, _child_env(env), timeout=left)
                 if signed_in:
                     account = {**account, "kind": "token"}
             if not signed_in:

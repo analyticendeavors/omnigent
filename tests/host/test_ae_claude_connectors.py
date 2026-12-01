@@ -218,6 +218,68 @@ async def test_signed_out(fake: _Fake, account: object) -> None:
     fake.set(account=account)
     result = await HostClaudeConnectors().probe()
     assert (result["state"], result["connectors"]) == ("not_signed_in", [])
+    assert len(fake.runs()) == 1
+
+
+async def test_a_failed_first_read_is_not_followed_by_a_second(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", _TOKEN)
+    monkeypatch.setattr(probe_module, "PROBE_TIMEOUT_SECONDS", 1.0)
+    fake.fallback = True
+    fake.set(hang=True)
+    with pytest.raises(TimeoutError):
+        await HostClaudeConnectors().probe()
+    assert len(fake.runs()) == 1
+
+
+async def test_the_second_read_gets_only_the_time_left(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake.fallback = True
+    timeouts: list[float] = []
+
+    async def ask(binary: str, env: dict[str, str], *, timeout: float = 25.0) -> tuple[bool, list]:
+        timeouts.append(timeout)
+        await asyncio.sleep(0.2)
+        return False, []
+
+    monkeypatch.setattr(probe_module, "_ask_claude", ask)
+    await HostClaudeConnectors().probe()
+    assert len(timeouts) == 2
+    assert 1.0 <= timeouts[1] < timeouts[0]
+
+
+async def test_a_fallback_answer_goes_stale_sooner(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(probe_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", _TOKEN)
+    fake.fallback = True
+    asked: list[bool] = []
+    signed_in_without_token = [False]
+
+    async def ask(binary: str, env: dict[str, str], *, timeout: float = 25.0) -> tuple[bool, list]:
+        has_token = "CLAUDE_CODE_OAUTH_TOKEN" in env
+        asked.append(has_token)
+        return has_token or signed_in_without_token[0], _SERVERS
+
+    monkeypatch.setattr(probe_module, "_ask_claude", ask)
+    host = HostClaudeConnectors()
+    await host.probe()
+    assert asked == [False, True]
+    now[0] += 29
+    await host.probe()
+    assert len(asked) == 2
+    now[0] += 2
+    signed_in_without_token[0] = True
+    result = await host.probe()
+    assert len(asked) == 3 and result["account"]["kind"] == "cli_login"
+    # A default-login answer is still served from the cache.
+    now[0] += 60
+    await host.probe()
+    assert len(asked) == 3
 
 
 async def test_unavailable_account_starts_nothing(
