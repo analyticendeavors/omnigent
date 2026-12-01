@@ -142,6 +142,10 @@ export const NoReading = reading("Which library should the chart use?", "", [
   "None",
 ]);
 
+export const ExplainMoreFooter: Story = {
+  args: { ...NoReading.args, onExplainMore: () => undefined },
+};
+
 function requiredElement(root: HTMLElement, selector: string): HTMLElement {
   const element = root.querySelector<HTMLElement>(selector);
   if (!element) throw new Error(`Story element not found: ${selector}`);

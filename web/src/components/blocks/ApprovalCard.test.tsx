@@ -9,6 +9,7 @@ import { buildBubbles, type RenderItem } from "@/lib/renderItems";
 import { parseEventLines } from "@/lib/sse";
 import { useChatStore } from "@/store/chatStore";
 import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
+import { AE_EXPLAIN_MORE_FEEDBACK } from "@/lib/aeExplainMore";
 import {
   askSchema,
   cardSchema,
@@ -2427,5 +2428,65 @@ describe("ApprovalCard — slots full ask", () => {
       />,
     );
     expect(screen.queryByTestId("ae-slots-full")).toBeNull();
+  });
+});
+
+describe("ApprovalCard explain more", () => {
+  const question = {
+    elicitationId: "elic_explain",
+    message: "Claude has a question",
+    phase: "pre_tool_use",
+    contentPreview: "",
+    requestedSchema: {},
+    askUserQuestion: {
+      questions: [{ question: "Deploy now?", multiSelect: false, options: [{ label: "Yes" }] }],
+    },
+  };
+
+  it("submits a decline that carries the explain more feedback", () => {
+    const submitSpy = vi.fn().mockResolvedValue(undefined);
+    useChatStore.setState({ submitApproval: submitSpy } as Partial<
+      ReturnType<typeof useChatStore.getState>
+    >);
+    render(
+      <ApprovalCard
+        {...question}
+        policyName="claude_native_permission"
+        status="pending"
+        response={null}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Explain more" }));
+
+    expect(submitSpy).toHaveBeenCalledExactlyOnceWith(
+      "elic_explain",
+      "decline",
+      { feedback: AE_EXPLAIN_MORE_FEEDBACK },
+      { source: "card" },
+    );
+  });
+
+  it.each(["cursor_native_permission", "agy_native_ask_question"])(
+    "has no button on a %s question, whose decline carries no feedback",
+    (policyName) => {
+      render(
+        <ApprovalCard {...question} policyName={policyName} status="pending" response={null} />,
+      );
+      expect(screen.queryByTestId("ask-user-question-explain-more")).toBeNull();
+    },
+  );
+
+  it("says more detail was asked for once answered", () => {
+    render(
+      <ApprovalCard
+        {...question}
+        policyName="claude_native_permission"
+        status="responded"
+        response={{ action: "decline", content: { feedback: AE_EXPLAIN_MORE_FEEDBACK } }}
+      />,
+    );
+    expect(screen.getByText("Asked for more detail")).toBeDefined();
+    expect(screen.queryByText("Rejected")).toBeNull();
   });
 });

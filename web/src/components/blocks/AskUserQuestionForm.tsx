@@ -49,6 +49,8 @@ interface AskUserQuestionFormProps {
   questions: ClaudeQuestion[];
   onSubmit: (answers: AskUserQuestionAnswers) => void;
   onReject: () => void;
+  /** Draws "Explain more" beside Cancel; only a prompt that can carry feedback passes it. */
+  onExplainMore?: () => void;
 }
 
 /**
@@ -87,7 +89,12 @@ function questionKey(question: ClaudeQuestion): string {
   return question.id && question.id.length > 0 ? question.id : question.question;
 }
 
-export function AskUserQuestionForm({ questions, onSubmit, onReject }: AskUserQuestionFormProps) {
+export function AskUserQuestionForm({
+  questions,
+  onSubmit,
+  onReject,
+  onExplainMore,
+}: AskUserQuestionFormProps) {
   // Currently-visible question (carousel index).
   const [currentIndex, setCurrentIndex] = useState(0);
 
@@ -370,11 +377,23 @@ export function AskUserQuestionForm({ questions, onSubmit, onReject }: AskUserQu
             Submit
           </Button>
         )}
+        {onExplainMore && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onExplainMore}
+            className="ml-auto"
+            data-testid="ask-user-question-explain-more"
+            componentId="question.explain_more"
+          >
+            Explain more
+          </Button>
+        )}
         <Button
           size="sm"
           variant="outline"
           onClick={onReject}
-          className="ml-auto"
+          className={onExplainMore ? undefined : "ml-auto"}
           componentId="question.cancel"
         >
           <XIcon className="mr-1 size-3.5" />
