@@ -50,6 +50,7 @@ import { useDescendantSession } from "@/hooks/useChildSessions";
 import { summarizeApproval } from "@/lib/aeApprovalSummary";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
+import { aeSplitReading } from "@/lib/aeReadFirst";
 import {
   useAeAskCard,
   useAeFinishedCard,
@@ -713,7 +714,7 @@ export function ApprovalCard({
               <ul className="flex flex-col gap-0.5">
                 {Object.entries(submittedAnswers).map(([q, ans]) => (
                   <li key={q} className="flex flex-wrap items-baseline gap-x-1.5">
-                    <span className="text-muted-foreground">{q}</span>
+                    <span className="text-muted-foreground">{aeSplitReading(q).question}</span>
                     <span className="font-medium">
                       {Array.isArray(ans) ? ans.join(", ") : String(ans)}
                     </span>

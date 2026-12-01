@@ -1,0 +1,37 @@
+// A question may carry the text to read before answering it (omnigent-ae, 2026-11-30). The
+// reading and the question travel in one string: the last line starting with `Question:` is
+// where the question begins. `split_reading` in `ae_omni_policies/question_shape.py` follows
+// the same rule, and both test files hold the same table. Only what is shown or spoken uses
+// the parts; answer keys stay the original string.
+
+const MARKER = /^[ \t]*Question:/;
+
+export interface AeSplitQuestion {
+  /** Markdown to read first; empty when the text carries none. */
+  reading: string;
+  question: string;
+}
+
+export function aeSplitReading(text: string): AeSplitQuestion {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  let at = lines.length - 1;
+  while (at >= 0 && !MARKER.test(lines[at]!)) at -= 1;
+  if (at < 0) return { reading: "", question: text };
+  const question = [lines[at]!.replace(MARKER, ""), ...lines.slice(at + 1)]
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!question) return { reading: "", question: text };
+  const above = lines.slice(0, at);
+  while (above.length > 0 && !above[0]!.trim()) above.shift();
+  while (above.length > 0 && !above[above.length - 1]!.trim()) above.pop();
+  return { reading: above.join("\n"), question };
+}
+
+const RECOMMENDED = /\s*\(recommended\)\s*$/i;
+
+/** An option label as shown: without a trailing "(Recommended)", and whether it had one. */
+export function aeOptionLabel(label: string): { text: string; recommended: boolean } {
+  const text = label.replace(RECOMMENDED, "");
+  return text && text !== label ? { text, recommended: true } : { text: label, recommended: false };
+}

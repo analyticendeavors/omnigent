@@ -11,8 +11,10 @@
 //   - the question text in primary foreground color + an optional
 //     ``header`` badge in muted text
 //   - radio inputs (single-select) or checkboxes (multi-select)
-//     for the predefined options, with each option's description
-//     under the label in muted text
+//     for the predefined options, each a tile with the option's
+//     description under the label in muted text
+//   - above all of it, the text the question string asks to be
+//     read first, when it carries any (``aeSplitReading``)
 //   - a "Type something" custom-input row at the bottom of the
 //     option list — same radio/checkbox prefix as the real
 //     options, so visually it's "one more option" whose value the
@@ -33,6 +35,9 @@ import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-reac
 import { type ChangeEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
+import { aeSplitReading } from "@/lib/aeReadFirst";
+import { AeOptionTile, aeTileGridClass } from "./AeOptionTile";
+import { AeReadFirst } from "./AeReadFirst";
 
 /**
  * Map from question id/text → either a single selected label
@@ -194,6 +199,9 @@ export function AskUserQuestionForm({ questions, onSubmit, onReject }: AskUserQu
   const current = questions[currentIndex];
   if (!current) return null;
   const currentKey = questionKey(current);
+  const shown = aeSplitReading(current.question);
+  // A later question with nothing of its own to read keeps the first question's reading.
+  const reading = shown.reading || aeSplitReading(questions[0]!.question).reading;
   const isFirst = currentIndex === 0;
   const isLast = currentIndex === questions.length - 1;
 
@@ -219,7 +227,11 @@ export function AskUserQuestionForm({ questions, onSubmit, onReject }: AskUserQu
   const customRowValue = customInputs[currentKey] ?? "";
 
   return (
-    <div className="flex flex-col gap-2 text-foreground" data-testid="ask-user-question-form">
+    <div
+      className="@container/askq flex min-w-0 flex-col gap-2 text-foreground"
+      data-testid="ask-user-question-form"
+    >
+      {reading && <AeReadFirst key={`reading:${currentKey}`} reading={reading} />}
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <span data-testid="ask-user-question-progress">
           Question {currentIndex + 1} of {questions.length}:
@@ -237,68 +249,47 @@ export function AskUserQuestionForm({ questions, onSubmit, onReject }: AskUserQu
         data-testid="ask-user-question-section"
       >
         <legend className="text-foreground text-ui font-medium flex items-center gap-2 mb-2 min-w-0 max-w-full [overflow-wrap:anywhere]">
-          {current.question}
+          {shown.question}
         </legend>
         <div className="flex flex-col gap-2">
-          {current.options.map((opt) => {
-            const inputId = `${currentKey}-${opt.label}`;
-            if (current.multiSelect) {
-              const sel = selections[currentKey];
-              const checked = Array.isArray(sel) && sel.includes(opt.label);
-              return (
-                <label
-                  key={opt.label}
-                  htmlFor={inputId}
-                  className="flex items-start gap-2 cursor-pointer text-ui text-foreground"
-                >
-                  <input
+          <div className={aeTileGridClass(current.options.length)}>
+            {current.options.map((opt) => {
+              const inputId = `${currentKey}-${opt.label}`;
+              if (current.multiSelect) {
+                const sel = selections[currentKey];
+                return (
+                  <AeOptionTile
+                    key={opt.label}
                     type="checkbox"
                     id={inputId}
-                    checked={checked}
+                    checked={Array.isArray(sel) && sel.includes(opt.label)}
                     onChange={() => handleMultiToggle(currentKey, opt.label)}
-                    className="mt-1"
+                    label={opt.label}
+                    description={opt.description}
                   />
-                  <span className="flex flex-col min-w-0 [overflow-wrap:anywhere]">
-                    <span>{opt.label}</span>
-                    {opt.description && (
-                      <span className="text-muted-foreground text-sm">{opt.description}</span>
-                    )}
-                  </span>
-                </label>
-              );
-            }
-            const sel = selections[currentKey];
-            const checked = sel === opt.label && !customSelected[currentKey];
-            return (
-              <label
-                key={opt.label}
-                htmlFor={inputId}
-                className="flex items-start gap-2 cursor-pointer text-ui text-foreground"
-              >
-                <input
+                );
+              }
+              return (
+                <AeOptionTile
+                  key={opt.label}
                   type="radio"
                   id={inputId}
                   name={currentKey}
-                  checked={checked}
+                  checked={selections[currentKey] === opt.label && !customSelected[currentKey]}
                   onChange={() => handleSingleSelect(currentKey, opt.label)}
-                  className="mt-1"
+                  label={opt.label}
+                  description={opt.description}
                 />
-                <span className="flex flex-col min-w-0 [overflow-wrap:anywhere]">
-                  <span>{opt.label}</span>
-                  {opt.description && (
-                    <span className="text-muted-foreground text-sm">{opt.description}</span>
-                  )}
-                </span>
-              </label>
-            );
-          })}
+              );
+            })}
+          </div>
           {/* Custom-input row — visually "one more option" with a
               matching radio/checkbox prefix, so the user picks
               between predefined options and free-form input the
               same way. */}
           <label
             htmlFor={customRowId}
-            className="flex items-start gap-2 cursor-pointer text-ui text-foreground"
+            className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg border border-dashed px-3 py-2.5 text-ui text-foreground has-checked:border-solid has-checked:border-primary"
           >
             <input
               type={current.multiSelect ? "checkbox" : "radio"}
@@ -341,7 +332,7 @@ export function AskUserQuestionForm({ questions, onSubmit, onReject }: AskUserQu
         )}
       </fieldset>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           variant="outline"
@@ -359,6 +350,7 @@ export function AskUserQuestionForm({ questions, onSubmit, onReject }: AskUserQu
             variant="outline"
             onClick={() => setCurrentIndex((i) => i + 1)}
             data-testid="ask-user-question-next"
+            className="grow @md/askq:grow-0"
             componentId="question.next"
           >
             Next
@@ -371,6 +363,7 @@ export function AskUserQuestionForm({ questions, onSubmit, onReject }: AskUserQu
             onClick={handleSubmit}
             disabled={!allAnswered}
             data-testid="ask-user-question-submit"
+            className="grow @md/askq:grow-0"
             componentId="question.submit"
           >
             <CheckIcon className="mr-1 size-3.5" />

@@ -76,6 +76,63 @@ export const MultiQuestionCarousel: Story = {
   },
 };
 
+const choices = (...labels: string[]) =>
+  labels.map((label) => ({ label, description: `What "${label}" does.` }));
+
+const reading = (question: string, text: string, labels: string[]): Story => ({
+  args: {
+    questions: [
+      {
+        question: text ? `${text}\n\nQuestion: ${question}` : question,
+        header: "Review",
+        multiSelect: false,
+        options: choices(...labels),
+      },
+    ],
+  },
+});
+
+export const ReadingTableFourOptions = reading(
+  "Which of the five changes should be applied?",
+  [
+    "| # | What | Line | As written | Suggested |",
+    "|---|---|---|---|---|",
+    "| 1 | Typo | B9 | ~~only if after~~ | **only after** |",
+    "| 2 | Term clash | B9 | ~~AI ready~~ | **AI Ready** |",
+    '| 3 | Run-on | B9 | ~~one 41-word sentence~~ | **two sentences, split at "and, ideally"** |',
+    "| 4 | Naming | B10 | ~~data agent~~ | **Data Agents** |",
+    "| 5 | Claim strength | B10 | ~~only after~~ | **works best after** |",
+  ].join("\n"),
+  ["All five (Recommended)", "First four only", "Typo only", "Keep as written"],
+);
+
+export const LongReadingThreeOptions = reading(
+  "How should the failing import be fixed?",
+  [
+    "The nightly load stopped with this error:",
+    "```\nKeyError: 'region' while reading the sales export, row 4182 of the second sheet, after the header check passed\n```",
+    ...Array.from(
+      { length: 24 },
+      (_, i) => `${i + 1}. Step ${i + 1} ran and left its output unchanged.`,
+    ),
+    "See [the run log](https://example.com/runs/1) for the rest.",
+  ].join("\n\n"),
+  ["Rename the column", "Skip the sheet", "Stop the load"],
+);
+
+export const OneLineReadingTwoOptions = reading(
+  "Deploy now?",
+  "All checks are green on the release branch.",
+  ["Deploy (Recommended)", "Wait"],
+);
+
+export const NoReading = reading("Which library should the chart use?", "", [
+  "Recharts",
+  "visx",
+  "Plain SVG",
+  "None",
+]);
+
 function requiredElement(root: HTMLElement, selector: string): HTMLElement {
   const element = root.querySelector<HTMLElement>(selector);
   if (!element) throw new Error(`Story element not found: ${selector}`);

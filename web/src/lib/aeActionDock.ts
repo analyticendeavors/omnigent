@@ -8,6 +8,7 @@ import { type AeAccountChoice, type AeLimitGate, aeLimitGateShort } from "@/lib/
 import { type AePrDeploy, aeHasDeployState } from "@/lib/aePrDeploy";
 import { type AePrReceipt, aePrReceipt } from "@/lib/aePrReceipt";
 import { type AePrCard, aeCiText, aeReadyToMerge } from "@/lib/aePrs";
+import { aeSplitReading } from "@/lib/aeReadFirst";
 
 export type AeDockKind =
   "question" | "childPrompt" | "limit" | "context" | "merge" | "draft" | "waiting" | "deploy";
@@ -165,7 +166,7 @@ export function aeDockQuestionText(source: AeDockQuestionSource): string {
   if (Array.isArray(questions)) {
     const first = questions[0] as { question?: unknown } | undefined;
     if (typeof first?.question === "string" && first.question.trim()) {
-      return first.question.trim();
+      return aeSplitReading(first.question.trim()).question;
     }
   }
   if (source.codexCommand?.command) return `Run ${source.codexCommand.command}?`;

@@ -4,6 +4,7 @@
 // a plain chat reply included, means the conversation moved on, and a newer
 // question supersedes an older one.
 
+import { aeSplitReading } from "@/lib/aeReadFirst";
 import type { AskUserQuestionAnswers } from "@/components/blocks/AskUserQuestionForm";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
 import type { AnyBlock, CodexQuestion } from "@/lib/blocks";
@@ -56,7 +57,7 @@ export function aeCodexAnswerText(
     AE_CODEX_ANSWER_PREFIX,
     ...questions.map((question, index) => {
       const answer = answers[questionId(index)];
-      return `${oneLine(question.title)}: ${oneLine(typeof answer === "string" ? answer : "")}`;
+      return `${oneLine(aeSplitReading(question.title).question)}: ${oneLine(typeof answer === "string" ? answer : "")}`;
     }),
   ].join("\n");
 }

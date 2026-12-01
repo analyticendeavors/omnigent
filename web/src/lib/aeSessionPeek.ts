@@ -3,6 +3,7 @@
 // reply, all read from one page of its newest items.
 
 import { subagentStepNote } from "@/components/aeRail/aeRailSubagentSteps";
+import { aeSplitReading } from "./aeReadFirst";
 import type { MessageContentBlock } from "./blocks";
 import { extractAssistantText, extractErrorText, previewText } from "./lastAssistantText";
 import { fetchSessionItemsPage } from "./sessionsApi";
@@ -41,7 +42,7 @@ export function askedQuestion(item: unknown): string | null {
     const args: unknown = typeof r.arguments === "string" ? JSON.parse(r.arguments) : r.arguments;
     const first = (record(args)?.questions as unknown[] | undefined)?.[0];
     const text = record(first)?.question;
-    return typeof text === "string" && text.trim() ? text.trim() : null;
+    return typeof text === "string" && text.trim() ? aeSplitReading(text.trim()).question : null;
   } catch {
     return null;
   }
