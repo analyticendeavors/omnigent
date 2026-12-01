@@ -1,4 +1,5 @@
-// Whether a PR card offers "Mark session done" (sets review) after a merge.
+// Whether a PR card offers "Mark session done" after a merge. The click sets
+// review and asks the session about cleanup (lib/aeSessionDone.ts, 2026-11-30).
 // Review means the session is done and frees one of the owner's three slots, so the
 // offer belongs after the merge of the session's last open tracked pull
 // request, not after the first of several. On 2026-09-25 a session that had

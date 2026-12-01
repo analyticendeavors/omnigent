@@ -183,7 +183,7 @@ describe("AePrCards", () => {
           session: { id: "s1", status: "working", offer_review: true },
         });
       }
-      if (path === "/v1/sessions/s1") return json({ id: "s1" });
+      if (path === "/v1/ae/sessions/s1/done") return json({ status: "review", asked: true });
       return json(card(8));
     });
     renderCards([{ url: url(8) }]);
@@ -214,13 +214,17 @@ describe("AePrCards", () => {
     });
     const markDone = screen.getByRole("button", { name: "Mark session done" });
     expect(markDone.getAttribute("title")).toBe(
-      "Set this session's status to Review (done), which frees one of your slots",
+      "Set this session's status to Review (done), which frees one of your slots, and ask it whether to clean up its temporary files",
     );
     fireEvent.click(markDone);
-    await screen.findByText("Session marked done. Its slot is free.");
-    const patch = calls.find((call) => call.path === "/v1/sessions/s1")!;
-    expect(patch.init?.method).toBe("PATCH");
-    expect(JSON.parse(String(patch.init?.body))).toEqual({ labels: { "ae.status": "review" } });
+    await screen.findByText(
+      "Session marked done. Its slot is free. It will ask before cleaning up.",
+    );
+    const sent = calls.find((call) => call.path === "/v1/ae/sessions/s1/done")!;
+    expect(sent.init?.method).toBe("POST");
+    // The route takes no words from the page, and the page writes no label of its own.
+    expect(sent.init?.body).toBeUndefined();
+    expect(calls.some((call) => call.path === "/v1/sessions/s1")).toBe(false);
   });
 
   // 2026-09-25: a session with four pull requests offered review after the
@@ -273,7 +277,7 @@ describe("AePrCards", () => {
     expect(offer.className).toContain("border-border");
     expect(offer.className).not.toContain("bg-primary");
     const hint = document.getElementById(offer.getAttribute("aria-describedby")!);
-    expect(hint?.textContent).toBe("frees a slot");
+    expect(hint?.textContent).toBe("frees a slot, asks to clean up");
     expect(screen.queryByTestId("ae-pr-more-open")).toBeNull();
   });
 

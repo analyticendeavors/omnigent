@@ -73,7 +73,7 @@ type Row = Pick<Conversation, "id" | "labels">;
 // ── the write ────────────────────────────────────────────────────────────
 
 /** A failed response as one sentence: the status line plus the server's `detail`. */
-async function describeFailure(res: Response): Promise<string> {
+export async function describeFailure(res: Response): Promise<string> {
   let detail = "";
   try {
     const body = (await res.json()) as { detail?: unknown };
