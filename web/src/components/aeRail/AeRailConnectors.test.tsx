@@ -91,15 +91,15 @@ describe("AeRailConnectors", () => {
       { name: "claude.ai ae-rules", status: "connected" },
     ]);
     const link = screen.getByRole("link", {
-      name: "Sign in to claude.ai task-store on claude.ai, opens in your browser",
+      name: "Sign in to claude.ai task-store, opens in your browser",
     });
     expect(link.getAttribute("href")).toBe("https://claude.ai/customize/connectors");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(screen.getAllByRole("link")).toHaveLength(1);
-    expect(screen.getByText("Opens claude.ai. Start a new chat after.")).toBeTruthy();
+    const row = screen.getByTitle("claude.ai task-store: needs sign-in");
+    expect(row.nextElementSibling?.textContent).toBe("Opens claude.ai. Start a new chat after.");
     expect(screen.getByText("needs sign-in").className).toBe("sr-only");
-    expect(screen.getByTitle("claude.ai task-store: needs sign-in")).toBeTruthy();
     expect(screen.getByText("1 needs sign-in").className).toContain("text-amber-700");
   });
 
@@ -120,11 +120,35 @@ describe("AeRailConnectors", () => {
       { name: "plaud-test", status: "needs-auth" },
     ];
     renderClaude(waiting);
-    expect(screen.getByText("2 needs sign-in")).toBeTruthy();
+    expect(screen.getByText("2 need sign-in")).toBeTruthy();
     cleanup();
-    renderClaude([...waiting, { name: "raymcp", status: "failed" }]);
+    renderClaude([...waiting, { name: "claude.ai x", status: "failed" }]);
     expect(screen.getByText("1 of 3 failed").className).toContain("text-destructive");
-    expect(screen.queryByText(/\d needs sign-in/)).toBeNull();
+    expect(screen.queryByText(/\d needs? sign-in/)).toBeNull();
+    // The failed claude.ai row gets no link: only the one that needs sign-in has it.
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual([
+      "Sign in to claude.ai task-store, opens in your browser",
+    ]);
+  });
+
+  it("leaves a Codex report as it was, whatever a server is named", () => {
+    state.session = { harness: "codex-native" };
+    state.codex = {
+      data: {
+        available: true,
+        observedAt: null,
+        servers: [
+          { name: "claude.ai x", status: "needs-auth" },
+          { name: "playwright", status: "connected" },
+        ],
+      },
+    };
+    render(<AeRailConnectors sessionId="s1" />);
+    expect(screen.getByText("needs sign-in").className).not.toContain("sr-only");
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/Opens claude\.ai/)).toBeNull();
+    expect(screen.getByText("1 connected")).toBeTruthy();
+    expect(screen.queryByText(/\d needs? sign-in/)).toBeNull();
   });
 
   it("does not probe while folded but keeps the cached summary", () => {

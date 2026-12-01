@@ -82,8 +82,8 @@ function useConnectorSource(sessionId: string, active: boolean): Source & { kind
   return { kind, servers: undefined, observedAt: null, loading: false, error: null, refresh() {} };
 }
 
-function ConnectorRow({ row }: { row: AeRailConnectorRow }) {
-  const signIn = row.status === "needs-auth" && isClaudeAiConnector(row.name);
+function ConnectorRow({ row, claude }: { row: AeRailConnectorRow; claude: boolean }) {
+  const signIn = claude && row.status === "needs-auth" && isClaudeAiConnector(row.name);
   return (
     <>
       <AeRailRow
@@ -124,9 +124,9 @@ function SignInLink({ name }: { name: string }) {
       target="_blank"
       rel="noopener noreferrer"
       // Starts with the visible words; an sr-only suffix lost its space ("Sign into").
-      aria-label={`Sign in to ${name} on claude.ai, opens in your browser`}
+      aria-label={`Sign in to ${name}, opens in your browser`}
       className={cn(
-        "relative flex h-5 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-semibold pointer-coarse:h-9",
+        "flex h-5 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-semibold pointer-coarse:h-9",
         "border-amber-600/50 bg-amber-500/10 dark:border-amber-400/50 dark:bg-amber-400/10",
         "hover:bg-amber-500/20 hover:text-amber-800 dark:hover:bg-amber-400/20 dark:hover:text-amber-300",
         "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
@@ -150,8 +150,10 @@ export function AeRailConnectors({ sessionId }: AeRailSectionProps) {
       <span className="text-destructive">
         {counts.failed} of {counts.total} failed
       </span>
-    ) : counts.needsAuth > 0 ? (
-      <span className={AE_RAIL_TONE_TEXT.warning}>{counts.needsAuth} needs sign-in</span>
+    ) : source.kind === "claude" && counts.needsAuth > 0 ? (
+      <span className={AE_RAIL_TONE_TEXT.warning}>
+        {counts.needsAuth} {counts.needsAuth === 1 ? "needs" : "need"} sign-in
+      </span>
     ) : (
       `${counts.connected} connected`
     );
@@ -164,7 +166,9 @@ export function AeRailConnectors({ sessionId }: AeRailSectionProps) {
       <AeRailMuted>Connector status is reported for Claude Code and Codex sessions.</AeRailMuted>
     );
   } else if (rows.length > 0) {
-    body = rows.map((row) => <ConnectorRow key={row.name} row={row} />);
+    body = rows.map((row) => (
+      <ConnectorRow key={row.name} row={row} claude={source.kind === "claude"} />
+    ));
   } else if (source.loading) {
     body = <AeRailMuted>Checking connectors…</AeRailMuted>;
   } else if (source.error) {
