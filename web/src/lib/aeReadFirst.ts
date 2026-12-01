@@ -4,7 +4,11 @@
 // the same rule, and both test files hold the same table. Only what is shown or spoken uses
 // the parts; answer keys stay the original string.
 
-const MARKER = /^[ \t]*Question:/;
+// The only characters either splitter counts as whitespace: space, tab, \n, \r, \f, \v.
+// `\s` and `trim()` disagree with Python's `split()` and `strip()` on a few others.
+const MARKER = /^[ \t\n\r\f\v]*Question:/;
+const RUNS = /[ \t\n\r\f\v]+/g;
+const BLANK = /^[ \t\n\r\f\v]*$/;
 
 export interface AeSplitQuestion {
   /** Markdown to read first; empty when the text carries none. */
@@ -19,12 +23,13 @@ export function aeSplitReading(text: string): AeSplitQuestion {
   if (at < 0) return { reading: "", question: text };
   const question = [lines[at]!.replace(MARKER, ""), ...lines.slice(at + 1)]
     .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(RUNS, " ")
+    // Every run is one space by now.
+    .replace(/^ | $/g, "");
   if (!question) return { reading: "", question: text };
   const above = lines.slice(0, at);
-  while (above.length > 0 && !above[0]!.trim()) above.shift();
-  while (above.length > 0 && !above[above.length - 1]!.trim()) above.pop();
+  while (above.length > 0 && BLANK.test(above[0]!)) above.shift();
+  while (above.length > 0 && BLANK.test(above[above.length - 1]!)) above.pop();
   return { reading: above.join("\n"), question };
 }
 

@@ -498,13 +498,16 @@ export function isDoneWord(transcript: string): boolean {
 
 /** "Question. <text> One, <label>. Two, <label>." Descriptions are not read. */
 export function questionSpeech(question: string, labels: readonly string[]): string {
-  const text = aeSplitReading(question).question.trim();
+  const split = aeSplitReading(question);
+  const text = split.question.trim();
   const head = /[.?!]$/.test(text) ? text : `${text}.`;
   const options = labels.map((label, i) => {
     const l = label.trim().replace(/[.?!]+$/, "");
     return `${NUMBER_SPOKEN[i] ?? String(i + 1)}, ${l}.`;
   });
-  return ["Question.", head, ...options].join(" ");
+  // The reading itself is not spoken; the listener is told that it is there.
+  const note = split.reading ? ["There is text to read first on screen."] : [];
+  return [...note, "Question.", head, ...options].join(" ");
 }
 
 // The pending question card

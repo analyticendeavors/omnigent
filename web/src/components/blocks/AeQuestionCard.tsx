@@ -16,6 +16,7 @@ import {
   AE_ASK_NOTICE,
   AE_CARD_FIELD,
   AE_CARD_MAX_PIPS,
+  AE_CARD_READING_NOTE,
   aeAnsweredLine,
   aeAskAnsweredLine,
   type AeAskCardData,
@@ -135,6 +136,15 @@ export function AeQuestionCard({
             Before it asked, the session wrote:
           </small>
           <AeClampedMessage message={card.quote} lines={2} plain />
+        </div>
+      )}
+      {card.hasReading && (
+        <div
+          className="flex min-w-0 items-start gap-1.5 text-sm"
+          data-testid="ae-card-reading-note"
+        >
+          <InfoIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0">{AE_CARD_READING_NOTE}</span>
         </div>
       )}
       <fieldset className="flex min-w-0 flex-col gap-2.5 border-0 p-0" disabled={sent}>
