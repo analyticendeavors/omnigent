@@ -32,7 +32,7 @@
 //      on `POST /v1/sessions/{id}/elicitations/{eid}/resolve`,
 //   3. rolls back to "pending" on network error.
 
-import { useContext } from "react";
+import { useContext, useRef } from "react";
 import {
   CheckIcon,
   ClipboardListIcon,
@@ -50,7 +50,9 @@ import { useDescendantSession } from "@/hooks/useChildSessions";
 import { summarizeApproval } from "@/lib/aeApprovalSummary";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
-import { aeSplitReading } from "@/lib/aeReadFirst";
+import { aeChoiceCardParts } from "@/lib/aeChoiceCard";
+import { aeOptionLabel, aeSplitReading } from "@/lib/aeReadFirst";
+import { useAeRevealTop } from "@/hooks/useAeRevealTop";
 import { AE_EXPLAIN_MORE_FEEDBACK, aeIsExplainMore } from "@/lib/aeExplainMore";
 import {
   useAeAskCard,
@@ -79,9 +81,11 @@ import {
   useScopedConversationId,
 } from "@/components/chat/conversationScope";
 import { AeApprovalPreview, aeFoldsApprovalPreview } from "./AeApprovalPreview";
+import { AeAnsweredLine } from "./AeAnsweredLine";
 import { AeApprovalSummary } from "./AeApprovalSummary";
 import { AeChoiceButtons } from "./AeChoiceButtons";
 import { AeClampedMessage } from "./AeClampedMessage";
+import { AeReadFirst } from "./AeReadFirst";
 import { AeAnsweredFinished, AeFinishedListCard } from "./AeFinishedListCard";
 import { AeAnsweredFixes, AeFixListCard } from "./AeFixListCard";
 import { useAeFixCard } from "@/lib/aeFixCard";
@@ -391,10 +395,16 @@ export function ApprovalCard({
   const aeAsk = useAeAskCard(requestedSchema, conversationId, requester != null);
   const aeQueue = useAeQueueCard(requestedSchema, conversationId, requester != null);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
+  // A pending card taller than the chat view opens at its top (AE).
+  const cardRef = useRef<HTMLDivElement>(null);
+  useAeRevealTop(cardRef, status === "pending", elicitationId);
   // External URL: the elicitation points to a third-party page (OAuth,
   // external MCP server, etc.) — show a link. Our own /approve/...
   // paths are handled inline with approve/reject buttons.
   const isExternalUrl = typeof url === "string" && url.length > 0 && !url.startsWith("/approve/");
+  // AE: who asks, what to read and the question of a choice card.
+  const aeChoiceParts =
+    aeChoice && !isExternalUrl ? aeChoiceCardParts(message, toolName, aeChoice) : null;
   // What the header's "· <tag>" slot shows. Native bridges stamp a synthetic
   // `policy_name` (provenance, not a policy anyone wrote), so name the product
   // that asked — and show nothing when the stamp names no vendor. A real policy
@@ -618,6 +628,99 @@ export function ApprovalCard({
         ? response.content.feedback
         : null;
 
+    // A decline with no feedback from a choice card's Dismiss or a question card's Cancel:
+    // nothing was rejected, the card was only set aside.
+    const plainDecline =
+      response.action === "decline" &&
+      !(typeof response.content?.feedback === "string" && response.content.feedback);
+    if (aeChoice && aeChoiceParts && aeChoiceParts.question) {
+      const choice = aeChoice.choices.find((c) => c.value === selectedAnswer);
+      if (choice || plainDecline) {
+        return (
+          <AeAnsweredLine
+            icon={
+              choice ? (
+                <CheckIcon className="size-4 text-success" />
+              ) : (
+                <InfoIcon className="size-4 text-muted-foreground" />
+              )
+            }
+            question={aeChoiceParts.question}
+            answer={choice ? aeOptionLabel(choice.fullLabel).text : "Dismissed, no answer given"}
+            reading={aeChoiceParts.reading}
+            plainReading
+            className={className}
+          />
+        );
+      }
+    }
+    if (isExitPlanMode && (accepted || response.action === "decline") && !promptExpired) {
+      return (
+        <AeAnsweredLine
+          icon={
+            accepted ? (
+              <CheckIcon className="size-4 text-success" />
+            ) : (
+              <XIcon className="size-4 text-destructive" />
+            )
+          }
+          question="Go ahead with this plan?"
+          answer={
+            !accepted
+              ? "Plan rejected"
+              : acceptedAllEdits
+                ? "Plan approved, auto mode"
+                : "Plan approved"
+          }
+          reading={planMarkdown}
+          readingLabel="Plan"
+          className={className}
+        >
+          {planRejectionFeedback !== null && (
+            <span className="text-sm italic" data-testid="plan-rejection-feedback">
+              “{planRejectionFeedback}”
+            </span>
+          )}
+        </AeAnsweredLine>
+      );
+    }
+    if (isAskUserQuestion && submittedAnswers !== null) {
+      return (
+        <div
+          data-testid="approval-card"
+          data-state="responded"
+          className={cn(
+            "flex min-w-0 flex-col gap-1 rounded-lg border border-muted px-4 py-2",
+            className,
+          )}
+        >
+          {Object.entries(submittedAnswers).map(([q, ans]) => {
+            const parts = aeSplitReading(q);
+            return (
+              <AeAnsweredLine
+                key={q}
+                bare
+                icon={<CheckIcon className="size-4 text-success" />}
+                question={parts.question}
+                answer={Array.isArray(ans) ? ans.join(", ") : String(ans)}
+                reading={parts.reading}
+              />
+            );
+          })}
+        </div>
+      );
+    }
+    if (isAskUserQuestion && plainDecline && askPayload.questions.length > 0) {
+      return (
+        <AeAnsweredLine
+          icon={<InfoIcon className="size-4 text-muted-foreground" />}
+          question={aeSplitReading(askPayload.questions[0]!.question).question}
+          answer="Dismissed, no answer given"
+          className={className}
+        />
+      );
+    }
+
     let icon = <XIcon className="size-4 text-destructive" />;
     let label = isExitPlanMode ? "Plan rejected" : "Rejected";
     if (promptExpired) {
@@ -816,6 +919,7 @@ export function ApprovalCard({
   // Pending state.
   return (
     <Alert
+      ref={cardRef}
       data-testid="approval-card"
       data-state="pending"
       className={cn("flex flex-col gap-2 py-3 px-4", className)}
@@ -849,15 +953,12 @@ export function ApprovalCard({
       <AlertDescription className="flex flex-col gap-2">
         {requesterLine}
         {isExitPlanMode ? (
-          <>
-            <span>Claude finished planning and wants to proceed.</span>
-            <ExitPlanModeReview
-              plan={planMarkdown}
-              onAcceptAuto={submitAllowAllEdits}
-              onAccept={() => submitBinary("accept")}
-              onReject={submitPlanRejection}
-            />
-          </>
+          <ExitPlanModeReview
+            plan={planMarkdown}
+            onAcceptAuto={submitAllowAllEdits}
+            onAccept={() => submitBinary("accept")}
+            onReject={submitPlanRejection}
+          />
         ) : isAskUserQuestion ? (
           <AskUserQuestionForm
             questions={askPayload.questions}
@@ -892,6 +993,18 @@ export function ApprovalCard({
                 onApprove={() => submitBinary("accept")}
                 onDecline={() => submitBinary("decline")}
               />
+            ) : aeChoiceParts ? (
+              <>
+                {aeChoiceParts.server && (
+                  <span className="text-xs text-muted-foreground" data-testid="approval-card-from">
+                    From MCP server {aeChoiceParts.server}
+                  </span>
+                )}
+                {aeChoiceParts.reading && <AeReadFirst reading={aeChoiceParts.reading} plain />}
+                {aeChoiceParts.question && (
+                  <p className="font-medium text-foreground">{aeChoiceParts.question}</p>
+                )}
+              </>
             ) : (
               <AeClampedMessage message={message} />
             )}
@@ -910,7 +1023,7 @@ export function ApprovalCard({
             ) : aeChoice ? (
               <AeChoiceButtons
                 field={aeChoice}
-                message={message}
+                message={aeChoiceParts?.question ?? message}
                 onChoose={submitSchemaAnswers}
                 onReject={() => submitBinary("decline")}
               />

@@ -1358,8 +1358,8 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
       />,
     );
 
-    expect(screen.getByText(/Submitted/)).toBeDefined();
-    expect(screen.getByText(/Vue/)).toBeDefined();
+    expect(screen.getByText("Vue")).toBeDefined();
+    expect(screen.getByText("Which framework?")).toBeDefined();
     // The user already answered, so the pending-tense gating message
     // ("wants to call AskUserQuestion") would read as if the prompt
     // were still outstanding.
@@ -1402,15 +1402,15 @@ describe("ApprovalCard — ExitPlanMode plan review", () => {
     // dumped as preformatted JSON, the literal "# Migration plan"
     // marker would appear instead of a parsed heading.
     expect(await screen.findByRole("heading", { name: "Migration plan" })).toBeDefined();
-    expect(screen.getByRole("button", { name: /yes, and use auto mode/i })).toBeDefined();
-    expect(screen.getByRole("button", { name: /yes, manually approve edits/i })).toBeDefined();
-    expect(screen.getByRole("button", { name: /reject with feedback/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /yes, auto mode/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /yes, ask before each edit/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /change the plan/i })).toBeDefined();
     // The generic binary buttons and the raw preview must NOT render.
     expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull();
     expect(screen.queryByText(/ExitPlanMode\(/)).toBeNull();
   });
 
-  it("submits {accept, allow_all_edits} for 'Yes, and use auto mode'", () => {
+  it("submits {accept, allow_all_edits} for 'Yes, auto mode'", () => {
     // Auto mode rides the same content flag as the edit-tool
     // affordance; the server echoes setMode→auto. A wrong shape
     // here means the plan executes but every edit re-prompts.
@@ -1427,7 +1427,7 @@ describe("ApprovalCard — ExitPlanMode plan review", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /yes, and use auto mode/i }));
+    fireEvent.click(screen.getByRole("button", { name: /yes, auto mode/i }));
 
     expect(submitSpy).toHaveBeenCalledWith(
       "elic_plan_auto",
@@ -1439,7 +1439,7 @@ describe("ApprovalCard — ExitPlanMode plan review", () => {
     );
   });
 
-  it("submits a plain accept for 'Yes, manually approve edits'", () => {
+  it("submits a plain accept for 'Yes, ask before each edit'", () => {
     // Plain accept must carry NO content — an accidental
     // allow_all_edits here would silently flip the session into
     // acceptEdits without the user choosing auto mode.
@@ -1456,7 +1456,7 @@ describe("ApprovalCard — ExitPlanMode plan review", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /yes, manually approve edits/i }));
+    fireEvent.click(screen.getByRole("button", { name: /yes, ask before each edit/i }));
 
     // Third arg is the content slot — explicitly undefined (no flags).
     expect(submitSpy).toHaveBeenCalledWith("elic_plan_manual", "accept", undefined, {
@@ -1482,7 +1482,7 @@ describe("ApprovalCard — ExitPlanMode plan review", () => {
 
     // No textarea until the reject action is chosen.
     expect(screen.queryByTestId("exit-plan-mode-feedback")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /reject with feedback/i }));
+    fireEvent.click(screen.getByRole("button", { name: /change the plan/i }));
     const textarea = screen.getByPlaceholderText(/what should change/i);
     fireEvent.change(textarea, { target: { value: "Use a feature flag instead." } });
     fireEvent.click(screen.getByRole("button", { name: /reject plan/i }));
@@ -1513,7 +1513,7 @@ describe("ApprovalCard — ExitPlanMode plan review", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /reject with feedback/i }));
+    fireEvent.click(screen.getByRole("button", { name: /change the plan/i }));
     fireEvent.change(screen.getByPlaceholderText(/what should change/i), {
       target: { value: "   " },
     });
@@ -1536,7 +1536,7 @@ describe("ApprovalCard — ExitPlanMode plan review", () => {
         {...planProps}
       />,
     );
-    expect(screen.getByText("Plan approved · auto mode")).toBeDefined();
+    expect(screen.getByText("Plan approved, auto mode")).toBeDefined();
 
     rerender(
       <ApprovalCard
@@ -1960,10 +1960,10 @@ describe("ApprovalCard — AE single-choice form shows one button per choice", (
     expect(screen.queryByTestId("approval-card-choices")).toBeNull();
   });
 
-  it("adds Reject when no choice declines, and Reject posts decline", () => {
+  it("adds Dismiss when no choice declines, and Dismiss posts decline", () => {
     const spy = renderChoice(envSchema());
     expect(screen.getByRole("button", { name: "dev" })).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(spy).toHaveBeenCalledExactlyOnceWith("elic_c", "decline", undefined, { source: "card" });
   });
 
@@ -1991,7 +1991,7 @@ describe("ApprovalCard — AE single-choice form shows one button per choice", (
       { source: "card" },
     );
     expect(screen.getByRole("button", { name: "prod" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Reject" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Dismiss" }).hasAttribute("disabled")).toBe(true);
   });
 });
 
@@ -2036,7 +2036,7 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
     expect(screen.getByRole("button", { name: long }).textContent).toBe(long);
     expect(screen.getByTestId("approval-card-choices").querySelectorAll("button")).toHaveLength(7);
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.getByRole("button", { name: "Reject" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeDefined();
   });
 
   it("names the pick on the answered card and does not print the message again", () => {
@@ -2048,8 +2048,9 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
         response={{ action: "accept", content: { choice: "Long" } }}
       />,
     );
-    expect(screen.getByText(/Selected: Long/)).toBeDefined();
-    expect(screen.queryByText(/A long unique question text/)).toBeNull();
+    // One answered line: the question, then the pick without a "Selected:" prefix.
+    expect(screen.getByText("A long unique question text?")).toBeDefined();
+    expect(screen.getByText("Long")).toBeDefined();
   });
 
   it("names the pick by its display name, not its raw value", () => {
@@ -2063,7 +2064,7 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
         response={{ action: "accept", content: { choice: "l" } }}
       />,
     );
-    expect(screen.getByText("Selected: Long form")).toBeDefined();
+    expect(screen.getByText("Long form")).toBeDefined();
   });
 
   it("keeps two labels that share a tail whole", () => {
@@ -2259,11 +2260,11 @@ describe("ApprovalCard — the master chat's own ask card (2026-11-29)", () => {
     expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
   });
 
-  it("keeps the plain Question with Reject in another chat or for a mirrored prompt", () => {
+  it("keeps the plain Question with Dismiss in another chat or for a mirrored prompt", () => {
     renderAsk({ conversationId: "0123456789abcdef0123456789abcdef" });
     expect(screen.queryByTestId("ae-ask-card")).toBeNull();
     expect(screen.getByTestId("approval-card-choices")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Reject" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeDefined();
     cleanup();
     renderAsk({ requester: { sessionId: "conv_child", ancestorSessionId: MASTER } });
     expect(screen.queryByTestId("ae-ask-card")).toBeNull();
@@ -2510,5 +2511,205 @@ describe("ApprovalCard explain more", () => {
     );
     expect(screen.getByText(label)).toBeDefined();
     expect(screen.queryByText("Asked for more detail")).toBeNull();
+  });
+});
+
+describe("ApprovalCard: choice cards share the question frame (2026-12-01)", () => {
+  const NOTE = "Please ship the build tonight.\nSecond line of the note.";
+  const sendSchema = {
+    type: "object",
+    properties: {
+      choice: {
+        type: "string",
+        enum: ["Send it", "Do not send"],
+        title: 'Send this note to "Chat A"?',
+      },
+    },
+    required: ["choice"],
+  };
+  const sendMessage = `ae asks: To: "Chat A", a session this chat did not start.\n\n${NOTE}\n\nQuestion: Send this note to "Chat A"?`;
+  const spy = () => {
+    const fn = vi.fn().mockResolvedValue(undefined);
+    useChatStore.setState({ submitApproval: fn } as Partial<
+      ReturnType<typeof useChatStore.getState>
+    >);
+    return fn;
+  };
+  const card = (over: Record<string, unknown> = {}) => (
+    <ApprovalCard
+      elicitationId="elic_s"
+      message={sendMessage}
+      phase="elicitation"
+      policyName="mcp_elicitation"
+      toolName="mcp:ae"
+      contentPreview=""
+      requestedSchema={sendSchema}
+      status="pending"
+      response={null}
+      {...over}
+    />
+  );
+  const enumSchema = (values: string[], names?: string[]) => ({
+    type: "object",
+    properties: { choice: { type: "string", enum: values, enumNames: names, title: "Pick" } },
+    required: ["choice"],
+  });
+
+  it("shows who asks, the whole note plain, the question, and no Dismiss", () => {
+    render(card());
+    expect(screen.getByTestId("approval-card-from").textContent).toBe("From MCP server ae");
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain(NOTE);
+    expect(screen.getByText('Send this note to "Chat A"?', { selector: "p" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("sends exactly SEND_IT and DO_NOT_SEND as accept with the field", () => {
+    const fn = spy();
+    render(card());
+    fireEvent.click(screen.getByRole("button", { name: "Send it" }));
+    expect(fn).toHaveBeenCalledExactlyOnceWith(
+      "elic_s",
+      "accept",
+      { choice: "Send it" },
+      { source: "card" },
+    );
+    cleanup();
+    const fn2 = spy();
+    render(card());
+    fireEvent.click(screen.getByRole("button", { name: "Do not send" }));
+    expect(fn2).toHaveBeenCalledExactlyOnceWith(
+      "elic_s",
+      "accept",
+      { choice: "Do not send" },
+      { source: "card" },
+    );
+  });
+
+  it("strips the prefix only for the server the tool name names", () => {
+    render(card({ toolName: "mcp:other" }));
+    expect(screen.queryByTestId("approval-card-from")).toBeNull();
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain("ae asks: To:");
+  });
+
+  it("draws one Dismiss for choices that do not decline; it sends a plain decline", () => {
+    const fn = spy();
+    render(
+      card({
+        message: "Continue?",
+        toolName: null,
+        requestedSchema: enumSchema(["Yes", "Later"]),
+      }),
+    );
+    expect(screen.queryByTestId("ask-user-question-reading")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(fn).toHaveBeenCalledExactlyOnceWith("elic_s", "decline", undefined, { source: "card" });
+  });
+
+  it("keeps Dismiss when a label only sounds like a no", () => {
+    render(
+      card({
+        message: "Go?",
+        toolName: null,
+        requestedSchema: enumSchema(["go", "stop here"], ["Don't worry, go ahead", "Stop here"]),
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeDefined();
+  });
+
+  it("puts a 6,000 character message with no marker line in the reading box", () => {
+    const long = "word ".repeat(1200);
+    render(card({ message: long, toolName: null, requestedSchema: enumSchema(["Yes", "Later"]) }));
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain("word word");
+    expect(screen.getByText("Pick", { selector: "p" })).toBeDefined();
+  });
+
+  it("answers as one line with the question and a toggle that reopens the note", () => {
+    render(
+      card({
+        status: "responded",
+        response: { action: "accept", content: { choice: "Send it" } },
+      }),
+    );
+    expect(screen.getByText('Send this note to "Chat A"?')).toBeDefined();
+    expect(screen.getByText("Send it")).toBeDefined();
+    expect(screen.queryByTestId("ask-user-question-reading")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show what you read" }));
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain(NOTE);
+  });
+
+  it("reads a plain decline as Dismissed, not Rejected", () => {
+    render(card({ status: "responded", response: { action: "decline" } }));
+    expect(screen.getByText("Dismissed, no answer given")).toBeDefined();
+    expect(screen.queryByText("Rejected")).toBeNull();
+  });
+
+  it("a card rebuilt with no message has no toggle", () => {
+    render(
+      card({
+        message: "",
+        status: "responded",
+        response: { action: "accept", content: { choice: "Send it" } },
+      }),
+    );
+    expect(screen.queryByRole("button", { name: "Show what you read" })).toBeNull();
+    expect(screen.getByText("Send it")).toBeDefined();
+  });
+
+  it("reads a plain Cancel on a Cursor question card as Dismissed", () => {
+    render(
+      <ApprovalCard
+        elicitationId="elic_cur"
+        message="Cursor has a question"
+        phase="pre_tool_use"
+        policyName="cursor_native_permission"
+        contentPreview=""
+        requestedSchema={{}}
+        askUserQuestion={{
+          questions: [{ question: "Deploy now?", multiSelect: false, options: [{ label: "Yes" }] }],
+        }}
+        status="responded"
+        response={{ action: "decline" }}
+      />,
+    );
+    expect(screen.getByText("Dismissed, no answer given")).toBeDefined();
+  });
+});
+
+describe("ApprovalCard: plan card frame (2026-12-01)", () => {
+  const plan = "# Plan\n\n" + "- a step\n".repeat(80);
+  const props = {
+    elicitationId: "elic_p",
+    message: "Claude wants to call **ExitPlanMode**",
+    phase: "pre_tool_use",
+    policyName: "claude_native_permission",
+    contentPreview: "",
+    requestedSchema: {},
+    exitPlanMode: { plan },
+    allowAllEdits: true,
+  };
+
+  it("puts the plan in a capped box, then the question and three tiles with their lines", () => {
+    render(<ApprovalCard {...props} status="pending" response={null} />);
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.className).toContain("max-h-[min(65vh,40rem)]");
+    expect(screen.getByText("Go ahead with this plan?")).toBeDefined();
+    expect(screen.getByText("Claude edits files without asking each time.")).toBeDefined();
+    expect(screen.getByText("You approve every file change.")).toBeDefined();
+    expect(screen.getByText("Opens a box to say what should change.")).toBeDefined();
+    expect(screen.queryByText(/finished planning/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("answers as one line that reopens the plan", () => {
+    render(
+      <ApprovalCard
+        {...props}
+        status="responded"
+        response={{ action: "decline", content: { feedback: "Split it." } }}
+      />,
+    );
+    expect(screen.getByText("Plan rejected")).toBeDefined();
+    expect(screen.getByTestId("plan-rejection-feedback").textContent).toContain("Split it.");
+    expect(screen.getByRole("button", { name: "Show what you read" })).toBeDefined();
   });
 });
