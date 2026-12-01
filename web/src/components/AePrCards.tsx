@@ -3,10 +3,11 @@
 // review state, and a Merge button that asks once (method, then Confirm) and
 // is disabled with the server's reason when CI is red or running, the branch
 // conflicts, or protection blocks it. After a merge the card shows the result
-// and offers "Mark session done" (sets `ae.status` to review, through
-// upstream's labels PATCH, the same write the sidebar's Status submenu makes),
-// only when no other tracked pull request of the session is still open (patch
-// P20, 2026-09-25, lib/aeReviewOffer.ts).
+// and offers "Mark session done" only when no other tracked pull request of the
+// session is still open (patch P20, 2026-09-25, lib/aeReviewOffer.ts). Since
+// 2026-11-30 the click calls omnigent-ae's done route (lib/aeSessionDone.ts):
+// it sets `ae.status` to review and asks the session, in one fixed turn, to
+// check for running work and ask the owner before it cleans anything up.
 //
 // Which pull requests: upstream's per-session tracking
 // (https://github.com/omnigent-ai/omnigent/pull/6935), the `prs` list the
@@ -20,7 +21,8 @@
 // 2026-09-26, from the owner's screenshots of a 1100 px card: the confirm step is one
 // row (the method toggle, Confirm merge, Cancel) that wraps to two only when it
 // does not fit, and the offer after a merge reads "Mark session done" with a
-// "frees a slot" hint; "Set this session to review" did not say what it does.
+// "frees a slot" hint; "Set this session to review" did not say what it does
+// (the hint also names the cleanup question since 2026-11-30).
 //
 // 2026-09-27 (patch P26), the owner's second note that the cards waste space: at
 // 1200 px every piece sat on its own full-width row. The chips, the outcome or
@@ -109,9 +111,9 @@ import {
 } from "@/lib/aePrReceipt";
 import { cn } from "@/lib/utils";
 import { aeMoreOpenText, useAeReviewOffer } from "@/lib/aeReviewOffer";
+import { aeSessionDoneText, markAeSessionDone } from "@/lib/aeSessionDone";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import type { AeTablerIconNode } from "@/lib/aeTablerIconData";
-import { patchAeStatus } from "@/shell/AeStatusMenu";
 
 // GitHub renders a single newline in a PR body as a line break; keep GFM too.
 const AE_PR_BODY_REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkBreaks];
@@ -223,7 +225,8 @@ const ROW_PART = "flex min-w-0 flex-auto flex-wrap items-center gap-x-2 gap-y-1"
 const METHOD_SHORT: Record<AeMergeMethod, string> = { squash: "Squash", merge: "Merge commit" };
 
 /** What the offer after a merge does, for its tooltip and the hint beside it. */
-const DONE_TITLE = "Set this session's status to Review (done), which frees one of your slots";
+const DONE_TITLE =
+  "Set this session's status to Review (done), which frees one of your slots, and ask it whether to clean up its temporary files";
 
 /** The all-clear status: one line in place of three green chips. */
 function ReadyLine({ card }: { card: AePrCard }) {
@@ -269,7 +272,7 @@ function MergedNote({
   const hintId = useId();
   const offer = useAeReviewOffer(sessionId, result, tracked);
   const review = useMutation({
-    mutationFn: () => patchAeStatus(sessionId!, "review"),
+    mutationFn: () => markAeSessionDone(sessionId!),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["conversations"] }),
   });
   const how = result.method === "squash" ? "squashed" : "merge commit";
@@ -295,7 +298,7 @@ function MergedNote({
         result.session?.offer_review &&
         offer.kind === "offer" &&
         (review.isSuccess ? (
-          <span className="text-muted-foreground">Session marked done. Its slot is free.</span>
+          <span className="text-muted-foreground">{aeSessionDoneText(review.data)}</span>
         ) : (
           <>
             {/* Optional, so an outline button, with the hint on screen for touch. */}
@@ -312,7 +315,7 @@ function MergedNote({
                 Mark session done
               </Button>
               <span id={hintId} className="text-sm text-muted-foreground">
-                frees a slot
+                frees a slot, asks to clean up
               </span>
             </span>
             {review.isError && (
