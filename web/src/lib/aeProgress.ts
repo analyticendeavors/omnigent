@@ -16,8 +16,13 @@ export const AE_PROGRESS_STATE_LABEL: Record<AeProgressState, string> = {
 /** Past this many steps the track draws a segmented bar instead of dots. */
 export const AE_PROGRESS_MAX_DOTS = 12;
 
+/** Amber for words: the `warning` token is too pale to read on a light card. */
+export const AE_PROGRESS_WARN_TEXT = "text-amber-700 dark:text-amber-400";
+
 export interface AeProgressRow {
   name: string;
+  /** "build", "review", "wait" and so on; empty when the server names none. */
+  kind: string;
   state: AeProgressState;
   owner: string;
   ownerLabel: string | null;
@@ -81,6 +86,7 @@ function parseRow(raw: Json): AeProgressRow {
   const [at, of] = pair;
   return {
     name: text(raw.name),
+    kind: text(raw.kind),
     state: parseState(raw.state),
     owner: text(raw.owner),
     ownerLabel: text(raw.owner_label) || null,
@@ -194,9 +200,16 @@ export function aeShortClock(epochS: number, locale?: string, nowMs = Date.now()
 export const aeAboutClock = (epochS: number, locale?: string, nowMs?: number) =>
   `about ${aeClock(epochS, locale, nowMs)}`;
 
+/**
+ * The work has reached the step that waits on the user. While that step is still
+ * ahead, the finish is the time the clock will stop there.
+ */
+export const aeNeedsYou = (view: AeProgressView, nowMs = Date.now()) =>
+  view.waitsOnUser && (view.finishAt === null || view.finishAt * 1000 - nowMs <= 30_000);
+
 /** The one finish the track and the sheet header tell; null when there is none to tell. */
 export function aeFinishText(view: AeProgressView, locale?: string, nowMs?: number): string | null {
-  if (view.waitsOnUser) return "needs you";
+  if (aeNeedsYou(view, nowMs)) return "needs you";
   if (view.finishUnknown) return "finish unknown";
   return view.finishAt === null ? null : aeAboutClock(view.finishAt, locale, nowMs);
 }
@@ -205,8 +218,8 @@ const minutesIn = (startedAt: number, nowMs: number) =>
   `${Math.max(0, Math.floor((nowMs / 1000 - startedAt) / 60))} min in`;
 
 /** Why there is no finish, naming the step with no measured time when it is on the page. */
-export function aeUnknownFinishText(view: AeProgressView): string | null {
-  if (!view.finishUnknown || view.waitsOnUser) return null;
+export function aeUnknownFinishText(view: AeProgressView, nowMs?: number): string | null {
+  if (!view.finishUnknown || aeNeedsYou(view, nowMs)) return null;
   const step = aeProgressSteps(view).find((other) => other.id === view.unknownStep);
   return step ? `Finish unknown: no measured time yet for ${step.name}` : "Finish unknown";
 }
@@ -233,7 +246,11 @@ export function aeStepTime(
       if (view.waitsOnUser) return "clock stops here";
       return view.finishAt === null ? "needs you" : aeAboutClock(view.finishAt, locale, nowMs);
     case "next":
-      return left === null ? "time unknown" : `about ${left} min`;
+      if (left !== null) return `about ${left} min`;
+      // A wait on the user or a pull request has no length: the finish stops there.
+      return step.kind === "wait" && (step.owner === "user" || step.owner.startsWith("pr:"))
+        ? "clock stops here"
+        : "time unknown";
     default:
       return step.state;
   }

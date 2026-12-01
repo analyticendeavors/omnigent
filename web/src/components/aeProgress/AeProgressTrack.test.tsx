@@ -9,10 +9,12 @@ import { authenticatedFetch } from "@/lib/identity";
 import { AeProgressTrack } from "./AeProgressTrack";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
+  AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_SAMPLE,
   AE_PROGRESS_SAMPLE_NOW_MS,
   AE_PROGRESS_UNKNOWN_SAMPLE,
+  AE_PROGRESS_WAIT_AHEAD_SAMPLE,
 } from "./aeProgressSample";
 
 const fetched = vi.mocked(authenticatedFetch);
@@ -56,7 +58,7 @@ describe("progress track", () => {
     expect(row).toHaveTextContent("2 of 7");
     expect(row).toHaveTextContent("Now: Button and menu built");
     // The raw text, as a screen reader or a copy gets it.
-    expect(row.textContent).toContain("2 of 7 · Now: Button and menu built · +1 more");
+    expect(row.textContent).toMatch(/2 of 7 · Now: Button and menu built · \+1 more about /);
     expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^about /);
     expect(
       screen.getByTestId("ae-progress-dots").querySelectorAll("[data-state-mark]"),
@@ -88,12 +90,51 @@ describe("progress track", () => {
   it("draws a bar past twelve steps, and warns when the chat needs the user", async () => {
     const ask = AE_PROGRESS_SAMPLE.asks[0]!;
     const many = Array.from({ length: 13 }, (_, i) => ({ ...ask.checkpoints[0], id: `m${i}` }));
-    setup({ ...AE_PROGRESS_SAMPLE, waits_on_user: true, asks: [{ ...ask, checkpoints: many }] });
+    const asks = [{ ...ask, checkpoints: many }];
+    setup({ ...AE_PROGRESS_SAMPLE, waits_on_user: true, finish_at: null, asks });
     await track();
     expect(screen.queryByTestId("ae-progress-dots")).toBeNull();
     expect(screen.getByTestId("ae-progress-bar").children).toHaveLength(13);
     expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent("needs you");
-    expect(screen.getByTestId("ae-progress-finish")).toHaveClass("text-warning");
+    expect(screen.getByTestId("ae-progress-finish")).toHaveClass(
+      "text-amber-700",
+      "dark:text-amber-400",
+    );
+  });
+
+  it("keeps the clock time while the wait on the user is ahead", async () => {
+    setup(AE_PROGRESS_WAIT_AHEAD_SAMPLE);
+    const row = await track();
+    const finish = screen.getByTestId("ae-progress-finish");
+    expect(finish).toHaveTextContent(/^about /);
+    expect(finish).toHaveClass("font-semibold");
+    expect(finish).not.toHaveClass("text-amber-700");
+    expect(row).toHaveAccessibleName(/, about .*\. Open the timeline$/);
+    const sheet = await openSheet();
+    const header = within(sheet).getByRole("heading", { level: 2 }).nextElementSibling;
+    expect(header).toHaveTextContent(/^about /);
+    expect(header).toHaveClass("text-muted-foreground");
+    expect(rowOf("Your Merge click").getByText("clock stops here")).toBeInTheDocument();
+  });
+
+  it("says it needs you once the wait is reached, in readable amber", async () => {
+    setup(AE_PROGRESS_NEEDS_YOU_SAMPLE);
+    const row = await track();
+    const amber = ["text-amber-700", "dark:text-amber-400"] as const;
+    expect(screen.getByTestId("ae-progress-finish")).toHaveClass(...amber);
+    expect(row).toHaveAccessibleName(/, needs you\. Open the timeline$/);
+    expect(row.textContent).toContain("+1 more needs you");
+    const sheet = await openSheet();
+    const header = within(sheet).getByRole("heading", { level: 2 }).nextElementSibling;
+    expect(header).toHaveTextContent("needs you");
+    expect(header).toHaveClass(...amber);
+    expect(rowOf("Your Merge click").getByText("clock stops here")).toHaveClass(...amber);
+    expect(within(sheet).getByText("+10 min")).toHaveClass(...amber);
+    expect(within(sheet).getByText(/^Finish moved from/)).toHaveClass(...amber);
+    const stale = within(sheet).getByText(/^New message at/, {
+      selector: "[class~='text-amber-700']",
+    });
+    expect(stale).toHaveClass(...amber);
   });
 
   it("says the finish is unknown, on the track and in the sheet", async () => {

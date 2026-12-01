@@ -127,8 +127,32 @@ describe("progress words", () => {
 
   it("tells the finish, or nothing", () => {
     expect(plain(aeFinishText(full, "en-US", NOW))).toBe("about 2:30 PM");
-    expect(aeFinishText({ ...full, waitsOnUser: true })).toBe("needs you");
     expect(aeFinishText(bare)).toBeNull();
+  });
+
+  it.each([
+    ["still ahead", epoch(14, 30), "about 2:30 PM"],
+    ["31 seconds ahead", NOW / 1000 + 31, "about 1:55 PM"],
+    ["30 seconds ahead", NOW / 1000 + 30, "needs you"],
+    ["past", epoch(13, 0), "needs you"],
+    ["with no time", null, "needs you"],
+  ])("tells the finish of a wait on the user %s", (_what, finishAt, told) => {
+    const view = { ...full, waitsOnUser: true, finishAt };
+    expect(plain(aeFinishText(view, "en-US", NOW))).toBe(told);
+    expect(plain(aeTrackLabel(view, "en-US", NOW))).toBe(
+      `Progress: 2 of 7 done, ${told}. Open the timeline`,
+    );
+  });
+
+  it.each([
+    ["wait", "user", "clock stops here"],
+    ["wait", "pr:example/orders-app#12", "clock stops here"],
+    ["wait", "session:conv_builder", "time unknown"],
+    ["build", "user", "time unknown"],
+  ])("times a next %s step of %s as %s", (kind, owner, told) => {
+    const row = { ...byId("c4"), remainingMin: null, kind, owner };
+    expect(aeStepTime(row, full, NOW)).toBe(told);
+    expect(aeStepTime({ ...row, remainingMin: 5 }, full, NOW)).toBe("about 5 min");
   });
 
   it("summarises the track", () => {

@@ -1,6 +1,6 @@
 // The timeline sheet the track raises: the steps grouped by the user's asks.
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { PopoverContent } from "@/components/ui/popover";
 import { useAeProgress } from "@/hooks/useAeProgress";
@@ -8,7 +8,9 @@ import {
   aeAskCounts,
   aeAskHeading,
   aeCountText,
+  AE_PROGRESS_WARN_TEXT,
   aeFinishText,
+  aeNeedsYou,
   aeMovedText,
   aeProgressOwner,
   aeProgressSegments,
@@ -27,16 +29,6 @@ import {
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
-
-/** "4 min in" has to move while the sheet is open, whether or not the data does. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
 
 const SMALL = "col-span-2 col-start-2 flex min-w-0 gap-1 text-xs whitespace-nowrap";
 const LINK = "shrink-0 text-foreground underline-offset-2 hover:underline";
@@ -193,7 +185,7 @@ function StepRow({
       <span
         className={cn(
           "text-xs whitespace-nowrap",
-          step.state === "needs_you" ? "text-warning" : "text-muted-foreground",
+          step.state === "needs_you" ? AE_PROGRESS_WARN_TEXT : "text-muted-foreground",
         )}
       >
         {time}
@@ -222,7 +214,12 @@ function AskGroup({
         <span className="col-span-2 flex items-center gap-2 text-[11.5px] font-normal tracking-wider whitespace-nowrap text-muted-foreground uppercase">
           {aeAskHeading(index, ask.at)}
           {index > 0 && ask.addedMin !== null && ask.addedMin > 0 && (
-            <span className="rounded-full border border-warning px-1.5 leading-[18px] tracking-normal text-warning normal-case">
+            <span
+              className={cn(
+                "rounded-full border border-warning px-1.5 leading-[18px] tracking-normal normal-case",
+                AE_PROGRESS_WARN_TEXT,
+              )}
+            >
               +{Math.round(ask.addedMin)} min
             </span>
           )}
@@ -268,7 +265,7 @@ function Unplaced({ messages }: { messages: AeProgressUnplaced[] }) {
               message.stale ? "border-warning" : "border-muted-foreground",
             )}
           />
-          <span className={cn("min-w-0", message.stale && "text-warning")}>
+          <span className={cn("min-w-0", message.stale && AE_PROGRESS_WARN_TEXT)}>
             {aeUnplacedText(message.at)}
             {message.stale && <span className="sr-only">, overdue</span>}
           </span>
@@ -284,10 +281,9 @@ function Unplaced({ messages }: { messages: AeProgressUnplaced[] }) {
   );
 }
 
-function SheetBody({ view }: { view: AeProgressView }) {
-  const nowMs = useNow();
-  const unknown = aeUnknownFinishText(view);
-  const finish = unknown === null ? aeFinishText(view) : null;
+function SheetBody({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
+  const unknown = aeUnknownFinishText(view, nowMs);
+  const finish = unknown === null ? aeFinishText(view, undefined, nowMs) : null;
   const moved = aeMovedText(view);
   const { running } = view.counts;
   return (
@@ -302,7 +298,7 @@ function SheetBody({ view }: { view: AeProgressView }) {
           <span
             className={cn(
               "text-xs whitespace-nowrap",
-              view.waitsOnUser ? "text-warning" : "text-muted-foreground",
+              aeNeedsYou(view, nowMs) ? AE_PROGRESS_WARN_TEXT : "text-muted-foreground",
             )}
           >
             {finish}
@@ -313,7 +309,7 @@ function SheetBody({ view }: { view: AeProgressView }) {
       {view.hasRecord ? (
         <>
           <AeProgressBar segments={aeProgressSegments(view)} className="mt-2 gap-[3px]" />
-          {moved && <p className="mt-2 text-xs text-warning">{moved}</p>}
+          {moved && <p className={cn("mt-2 text-xs", AE_PROGRESS_WARN_TEXT)}>{moved}</p>}
           {view.asks.map((ask, index) => (
             <AskGroup
               key={ask.id || `ask-${index}`}
@@ -348,7 +344,7 @@ function SheetBody({ view }: { view: AeProgressView }) {
 }
 
 /** Must sit inside the track's `Popover`; opens upward at the track's width. */
-export function AeProgressSheet({ view }: { view: AeProgressView }) {
+export function AeProgressSheet({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   return (
     <PopoverContent
       side="top"
@@ -365,7 +361,7 @@ export function AeProgressSheet({ view }: { view: AeProgressView }) {
       }}
       className="block max-h-[min(60dvh,var(--radix-popover-content-available-height))] w-(--radix-popover-trigger-width) overflow-y-auto overscroll-contain rounded-xl px-3.5 py-3 text-sm"
     >
-      <SheetBody view={view} />
+      <SheetBody view={view} nowMs={nowMs} />
     </PopoverContent>
   );
 }

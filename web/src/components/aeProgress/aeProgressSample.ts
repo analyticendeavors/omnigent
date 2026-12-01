@@ -182,3 +182,19 @@ export const AE_PROGRESS_TOMORROW_SAMPLE = {
   ...AE_PROGRESS_TWELVE_SAMPLE,
   finish_at: at(36, 30),
 };
+
+const withWait = (finishAt: number | null, wait: object) => ({
+  ...AE_PROGRESS_SAMPLE,
+  finish_at: finishAt,
+  waits_on_user: true,
+  asks: AE_PROGRESS_SAMPLE.asks.map((ask) => ({
+    ...ask,
+    checkpoints: ask.checkpoints.map((c) => (c.id === "c5" ? { ...c, kind: "wait", ...wait } : c)),
+  })),
+});
+
+/** The wait on the user is still ahead: the finish is when the clock stops there. */
+export const AE_PROGRESS_WAIT_AHEAD_SAMPLE = withWait(at(14, 30), { state: "next" });
+
+/** The work has reached that wait. */
+export const AE_PROGRESS_NEEDS_YOU_SAMPLE = withWait(null, { state: "needs_you" });

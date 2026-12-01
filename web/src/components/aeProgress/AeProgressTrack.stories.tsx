@@ -5,12 +5,14 @@ import { MemoryRouter } from "react-router-dom";
 import { AeProgressTrack } from "./AeProgressTrack";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
+  AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_SAMPLE,
   AE_PROGRESS_SAMPLE_NOW_MS,
   AE_PROGRESS_TOMORROW_SAMPLE,
   AE_PROGRESS_TWELVE_SAMPLE,
   AE_PROGRESS_UNKNOWN_SAMPLE,
+  AE_PROGRESS_WAIT_AHEAD_SAMPLE,
 } from "./aeProgressSample";
 
 /** Answers the progress route from the sample, and pins the clock to its 1:55 PM. */
@@ -66,3 +68,7 @@ export const NoRecordSheet: Story = { args: { answer: AE_PROGRESS_NO_RECORD_SAMP
 export const TwelveStepsTrack: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE } };
 export const TwelveStepsSheet: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE, open: true } };
 export const TomorrowTrack: Story = { args: { answer: AE_PROGRESS_TOMORROW_SAMPLE } };
+export const WaitAheadSheet: Story = {
+  args: { answer: AE_PROGRESS_WAIT_AHEAD_SAMPLE, open: true },
+};
+export const NeedsYouSheet: Story = { args: { answer: AE_PROGRESS_NEEDS_YOU_SAMPLE, open: true } };

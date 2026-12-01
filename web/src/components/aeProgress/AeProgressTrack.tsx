@@ -1,15 +1,17 @@
 // The one-row progress track above the message box; a click raises the
 // timeline sheet from it.
 
-import { Fragment, useContext, useState } from "react";
+import { Fragment, useContext, useEffect, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { ChevronUpIcon } from "lucide-react";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { useAeProgress } from "@/hooks/useAeProgress";
 import {
   AE_PROGRESS_MAX_DOTS,
+  AE_PROGRESS_WARN_TEXT,
   aeCountText,
   aeFinishText,
+  aeNeedsYou,
   aeProgressSegments,
   aeProgressShows,
   aeTrackLabel,
@@ -86,9 +88,9 @@ function Dots({ segments, gone }: { segments: AeProgressState[]; gone: string })
   );
 }
 
-function TrackRow({ view }: { view: AeProgressView }) {
+function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   const { now, more } = aeTrackSummary(view);
-  const finish = aeFinishText(view);
+  const finish = aeFinishText(view, undefined, nowMs);
   return (
     <>
       {view.hasRecord && (
@@ -116,23 +118,35 @@ function TrackRow({ view }: { view: AeProgressView }) {
           data-testid="ae-progress-finish"
           className={cn(
             "shrink-0",
-            view.waitsOnUser
-              ? "font-semibold text-warning"
+            aeNeedsYou(view, nowMs)
+              ? cn("font-semibold", AE_PROGRESS_WARN_TEXT)
               : view.finishUnknown
                 ? "text-muted-foreground"
                 : "font-semibold",
           )}
         >
-          {finish}
+          {/* A space for the read-out text, as before the dots. */} {finish}
         </span>
       )}
     </>
   );
 }
 
+/** The time, re-read every 30 s: a wait is reached, and "4 min in" moves, with no new data. */
+function useNow(): number {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((tick) => tick + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return Date.now();
+}
+
 function Track({ sessionId, defaultOpen }: { sessionId: string; defaultOpen: boolean }) {
   const { data: view } = useAeProgress(sessionId);
   const [open, setOpen] = useState(defaultOpen);
+  // One clock for the track, its label and the sheet, so the three agree.
+  const nowMs = useNow();
   if (!aeProgressShows(view)) return null;
   return (
     <div className="@container mx-3 mb-1.5 w-auto">
@@ -142,10 +156,10 @@ function Track({ sessionId, defaultOpen }: { sessionId: string; defaultOpen: boo
           <button
             type="button"
             data-testid="ae-progress-track"
-            aria-label={aeTrackLabel(view)}
+            aria-label={aeTrackLabel(view, undefined, nowMs)}
             className="flex h-[34px] w-full items-center gap-3 overflow-hidden @max-[420px]:gap-2 @max-[300px]:gap-1.5 @max-[300px]:px-2 rounded-[10px] border border-border bg-card px-3 text-left text-sm whitespace-nowrap text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <TrackRow view={view} />
+            <TrackRow view={view} nowMs={nowMs} />
             <ChevronUpIcon
               aria-hidden="true"
               data-testid="ae-progress-caret"
@@ -153,7 +167,7 @@ function Track({ sessionId, defaultOpen }: { sessionId: string; defaultOpen: boo
             />
           </button>
         </PopoverTrigger>
-        <AeProgressSheet view={view} />
+        <AeProgressSheet view={view} nowMs={nowMs} />
       </Popover>
     </div>
   );
