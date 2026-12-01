@@ -639,7 +639,10 @@ def _tools(roles: dict[str, Any]) -> str:
 
 
 def render_roles(roles: object) -> str | None:
-    """The lead's roles block (under 12 lines) for ``ae_roles`` metadata, or ``None``."""
+    """The lead's roles block for ``ae_roles`` metadata, or ``None``.
+
+    At most 12 lines, counting the ``- Progress:`` line shown while messages are unplaced.
+    """
     if not isinstance(roles, dict):
         return None
     current = roles.get("current")
