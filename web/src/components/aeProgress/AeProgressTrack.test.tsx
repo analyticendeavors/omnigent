@@ -1,0 +1,188 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
+
+import { authenticatedFetch } from "@/lib/identity";
+import { AeProgressTrack } from "./AeProgressTrack";
+import {
+  AE_PROGRESS_CHILD_SAMPLE,
+  AE_PROGRESS_NO_RECORD_SAMPLE,
+  AE_PROGRESS_SAMPLE,
+  AE_PROGRESS_UNKNOWN_SAMPLE,
+} from "./aeProgressSample";
+
+const fetched = vi.mocked(authenticatedFetch);
+
+function setup(answer: object | null) {
+  fetched.mockImplementation(async (input) => {
+    if (String(input).includes("conv_builder")) return Response.json(AE_PROGRESS_CHILD_SAMPLE);
+    return answer ? Response.json(answer) : new Response("{}", { status: 404 });
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <AeProgressTrack sessionId="conv_progress_track" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const track = () => screen.findByTestId("ae-progress-track");
+async function openSheet() {
+  fireEvent.click(await track());
+  return screen.findByRole("dialog", { name: "Progress timeline" });
+}
+const rowOf = (name: string) => within(screen.getByText(name).closest("li")!);
+
+beforeEach(() => fetched.mockReset());
+afterEach(cleanup);
+
+describe("progress track", () => {
+  it("shows the dots, the count, the running step and the finish", async () => {
+    setup(AE_PROGRESS_SAMPLE);
+    const row = await track();
+    expect(row).toHaveTextContent("2 of 7");
+    expect(row).toHaveTextContent("Now: Button and menu built");
+    expect(row).toHaveTextContent("+1 more");
+    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^about /);
+    expect(
+      screen.getByTestId("ae-progress-dots").querySelectorAll("[data-state-mark]"),
+    ).toHaveLength(7);
+    expect(row).toHaveAccessibleName(/^Progress: 2 of 7 done, about .*\. Open the timeline$/);
+    expect(row).toHaveAttribute("type", "button");
+    expect(row).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("draws a bar past twelve steps, and warns when the chat needs the user", async () => {
+    const ask = AE_PROGRESS_SAMPLE.asks[0]!;
+    const many = Array.from({ length: 13 }, (_, i) => ({ ...ask.checkpoints[0], id: `m${i}` }));
+    setup({ ...AE_PROGRESS_SAMPLE, waits_on_user: true, asks: [{ ...ask, checkpoints: many }] });
+    await track();
+    expect(screen.queryByTestId("ae-progress-dots")).toBeNull();
+    expect(screen.getByTestId("ae-progress-bar").children).toHaveLength(13);
+    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent("needs you");
+    expect(screen.getByTestId("ae-progress-finish")).toHaveClass("text-warning");
+  });
+
+  it("says the finish is unknown, on the track and in the sheet", async () => {
+    setup(AE_PROGRESS_UNKNOWN_SAMPLE);
+    await track();
+    const finish = screen.getByTestId("ae-progress-finish");
+    expect(finish).toHaveTextContent("finish unknown");
+    expect(finish).toHaveClass("text-muted-foreground");
+    const sheet = await openSheet();
+    expect(sheet).toHaveTextContent(
+      "Finish unknown: no measured time yet for Three reviews and fixes",
+    );
+    expect(rowOf("Three reviews and fixes").getByText("time unknown")).toBeInTheDocument();
+    expect(rowOf("Date format setting").getAllByText(/min in$/)).not.toHaveLength(0);
+  });
+
+  it("says there is no plan yet without a record", async () => {
+    setup(AE_PROGRESS_NO_RECORD_SAMPLE);
+    const row = await track();
+    expect(row).toHaveTextContent("No plan yet");
+    expect(row).toHaveTextContent("2 of 15");
+    expect(row).toHaveTextContent("Builder chat");
+    expect(screen.queryByTestId("ae-progress-finish")).toBeNull();
+    expect(screen.queryByTestId("ae-progress-dots")).toBeNull();
+    const sheet = await openSheet();
+    expect(within(sheet).getByRole("heading", { name: "No plan yet" })).toBeInTheDocument();
+    expect(sheet).toHaveTextContent("plus 12 more");
+    expect(within(sheet).getByRole("link", { name: "Pull request #699" })).toHaveAttribute(
+      "target",
+      "_blank",
+    );
+  });
+
+  it.each([
+    ["no view", null],
+    ["no record and no rows", { has_record: false, rows: [] }],
+  ])("draws nothing with %s", async (_what, answer) => {
+    const { container } = setup(answer);
+    await waitFor(() => expect(fetched).toHaveBeenCalled());
+    await new Promise((done) => {
+      setTimeout(done, 20);
+    });
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("progress track without a query client", () => {
+  it("draws nothing instead of throwing", () => {
+    const { container } = render(<AeProgressTrack sessionId="conv_progress_track" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("progress sheet", () => {
+  it("groups the steps by ask, with each added time and the moved line", async () => {
+    setup(AE_PROGRESS_SAMPLE);
+    const sheet = await openSheet();
+    expect(sheet).toHaveTextContent("2 of 7 done · 2 running");
+    expect(sheet).toHaveTextContent(/Finish moved from .* to .*: 2 asks added/);
+    const groups = within(sheet).getAllByRole("heading", { level: 3 });
+    expect(groups).toHaveLength(3);
+    expect(groups[0]).toHaveTextContent(/Ask 1 · /);
+    expect(groups[0]).toHaveTextContent("2 of 5");
+    expect(groups[0]).not.toHaveTextContent("min");
+    expect(groups[1]).toHaveTextContent(/Ask 2 · added .*\+10 min/);
+    expect(groups[2]).toHaveTextContent("+5 min");
+    expect(within(sheet).getByRole("img", { name: "Needs you" })).toBeInTheDocument();
+  });
+
+  it("writes each owner's small line", async () => {
+    setup(AE_PROGRESS_SAMPLE);
+    await openSheet();
+    const child = rowOf("Button and menu built");
+    expect(child.getByText("Builder chat")).toBeInTheDocument();
+    expect(child.getByText("step 2 of 4")).toBeInTheDocument();
+    expect(child.getByRole("link", { name: /Open chat/ })).toHaveAttribute(
+      "href",
+      "/c/conv_builder",
+    );
+    expect(rowOf("Date format setting").getByText("Helper")).toBeInTheDocument();
+    expect(
+      rowOf("Screenshot of the new menu").getByText("starts when Button and menu built is done"),
+    ).toBeInTheDocument();
+  });
+
+  it("reads a child chat's steps only once its row is folded open", async () => {
+    setup(AE_PROGRESS_SAMPLE);
+    const sheet = await openSheet();
+    const childRead = () =>
+      fetched.mock.calls.some(([url]) => String(url).includes("conv_builder"));
+    expect(childRead()).toBe(false);
+    const fold = within(sheet).getByRole("button", { name: "Show the steps of Builder chat" });
+    fireEvent.click(fold);
+    expect(await within(sheet).findByText("Menu markup")).toBeInTheDocument();
+    expect(childRead()).toBe(true);
+    expect(sheet).toHaveTextContent("plus 1 more");
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("marks unplaced messages, the stale one in the warning tone", async () => {
+    setup(AE_PROGRESS_SAMPLE);
+    const sheet = await openSheet();
+    const list = within(sheet).getByRole("list", { name: "Messages not placed yet" });
+    const [fresh, stale] = within(list).getAllByRole("listitem");
+    expect(fresh).toHaveTextContent(/New message at .*, not placed yet/);
+    expect(fresh).toHaveTextContent("Also sort the export by order date");
+    expect(fresh).not.toHaveClass("border-warning");
+    expect(stale).toHaveClass("border-warning", "border-dashed");
+  });
+
+  it("closes on Escape and hands focus back to the track", async () => {
+    setup(AE_PROGRESS_SAMPLE);
+    const sheet = await openSheet();
+    expect(screen.getByTestId("ae-progress-track")).toHaveAttribute("aria-controls", sheet.id);
+    expect(screen.getByTestId("ae-progress-track")).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("ae-progress-track")).toHaveFocus());
+  });
+});

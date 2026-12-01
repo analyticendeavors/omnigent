@@ -1,0 +1,133 @@
+// The one-row progress track above the message box; a click raises the
+// timeline sheet from it.
+
+import { Fragment, useContext, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { ChevronUpIcon } from "lucide-react";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import { useAeProgress } from "@/hooks/useAeProgress";
+import {
+  AE_PROGRESS_MAX_DOTS,
+  aeCountText,
+  aeFinishText,
+  aeProgressSegments,
+  aeProgressShows,
+  aeTrackLabel,
+  aeTrackSummary,
+  type AeProgressState,
+  type AeProgressView,
+} from "@/lib/aeProgress";
+import { cn } from "@/lib/utils";
+import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
+import { AeProgressSheet } from "./AeProgressSheet";
+
+function Dots({ segments }: { segments: AeProgressState[] }) {
+  if (segments.length === 0) return null;
+  if (segments.length > AE_PROGRESS_MAX_DOTS) {
+    return <AeProgressBar segments={segments} className="w-35 min-w-12 shrink" />;
+  }
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="ae-progress-dots"
+      className="flex w-35 min-w-min shrink items-center"
+    >
+      {segments.map((state, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- positional, never reordered in place
+        <Fragment key={index}>
+          {index > 0 && (
+            <span
+              className={cn("h-0.5 min-w-0 flex-1", state === "done" ? "bg-success" : "bg-border")}
+            />
+          )}
+          <AeProgressMark
+            state={state}
+            bare
+            className={segments.length > 8 ? "size-2.5" : "size-[13px]"}
+          />
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+function TrackRow({ view }: { view: AeProgressView }) {
+  const { now, more } = aeTrackSummary(view);
+  const finish = aeFinishText(view);
+  const running = now === null ? null : `${view.hasRecord ? "Now: " : ""}${now}`;
+  return (
+    <>
+      {view.hasRecord && <Dots segments={aeProgressSegments(view)} />}
+      {!view.hasRecord && <span className="shrink-0 font-semibold">No plan yet</span>}
+      <span className={cn("shrink-0", view.hasRecord ? "font-semibold" : "text-muted-foreground")}>
+        {aeCountText(view)}
+      </span>
+      <span className={cn("flex min-w-0 flex-1 text-muted-foreground", view.hasRecord && "-ml-2")}>
+        {running !== null && (
+          <span data-testid="ae-progress-now" className="flex min-w-0 @max-[420px]:hidden">
+            <span className="min-w-0 truncate">· {running}</span>
+            {more > 0 && <span className="shrink-0 pl-1">· +{more} more</span>}
+          </span>
+        )}
+      </span>
+      {finish !== null && (
+        <span
+          data-testid="ae-progress-finish"
+          className={cn(
+            "shrink-0",
+            view.waitsOnUser
+              ? "font-semibold text-warning"
+              : view.finishUnknown
+                ? "text-muted-foreground"
+                : "font-semibold",
+          )}
+        >
+          {finish}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Track({ sessionId, defaultOpen }: { sessionId: string; defaultOpen: boolean }) {
+  const { data: view } = useAeProgress(sessionId);
+  const [open, setOpen] = useState(defaultOpen);
+  if (!aeProgressShows(view)) return null;
+  return (
+    <div className="@container mx-3 mb-1.5 w-auto">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          {/* type="button": this sits inside the composer's form. */}
+          <button
+            type="button"
+            data-testid="ae-progress-track"
+            aria-label={aeTrackLabel(view)}
+            className="flex h-[34px] w-full items-center gap-3 overflow-hidden @max-[420px]:gap-2 rounded-[10px] border border-border bg-card px-3 text-left text-sm whitespace-nowrap text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <TrackRow view={view} />
+            <ChevronUpIcon
+              aria-hidden="true"
+              className={cn("size-3.5 shrink-0 text-muted-foreground", open && "rotate-180")}
+            />
+          </button>
+        </PopoverTrigger>
+        <AeProgressSheet view={view} />
+      </Popover>
+    </div>
+  );
+}
+
+export function AeProgressTrack({
+  sessionId,
+  defaultOpen = false,
+}: {
+  sessionId: string | null;
+  defaultOpen?: boolean;
+}) {
+  // The composer also renders without a query client (its own tests, a bare embed).
+  const client = useContext(QueryClientContext);
+  // Keyed, so a switch of chat starts with the sheet shut.
+  return client && sessionId ? (
+    <Track key={sessionId} sessionId={sessionId} defaultOpen={defaultOpen} />
+  ) : null;
+}
