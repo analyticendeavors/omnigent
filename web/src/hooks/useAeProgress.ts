@@ -11,16 +11,19 @@ import { useChatStore } from "@/store/chatStore";
 const WORKING_POLL_MS = 10_000;
 const IDLE_POLL_MS = 60_000;
 const INVALIDATE_THROTTLE_MS = 2_000;
+const DENIED_POLL_MS = 300_000;
 
 export const aeProgressQueryKey = (sessionId: string | null) => ["ae-progress", sessionId] as const;
 
-/** The answers that mean "no view here": not the owner, or a server without the route. */
-const NO_VIEW_STATUSES = [401, 403, 404];
-
-/** Throws on any other failure, so react-query keeps the last good view. */
-async function fetchAeProgress(sessionId: string): Promise<AeProgressView | null> {
+/**
+ * One read. "denied" (401, 403) and null (404: a server without the route) both
+ * show no view, but a refusal can pass, so only it is asked again on a timer.
+ * Throws on any other failure, so react-query keeps the last good view.
+ */
+async function fetchAeProgress(sessionId: string): Promise<AeProgressView | "denied" | null> {
   const res = await authenticatedFetch(`/v1/ae/sessions/${encodeURIComponent(sessionId)}/progress`);
-  if (NO_VIEW_STATUSES.includes(res.status)) return null;
+  if (res.status === 404) return null;
+  if (res.status === 401 || res.status === 403) return "denied";
   const view = res.ok ? parseAeProgress(await res.json()) : null;
   if (!view) throw new Error(`Could not read this chat's progress (HTTP ${res.status}).`);
   return view;
@@ -35,15 +38,18 @@ export function useAeProgress(sessionId: string | null, enabled = true) {
   const query = useQuery({
     queryKey: aeProgressQueryKey(sessionId),
     queryFn: () => fetchAeProgress(sessionId!),
+    select: (read) => (read === "denied" ? null : read),
     enabled: on,
     retry: false,
     // react-query holds the timer while the tab is hidden.
     refetchInterval: (q) => {
-      // "No view" stops the timer; a change in the open chat still asks again.
-      if (q.state.data === null) return false;
+      const read = q.state.data;
+      // A 404 stops the timer; a change in the open chat still asks again.
+      if (read === null) return false;
+      if (read === "denied") return DENIED_POLL_MS;
       const working =
         status === null
-          ? (q.state.data?.counts.running ?? 0) > 0
+          ? (read?.counts.running ?? 0) > 0
           : status === "running" || status === "waiting";
       return working ? WORKING_POLL_MS : IDLE_POLL_MS;
     },

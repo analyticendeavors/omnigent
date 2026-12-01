@@ -59,18 +59,46 @@ describe("useAeProgress", () => {
     expect(after.data?.counts.total).toBe(7);
   });
 
-  it.each([
-    ["stops the timer after a 404", 404, 1],
-    ["keeps the timer after a good read", 200, 3],
-  ])("%s", async (_what, status, reads) => {
+  it("keeps the timer after a good read", async () => {
     vi.useFakeTimers();
     try {
       // A finished chat polls once a minute.
       const idle = { ...AE_PROGRESS_SAMPLE, counts: { done: 7, running: 0, total: 7 } };
-      fetched.mockImplementation(async () => Response.json(idle, { status }));
+      fetched.mockImplementation(async () => Response.json(idle));
       renderHook(() => useAeProgress(CONV), { wrapper });
       await act(() => vi.advanceTimersByTimeAsync(125_000));
-      expect(fetched).toHaveBeenCalledTimes(reads);
+      expect(fetched).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([401, 403])("asks again 5 minutes after a %i and shows the view", async (status) => {
+    vi.useFakeTimers();
+    try {
+      fetched.mockImplementation(async () => new Response("{}", { status }));
+      const { result } = renderHook(() => useAeProgress(CONV), { wrapper });
+      // Reading data here makes the hook render again when it changes.
+      expect(result.current.data).toBeUndefined();
+      await act(() => vi.advanceTimersByTimeAsync(299_000));
+      expect(result.current.data).toBeNull();
+      expect(fetched).toHaveBeenCalledTimes(1);
+      fetched.mockImplementation(async () => Response.json(AE_PROGRESS_SAMPLE));
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(fetched).toHaveBeenCalledTimes(2);
+      expect(result.current.data?.counts.total).toBe(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("schedules no poll after a 404", async () => {
+    vi.useFakeTimers();
+    try {
+      fetched.mockImplementation(async () => new Response("{}", { status: 404 }));
+      renderHook(() => useAeProgress(CONV), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(3_600_000));
+      expect(fetched).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

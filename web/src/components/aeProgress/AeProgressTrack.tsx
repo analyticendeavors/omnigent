@@ -28,10 +28,27 @@ const NARROW = {
   many: { dots: "@max-[380px]:hidden", bar: "@max-[380px]:flex" },
 };
 
-function Dots({ segments }: { segments: AeProgressState[] }) {
+// Under 48px the bar reads as ticks, so it goes. The row width where that
+// happens grows with a finish that carries a weekday and with a two-digit count.
+const BAR_GONE = {
+  short: { small: "@max-[230px]:hidden", large: "@max-[244px]:hidden" },
+  long: { small: "@max-[262px]:hidden", large: "@max-[276px]:hidden" },
+};
+
+function barGone(count: string, finish: string | null) {
+  const byFinish = BAR_GONE[(finish?.length ?? 0) > "about 12:30 PM".length ? "long" : "short"];
+  return byFinish[count.length > "2 of 7".length ? "large" : "small"];
+}
+
+function Dots({ segments, gone }: { segments: AeProgressState[]; gone: string }) {
   if (segments.length === 0) return null;
   if (segments.length > AE_PROGRESS_MAX_DOTS) {
-    return <AeProgressBar segments={segments} className="w-35 min-w-0 shrink overflow-hidden" />;
+    return (
+      <AeProgressBar
+        segments={segments}
+        className={cn("w-35 min-w-0 shrink overflow-hidden", gone)}
+      />
+    );
   }
   const narrow = NARROW[segments.length > 8 ? "many" : "few"];
   return (
@@ -63,7 +80,7 @@ function Dots({ segments }: { segments: AeProgressState[] }) {
       <AeProgressBar
         segments={segments}
         testId="ae-progress-narrow-bar"
-        className={cn("hidden w-35 min-w-0 shrink overflow-hidden", narrow.bar)}
+        className={cn("hidden w-35 min-w-0 shrink overflow-hidden", narrow.bar, gone)}
       />
     </>
   );
@@ -74,7 +91,9 @@ function TrackRow({ view }: { view: AeProgressView }) {
   const finish = aeFinishText(view);
   return (
     <>
-      {view.hasRecord && <Dots segments={aeProgressSegments(view)} />}
+      {view.hasRecord && (
+        <Dots segments={aeProgressSegments(view)} gone={barGone(aeCountText(view), finish)} />
+      )}
       {/* The words share one box, so both forms space their "·" alike. */}
       <span className="flex grow items-center gap-1 text-muted-foreground">
         {view.hasRecord ? (
@@ -86,8 +105,9 @@ function TrackRow({ view }: { view: AeProgressView }) {
         )}
         {now !== null && (
           <span data-testid="ae-progress-now" className="flex w-0 min-w-0 grow @max-[420px]:hidden">
-            <span className="min-w-0 truncate">· Now: {now}</span>
-            {more > 0 && <span className="shrink-0 pl-1">· +{more} more</span>}
+            {/* The leading spaces are for the read-out text; the layout drops them. */}
+            <span className="min-w-0 truncate"> · Now: {now}</span>
+            {more > 0 && <span className="shrink-0 pl-1"> · +{more} more</span>}
           </span>
         )}
       </span>
@@ -128,6 +148,7 @@ function Track({ sessionId, defaultOpen }: { sessionId: string; defaultOpen: boo
             <TrackRow view={view} />
             <ChevronUpIcon
               aria-hidden="true"
+              data-testid="ae-progress-caret"
               className={cn("size-3.5 shrink-0 text-muted-foreground", open && "rotate-180")}
             />
           </button>
