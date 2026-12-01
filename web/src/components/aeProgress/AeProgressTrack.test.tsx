@@ -88,6 +88,25 @@ describe("progress track", () => {
     expect(screen.queryByTestId(absent)).toBeNull();
   });
 
+  it.each([
+    ["no finish", null, "@max-[186px]:hidden"],
+    ["a finish", AE_PROGRESS_SAMPLE.finish_at, "@max-[294px]:hidden"],
+  ])("hides twelve dots by the row's own width with %s", async (_label, finishAt, rule) => {
+    const ask = AE_PROGRESS_SAMPLE.asks[0]!;
+    const checkpoints = Array.from({ length: 12 }, (_, i) => ({
+      ...ask.checkpoints[0]!,
+      id: `m${i}`,
+    }));
+    setup({
+      ...AE_PROGRESS_SAMPLE,
+      finish_at: finishAt,
+      counts: { done: 10, running: 0, total: 12 },
+      asks: [{ ...ask, checkpoints }],
+    });
+    await track();
+    expect(screen.getByTestId("ae-progress-dots").className).toContain(rule);
+  });
+
   it("draws a bar past twelve steps, with no finish once a wait is reached", async () => {
     const ask = AE_PROGRESS_SAMPLE.asks[0]!;
     const many = Array.from({ length: 13 }, (_, i) => ({ ...ask.checkpoints[0], id: `m${i}` }));

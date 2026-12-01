@@ -16,26 +16,68 @@ import { cn } from "@/lib/utils";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
 
 // The dots cannot shrink, so a row too narrow for them draws the bar instead.
-// The bar can shrink to nothing: the count and finish never clip.
-const NARROW = {
-  few: { dots: "@max-[340px]:hidden", bar: "@max-[340px]:flex" },
-  many: { dots: "@max-[380px]:hidden", bar: "@max-[380px]:flex" },
+// The bar can shrink to nothing: the count and finish never clip. Each width is
+// the row's own content (no padding of its own): the marks, the count and the
+// finish at their widest in each size class, plus the gaps between them.
+type FinishSize = "none" | "short" | "long";
+type CountSize = "small" | "large";
+
+const NARROW: Record<
+  "few" | "many",
+  Record<FinishSize, Record<CountSize, { dots: string; bar: string }>>
+> = {
+  few: {
+    none: {
+      small: { dots: "@max-[154px]:hidden", bar: "@max-[154px]:flex" },
+      large: { dots: "@max-[170px]:hidden", bar: "@max-[170px]:flex" },
+    },
+    short: {
+      small: { dots: "@max-[262px]:hidden", bar: "@max-[262px]:flex" },
+      large: { dots: "@max-[278px]:hidden", bar: "@max-[278px]:flex" },
+    },
+    long: {
+      small: { dots: "@max-[298px]:hidden", bar: "@max-[298px]:flex" },
+      large: { dots: "@max-[314px]:hidden", bar: "@max-[314px]:flex" },
+    },
+  },
+  many: {
+    none: {
+      small: { dots: "@max-[170px]:hidden", bar: "@max-[170px]:flex" },
+      large: { dots: "@max-[186px]:hidden", bar: "@max-[186px]:flex" },
+    },
+    short: {
+      small: { dots: "@max-[278px]:hidden", bar: "@max-[278px]:flex" },
+      large: { dots: "@max-[294px]:hidden", bar: "@max-[294px]:flex" },
+    },
+    long: {
+      small: { dots: "@max-[314px]:hidden", bar: "@max-[314px]:flex" },
+      large: { dots: "@max-[330px]:hidden", bar: "@max-[330px]:flex" },
+    },
+  },
 };
 
-// Under 48px the bar reads as ticks, so it goes. The row width where that
-// happens grows with a finish that carries a weekday and with a two-digit count.
-const BAR_GONE = {
-  short: { small: "@max-[230px]:hidden", large: "@max-[244px]:hidden" },
-  long: { small: "@max-[262px]:hidden", large: "@max-[276px]:hidden" },
+// Under 48px the bar reads as ticks, so it goes.
+const BAR_GONE: Record<FinishSize, Record<CountSize, string>> = {
+  none: { small: "@max-[98px]:hidden", large: "@max-[114px]:hidden" },
+  short: { small: "@max-[206px]:hidden", large: "@max-[222px]:hidden" },
+  long: { small: "@max-[242px]:hidden", large: "@max-[258px]:hidden" },
 };
 
-function barGone(count: string, finish: string | null) {
-  const byFinish = BAR_GONE[(finish?.length ?? 0) > "about 12:30 PM".length ? "long" : "short"];
-  return byFinish[count.length > "2 of 7".length ? "large" : "small"];
+interface RowSize {
+  finish: FinishSize;
+  count: CountSize;
 }
 
-function Dots({ segments, gone }: { segments: AeProgressState[]; gone: string }) {
+function rowSize(count: string, finish: string | null): RowSize {
+  return {
+    finish: finish === null ? "none" : finish.length > "about 12:30 PM".length ? "long" : "short",
+    count: count.length > "2 of 7".length ? "large" : "small",
+  };
+}
+
+function Dots({ segments, size }: { segments: AeProgressState[]; size: RowSize }) {
   if (segments.length === 0) return null;
+  const gone = BAR_GONE[size.finish][size.count];
   if (segments.length > AE_PROGRESS_MAX_DOTS) {
     return (
       <AeProgressBar
@@ -44,7 +86,7 @@ function Dots({ segments, gone }: { segments: AeProgressState[]; gone: string })
       />
     );
   }
-  const narrow = NARROW[segments.length > 8 ? "many" : "few"];
+  const narrow = NARROW[segments.length > 8 ? "many" : "few"][size.finish][size.count];
   return (
     <>
       <span
@@ -85,7 +127,7 @@ function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   const finish = aeFinishText(view, undefined, nowMs);
   return (
     <>
-      <Dots segments={aeProgressSegments(view)} gone={barGone(aeCountText(view), finish)} />
+      <Dots segments={aeProgressSegments(view)} size={rowSize(aeCountText(view), finish)} />
       {/* The words share one box, so both forms space their "·" alike. */}
       <span className="flex grow items-center gap-1 text-muted-foreground">
         <span className="shrink-0 font-semibold text-foreground">{aeCountText(view)}</span>

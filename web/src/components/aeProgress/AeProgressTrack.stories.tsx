@@ -181,6 +181,9 @@ export const RecordThreeItemsOpen: Story = {
 export const Unknown: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE } };
 export const UnknownOpen: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE, open: "timeline" } };
 export const TwelveSteps: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE } };
+export const TwelveStepsNoFinish: Story = {
+  args: { answer: { ...AE_PROGRESS_TWELVE_SAMPLE, finish_at: null }, prs: [card(57)] },
+};
 export const Tomorrow: Story = {
   args: { answer: AE_PROGRESS_TOMORROW_SAMPLE, prs: [card(57)] },
 };
