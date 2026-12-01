@@ -65,6 +65,8 @@ export function useAeClaudeConnectors(hostId: string, { enabled }: { enabled: bo
   // Someone coming back may have just signed in, so bad news is read again.
   const onFocus = useRef(() => {});
   onFocus.current = () => {
+    // A host that cannot be asked (offline, no Claude Code) gets no request.
+    if (!enabled) return;
     const { data, dataUpdatedAt, error } = query;
     // An old server has nothing newer to say.
     if (!data || (error instanceof ApiError && error.status === 501)) return;

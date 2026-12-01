@@ -158,6 +158,20 @@ it.each([
   expect(urls().slice(1)).toEqual(["/v1/hosts/host%20id/claude-connectors?refresh=true"]);
 });
 
+it("asks nothing on focus once the host cannot be asked", async () => {
+  vi.useFakeTimers();
+  vi.mocked(authenticatedFetch).mockImplementation(async () =>
+    Response.json(body("not_signed_in")),
+  );
+  const { rerender } = mount(true);
+  await tick(10);
+  await tick(31_000);
+  rerender({ on: false });
+  focus();
+  await tick(10);
+  expect(urls()).toHaveLength(1);
+});
+
 it("leaves an all-connected answer alone on focus", async () => {
   vi.useFakeTimers();
   vi.mocked(authenticatedFetch).mockImplementation(async () =>
