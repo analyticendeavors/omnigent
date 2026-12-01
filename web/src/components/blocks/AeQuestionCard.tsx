@@ -29,6 +29,10 @@ import { AeClampedMessage } from "./AeClampedMessage";
 // Text from a session may have no spaces at all; every such string wraps inside the card.
 const WRAP = "[overflow-wrap:anywhere]";
 
+// --card is see-through in some dark palettes: lay it over the page color so the
+// question text above a pill does not show through it.
+const PILL_FILL = { background: "linear-gradient(var(--card), var(--card)), var(--background)" };
+
 function SessionLink({
   id,
   className,
@@ -158,7 +162,8 @@ export function AeQuestionCard({
                 {choice.recommended && (
                   <span
                     aria-hidden="true"
-                    className="absolute -top-2.5 right-3 rounded-full border border-primary bg-card px-2 text-[11.5px] leading-[19px] whitespace-nowrap text-primary"
+                    style={PILL_FILL}
+                    className="absolute -top-2.5 right-3 z-10 rounded-full border border-primary px-2 text-[11.5px] leading-[19px] whitespace-nowrap text-primary"
                   >
                     The session recommends
                   </span>
@@ -331,7 +336,8 @@ export function AeAskCard({
                 {choice.recommended && (
                   <span
                     aria-hidden="true"
-                    className="absolute -top-2.5 right-3 rounded-full border border-primary bg-card px-2 text-[11.5px] leading-[19px] whitespace-nowrap text-primary"
+                    style={PILL_FILL}
+                    className="absolute -top-2.5 right-3 z-10 rounded-full border border-primary px-2 text-[11.5px] leading-[19px] whitespace-nowrap text-primary"
                   >
                     Recommended
                   </span>
