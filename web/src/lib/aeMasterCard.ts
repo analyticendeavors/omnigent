@@ -9,7 +9,8 @@
 
 import { useContext, useSyncExternalStore } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import { readAeMasterChatId } from "@/lib/aeMasterChat";
+import { AE_MASTER_CHAT_QUERY_KEY, readAeMasterChatId } from "@/lib/aeMasterChat";
+import { subscribeToQueryKeys } from "@/lib/aeQueryCacheSubscribe";
 
 /** The key of the card's data inside the pop-up's `requestedSchema`. */
 export const AE_CARD_KEY = "x-ae-card";
@@ -213,12 +214,15 @@ export function aeAnsweredLine(
 /**
  * The master chat's id from the query cache, or null with no cache (a test, a bare page). It
  * follows the cache the sidebar row fills and never fetches; unlike `useAeMasterChatId` it does
- * not need a provider, because cards render in places without one.
+ * not need a provider, because cards render in places without one. It wakes only for that
+ * query: another query is added during the render that creates it, and a listener woken then,
+ * in the pass that first read the id, makes React warn about an update during a render.
  */
 export function useAeMasterChatIdIfCached(): string | null {
   const client = useContext(QueryClientContext);
   return useSyncExternalStore(
-    (notify) => (client ? client.getQueryCache().subscribe(notify) : () => {}),
+    (notify) =>
+      client ? subscribeToQueryKeys(client, [AE_MASTER_CHAT_QUERY_KEY], notify) : () => {},
     () => (client ? readAeMasterChatId(client) : null),
     () => null,
   );

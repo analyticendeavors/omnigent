@@ -33,6 +33,8 @@ const FILE_VIEWER_NOOP = {
   workspaceRoot: null,
   workspaceHome: null,
 };
+// With a conversation id, inline code in the markdown asks whether its path exists.
+const FILE_VIEWER_MASTER = { ...FILE_VIEWER_NOOP, conversationId: MASTER };
 
 let listed: { session_id: string; notes: unknown[] };
 let status: number;
@@ -188,5 +190,33 @@ describe("a server note in the master chat", () => {
     expect(card()).not.toBeNull();
     await wait(60_000);
     expect(asked).toBe(2);
+  });
+
+  // The app's order: the message is on screen before the sidebar's answer names the master
+  // chat, so one render learns the id and creates the queries below it.
+  it("warns about no update during a render when the master chat id arrives late", async () => {
+    const errors = vi.spyOn(console, "error");
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/c/${MASTER}`]}>
+          <FileViewerContext.Provider value={FILE_VIEWER_MASTER}>
+            <BlockRenderer items={liveItems("msg_note", TEXT)} sessionStatus="idle" />
+          </FileViewerContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await wait(0);
+    await act(async () => {
+      client.setQueryData(AE_MASTER_CHAT_QUERY_KEY, { sessionId: MASTER, waiting: 0 });
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    await wait(100); // React renders as the first step closes; the note's answer lands here
+    expect(card()).not.toBeNull();
+    const warned = errors.mock.calls
+      .map((call) => call.map(String).join(" "))
+      .filter((line) => line.includes("while rendering a different component"));
+    errors.mockRestore();
+    expect(warned).toEqual([]);
   });
 });
