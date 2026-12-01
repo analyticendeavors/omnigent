@@ -176,3 +176,111 @@ export const Cancelled: Story = {
     response: { action: "cancel" },
   },
 };
+
+// Choice cards and the plan card share one frame (omnigent-ae, 2026-12-01).
+const choiceSchema = (values: string[], names: string[] | undefined, title: string) => ({
+  type: "object",
+  properties: { choice: { type: "string", enum: values, enumNames: names, title } },
+  required: ["choice"],
+});
+const sendSchema = choiceSchema(
+  ["Send it", "Do not send"],
+  undefined,
+  'Send this note to "Build chat"?',
+);
+const longNote = "Release notes for tonight's build, line by line. ".repeat(30);
+const sendMessage = `ae asks: To: "Build chat", a session this chat did not start.\n\n${longNote}\n\nQuestion: Send this note to "Build chat"?`;
+const sendArgs = {
+  phase: "elicitation",
+  policyName: "mcp_elicitation",
+  toolName: "mcp:ae",
+  contentPreview: "",
+  requestedSchema: sendSchema,
+};
+
+export const SendItLongNote: Story = { args: { ...sendArgs, message: sendMessage } };
+
+export const ChoiceWithDismiss: Story = {
+  args: {
+    ...sendArgs,
+    toolName: null,
+    message: "Which environment should the job run in?",
+    requestedSchema: choiceSchema(
+      ["Staging", "Production (Recommended)"],
+      undefined,
+      "Environment",
+    ),
+  },
+};
+
+export const ShortConfirm: Story = {
+  args: {
+    ...sendArgs,
+    toolName: null,
+    message: "Continue with the migration?",
+    requestedSchema: choiceSchema(["Yes", "No"], undefined, "Continue"),
+  },
+};
+
+export const HugeMessageNoMarker: Story = {
+  args: {
+    ...sendArgs,
+    toolName: null,
+    message: "A very long policy message with no question line. ".repeat(130),
+    requestedSchema: choiceSchema(["Allow", "Not now"], undefined, "Allow this?"),
+  },
+};
+
+export const LongPlan: Story = {
+  args: {
+    message: "Claude wants to call ExitPlanMode",
+    phase: "pre_tool_use",
+    policyName: "claude_native_permission",
+    contentPreview: "",
+    allowAllEdits: true,
+    exitPlanMode: {
+      plan: `# Plan\n\n${Array.from({ length: 80 }, (_, i) => `- Step ${i + 1}: change a file`).join("\n")}`,
+    },
+  },
+};
+
+export const AnsweredSendIt: Story = {
+  args: {
+    ...sendArgs,
+    message: sendMessage,
+    status: "responded",
+    response: { action: "accept", content: { choice: "Send it" } },
+  },
+};
+
+export const AnsweredDismissed: Story = {
+  args: {
+    ...sendArgs,
+    toolName: null,
+    message: "Which environment should the job run in?",
+    requestedSchema: choiceSchema(["Staging", "Production"], undefined, "Environment"),
+    status: "responded",
+    response: { action: "decline" },
+  },
+};
+
+export const AnsweredPlanRejected: Story = {
+  args: {
+    message: "Claude wants to call ExitPlanMode",
+    phase: "pre_tool_use",
+    policyName: "claude_native_permission",
+    contentPreview: "",
+    exitPlanMode: { plan: "# Plan\n\n- one step" },
+    status: "responded",
+    response: { action: "decline", content: { feedback: "Split it into two changes." } },
+  },
+};
+
+export const AnsweredRebuiltNoMessage: Story = {
+  args: {
+    ...sendArgs,
+    message: "",
+    status: "responded",
+    response: { action: "accept", content: { choice: "Send it" } },
+  },
+};

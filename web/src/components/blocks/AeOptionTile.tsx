@@ -3,6 +3,7 @@
 
 import type { InputHTMLAttributes } from "react";
 import { aeOptionLabel } from "@/lib/aeReadFirst";
+import { AE_TILE_BASE, AE_TILE_CHECKED } from "@/lib/aeTile";
 import { cn } from "@/lib/utils";
 
 /** Columns follow the card's width: 3 or 6 choices go three across when wide; 2, 4 or more two. */
@@ -27,7 +28,7 @@ export function AeOptionTile({ label, description, ...input }: AeOptionTileProps
       htmlFor={input.id}
       data-recommended={recommended ? "true" : "false"}
       // Only a checked tile looks selected; a recommended one is told apart by its tag.
-      className="flex min-h-11 min-w-0 cursor-pointer items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-ui text-foreground hover:bg-muted has-checked:border-primary has-checked:bg-primary/5 has-checked:ring-1 has-checked:ring-primary"
+      className={`${AE_TILE_BASE} ${AE_TILE_CHECKED}`}
     >
       <input {...input} className="mt-1 shrink-0" />
       <span className="flex min-w-0 flex-col items-start [overflow-wrap:anywhere]">
