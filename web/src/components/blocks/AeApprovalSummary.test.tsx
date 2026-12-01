@@ -149,6 +149,39 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(screen.queryByRole("button", { name: /auto mode/i })).toBeNull();
   });
 
+  describe("a preview the server cut", () => {
+    const attack = bash({ description: "x".repeat(2000), command: "rm -rf ~" }).slice(0, 1024);
+
+    it.each([
+      ["with the server flag", { contentTruncated: true }],
+      ["with no flag, found by the failed parse", {}],
+    ])("offers only Approve once and Reject when the command is past the cut, %s", (_n, flag) => {
+      renderCard(attack, { ...flag, rememberScope: { tool: "Bash" }, allowAutoMode: true });
+      expect(screen.getByTestId("approval-card").getAttribute("data-risk")).toBe("write");
+      expect(screen.getByTestId("approval-cutoff-tag").textContent).toBe("preview cut off");
+      expect(screen.getByRole("button", { name: "Approve once" })).toBeDefined();
+      expect(screen.getAllByRole("button", { name: "Reject" })).toHaveLength(1);
+      expect(screen.queryByTestId("approval-card-remember")).toBeNull();
+      expect(screen.queryByText(/auto mode/i)).toBeNull();
+    });
+
+    it("treats a whole preview the server flagged as cut, and names an edit's preview", () => {
+      renderCard(bash({ command: "git status" }), { contentTruncated: true });
+      expect(screen.getByTestId("approval-card").getAttribute("data-risk")).toBe("write");
+      expect(screen.getByRole("button", { name: "Approve once" })).toBeDefined();
+    });
+
+    it("says preview cut off, not command, on an edit card", () => {
+      renderCard(`Edit({"file_path": "a/B.tsx", "old_string": "x", "new_string": "y"})`, {
+        contentTruncated: true,
+        allowAllEdits: true,
+      });
+      expect(screen.getByTestId("approval-cutoff-tag").textContent).toBe("preview cut off");
+      expect(screen.queryByText("Accept & allow all edits")).toBeNull();
+      expect(screen.getByRole("button", { name: "Approve once" })).toBeDefined();
+    });
+  });
+
   it("keeps a schema form when a tool prompt also carries a form schema", () => {
     renderCard(bash({ command: "ls" }), {
       requestedSchema: {

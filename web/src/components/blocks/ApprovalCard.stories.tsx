@@ -302,3 +302,45 @@ export const AnsweredLongAnswer: Story = {
     response: { action: "accept", content: { choice: "a" } },
   },
 };
+
+const cutArgs = {
+  message: "Claude wants to call **Bash**",
+  phase: "pre_tool_use",
+  policyName: "claude_native_permission",
+  rememberScope: { tool: "Bash" },
+  allowAutoMode: true,
+  contentTruncated: true,
+};
+
+const cutAt = (input: Record<string, string>) => `Bash(${JSON.stringify(input)}`.slice(0, 1024);
+
+// The server cut the preview before the command key: no command shows, the card is a write,
+// and it offers Approve once and Reject only.
+export const PermissionCutNoCommand: Story = {
+  args: {
+    ...cutArgs,
+    contentPreview: cutAt({ description: "padding ".repeat(300), command: "rm -rf ~" }),
+  },
+};
+
+// The command is visible but its tail was cut: approve once, with a cut-off tag.
+export const PermissionCutCommandVisible: Story = {
+  args: {
+    ...cutArgs,
+    contentPreview: cutAt({
+      command: "printf '%s' " + "padding ".repeat(300),
+      description: "Print a long line",
+    }),
+  },
+};
+
+// A whole destructive command: red border, danger tag, Approve once and Reject.
+export const PermissionDestructiveWhole: Story = {
+  args: {
+    message: "Claude wants to call **Bash**",
+    phase: "pre_tool_use",
+    policyName: "claude_native_permission",
+    rememberScope: { tool: "Bash" },
+    contentPreview: `Bash(${JSON.stringify({ command: "rm -rf ~/.cache/build", description: "Clear the build cache" })})`,
+  },
+};

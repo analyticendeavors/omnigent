@@ -227,6 +227,8 @@ interface ApprovalCardProps {
    * mode switch would be a no-op.
    */
   allowAllEdits?: boolean;
+  /** The server cut the preview at its cap (`content_truncated`); a cut preview is approve-once only. */
+  contentTruncated?: boolean;
   /**
    * Eligible Claude-native tool prompts: when true, the card offers an
    * "Approve & switch to auto mode" button — accept plus a session-scoped
@@ -284,6 +286,7 @@ export function ApprovalCard({
   exitPlanMode,
   codexCommand,
   allowAllEdits,
+  contentTruncated,
   allowAutoMode,
   rememberScope,
   codexPersistModes = EMPTY_CODEX_PERSIST_MODES,
@@ -905,6 +908,7 @@ export function ApprovalCard({
           url,
           requestedSchema,
           toolName,
+          contentTruncated,
         });
   if (aeSummary) {
     return (
@@ -1111,6 +1115,7 @@ export function ElicitationCard({
       exitPlanMode={item.exitPlanMode}
       codexCommand={item.codexCommand}
       allowAllEdits={item.allowAllEdits}
+      contentTruncated={item.contentTruncated}
       allowAutoMode={item.allowAutoMode}
       rememberScope={item.rememberScope}
       codexPersistModes={item.codexPersistModes}

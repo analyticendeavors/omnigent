@@ -530,3 +530,29 @@ describe("parseEvent — response.elicitation_resolved", () => {
     } satisfies ElicitationResolved);
   });
 });
+
+describe("parseEvent — response.elicitation_request content_truncated", () => {
+  const request = (extra: Record<string, unknown>) =>
+    parseEvent("response.elicitation_request", {
+      type: "response.elicitation_request",
+      elicitation_id: "elicit_cut",
+      params: {
+        mode: "form",
+        message: "Claude wants to call **Bash**",
+        phase: "pre_tool_use",
+        policy_name: "claude_native_permission",
+        content_preview: 'Bash({"command": "ls',
+        requestedSchema: {},
+        ...extra,
+      },
+    });
+
+  it.each([
+    [{ content_truncated: true }, true],
+    [{}, false],
+    [{ content_truncated: "true" }, false],
+  ])("lifts %j to contentTruncated %s", (extra, expected) => {
+    const ev = request(extra) as { contentTruncated?: boolean };
+    expect(ev.contentTruncated).toBe(expected);
+  });
+});

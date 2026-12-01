@@ -222,7 +222,7 @@ export function AeApprovalSummary({
                 className="rounded bg-muted px-1.5 py-0.5 font-semibold text-foreground"
                 data-testid="approval-cutoff-tag"
               >
-                command cut off
+                {kind === "command" ? "command cut off" : "preview cut off"}
               </span>
             )}
             {cwd && <code className="rounded bg-muted px-1 py-0.5 font-mono">{cwd}</code>}

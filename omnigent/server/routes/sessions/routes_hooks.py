@@ -93,6 +93,7 @@ from omnigent.server.routes._sessions.orchestration import (
     _spawn_gateway_backed,
     _spawn_native_blocked_notice_forward,
 )
+from omnigent.server.routes.sessions.ae_preview_cap import ae_cut_preview
 from omnigent.server.schemas import (
     ElicitationRequestParams,
 )
@@ -287,7 +288,7 @@ def register_hooks_routes(
             preview_str = json.dumps(tool_input or {}, ensure_ascii=False)
         except (TypeError, ValueError):
             preview_str = repr(tool_input)
-        preview_str = preview_str[:1024]
+        preview_str, preview_cut = ae_cut_preview(preview_str)
 
         # ``extra="allow"`` on ElicitationRequestParams permits
         # extra keyword arguments to ride alongside the MCP
@@ -299,6 +300,8 @@ def register_hooks_routes(
         # permission card with the gated tool name and distinguish
         # simultaneous prompts from different tools.
         extras: dict[str, Any] = {"tool_name": tool_name}
+        if preview_cut:
+            extras["content_truncated"] = True
         if cwd is not None:
             extras["cwd"] = cwd
         if permission_mode is not None:
@@ -330,7 +333,7 @@ def register_hooks_routes(
         # in ``tool_input``. Surface it as a structured extra so
         # the UI can render an interactive form WITHOUT having to
         # parse the (truncated) ``content_preview`` JSON blob.
-        # ``content_preview`` keeps its 1024-char cap for the
+        # ``content_preview`` keeps its cap for the
         # binary-card fallback; the structured field is the
         # authoritative source the UI consumes when present.
         if is_claude and tool_name == "AskUserQuestion":
@@ -340,7 +343,7 @@ def register_hooks_routes(
         # When the gated tool is ExitPlanMode, ride the full
         # ``tool_input`` through verbatim so the UI can render a
         # dedicated plan-review card. ``content_preview`` is
-        # hard-capped at 1024 chars — real plans blow well past it —
+        # hard-capped — real plans blow well past it —
         # and the input's shape varies across Claude Code builds
         # (``plan`` markdown, ``allowedPrompts``, ...), so no field
         # filtering: every field the hook carried natively reaches
