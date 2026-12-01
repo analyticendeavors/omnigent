@@ -42,10 +42,18 @@ function wrapper({ children }: { children: ReactNode }) {
 describe("aeAiSummaryBody", () => {
   it("is null for the agent's own line and scrubbed and capped otherwise", () => {
     expect(aeAiSummaryBody(summary({ source: "agent" }))).toBeNull();
-    const body = aeAiSummaryBody(summary({ code: `key=sk-abcdef123456 ${"x".repeat(3000)}` }));
+    const body = aeAiSummaryBody(summary({ code: `key=sk-abcdef123456 ${"x".repeat(1900)}` }));
     expect(body?.tool).toBe("Run a command");
     expect(body?.args).not.toContain("sk-abcdef123456");
     expect(body?.args.length).toBeLessThanOrEqual(2000);
+  });
+});
+
+describe("aeAiSummaryBody on a command the model would only half read", () => {
+  it("makes no call for a cut summary or a long command", () => {
+    expect(aeAiSummaryBody(summary({ truncated: true }))).toBeNull();
+    expect(aeAiSummaryBody(summary({ code: "x".repeat(2001) }))).toBeNull();
+    expect(aeAiSummaryBody(summary({ code: "x".repeat(2000) }))).not.toBeNull();
   });
 });
 

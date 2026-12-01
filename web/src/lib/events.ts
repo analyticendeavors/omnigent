@@ -264,6 +264,8 @@ export interface ElicitationRequest {
    * mode switch is meaningful.
    */
   allowAllEdits?: boolean;
+  /** The server cut the preview at its cap (`content_truncated`); a cut preview is approve-once only. */
+  contentTruncated?: boolean;
   /**
    * Producer-supplied extra (eligible claude-native tool prompts): when
    * true, the ApprovalCard offers "Approve & switch to auto mode" —

@@ -23,6 +23,8 @@ export interface AeAiSummaryBody {
 /** The request for a card, or null when the card must not call the model. */
 export function aeAiSummaryBody(summary: ApprovalSummary): AeAiSummaryBody | null {
   if (summary.source === "agent") return null;
+  // Haiku would describe only the first MAX_ARGS characters of a longer or cut command.
+  if (summary.truncated === true || (summary.code ?? "").length > MAX_ARGS) return null;
   const tool = scrub(
     summary.title ??
       (summary.kind === "edit"

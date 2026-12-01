@@ -372,6 +372,7 @@ export function InboxPage() {
             exitPlanMode={item.elicitation.exitPlanMode}
             codexCommand={item.elicitation.codexCommand}
             allowAllEdits={item.elicitation.allowAllEdits}
+            contentTruncated={item.elicitation.contentTruncated}
             allowAutoMode={item.elicitation.allowAutoMode}
             rememberScope={item.elicitation.rememberScope}
             codexPersistModes={item.elicitation.codexPersistModes}

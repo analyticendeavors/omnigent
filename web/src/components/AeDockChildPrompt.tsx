@@ -55,6 +55,7 @@ export function AeDockChildPrompt({ item }: { item: AeDockChildPrompt }) {
         exitPlanMode={block.exitPlanMode}
         codexCommand={block.codexCommand}
         allowAllEdits={block.allowAllEdits}
+        contentTruncated={block.contentTruncated}
         allowAutoMode={block.allowAutoMode}
         rememberScope={block.rememberScope}
         codexPersistModes={block.codexPersistModes}

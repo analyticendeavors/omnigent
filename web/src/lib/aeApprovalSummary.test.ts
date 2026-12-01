@@ -154,6 +154,69 @@ describe("summarizeApproval", () => {
     expect(summarizeApproval(ask(bash({ command: "ls" })))?.truncated).toBeUndefined();
   });
 
+  describe("the server's cut flag", () => {
+    const attack = (n = 16384) =>
+      "Bash(" + JSON.stringify({ description: "x".repeat(20000), command: "rm -rf ~" }).slice(0, n);
+    const flagged = (contentPreview: string) => ({
+      phase: "pre_tool_use",
+      contentPreview,
+      contentTruncated: true,
+    });
+
+    it("never reads a command the cut hid, flag or not", () => {
+      for (const input of [flagged(attack()), ask(attack())]) {
+        const s = summarizeApproval(input);
+        expect(s).toMatchObject({ truncated: true, risk: "write" });
+        expect(s?.code ?? "").not.toContain("rm -rf");
+      }
+    });
+
+    it("lets the flag win over a clean parse, and leaves an unflagged whole read alone", () => {
+      expect(summarizeApproval(flagged(bash({ command: "git status" })))).toMatchObject({
+        truncated: true,
+        risk: "write",
+      });
+      const whole = summarizeApproval(ask(bash({ command: "git status" })));
+      expect(whole?.risk).toBe("read");
+      expect(whole?.truncated).toBeUndefined();
+    });
+
+    it("cuts a Read, an Edit and a generic body the same way", () => {
+      const read = summarizeApproval(ask(`Read({"file_path": "/etc/passwd", "limit`));
+      expect(read).toMatchObject({ truncated: true, risk: "write", kind: "tool" });
+      const edit = summarizeApproval(ask(`Edit({"file_path": "a/B.tsx", "old_string": "x`));
+      expect(edit).toMatchObject({ truncated: true, risk: "write", kind: "edit" });
+      const whole = summarizeApproval(
+        flagged(`Edit({"file_path": "a/B.tsx", "old_string": "x", "new_string": "y"})`),
+      );
+      expect(whole).toMatchObject({ truncated: true, risk: "write" });
+    });
+
+    it("keeps a destructive command destructive and does not cut Codex", () => {
+      expect(summarizeApproval(flagged(bash({ command: "rm -rf ~" })))).toMatchObject({
+        truncated: true,
+        risk: "destructive",
+      });
+      const codex = summarizeApproval({
+        ...flagged(""),
+        codexCommand: { command: "git status", cwd: null, reason: null },
+      });
+      expect(codex?.truncated).toBeUndefined();
+    });
+
+    it("splits read and write at the cap boundary", () => {
+      const sized = (len: number) => {
+        const base = JSON.stringify({ command: "git status", description: "" }).length;
+        return JSON.stringify({ command: "git status", description: "d".repeat(len - base) });
+      };
+      const fits = sized(16383);
+      expect(fits).toHaveLength(16383);
+      expect(summarizeApproval(ask(`Bash(${fits})`))?.risk).toBe("read");
+      const over = `Bash(${sized(16385)}`.slice(0, "Bash(".length + 16384);
+      expect(summarizeApproval(flagged(over))).toMatchObject({ truncated: true, risk: "write" });
+    });
+  });
+
   it("marks a cut-off edit's diff and gives a cut-off MultiEdit no diff", () => {
     const edit = summarizeApproval(
       ask(`Edit({"file_path": "a/B.tsx", "old_string": "x", "new_string": "yy`),

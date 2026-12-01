@@ -52,6 +52,8 @@ export interface ApprovalSummaryInput {
   toolName?: string | null;
   policyName?: string;
   url?: string | null;
+  /** The server cut `contentPreview` at its cap and said so; a failed parse also counts as cut. */
+  contentTruncated?: boolean;
   requestedSchema?: Record<string, unknown>;
   askUserQuestion?: Record<string, unknown> | null;
   exitPlanMode?: Record<string, unknown> | null;
@@ -265,7 +267,13 @@ function summarizeEdit(tool: string, input: ParsedInput): ApprovalSummary | null
   if (!path) return null;
   const name = baseName(path);
   const cwd = dirName(path);
-  const base = { source: "derived" as const, risk: "write" as const, kind: "edit" as const, cwd };
+  const base = {
+    source: "derived" as const,
+    risk: "write" as const,
+    kind: "edit" as const,
+    cwd,
+    ...(truncated ? { truncated: true } : {}),
+  };
   if (tool === "Write") {
     const content = str(fields.content) ?? "";
     return {
@@ -336,11 +344,12 @@ function summarizeTool(tool: string, input: ParsedInput): ApprovalSummary {
   if (command && !tool.startsWith("mcp__")) {
     return summarizeCommand(command, str(fields.description), input.truncated);
   }
-  return fromLine(deriveToolLine(tool, fields), prettyArgs(input));
+  return fromLine(deriveToolLine(tool, fields), prettyArgs(input), input.truncated);
 }
 
-function fromLine(line: ToolLine, code: string): ApprovalSummary {
+function fromLine(line: ToolLine, code: string, truncated = false): ApprovalSummary {
   return {
+    ...(truncated ? { truncated: true } : {}),
     text: line.text,
     source: line.source,
     risk: line.risk,
@@ -355,10 +364,16 @@ function fromLine(line: ToolLine, code: string): ApprovalSummary {
 // More than one line, or longer than the one-line summary keeps.
 const LONG_MESSAGE = /^[\s\S]*\S[\s\S]*\n[\s\S]*\S|^[\s\S]{161,}/;
 
-function generic(input: ApprovalSummaryInput, tool?: string, code?: string): ApprovalSummary {
+function generic(
+  input: ApprovalSummaryInput,
+  tool?: string,
+  code?: string,
+  truncated = false,
+): ApprovalSummary {
   const who = askerLabel(input.policyName ?? "", input.phase);
   const said = plainMessage(input.message);
   return {
+    ...(truncated ? { truncated: true } : {}),
     text: said ?? (tool ? `${who} wants to use ${tool}` : `${who} wants approval`),
     source: said ? "derived" : "generic",
     risk: "write",
@@ -383,8 +398,12 @@ const MCP_ASK = /^[\s\S]{1,200}? asks(?::|$)/;
 export function summarizeApproval(input: ApprovalSummaryInput): ApprovalSummary | null {
   const s = summarizeRaw(input);
   if (!s) return null;
+  // The server's cut flag wins over a clean parse; Codex carries the whole command, never cut.
+  const cut = s.truncated === true || (input.contentTruncated === true && !input.codexCommand);
   return {
     ...s,
+    // The cut-off tail could be anything, so a cut preview is never a quiet read.
+    ...(cut ? { truncated: true, risk: s.risk === "read" ? ("write" as const) : s.risk } : {}),
     text: scrub(s.text),
     ...(s.fullMessage ? { fullMessage: scrub(s.fullMessage) } : {}),
     ...(s.agentText ? { agentText: scrub(s.agentText) } : {}),
@@ -419,7 +438,7 @@ function summarizeRaw(input: ApprovalSummaryInput): ApprovalSummary | null {
     const action = str(bare?.fields.action);
     const target = str(bare?.fields.target);
     if (bare && action && action !== "command")
-      return fromLine(deriveAgyLine(action, target), prettyArgs(bare));
+      return fromLine(deriveAgyLine(action, target), prettyArgs(bare), bare.truncated);
     const cmd = target ?? /^Antigravity wants to run: (.+)$/s.exec(input.message ?? "")?.[1];
     if (cmd) {
       return {
@@ -435,8 +454,8 @@ function summarizeRaw(input: ApprovalSummaryInput): ApprovalSummary | null {
       return { ...summarizeCommand(cmd, undefined, bare.truncated), text: said ?? "Run a command" };
     }
     const line = deriveCodexLine(input.phase, bare.fields);
-    if (line) return fromLine(line, prettyArgs(bare));
-    return generic(input, undefined, prettyArgs(bare));
+    if (line) return fromLine(line, prettyArgs(bare), bare.truncated);
+    return generic(input, undefined, prettyArgs(bare), bare.truncated);
   }
   const named = /^([A-Za-z_][\w.-]*)\(/.exec(preview)?.[1];
   return generic(input, named, preview === "" ? undefined : preview);

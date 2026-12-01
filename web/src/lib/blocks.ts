@@ -719,6 +719,8 @@ export interface ElicitationBlock {
    * switch is a no-op.
    */
   allowAllEdits?: boolean;
+  /** The server cut the preview at its cap (`content_truncated`); a cut preview is approve-once only. */
+  contentTruncated?: boolean;
   /**
    * Eligible Claude-native tool prompts: when true, the card offers an
    * "Approve & switch to auto mode" button (accept + session-scoped
