@@ -112,6 +112,26 @@ describe("AeQuestionCard", () => {
   });
 });
 
+describe("AeQuestionCard reading note", () => {
+  const note = () => screen.queryByTestId("ae-card-reading-note");
+
+  it("says a reading exists only for the server's exact true", () => {
+    draw(cardSchema(undefined, { has_reading: true }));
+    expect(note()?.textContent).toBe(
+      "This question comes with text to read first. Open the session to read it.",
+    );
+  });
+
+  it.each([{}, { has_reading: false }, { has_reading: "true" }, { has_reading: 1 }])(
+    "keeps the card and draws no note for %j",
+    (extra) => {
+      draw(cardSchema(undefined, extra));
+      expect(screen.getByTestId("ae-question-card")).toBeDefined();
+      expect(note()).toBeNull();
+    },
+  );
+});
+
 describe("AeQuestionCard layout", () => {
   it("puts the meaning in the label's column, under the label and not under the number", () => {
     draw();

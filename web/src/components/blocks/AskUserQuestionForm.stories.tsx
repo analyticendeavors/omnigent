@@ -1,11 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent } from "storybook/test";
+import { StoryQueryRouter } from "@/storybook/StoryProviders";
 import { AskUserQuestionForm } from "./AskUserQuestionForm";
 
 const meta = {
   title: "Components/Blocks/AskUserQuestionForm",
   component: AskUserQuestionForm,
   tags: ["visual-snapshot"],
+  // The reading's markdown renderer queries and links, as it does inside the app.
+  decorators: [
+    (Story) => (
+      <StoryQueryRouter>
+        <Story />
+      </StoryQueryRouter>
+    ),
+  ],
   args: {
     onSubmit: () => undefined,
     onReject: () => undefined,

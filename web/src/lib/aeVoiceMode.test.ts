@@ -116,6 +116,12 @@ describe("questionSpeech", () => {
       "Question. How should it deploy. One, Force it. Two, Hold it.",
     );
   });
+
+  it("says that there is a reading, and never reads it", () => {
+    expect(questionSpeech("I will force-push main.\n\nQuestion: OK to continue?", ["Yes"])).toBe(
+      "There is text to read first on screen. Question. OK to continue? One, Yes.",
+    );
+  });
 });
 
 describe("the per-chat switch", () => {

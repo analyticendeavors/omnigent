@@ -47,6 +47,9 @@ export interface AeCardChoice {
   recommended: boolean;
 }
 
+export const AE_CARD_READING_NOTE =
+  "This question comes with text to read first. Open the session to read it.";
+
 export interface AeQuestionCardData {
   ref: string;
   position: number;
@@ -56,6 +59,8 @@ export interface AeQuestionCardData {
   topic: string | null;
   quote: string | null;
   question: string;
+  /** The question came with text to read first, which this card does not carry. */
+  hasReading: boolean;
   choices: AeCardChoice[];
   skip: { value: string; label: string };
   stop: { value: string; label: string };
@@ -134,7 +139,7 @@ export function aeMasterCardOf(
       "skip",
       "stop",
     ],
-    ["topic", "quote"],
+    ["topic", "quote", "has_reading"],
   );
   if (!card || card.v !== 1 || card.kind !== "question") return null;
   const ref = text(card.ref, CAPS.ref);
@@ -180,6 +185,8 @@ export function aeMasterCardOf(
     topic,
     quote,
     question,
+    // Only the server's exact `true` draws the fixed sentence.
+    hasReading: card.has_reading === true,
     choices,
     skip,
     stop,
