@@ -72,15 +72,16 @@ export function aeMoreOpenText(count: number): string {
  */
 export function useAeReviewOffer(
   sessionId: string | undefined,
-  merged: PrRef,
+  merged: PrRef | null,
   tracked: readonly { url: string }[] | undefined,
 ): AeReviewOffer {
   const info = useQuery({
     queryKey: ["github-info", sessionId],
     queryFn: () => fetchPullRequestInfo(sessionId!),
-    enabled: !!sessionId && !tracked,
+    enabled: !!sessionId && !!merged && !tracked,
   });
   const others = useMemo(() => {
+    if (!merged) return undefined;
     const list = tracked ?? (info.data ? (info.data.prs ?? []) : undefined);
     return list ? aeOtherTrackedPrs(list, merged) : undefined;
   }, [tracked, info.data, merged]);

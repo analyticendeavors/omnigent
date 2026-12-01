@@ -110,6 +110,7 @@ import {
   aeReceiptHint,
 } from "@/lib/aePrReceipt";
 import { cn } from "@/lib/utils";
+import { useAeLowestOpenReceipt } from "@/lib/aeLastOpenReceipt";
 import { aeMoreOpenText, useAeReviewOffer } from "@/lib/aeReviewOffer";
 import { aeSessionDoneText, markAeSessionDone } from "@/lib/aeSessionDone";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
@@ -702,7 +703,7 @@ export function AePrCardView({
   variant?: "panel" | "inline" | "fold";
 }) {
   const panel = variant === "panel";
-  const [open, setOpen] = useState(false);
+  const [toggled, setToggled] = useState<boolean | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [mergedByCard, setMergedByCard] = useState<AeMergeResult | null>(null);
   const [updateDelayed, setUpdateDelayed] = useState(false);
@@ -717,14 +718,22 @@ export function AePrCardView({
     select: (mutation) => mutation.state.data as AeMergeResult,
   }).filter((done) => !done.session || done.session.id === sessionId);
   const result = panel ? mergedByCard : (mergedElsewhere.at(-1) ?? null);
-  // The receipt opens when a merge lands, so the note and its offer show. Set
-  // while rendering, not in an effect, so the frame that first says "merged" is
-  // already open (an effect left one collapsed frame, which flaked CI, 2026-11-09).
-  const [openedFor, setOpenedFor] = useState<AeMergeResult | null>(null);
-  if (variant === "inline" && result && result !== openedFor) {
-    setOpenedFor(result);
-    setOpen(true);
+  // A merged receipt opens on its own only when it offers Mark session done,
+  // and only the lowest such receipt on the page (lib/aeLastOpenReceipt.ts).
+  // Derived while rendering, so the frame that first says "merged" is already
+  // open (an effect left one collapsed frame, which flaked CI, 2026-11-09).
+  const inlineMerge = variant === "inline" && result?.session?.offer_review ? result : null;
+  const offer = useAeReviewOffer(inlineMerge ? sessionId : undefined, inlineMerge, tracked);
+  const offersDone = !!sessionId && !!inlineMerge && offer.kind === "offer";
+  const [receiptEl, setReceiptEl] = useState<HTMLElement | null>(null);
+  const autoOpen = useAeLowestOpenReceipt(receiptEl, offersDone);
+  // A tap from before the offer appeared must not hide it.
+  const [offeredBefore, setOfferedBefore] = useState(offersDone);
+  if (offersDone !== offeredBefore) {
+    setOfferedBefore(offersDone);
+    if (offersDone) setToggled(null);
   }
+  const open = toggled ?? autoOpen;
   // Inline and panel cards share the operation, including when one mounts mid-update.
   const { data: branchUpdate } = useQuery<{ sha: string; started: number } | null>({
     queryKey: updateKey,
@@ -948,6 +957,7 @@ export function AePrCardView({
     });
     return (
       <article
+        ref={setReceiptEl}
         data-testid="ae-pr-inline"
         data-pr={url}
         // A set width, not max-w only: the container ignores its content, so
@@ -957,7 +967,7 @@ export function AePrCardView({
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => setToggled(!open)}
           data-testid="ae-pr-receipt"
           data-tone={receipt.tone}
           className="flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"

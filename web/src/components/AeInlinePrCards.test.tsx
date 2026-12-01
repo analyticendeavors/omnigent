@@ -40,7 +40,12 @@ const json = (body: unknown, status = 200) =>
  * `dock` stands in for the action dock's confirm step, the one place left to
  * merge from: it shares the card's merge mutation key.
  */
-function renderText(text: string, tracked?: string[], dock?: AePrCard) {
+function renderText(
+  text: string | string[],
+  tracked?: string[],
+  dock?: AePrCard | AePrCard[],
+) {
+  const docks = dock === undefined ? [] : Array.isArray(dock) ? dock : [dock];
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (tracked) {
     qc.setQueryData(["github-info", "s1"], {
@@ -48,7 +53,8 @@ function renderText(text: string, tracked?: string[], dock?: AePrCard) {
       prs: tracked.map((u) => ({ url: u })),
     });
   }
-  return render(
+  // One AeInlinePrCards per message, as the transcript renders them.
+  const tree = (texts: string[]) => (
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={["/c/s1"]}>
         <Routes>
@@ -56,23 +62,30 @@ function renderText(text: string, tracked?: string[], dock?: AePrCard) {
             path="/c/:conversationId"
             element={
               <>
-                <AeInlinePrCards text={text} />
-                {dock && (
+                {texts.map((each) => (
+                  <div key={each} data-testid="message">
+                    <AeInlinePrCards text={each} />
+                  </div>
+                ))}
+                {docks.map((each) => (
                   <ConfirmMerge
-                    card={dock}
+                    key={each.number}
+                    card={each}
                     updateWaiting={false}
                     sessionId="s1"
                     onCancel={() => {}}
                     onMerged={() => {}}
                   />
-                )}
+                ))}
               </>
             }
           />
         </Routes>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const result = render(tree(Array.isArray(text) ? text : [text]));
+  return { ...result, showMessages: (texts: string[]) => result.rerender(tree(texts)) };
 }
 
 beforeEach(() => {
@@ -227,10 +240,108 @@ describe("AeInlinePrCards", () => {
       await vi.waitFor(() =>
         expect(screen.getByTestId("ae-pr-receipt-word").textContent).toBe("merged"),
       );
+      // Nothing to act on, so the receipt stays one row (2026-12-01).
+      const row = screen.getByTestId("ae-pr-receipt");
+      expect(row).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(row);
       expect((await screen.findByTestId("ae-pr-more-open")).textContent).toBe(
         "1 more open pull request in this session.",
       );
       expect(screen.queryByTestId("ae-pr-set-review")).toBeNull();
+    });
+
+    it("opens only the lowest of two merged receipts that offer Mark session done (2026-12-01)", async () => {
+      const merged = new Set<number>();
+      vi.mocked(authenticatedFetch).mockImplementation((input) => {
+        const path = String(input);
+        if (path.endsWith("/merge")) {
+          const number = Number(path.split("/").at(-2));
+          merged.add(number);
+          return json({
+            merged: true,
+            repo: REPO,
+            number,
+            method: "squash",
+            sha: "abcdef1234",
+            message: "Pull Request successfully merged",
+            session: { id: "s1", status: "working", offer_review: true },
+          });
+        }
+        if (path.endsWith("/deploy")) return json({ state: "waiting" });
+        const number = Number(path.split("/").pop());
+        return json({ ...card(number), state: merged.has(number) ? "merged" : "open" });
+      });
+      renderText(`Opened ${url(41)} and ${url(42)}`, [url(41), url(42)], [card(41), card(42)]);
+      await vi.waitFor(() => expect(screen.getAllByTestId("ae-pr-receipt")).toHaveLength(2));
+      const [first, second] = screen.getAllByRole("button", { name: "Squash into main" });
+      fireEvent.click(first!);
+      await vi.waitFor(() =>
+        expect(screen.getAllByTestId("ae-pr-receipt-word")[0]!.textContent).toBe("merged"),
+      );
+      // #42 is still open, so #41 offers nothing and stays one row.
+      expect(screen.getAllByTestId("ae-pr-receipt")[0]).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(second!);
+      await vi.waitFor(() =>
+        expect(screen.getAllByTestId("ae-pr-receipt")[1]).toHaveAttribute("aria-expanded", "true"),
+      );
+      // Both now offer it, but only the lower one opens.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+      const [top, bottom] = screen.getAllByTestId("ae-pr-receipt");
+      expect(top).toHaveAttribute("aria-expanded", "false");
+      expect(bottom).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getAllByTestId("ae-pr-set-review")).toHaveLength(1);
+      // A tap still opens the upper one.
+      fireEvent.click(top!);
+      expect(top).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("opens only the lower of two messages naming the same merged pull request (2026-12-01)", async () => {
+      vi.mocked(authenticatedFetch).mockImplementation((input) => {
+        const path = String(input);
+        if (path.endsWith("/merge")) {
+          return json({
+            merged: true,
+            repo: REPO,
+            number: 41,
+            method: "squash",
+            sha: "abcdef1234",
+            message: "Pull Request successfully merged",
+            session: { id: "s1", status: "working", offer_review: true },
+          });
+        }
+        if (path.endsWith("/deploy")) return json({ state: "waiting" });
+        return json(card(41));
+      });
+      const first = `Opened ${url(41)}`;
+      const second = `Done: ${url(41)}`;
+      const receipts = () => screen.getAllByTestId("ae-pr-receipt");
+      const settle = () =>
+        new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
+      const { showMessages } = renderText(first, [url(41)], card(41));
+      await screen.findByTestId("ae-pr-receipt");
+      fireEvent.click(screen.getByRole("button", { name: "Squash into main" }));
+      await vi.waitFor(() => expect(receipts()[0]).toHaveAttribute("aria-expanded", "true"));
+      // A later message naming it mounts below: that one opens, the upper one closes.
+      showMessages([first, second]);
+      await vi.waitFor(() => expect(receipts()[1]).toHaveAttribute("aria-expanded", "true"));
+      expect(receipts()[0]).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getAllByTestId("ae-pr-set-review")).toHaveLength(1);
+      // With the lower message gone, the upper receipt is the lowest and opens.
+      showMessages([first]);
+      await vi.waitFor(() => expect(receipts()[0]).toHaveAttribute("aria-expanded", "true"));
+      // A receipt closed by hand stays closed when the others change.
+      showMessages([first, second]);
+      await vi.waitFor(() => expect(receipts()[1]).toHaveAttribute("aria-expanded", "true"));
+      fireEvent.click(receipts()[1]!);
+      expect(receipts()[1]).toHaveAttribute("aria-expanded", "false");
+      showMessages([second]);
+      await settle();
+      expect(receipts()).toHaveLength(1);
+      expect(receipts()[0]).toHaveAttribute("aria-expanded", "false");
     });
   });
 
@@ -378,6 +489,12 @@ describe("AeInlinePrCards", () => {
       renderText(`Opened ${url(41)}`, [url(41)], card(41));
       await screen.findByTestId("ae-pr-receipt");
       fireEvent.click(screen.getByRole("button", { name: "Squash into main" }));
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("ae-pr-receipt-word").textContent).toBe("merged"),
+      );
+      // No done offer, so it stays one row until tapped (2026-12-01).
+      expect(screen.getByTestId("ae-pr-receipt")).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(screen.getByTestId("ae-pr-receipt"));
       expect((await screen.findByRole("status")).textContent).toContain("Merged (squashed)");
       await vi.waitFor(() =>
         expect(
