@@ -132,6 +132,18 @@ describe("AeRailUsage", () => {
     expect(screen.getByText("Weekly 100%")).toHaveClass("text-destructive");
   });
 
+  it("shows the refresh button only when the answer says can_refresh", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() => json({ ...LIMITS, can_refresh: true }));
+    render(<AeRailUsage sessionId="conv_a" />);
+    await waitFor(() => expect(screen.getAllByTestId("ae-limits-harness")).toHaveLength(2));
+    expect(screen.getAllByRole("button", { name: "Refresh usage" })).toHaveLength(1);
+    cleanup();
+    vi.mocked(authenticatedFetch).mockImplementation(() => json(LIMITS));
+    render(<AeRailUsage sessionId="conv_a" />);
+    await waitFor(() => expect(screen.getAllByTestId("ae-limits-harness")).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Refresh usage" })).toBeNull();
+  });
+
   it("tags no plan when the store is on another session", async () => {
     useChatStore.setState({ conversationId: "conv_other", sessionHarness: "codex-native" });
     render(<AeRailUsage sessionId="conv_a" />);
