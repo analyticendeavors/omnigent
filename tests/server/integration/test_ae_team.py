@@ -5,8 +5,9 @@ import json
 import httpx
 import pytest
 
+from omnigent.inner import ae_roles
 from omnigent.inner.ae_roles import HELPER_NOTICE, NOTICE_PREFIX
-from omnigent.inner.ae_team import TEAM_LABEL
+from omnigent.inner.ae_team import TEAM_LABEL, codex_team_context
 from omnigent.inner.native_attachments import framework_notices
 from omnigent.server.routes._sessions import orchestration
 from omnigent.server.schemas import SessionEventInput
@@ -112,3 +113,38 @@ async def test_native_child_session_gets_the_helper_notice(
             runner, child.id, conv, event, conversation_store=store
         )
     assert framework_notices(sent[-1]["content"]) == [f"{NOTICE_PREFIX} {HELPER_NOTICE}"]
+
+
+async def test_a_codex_leads_context_carries_the_progress_reminder(
+    client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ae_roles, "_progress_unplaced", lambda store, session_id: 2)
+    agent = await create_test_agent(client, name="codex-lead")
+    created = await client.post("/v1/sessions", json={"agent_id": agent["id"]})
+    assert created.status_code == 201
+    store = SqlAlchemyConversationStore(db_uri)
+    lead_id = created.json()["id"]
+    store.set_labels(lead_id, {"omnigent.ui": "terminal", "omnigent.wrapper": "codex-native-ui"})
+    lead = store.get_conversation(lead_id)
+    assert lead is not None
+    content = [{"type": "input_text", "text": "Where are we?"}]
+    event = SessionEventInput(type="message", data={"role": "user", "content": content})
+    sent: list[dict] = []
+
+    def capture(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(202, json={"queued": True})
+
+    async with httpx.AsyncClient(
+        base_url="http://runner.test", transport=httpx.MockTransport(capture)
+    ) as runner:
+        await orchestration._forward_native_terminal_message(
+            runner, lead_id, lead, event, conversation_store=store
+        )
+    # Every turn renders it afresh: Codex gets no once-per-session marker.
+    for _ in range(2):
+        context = codex_team_context(sent[-1]["content"])
+        assert context is not None
+        text = context["omnigent.team"]["value"]
+        assert ae_roles._PROGRESS_RECORD in text
+        assert "\n- Progress: 2 new messages are not placed in the record;" in text

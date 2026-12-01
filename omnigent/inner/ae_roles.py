@@ -345,6 +345,9 @@ def with_roles(
         _logger.warning("ae roles: could not resolve the preset; using Balanced", exc_info=True)
         roles = {"preset": _summary(BALANCED), "custom": False}
     roles = {**roles, "lead_session": _lead_session(conv)}
+    unplaced = _progress_unplaced(store, conv.id)
+    if unplaced > 0:
+        roles["progress_unplaced"] = unplaced
     return {**effective_mode(notice, roles), "ae_roles": roles}
 
 
@@ -564,6 +567,38 @@ _REPORT_REVIEW = (
 )
 
 
+# Feeds the session progress record (packages/ae_omni_policies/progress.py).
+_PROGRESS_RECORD = (
+    "For work of three or more steps, keep the progress record with set_progress: one ask "
+    "per user request, each checkpoint tied to its helper, child session or pull request. "
+    "Update it as steps start and end, and answer status questions from get_progress."
+)
+
+
+def _progress_unplaced(store: ConversationStore, session_id: str) -> int:
+    """User messages the lead has not filed in its progress record (0 without a record)."""
+    try:
+        from ae_omni_policies import progress
+
+        return int(progress.unplaced_count(store, session_id))
+    except Exception:  # noqa: BLE001 (a missing or broken record must never block a turn)
+        return 0
+
+
+def _progress_line(count: object) -> str | None:
+    """The per-turn reminder line; the hook leaves it out of the notice hash."""
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        return None
+    if count == 1:
+        what, how = "message is", "file it"
+    else:
+        what, how = "messages are", "file each"
+    return (
+        f"- Progress: {count} new {what} not placed in the record; {how} as an ask or a "
+        "reply with set_progress."
+    )
+
+
 def _advisor_available(owner: str) -> bool:
     """Whether the Decision-1 advisor is on for this owner (server side: the host has no env)."""
     try:
@@ -600,7 +635,7 @@ def _tools(roles: dict[str, Any]) -> str:
     base = _TOOLS_OTHER if isinstance(session, dict) and session.get("claude") is False else _TOOLS
     # Native subagents apply under "own" too; create_session does not.
     named = [_SUBAGENT_ROLE] if helpers_of(roles) == OWN else [_SESSION_ROLE, _SUBAGENT_ROLE]
-    return " ".join([base, *named, _REPORT_REVIEW])
+    return " ".join([base, *named, _REPORT_REVIEW, _PROGRESS_RECORD])
 
 
 def render_roles(roles: object) -> str | None:
@@ -609,6 +644,8 @@ def render_roles(roles: object) -> str | None:
         return None
     current = roles.get("current")
     tools = _tools(roles)
+    # Never the block's last line: stripping it must leave the hashed text unchanged.
+    progress = _progress_line(roles.get("progress_unplaced"))
     if roles.get("lead_picks") is True:
         presets = [p for p in roles.get("presets") or [] if isinstance(p, dict)]
         if not presets:
@@ -622,6 +659,8 @@ def render_roles(roles: object) -> str | None:
             "which in one line, then name a role for each helper you start and give a "
             f"native subagent that role's model and effort. {tools}"
         )
+        if progress:
+            lines.append(progress)
         for preset in presets[:LEAD_PICKS_SHOWN]:
             setting = preset.get("roles") if isinstance(preset.get("roles"), dict) else {}
             parts = [
@@ -667,6 +706,8 @@ def render_roles(roles: object) -> str | None:
         f"subagent that role's model and effort. {tools}"
     ]
     lines.append(_lead_line(setting.get("lead"), roles.get("lead_session"), current))
+    if progress:
+        lines.append(progress)
     for role in ROLES[1:]:
         if role == "reviewer":
             lines += ae_reviewers.reviewer_lines(

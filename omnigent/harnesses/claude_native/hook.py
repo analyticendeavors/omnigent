@@ -1132,6 +1132,10 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 _LEAD_LINE = re.compile(r"^- Lead: .*$\n?", re.MULTILINE)
+# The whole opening, so a user's preset titled "Progress" stays in the hash.
+_PROGRESS_LINE = re.compile(
+    r"^- (Progress: \d+ new messages? (?:is|are) not placed in the record; .*)$\n?", re.MULTILINE
+)
 _INTERRUPT_MARK = b"[Request interrupted by user"
 NOTICE_WITHDRAWN = "Omnigent notice withdrawn: auto collaboration is off for this chat."
 # A full send older than this no longer counts as "this turn" (Stop never fired).
@@ -1157,8 +1161,10 @@ def _split_notice(text: str) -> tuple[str, str]:
 
 
 def _notice_hash(notice: str) -> str:
-    """Hash of *notice* without its per-turn ``- Lead:`` line (routing changes that one)."""
-    return hashlib.sha256(_LEAD_LINE.sub("", notice).encode("utf-8")).hexdigest()
+    """Hash of *notice* without its per-turn lines: ``- Lead:`` (routing changes that one)
+    and ``- Progress:`` (the count of unplaced messages)."""
+    stable = _PROGRESS_LINE.sub("", _LEAD_LINE.sub("", notice))
+    return hashlib.sha256(stable.encode("utf-8")).hexdigest()
 
 
 def _preset_name(notice: str) -> str | None:
@@ -1177,7 +1183,9 @@ def _notice_marker(notice: str, digest: str) -> str:
     preset_part = f"; preset {preset}" if preset else ""
     lead = re.search(r"^- Lead: (.*?)\.?$", notice, re.MULTILINE)
     lead_part = f"; Lead: {lead.group(1)}." if lead else "."
-    return f"Omnigent notice v{digest[:8]} still in force{preset_part}{lead_part}"
+    progress = _PROGRESS_LINE.search(notice)
+    progress_part = f" {progress.group(1)}" if progress else ""
+    return f"Omnigent notice v{digest[:8]} still in force{preset_part}{lead_part}{progress_part}"
 
 
 def _read_framework_state(bridge_dir: Path) -> dict[str, object]:
