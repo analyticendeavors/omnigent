@@ -83,6 +83,24 @@ function Questions({ pending }: { pending: Question[] }) {
   return null;
 }
 
+/** The message box's form submit: the dock is mounted inside that form. */
+const composerSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+
+/** No button the dock or its tray draws may submit that form. */
+function expectNoSubmitButtons() {
+  const buttons = [...screen.getByTestId("ae-action-dock").querySelectorAll("button")];
+  expect(buttons.length).toBeGreaterThan(0);
+  const submits = buttons.filter((button) => button.type === "submit");
+  expect(submits.map((button) => button.dataset.testid ?? button.textContent)).toEqual([]);
+}
+
+/** Clicks it as a person would, and the message box stays unsent. */
+function pressQuietly(element: HTMLElement) {
+  composerSubmit.mockClear();
+  fireEvent.click(element);
+  expect(composerSubmit).not.toHaveBeenCalled();
+}
+
 function renderDock(texts: string[], pending: Question[] = [], labels?: Record<string, string>) {
   useChatStore.setState({
     conversationId: "s1",
@@ -99,12 +117,14 @@ function renderDock(texts: string[], pending: Question[] = [], labels?: Record<s
     <QueryClientProvider client={qc}>
       <MemoryRouter>
         <Questions pending={pending} />
-        {/* Mounted where ChatPage mounts it: inside the workspace bar. */}
-        <ComposerWorkspaceBar data-testid="composer-workspace-controls">
-          <ComposerPrLink state="ready" prCount={7} prNumber={180} onOpen={() => {}} />
-          <AeActionDock sessionId="s1" />
-          <div className="ml-auto" data-testid="bar-right-cluster" />
-        </ComposerWorkspaceBar>
+        {/* Mounted where ChatPage mounts it: in the workspace bar, inside the form. */}
+        <form onSubmit={composerSubmit}>
+          <ComposerWorkspaceBar data-testid="composer-workspace-controls">
+            <ComposerPrLink state="ready" prCount={7} prNumber={180} onOpen={() => {}} />
+            <AeActionDock sessionId="s1" />
+            <div className="ml-auto" data-testid="bar-right-cluster" />
+          </ComposerWorkspaceBar>
+        </form>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -693,9 +713,14 @@ function renderLimitDock({
         >
           <Where />
           <Asked />
-          <ComposerWorkspaceBar data-testid="composer-workspace-controls">
-            <AeActionDock sessionId="s1" onSwitchModel={noModelMenu ? undefined : onSwitchModel} />
-          </ComposerWorkspaceBar>
+          <form onSubmit={composerSubmit}>
+            <ComposerWorkspaceBar data-testid="composer-workspace-controls">
+              <AeActionDock
+                sessionId="s1"
+                onSwitchModel={noModelMenu ? undefined : onSwitchModel}
+              />
+            </ComposerWorkspaceBar>
+          </form>
         </ForkDialogContextProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -703,10 +728,67 @@ function renderLimitDock({
   return { onSwitchModel, openForkDialog, qc };
 }
 
+describe("the dock inside the composer's form, with no progress record", () => {
+  it("the strip, the list and its inline confirm never submit the message box", async () => {
+    serve({
+      180: card(180),
+      181: card(181, { draft: true }),
+      182: card(182, {
+        merge: { ...card(182).merge, allowed: false, reason: "Behind main" },
+        update_branch: { allowed: true, reason: null },
+      }),
+    });
+    renderDock([`Opened ${url(180)} ${url(181)} ${url(182)}`], [question]);
+    await screen.findAllByTestId("ae-dock-badge");
+    expectNoSubmitButtons();
+    pressQuietly(screen.getByTestId("ae-dock-caret"));
+    await screen.findByTestId("ae-dock-ready");
+    await screen.findByTestId("ae-dock-update");
+    expectNoSubmitButtons();
+    pressQuietly(screen.getByTestId("ae-dock-ready"));
+    pressQuietly(screen.getByTestId("ae-dock-update"));
+    pressQuietly(screen.getByTestId("ae-dock-jump"));
+    if (!screen.queryByTestId("ae-dock-list")) pressQuietly(screen.getByTestId("ae-dock-caret"));
+    pressQuietly(screen.getByTestId("ae-dock-merge"));
+    const confirm = within(screen.getByTestId("ae-dock-confirm"));
+    expectNoSubmitButtons();
+    for (const method of confirm.queryAllByRole("radio")) pressQuietly(method);
+    pressQuietly(confirm.getByRole("button", { name: "Cancel" }));
+  });
+
+  it("a merge item on the closed strip does not submit the message box", async () => {
+    serve({ 180: card(180) });
+    renderDock([`Opened ${url(180)}`]);
+    const merge = await screen.findByTestId("ae-dock-merge");
+    expectNoSubmitButtons();
+    pressQuietly(merge);
+    expect(screen.getByTestId("ae-dock-confirm")).toBeTruthy();
+    expectNoSubmitButtons();
+    pressQuietly(
+      within(screen.getByTestId("ae-dock-confirm")).getByRole("button", { name: /into main/ }),
+    );
+  });
+});
+
 describe("AeActionDock usage gate", () => {
   afterEach(() => {
     useChatStore.setState({ sessionHarness: null });
     familyRows.rows = [];
+  });
+
+  it("the limit notice's buttons never submit the message box", async () => {
+    serveLimits(() => limitsAnswer(95), THREE_LOGINS);
+    const { onSwitchModel, openForkDialog } = renderLimitDock();
+    const account = await screen.findByTestId("ae-dock-limit-account");
+    expectNoSubmitButtons();
+    pressQuietly(screen.getByTestId("ae-dock-limit-model"));
+    pressQuietly(screen.getByTestId("ae-dock-limit-copy"));
+    expect(onSwitchModel).toHaveBeenCalled();
+    expect(openForkDialog).toHaveBeenCalled();
+    pressQuietly(account);
+    expectNoSubmitButtons();
+    pressQuietly(screen.getByTestId("ae-dock-limit-new"));
+    expect(screen.getByTestId("where").textContent).toBe("/");
   });
 
   it("leads with the limit and its three buttons", async () => {
@@ -950,13 +1032,54 @@ describe("AeActionDock child prompts", () => {
     return render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <ComposerWorkspaceBar data-testid="composer-workspace-controls">
-            <AeActionDock sessionId="s1" />
-          </ComposerWorkspaceBar>
+          <form onSubmit={composerSubmit}>
+            <ComposerWorkspaceBar data-testid="composer-workspace-controls">
+              <AeActionDock sessionId="s1" />
+            </ComposerWorkspaceBar>
+          </form>
         </MemoryRouter>
       </QueryClientProvider>,
     );
   }
+
+  it("a child's cards never submit the message box, and still answer", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() => json({ queued: false }, 202));
+    renderChildDock([permission]);
+    pressQuietly(await screen.findByTestId("ae-dock-child-answer"));
+    const prompt = await screen.findByTestId("ae-dock-child-prompt");
+    // The shared card's own buttons are untyped: the dock's guard covers them.
+    pressQuietly(within(prompt).getByRole("button", { name: /approve/i }));
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(authenticatedFetch)
+          .mock.calls.some(([path]) => String(path).includes("/elicitations/fam2/resolve")),
+      ).toBe(true),
+    );
+  });
+
+  it("a child's question: choices still tick, and Enter in a field sends nothing", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(() => json({ queued: false }, 202));
+    renderChildDock([ask]);
+    pressQuietly(await screen.findByTestId("ae-dock-child-answer"));
+    const prompt = await screen.findByTestId("ae-dock-child-prompt");
+    const choice = within(prompt).getAllByRole("radio")[0] as HTMLInputElement;
+    pressQuietly(choice);
+    expect(choice.checked).toBe(true);
+    // fireEvent answers false once the default action is cancelled.
+    expect(fireEvent.keyDown(choice, { key: "Enter" })).toBe(false);
+    const link = within(prompt).getByTestId("ae-dock-child-open");
+    // A link and a text area keep their own Enter.
+    expect(fireEvent.keyDown(link, { key: "Enter" })).toBe(true);
+    expect(
+      fireEvent.keyDown(within(prompt).getByTestId("ask-user-question-custom-input"), {
+        key: "Enter",
+      }),
+    ).toBe(true);
+    for (const button of within(prompt).getAllByRole("button")) {
+      if (!(button as HTMLButtonElement).disabled && button.isConnected) pressQuietly(button);
+    }
+  });
 
   it("leads with the child's title and question, and badges nothing else", async () => {
     renderChildDock([ask]);
@@ -1327,6 +1450,44 @@ describe("the dock with the chat's progress", () => {
       listCaret: screen.getByTestId("ae-dock-caret"),
     };
   }
+
+  it("no press on either row, the timeline or the confirm submits the message box", async () => {
+    const { track, timelineCaret, listCaret } = await renderBoth();
+    expectNoSubmitButtons();
+    pressQuietly(track);
+    expectNoSubmitButtons();
+    pressQuietly(timelineCaret);
+    pressQuietly(screen.getByTestId("ae-dock-badge"));
+    expectNoSubmitButtons();
+    pressQuietly(listCaret);
+    // The strip's lead is the question; the merge item shows once its list is open.
+    pressQuietly(listCaret);
+    pressQuietly(screen.getByTestId("ae-dock-jump"));
+  });
+
+  it("the confirm tray's buttons never submit the message box", async () => {
+    serveWithProgress({ 180: card(180) });
+    renderDock([`Opened ${url(180)}`]);
+    await screen.findByTestId("ae-progress-track");
+    const merge = await screen.findByTestId("ae-dock-merge");
+    expectNoSubmitButtons();
+    pressQuietly(merge);
+    expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+    expect(screen.getByTestId("ae-dock-confirm")).toBeTruthy();
+    expectNoSubmitButtons();
+    const confirm = () => within(screen.getByTestId("ae-dock-confirm"));
+    for (const method of confirm().queryAllByRole("radio")) pressQuietly(method);
+    pressQuietly(confirm().getByRole("button", { name: "Cancel" }));
+    pressQuietly(merge);
+    pressQuietly(confirm().getByRole("button", { name: /into main/ }));
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(authenticatedFetch)
+          .mock.calls.some(([path]) => String(path).endsWith("/180/merge")),
+      ).toBe(true),
+    );
+  });
 
   it("the timeline tray never renders the dock's list", async () => {
     const { track } = await renderBoth();

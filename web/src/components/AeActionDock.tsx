@@ -10,6 +10,7 @@
 
 import { QueryClientContext, useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type RefObject,
   forwardRef,
@@ -318,6 +319,7 @@ const LimitButton = forwardRef<
   return (
     <Button
       ref={ref}
+      type="button"
       variant="outline"
       className={cn(ACTION, "w-6 px-0 md:w-auto md:px-2", hideOnPhone && "hidden md:inline-flex")}
       aria-label={label}
@@ -455,6 +457,7 @@ function ItemActions({
     case "question":
       return (
         <Button
+          type="button"
           variant="outline"
           className={ACTION}
           onClick={() => jumpTo(item.anchor)}
@@ -468,6 +471,7 @@ function ItemActions({
       // The answer is the real card in the tray; the strip has no room for its buttons.
       return (
         <Button
+          type="button"
           variant="outline"
           className={ACTION}
           onClick={onOpenTray}
@@ -479,6 +483,7 @@ function ItemActions({
     case "merge":
       return (
         <Button
+          type="button"
           // Pressed on the strip, its confirm in the tray above.
           className={cn(ACTION, confirming && !inList && "ring-2 ring-brand-accent ring-inset")}
           aria-expanded={confirming}
@@ -518,6 +523,7 @@ function NotNowButton({ sessionId, inList }: { sessionId: string; inList: boolea
   const [busy, setBusy] = useState(false);
   return (
     <Button
+      type="button"
       variant="outline"
       // The phone strip has no room for it beside Compact; the opened list keeps it.
       className={cn(ACTION, !inList && "hidden md:inline-flex")}
@@ -548,6 +554,7 @@ function MarkReadyButton({ item }: { item: AeDockDraft }) {
     : null;
   return (
     <Button
+      type="button"
       variant="outline"
       className={cn(ACTION, failed && RED)}
       disabled={ready.busy || !item.card.head_sha}
@@ -571,6 +578,7 @@ function UpdateBranchButton({ item }: { item: AeDockWaiting }) {
   const label = failed ?? `Merge ${item.card.base_ref ?? "the base"} into #${item.number}'s branch`;
   return (
     <Button
+      type="button"
       variant="outline"
       className={cn(ACTION, failed && RED)}
       disabled={update.waiting || !item.card.head_sha}
@@ -747,6 +755,19 @@ function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean) {
 }
 
 /** Nothing outside a query client (isolated composer tests render without one). */
+// The dock sits inside the composer's form, and the shared cards in its tray leave their
+// buttons untyped. Cancel only the form's default action; each button's own handler runs.
+function keepClickInDock(event: MouseEvent<HTMLElement>) {
+  const control = (event.target as Element).closest("button, input");
+  const type = (control as HTMLButtonElement | HTMLInputElement | null)?.type;
+  if (type === "submit" || type === "image") event.preventDefault();
+}
+
+/** Enter in a field would press the form's first submit button, a card's Approve or Reject. */
+function keepEnterInDock(event: ReactKeyboardEvent<HTMLElement>) {
+  if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+}
+
 export function AeActionDock({
   sessionId,
   onSwitchModel,
@@ -896,7 +917,9 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     badgesRef,
     compact,
     setCompact,
-    summary ? `${listOpen}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}` : "",
+    summary
+      ? `${listOpen}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}`
+      : "",
   );
   if (!summary && !progress) return null;
   const toggle = (
@@ -963,6 +986,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       role="region"
       aria-label={`Action dock: ${total ? aeDockCountText(total) : "progress"}`}
       className="contents text-xs"
+      onClick={keepClickInDock}
+      onKeyDown={keepEnterInDock}
     >
       {progress && (
         <AeProgressTrack

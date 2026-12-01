@@ -440,6 +440,7 @@ export function ConfirmMerge({
             row, since its label carries the branch name. */}
         <div className="flex min-w-0 flex-1 justify-end gap-2">
           <Button
+            type="button"
             variant="outline"
             className={cn(TOUCH, "flex-none")}
             disabled={merge.isPending}
@@ -448,6 +449,7 @@ export function ConfirmMerge({
             Cancel
           </Button>
           <Button
+            type="button"
             className={cn(TOUCH, "min-w-0 flex-1 @[30rem]/aepr:flex-none")}
             disabled={merging || updateWaiting || !card.merge.allowed}
             title={label}
