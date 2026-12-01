@@ -43,14 +43,23 @@ describe("aeChoiceCardParts", () => {
     expect(aeChoiceCardParts("", undefined, field).question).toBe("Which one?");
   });
 
-  it("ignores a marker whose question is long or has a line break", () => {
+  it("ignores a marker whose question is over the cap; a split question joins its lines", () => {
     const long = `note\nQuestion: ${"x".repeat(6000)}`;
     const parts = aeChoiceCardParts(long, "mcp:ae", field);
     expect(parts.reading).toBe(long);
     expect(parts.question).toBe("Which one?");
     const multi = aeChoiceCardParts("note\nQuestion: a\nb", "mcp:ae", field);
-    expect(multi.reading).toContain("Question: a");
-    expect(multi.question).toBe("Which one?");
+    expect(multi.reading).toBe("note");
+    expect(multi.question).toBe("a b");
+  });
+
+  it("puts a title over 240 characters in the reading and asks Choose one:", () => {
+    const title = "t".repeat(300);
+    const parts = aeChoiceCardParts("Go?", undefined, { title });
+    expect(parts.question).toBe("Go?");
+    const none = aeChoiceCardParts("", undefined, { title });
+    expect(none.question).toBe("Choose one:");
+    expect(none.reading).toBe(title);
   });
 
   it("moves a long field description into the reading", () => {

@@ -8,7 +8,10 @@ import { ConversationScrollLockContext } from "@/components/ai-elements/conversa
 import { aeShouldRevealTop } from "@/lib/aeRevealTop";
 
 const HOLD_MS = 400;
+/** Watching for a tall card ends this long after mount, so a later tap that grows it cannot move the chat. */
+const WATCH_MS = 1500;
 const revealed = new Set<string>();
+const HAND_EVENTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
 function scrollParent(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
@@ -25,7 +28,8 @@ export function useAeRevealTop(
 ) {
   const lock = useContext(ConversationScrollLockContext);
   useLayoutEffect(() => {
-    const card = ref.current;
+    // `ref` marks a node inside the card; the card is its parent.
+    const card = ref.current?.parentElement;
     if (!pending || !lock || !card || revealed.has(elicitationId)) return;
     const scroller = scrollParent(card);
     if (!scroller) return;
@@ -33,8 +37,12 @@ export function useAeRevealTop(
     let frame = 0;
     const stop = () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(watchTimer);
       observer?.disconnect();
-      for (const type of HAND_EVENTS) scroller.removeEventListener(type, onHand);
+      for (const type of HAND_EVENTS) {
+        scroller.removeEventListener(type, onHand);
+        card.removeEventListener(type, onHand);
+      }
     };
     const attempt = () => {
       const reveal = aeShouldRevealTop({
@@ -61,8 +69,11 @@ export function useAeRevealTop(
       userScrolled = true;
       stop();
     };
-    const HAND_EVENTS = ["wheel", "touchmove", "keydown"] as const;
-    for (const type of HAND_EVENTS) scroller.addEventListener(type, onHand, { passive: true });
+    for (const type of HAND_EVENTS) {
+      scroller.addEventListener(type, onHand, { passive: true });
+      card.addEventListener(type, onHand, { passive: true });
+    }
+    const watchTimer = window.setTimeout(stop, WATCH_MS);
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => attempt());
     observer?.observe(card);

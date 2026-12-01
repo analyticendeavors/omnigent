@@ -396,7 +396,7 @@ export function ApprovalCard({
   const aeQueue = useAeQueueCard(requestedSchema, conversationId, requester != null);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
   // A pending card taller than the chat view opens at its top (AE).
-  const cardRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLSpanElement>(null);
   useAeRevealTop(cardRef, status === "pending", elicitationId);
   // External URL: the elicitation points to a third-party page (OAuth,
   // external MCP server, etc.) — show a link. Our own /approve/...
@@ -931,11 +931,12 @@ export function ApprovalCard({
   // Pending state.
   return (
     <Alert
-      ref={cardRef}
       data-testid="approval-card"
       data-state="pending"
       className={cn("flex flex-col gap-2 py-3 px-4", className)}
     >
+      {/* Alert is not a forwardRef component under React 18, so a marker inside it stands for the card. */}
+      <span ref={cardRef} hidden />
       <AlertTitle className="flex items-center gap-2 text-ui">
         {isCodexCommandApproval ? (
           <TerminalIcon className="size-4 text-yellow-600 dark:text-yellow-400" />

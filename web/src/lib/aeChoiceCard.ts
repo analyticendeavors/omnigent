@@ -37,15 +37,20 @@ export function aeChoiceCardParts(
       rest = message.slice(prefix.length);
     }
   }
-  const title = field.title.trim();
+  const fullTitle = field.title.trim();
+  // A title this long is outside text too: it joins the reading and the question is generic.
+  const titleInReading = fullTitle.length > SHORT_MESSAGE_MAX;
+  const title = titleInReading ? "" : fullTitle;
   const description = (field.description ?? "").trim();
   const descriptionInReading = description.length > SHORT_MESSAGE_MAX;
   const withDescription = (reading: string) =>
-    descriptionInReading ? [reading, description].filter(Boolean).join("\n\n") : reading;
+    [reading, titleInReading ? fullTitle : "", descriptionInReading ? description : ""]
+      .filter(Boolean)
+      .join("\n\n");
   const done = (reading: string, question: string): AeChoiceCardParts => ({
     server,
     reading: withDescription(reading),
-    question,
+    question: question === "" ? FALLBACK_QUESTION : question,
     descriptionInReading,
   });
   if (rest.trim() === "") return done("", title);
@@ -54,10 +59,11 @@ export function aeChoiceCardParts(
   const believed = !isMcp || toolName === AE_MCP_TOOL_NAME;
   if (believed) {
     const split = aeSplitReading(rest);
-    // A marker line was found: its reading is above, its question below. A question that is
-    // long or runs over several lines is outside text, so the marker is ignored.
+    // A marker line was found: its reading is above, its question below (the split joins the
+    // lines after the marker, so a question never holds a line break). A question over the
+    // cap is outside text, so the marker is ignored.
     const found = split.reading !== "" || split.question !== rest;
-    if (found && split.question.length <= SHORT_MESSAGE_MAX && !split.question.includes("\n")) {
+    if (found && split.question.length <= SHORT_MESSAGE_MAX) {
       return done(split.reading, split.question);
     }
   }
