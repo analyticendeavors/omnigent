@@ -917,8 +917,8 @@ function AeLimitsBlockView({
   /** What to say while there is no snapshot to draw, instead of "No reading yet". */
   pending?: string;
 }) {
-  const refresh = useAeLimitsRefresh();
-  const showRefresh = canRefresh && harness === "claude" && !!snapshot;
+  const refresh = useAeLimitsRefresh(snapshot?.observed_at ?? null);
+  const showRefresh = canRefresh && harness === "claude";
   return (
     <section
       className="flex flex-col gap-2.5"
@@ -963,27 +963,35 @@ function AeLimitsBlockView({
         infoOpen={infoOpen}
         onInfoOpenChange={onInfoOpenChange}
         right={
-          snapshot && !short ? (
+          !short && (snapshot || showRefresh) ? (
             <span className="flex items-center gap-1">
-              <span
-                className="text-sm text-muted-foreground"
-                title={`Updated ${new Date(snapshot.observed_at).toLocaleString()}`}
-              >
-                {formatAgo(snapshot.observed_at, now)}
-              </span>
+              {snapshot && (
+                <span
+                  className="text-sm text-muted-foreground"
+                  title={`Updated ${new Date(snapshot.observed_at).toLocaleString()}`}
+                >
+                  {formatAgo(snapshot.observed_at, now)}
+                </span>
+              )}
               {showRefresh && <AeLimitsRefreshButton state={refresh} />}
             </span>
           ) : null
         }
       />
       {!snapshot ? (
-        <p
-          className="text-sm text-muted-foreground"
-          data-testid="ae-limits-empty"
-          title={EMPTY_TEXT[harness]}
-        >
-          {pending ?? "No reading yet"}
-        </p>
+        <>
+          <div className="flex items-center gap-1">
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid="ae-limits-empty"
+              title={EMPTY_TEXT[harness]}
+            >
+              {pending ?? "No reading yet"}
+            </p>
+            {short && showRefresh && <AeLimitsRefreshButton state={refresh} />}
+          </div>
+          {showRefresh && <AeLimitsRefreshError state={refresh} />}
+        </>
       ) : (
         <>
           {(snapshot.windows.length > 0 || snapshot.credits) && (
