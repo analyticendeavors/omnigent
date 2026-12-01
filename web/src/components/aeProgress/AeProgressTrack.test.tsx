@@ -11,6 +11,7 @@ import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_SAMPLE,
+  AE_PROGRESS_SAMPLE_NOW_MS,
   AE_PROGRESS_UNKNOWN_SAMPLE,
 } from "./aeProgressSample";
 
@@ -38,8 +39,15 @@ async function openSheet() {
 }
 const rowOf = (name: string) => within(screen.getByText(name).closest("li")!);
 
-beforeEach(() => fetched.mockReset());
-afterEach(cleanup);
+beforeEach(() => {
+  fetched.mockReset();
+  // The sample's clock is today, so no time on the page carries a weekday.
+  vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_SAMPLE_NOW_MS);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("progress track", () => {
   it("shows the dots, the count, the running step and the finish", async () => {
@@ -55,6 +63,25 @@ describe("progress track", () => {
     expect(row).toHaveAccessibleName(/^Progress: 2 of 7 done, about .*\. Open the timeline$/);
     expect(row).toHaveAttribute("type", "button");
     expect(row).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it.each([
+    [12, "ae-progress-dots", "ae-progress-bar"],
+    [13, "ae-progress-bar", "ae-progress-dots"],
+  ])("draws %i counted steps as %s", async (count, drawn, absent) => {
+    const ask = AE_PROGRESS_SAMPLE.asks[0]!;
+    const checkpoints = Array.from({ length: count }, (_, i) => ({
+      ...ask.checkpoints[0]!,
+      id: `m${i}`,
+    }));
+    setup({
+      ...AE_PROGRESS_SAMPLE,
+      counts: { done: count, running: 0, total: count },
+      asks: [{ ...ask, checkpoints }],
+    });
+    await track();
+    expect(screen.getByTestId(drawn)).toBeInTheDocument();
+    expect(screen.queryByTestId(absent)).toBeNull();
   });
 
   it("draws a bar past twelve steps, and warns when the chat needs the user", async () => {
@@ -85,15 +112,13 @@ describe("progress track", () => {
   it("says there is no plan yet without a record", async () => {
     setup(AE_PROGRESS_NO_RECORD_SAMPLE);
     const row = await track();
-    expect(row).toHaveTextContent("No plan yet");
-    expect(row).toHaveTextContent("2 of 15");
-    expect(row).toHaveTextContent("Builder chat");
+    expect(row).toHaveTextContent("No plan yet · 2 of 15· Now: Builder chat");
     expect(screen.queryByTestId("ae-progress-finish")).toBeNull();
     expect(screen.queryByTestId("ae-progress-dots")).toBeNull();
     const sheet = await openSheet();
     expect(within(sheet).getByRole("heading", { name: "No plan yet" })).toBeInTheDocument();
     expect(sheet).toHaveTextContent("plus 12 more");
-    expect(within(sheet).getByRole("link", { name: "Pull request #699" })).toHaveAttribute(
+    expect(within(sheet).getByRole("link", { name: "Pull request #12" })).toHaveAttribute(
       "target",
       "_blank",
     );

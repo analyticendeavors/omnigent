@@ -235,9 +235,9 @@ function AskGroup({
         </span>
       </h3>
       <ul>
-        {ask.checkpoints.map((step) => (
+        {ask.checkpoints.map((step, position) => (
           <StepRow
-            key={step.id || step.name}
+            key={step.id || `step-${position}`}
             step={step}
             time={aeStepTime(step, view, nowMs)}
             line={ownerLine(step, aeStartsAfter(step, steps), nowMs)}
@@ -254,7 +254,7 @@ function Unplaced({ messages }: { messages: AeProgressUnplaced[] }) {
     <ul aria-label="Messages not placed yet" className="mt-2 flex flex-col gap-1.5">
       {messages.map((message, index) => (
         <li
-          key={message.id || index}
+          key={message.id || `unplaced-${index}`}
           data-stale={message.stale}
           className={cn(
             "grid grid-cols-[18px_minmax(0,1fr)] items-center gap-x-2 rounded-lg border border-dashed px-2 py-1.5",
@@ -315,7 +315,13 @@ function SheetBody({ view }: { view: AeProgressView }) {
           <AeProgressBar segments={aeProgressSegments(view)} className="mt-2 gap-[3px]" />
           {moved && <p className="mt-2 text-xs text-warning">{moved}</p>}
           {view.asks.map((ask, index) => (
-            <AskGroup key={ask.id || index} ask={ask} index={index} view={view} nowMs={nowMs} />
+            <AskGroup
+              key={ask.id || `ask-${index}`}
+              ask={ask}
+              index={index}
+              view={view}
+              nowMs={nowMs}
+            />
           ))}
         </>
       ) : (

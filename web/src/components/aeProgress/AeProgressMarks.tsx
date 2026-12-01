@@ -60,12 +60,14 @@ const SEGMENT: Record<AeProgressState, string> = {
 export function AeProgressBar({
   segments,
   className,
+  testId = "ae-progress-bar",
 }: {
   segments: AeProgressState[];
   className?: string;
+  testId?: string;
 }) {
   return (
-    <span aria-hidden="true" data-testid="ae-progress-bar" className={cn("flex gap-px", className)}>
+    <span aria-hidden="true" data-testid={testId} className={cn("flex gap-px", className)}>
       {segments.map((state, index) => (
         <span
           // oxlint-disable-next-line react/no-array-index-key -- positional, never reordered in place

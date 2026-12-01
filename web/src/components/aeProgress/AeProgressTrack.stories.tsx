@@ -8,6 +8,8 @@ import {
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_SAMPLE,
   AE_PROGRESS_SAMPLE_NOW_MS,
+  AE_PROGRESS_TOMORROW_SAMPLE,
+  AE_PROGRESS_TWELVE_SAMPLE,
   AE_PROGRESS_UNKNOWN_SAMPLE,
 } from "./aeProgressSample";
 
@@ -61,3 +63,6 @@ export const UnknownTrack: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE 
 export const UnknownSheet: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE, open: true } };
 export const NoRecordTrack: Story = { args: { answer: AE_PROGRESS_NO_RECORD_SAMPLE } };
 export const NoRecordSheet: Story = { args: { answer: AE_PROGRESS_NO_RECORD_SAMPLE, open: true } };
+export const TwelveStepsTrack: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE } };
+export const TwelveStepsSheet: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE, open: true } };
+export const TomorrowTrack: Story = { args: { answer: AE_PROGRESS_TOMORROW_SAMPLE } };

@@ -147,8 +147,8 @@ export const AE_PROGRESS_NO_RECORD_SAMPLE = {
     {
       name: "Pull request checks",
       state: "next",
-      owner: "pr:analyticendeavors/omnigent-ae#699",
-      owner_label: "Pull request #699",
+      owner: "pr:example/orders-app#12",
+      owner_label: "Pull request #12",
       started_at: null,
       ended_at: null,
       count: null,
@@ -156,4 +156,29 @@ export const AE_PROGRESS_NO_RECORD_SAMPLE = {
   ],
   hidden: 12,
   unplaced: [],
+};
+
+/** Twelve counted steps and a long finish: the most dots the track has to hold. */
+export const AE_PROGRESS_TWELVE_SAMPLE = {
+  ...AE_PROGRESS_SAMPLE,
+  counts: { done: 10, running: 1, total: 12 },
+  finish_at: at(12, 30),
+  moved: null,
+  unplaced: [],
+  asks: [
+    {
+      ...AE_PROGRESS_SAMPLE.asks[0]!,
+      checkpoints: Array.from({ length: 12 }, (_, i) =>
+        step(`t${i}`, "a1", `Step ${i + 1}`, i < 10 ? "done" : i === 10 ? "running" : "next", {
+          remaining_min: i === 10 ? 0.4 : i === 11 ? 0.2 : null,
+        }),
+      ),
+    },
+  ],
+};
+
+/** The same, finishing after midnight, so the finish carries its weekday. */
+export const AE_PROGRESS_TOMORROW_SAMPLE = {
+  ...AE_PROGRESS_TWELVE_SAMPLE,
+  finish_at: at(36, 30),
 };
