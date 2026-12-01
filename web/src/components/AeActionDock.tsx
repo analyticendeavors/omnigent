@@ -475,7 +475,8 @@ function ItemActions({
     case "merge":
       return (
         <Button
-          className={ACTION}
+          // Pressed on the strip, its confirm in the tray above.
+          className={cn(ACTION, confirming && !inList && "ring-2 ring-brand-accent ring-inset")}
           aria-expanded={confirming}
           disabled={!item.card.merge.allowed}
           onClick={onMerge}
@@ -582,9 +583,12 @@ function UpdateBranchButton({ item }: { item: AeDockWaiting }) {
 function DockConfirm({
   item,
   sessionId,
+  alone,
   onDone,
 }: {
   item: Extract<AeDockItem, { kind: "merge" }>;
+  /** Its own tray: no line above it, so no divider. */
+  alone: boolean;
   sessionId?: string;
   onDone: () => void;
 }) {
@@ -600,7 +604,10 @@ function DockConfirm({
       Date.now(),
     );
   return (
-    <div className="@container/aepr pb-2" data-testid="ae-dock-confirm">
+    <div
+      className={cn("@container/aepr pb-2", alone && "pt-1 [&>[role=group]]:border-t-0")}
+      data-testid="ae-dock-confirm"
+    >
       <ConfirmMerge
         card={item.card}
         updateWaiting={updateWaiting}
@@ -866,6 +873,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       <DockConfirm
         item={item}
         sessionId={sessionId}
+        alone={!listOpen}
         onDone={() => {
           setConfirming(null);
           // Opened only for the confirm: back to the strip.
@@ -1027,7 +1035,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             className={
               timelineOpen
                 ? "relative max-h-[60dvh] overflow-y-auto overscroll-contain border-b border-border/60"
-                : "contents"
+                : // Under a progress record a line parts the list from row 1.
+                  progress
+                  ? "border-b border-border/60"
+                  : "contents"
             }
             data-testid="ae-dock-scroll"
           >

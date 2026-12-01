@@ -45,10 +45,10 @@ function card(number: number): AePrCard {
     mergeable: { state: "clean", detail: "" },
     review: { state: "none", approvals: 0, changes_requested: 0, requested: [] },
     merge: {
-      methods: ["squash"],
+      methods: ["squash", "merge"],
       default_method: "squash",
       recommended_method: "squash",
-      recommended_reason: "Feature branch into main.",
+      recommended_reason: "Squash lands this change as one commit on main.",
       allowed: true,
       reason: null,
     },

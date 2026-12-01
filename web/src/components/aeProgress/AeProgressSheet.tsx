@@ -184,7 +184,7 @@ function StepRow({
       <span
         data-testid="ae-progress-time"
         className={cn(
-          "min-w-19 text-right text-xs whitespace-nowrap tabular-nums",
+          "min-w-20 text-right text-xs whitespace-nowrap tabular-nums",
           step.state === "running"
             ? "font-medium text-brand-accent"
             : step.state === "next" || step.state === "needs_you"
