@@ -21,51 +21,72 @@ import { cn } from "@/lib/utils";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
 import { AeProgressSheet } from "./AeProgressSheet";
 
+// The dots cannot shrink, so a row too narrow for them draws the bar instead.
+// The bar can shrink to nothing: the count, finish and caret never clip.
+const NARROW = {
+  few: { dots: "@max-[340px]:hidden", bar: "@max-[340px]:flex" },
+  many: { dots: "@max-[380px]:hidden", bar: "@max-[380px]:flex" },
+};
+
 function Dots({ segments }: { segments: AeProgressState[] }) {
   if (segments.length === 0) return null;
   if (segments.length > AE_PROGRESS_MAX_DOTS) {
-    return <AeProgressBar segments={segments} className="w-35 min-w-12 shrink" />;
+    return <AeProgressBar segments={segments} className="w-35 min-w-0 shrink overflow-hidden" />;
   }
+  const narrow = NARROW[segments.length > 8 ? "many" : "few"];
   return (
-    <span
-      aria-hidden="true"
-      data-testid="ae-progress-dots"
-      className="flex w-35 min-w-min shrink items-center"
-    >
-      {segments.map((state, index) => (
-        // oxlint-disable-next-line react/no-array-index-key -- positional, never reordered in place
-        <Fragment key={index}>
-          {index > 0 && (
-            <span
-              className={cn("h-0.5 min-w-0 flex-1", state === "done" ? "bg-success" : "bg-border")}
+    <>
+      <span
+        aria-hidden="true"
+        data-testid="ae-progress-dots"
+        className={cn("flex w-35 min-w-0 shrink items-center overflow-hidden", narrow.dots)}
+      >
+        {segments.map((state, index) => (
+          // oxlint-disable-next-line react/no-array-index-key -- positional, never reordered in place
+          <Fragment key={index}>
+            {index > 0 && (
+              <span
+                className={cn(
+                  "h-0.5 min-w-0 flex-1",
+                  state === "done" ? "bg-success" : "bg-border",
+                )}
+              />
+            )}
+            <AeProgressMark
+              state={state}
+              bare
+              className={segments.length > 8 ? "size-2.5" : "size-[13px]"}
             />
-          )}
-          <AeProgressMark
-            state={state}
-            bare
-            className={segments.length > 8 ? "size-2.5" : "size-[13px]"}
-          />
-        </Fragment>
-      ))}
-    </span>
+          </Fragment>
+        ))}
+      </span>
+      <AeProgressBar
+        segments={segments}
+        testId="ae-progress-narrow-bar"
+        className={cn("hidden w-35 min-w-0 shrink overflow-hidden", narrow.bar)}
+      />
+    </>
   );
 }
 
 function TrackRow({ view }: { view: AeProgressView }) {
   const { now, more } = aeTrackSummary(view);
   const finish = aeFinishText(view);
-  const running = now === null ? null : `${view.hasRecord ? "Now: " : ""}${now}`;
   return (
     <>
       {view.hasRecord && <Dots segments={aeProgressSegments(view)} />}
-      {!view.hasRecord && <span className="shrink-0 font-semibold">No plan yet</span>}
-      <span className={cn("shrink-0", view.hasRecord ? "font-semibold" : "text-muted-foreground")}>
-        {aeCountText(view)}
-      </span>
-      <span className={cn("flex min-w-0 flex-1 text-muted-foreground", view.hasRecord && "-ml-2")}>
-        {running !== null && (
-          <span data-testid="ae-progress-now" className="flex min-w-0 @max-[420px]:hidden">
-            <span className="min-w-0 truncate">· {running}</span>
+      {/* The words share one box, so both forms space their "·" alike. */}
+      <span className="flex grow items-center gap-1 text-muted-foreground">
+        {view.hasRecord ? (
+          <span className="shrink-0 font-semibold text-foreground">{aeCountText(view)}</span>
+        ) : (
+          <span className="shrink-0">
+            <span className="font-semibold text-foreground">No plan yet</span> · {aeCountText(view)}
+          </span>
+        )}
+        {now !== null && (
+          <span data-testid="ae-progress-now" className="flex w-0 min-w-0 grow @max-[420px]:hidden">
+            <span className="min-w-0 truncate">· Now: {now}</span>
             {more > 0 && <span className="shrink-0 pl-1">· +{more} more</span>}
           </span>
         )}
@@ -102,7 +123,7 @@ function Track({ sessionId, defaultOpen }: { sessionId: string; defaultOpen: boo
             type="button"
             data-testid="ae-progress-track"
             aria-label={aeTrackLabel(view)}
-            className="flex h-[34px] w-full items-center gap-3 overflow-hidden @max-[420px]:gap-2 rounded-[10px] border border-border bg-card px-3 text-left text-sm whitespace-nowrap text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-[34px] w-full items-center gap-3 overflow-hidden @max-[420px]:gap-2 @max-[300px]:gap-1.5 @max-[300px]:px-2 rounded-[10px] border border-border bg-card px-3 text-left text-sm whitespace-nowrap text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <TrackRow view={view} />
             <ChevronUpIcon

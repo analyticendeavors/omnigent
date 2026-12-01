@@ -78,9 +78,9 @@ describe("parseAeProgress", () => {
 
 describe("progress words", () => {
   it("tells clock times in the viewer's locale", () => {
-    expect(plain(aeAboutClock(epoch(14, 30), "en-US"))).toBe("about 2:30 PM");
-    expect(aeShortClock(epoch(13, 12), "en-US")).toBe("1:12");
-    expect(aeAboutClock(epoch(14, 30), "de-DE")).toBe("about 14:30");
+    expect(plain(aeAboutClock(epoch(14, 30), "en-US", NOW))).toBe("about 2:30 PM");
+    expect(aeShortClock(epoch(13, 12), "en-US", NOW)).toBe("1:12");
+    expect(aeAboutClock(epoch(14, 30), "de-DE", NOW)).toBe("about 14:30");
   });
 
   it("tells each row's time", () => {
@@ -106,13 +106,27 @@ describe("progress words", () => {
     expect(aeStepTime(byId("c4", unknown), unknown, NOW)).toBe("time unknown");
     expect(aeStepTime(byId("c6", unknown), unknown, NOW)).toBe("4 min in");
     expect(aeStepTime(byId("c5", unknown), unknown, NOW)).toBe("needs you");
-    expect(aeStepTime({ ...byId("c4"), remainingMin: 0 }, full, NOW)).toBe("time unknown");
-    expect(aeStepTime({ ...byId("c3"), remainingMin: 0.2 }, full, NOW)).toBe("9 min in");
     expect(aeTrackLabel(unknown)).toBe("Progress: 2 of 7 done, finish unknown. Open the timeline");
   });
 
+  it("reads a figure under a minute as 1, and only a missing one as unknown", () => {
+    for (const remainingMin of [0.2, 0.7, 0]) {
+      expect(aeStepTime({ ...byId("c3"), remainingMin }, full, NOW)).toBe("about 1 min left");
+      expect(aeStepTime({ ...byId("c4"), remainingMin }, full, NOW)).toBe("about 1 min");
+    }
+    expect(aeStepTime({ ...byId("c4"), remainingMin: null }, full, NOW)).toBe("time unknown");
+    expect(aeStepTime({ ...byId("c4"), remainingMin: undefined }, full, NOW)).toBe("time unknown");
+  });
+
+  it("names the weekday of a time that is not today", () => {
+    const afterMidnight = { ...full, finishAt: epoch(25, 0) };
+    expect(plain(aeFinishText(afterMidnight, "en-US", NOW))).toBe("about 1:00 AM Tue");
+    const yesterday = { ...byId("c1"), endedAt: epoch(-1, 12) };
+    expect(aeStepTime(yesterday, full, NOW, "en-US")).toBe("done 11:12 Sun");
+  });
+
   it("tells the finish, or nothing", () => {
-    expect(plain(aeFinishText(full, "en-US"))).toBe("about 2:30 PM");
+    expect(plain(aeFinishText(full, "en-US", NOW))).toBe("about 2:30 PM");
     expect(aeFinishText({ ...full, waitsOnUser: true })).toBe("needs you");
     expect(aeFinishText(bare)).toBeNull();
   });
@@ -120,18 +134,18 @@ describe("progress words", () => {
   it("summarises the track", () => {
     expect(aeTrackSummary(full)).toEqual({ now: "Button and menu built", more: 1 });
     expect(aeTrackSummary(bare)).toEqual({ now: "Builder chat", more: 0 });
-    expect(plain(aeTrackLabel(full, "en-US"))).toBe(
+    expect(plain(aeTrackLabel(full, "en-US", NOW))).toBe(
       "Progress: 2 of 7 done, about 2:30 PM. Open the timeline",
     );
     expect(aeTrackLabel(bare)).toBe("Progress: no plan yet, 2 of 15 done. Open the timeline");
   });
 
   it("says how far the finish moved", () => {
-    expect(plain(aeMovedText(full, "en-US"))).toBe(
+    expect(plain(aeMovedText(full, "en-US", NOW))).toBe(
       "Finish moved from 2:15 PM to 2:30 PM: 2 asks added",
     );
     const moved = { ...full.moved!, asks: 1 };
-    expect(aeMovedText({ ...full, moved }, "en-US")).toMatch(/: 1 ask added$/);
+    expect(aeMovedText({ ...full, moved }, "en-US", NOW)).toMatch(/: 1 ask added$/);
     expect(aeMovedText({ ...full, moved: { ...moved, before: moved.after } })).toBeNull();
     expect(aeMovedText(bare)).toBeNull();
   });
@@ -156,10 +170,10 @@ describe("progress words", () => {
   });
 
   it("heads asks, unplaced messages and waiting steps", () => {
-    expect(plain(aeAskHeading(0, epoch(13, 5), "en-US"))).toBe("Ask 1 · 1:05 PM");
-    expect(plain(aeAskHeading(1, epoch(13, 40), "en-US"))).toBe("Ask 2 · added 1:40 PM");
+    expect(plain(aeAskHeading(0, epoch(13, 5), "en-US", NOW))).toBe("Ask 1 · 1:05 PM");
+    expect(plain(aeAskHeading(1, epoch(13, 40), "en-US", NOW))).toBe("Ask 2 · added 1:40 PM");
     expect(aeAskHeading(2, null)).toBe("Ask 3");
-    expect(plain(aeUnplacedText(epoch(13, 40), "en-US"))).toBe(
+    expect(plain(aeUnplacedText(epoch(13, 40), "en-US", NOW))).toBe(
       "New message at 1:40 PM, not placed yet",
     );
     expect(aeStartsAfter(byId("c7"), steps)).toBe("starts when Button and menu built is done");

@@ -169,27 +169,36 @@ function clockFormat(locale?: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
 }
 
-export function aeClock(epochS: number, locale?: string): string {
-  return clockFormat(locale).format(epochS * 1000);
+/** A time on another local day than today is followed by its short weekday. */
+function onItsDay(clock: string, epochS: number, nowMs: number, locale?: string): string {
+  const when = new Date(epochS * 1000);
+  if (when.toDateString() === new Date(nowMs).toDateString()) return clock;
+  return `${clock} ${new Intl.DateTimeFormat(locale, { weekday: "short" }).format(when)}`;
+}
+
+export function aeClock(epochS: number, locale?: string, nowMs = Date.now()): string {
+  return onItsDay(clockFormat(locale).format(epochS * 1000), epochS, nowMs, locale);
 }
 
 /** The clock without its AM/PM, for a time already past ("done 1:12"). */
-export function aeShortClock(epochS: number, locale?: string): string {
-  return clockFormat(locale)
+export function aeShortClock(epochS: number, locale?: string, nowMs = Date.now()): string {
+  const clock = clockFormat(locale)
     .formatToParts(epochS * 1000)
     .filter((part) => part.type !== "dayPeriod")
     .map((part) => part.value)
     .join("")
     .trim();
+  return onItsDay(clock, epochS, nowMs, locale);
 }
 
-export const aeAboutClock = (epochS: number, locale?: string) => `about ${aeClock(epochS, locale)}`;
+export const aeAboutClock = (epochS: number, locale?: string, nowMs?: number) =>
+  `about ${aeClock(epochS, locale, nowMs)}`;
 
 /** The one finish the track and the sheet header tell; null when there is none to tell. */
-export function aeFinishText(view: AeProgressView, locale?: string): string | null {
+export function aeFinishText(view: AeProgressView, locale?: string, nowMs?: number): string | null {
   if (view.waitsOnUser) return "needs you";
   if (view.finishUnknown) return "finish unknown";
-  return view.finishAt === null ? null : aeAboutClock(view.finishAt, locale);
+  return view.finishAt === null ? null : aeAboutClock(view.finishAt, locale, nowMs);
 }
 
 const minutesIn = (startedAt: number, nowMs: number) =>
@@ -209,19 +218,20 @@ export function aeStepTime(
   nowMs: number,
   locale?: string,
 ): string {
-  // Under a minute reads as no figure: the page never prints "about 0 min".
-  const rounded = Math.round(step.remainingMin ?? 0);
-  const left = rounded >= 1 ? rounded : null;
+  // Only a missing figure is unknown; a small one reads as 1, never "about 0 min".
+  const figure = step.remainingMin ?? null;
+  const left = figure === null ? null : Math.max(1, Math.round(figure));
   switch (step.state) {
     case "done":
-      return step.endedAt === null ? "done" : `done ${aeShortClock(step.endedAt, locale)}`;
+      return step.endedAt === null ? "done" : `done ${aeShortClock(step.endedAt, locale, nowMs)}`;
     case "running":
       if (step.over) return "running over";
       if (left !== null) return `about ${left} min left`;
+      // With no figure, how long it has run is the intended wording, not "unknown".
       return step.startedAt === null ? "running" : minutesIn(step.startedAt, nowMs);
     case "needs_you":
       if (view.waitsOnUser) return "clock stops here";
-      return view.finishAt === null ? "needs you" : aeAboutClock(view.finishAt, locale);
+      return view.finishAt === null ? "needs you" : aeAboutClock(view.finishAt, locale, nowMs);
     case "next":
       return left === null ? "time unknown" : `about ${left} min`;
     default:
@@ -281,33 +291,38 @@ export function aeTrackSummary(view: AeProgressView): { now: string | null; more
   return { now: running[0]?.name ?? null, more: running[0] ? more : 0 };
 }
 
-export function aeTrackLabel(view: AeProgressView, locale?: string): string {
+export function aeTrackLabel(view: AeProgressView, locale?: string, nowMs?: number): string {
   const count = `${aeCountText(view)} done`;
-  const finish = aeFinishText(view, locale);
+  const finish = aeFinishText(view, locale, nowMs);
   const told = view.hasRecord
     ? [count, finish].filter(Boolean).join(", ")
     : `no plan yet, ${count}`;
   return `Progress: ${told}. Open the timeline`;
 }
 
-export function aeMovedText(view: AeProgressView, locale?: string): string | null {
+export function aeMovedText(view: AeProgressView, locale?: string, nowMs?: number): string | null {
   if (!view.moved) return null;
   const { before, after, asks } = view.moved;
-  const from = aeClock(before, locale);
-  const to = aeClock(after, locale);
+  const from = aeClock(before, locale, nowMs);
+  const to = aeClock(after, locale, nowMs);
   if (from === to) return null;
   const why = asks > 0 ? `: ${asks} ${asks === 1 ? "ask" : "asks"} added` : "";
   return `Finish moved from ${from} to ${to}${why}`;
 }
 
 /** "Ask 1 · 1:05 PM"; every later one reads "Ask 2 · added 1:40 PM". */
-export function aeAskHeading(index: number, at: number | null, locale?: string): string {
+export function aeAskHeading(
+  index: number,
+  at: number | null,
+  locale?: string,
+  nowMs?: number,
+): string {
   const name = `Ask ${index + 1}`;
   if (at === null) return name;
-  return `${name} · ${index > 0 ? "added " : ""}${aeClock(at, locale)}`;
+  return `${name} · ${index > 0 ? "added " : ""}${aeClock(at, locale, nowMs)}`;
 }
 
-export function aeUnplacedText(at: number | null, locale?: string): string {
-  const when = at === null ? "" : ` at ${aeClock(at, locale)}`;
+export function aeUnplacedText(at: number | null, locale?: string, nowMs?: number): string {
+  const when = at === null ? "" : ` at ${aeClock(at, locale, nowMs)}`;
   return `New message${when}, not placed yet`;
 }
