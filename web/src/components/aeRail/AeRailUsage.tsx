@@ -75,6 +75,7 @@ export function AeRailUsage({ sessionId }: AeRailSectionProps) {
               sessionId={sessionId}
               now={now}
               inUse={inUse === h}
+              canRefresh={data.can_refresh}
               short
             />
           ))
