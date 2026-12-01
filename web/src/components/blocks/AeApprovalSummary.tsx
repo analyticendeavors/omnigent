@@ -2,8 +2,9 @@
 // The owner: the raw tool JSON hid what the agent wanted, and a read-only `git status` took
 // as much room as a file deletion. Read-only is one row, a normal write is the standard
 // card with the code folded, and a destructive command gets a red border, a tag naming the
-// danger, and no remember option. Its code folds too (2026-12-01): a long command filled a
-// phone screen, and the tag and the first-line peek say what it does.
+// danger, the code open with a Hide command toggle (2026-12-01: a long command filled a phone
+// screen; it starts open so a dangerous target past the first line is never hidden), and no
+// remember option.
 
 import { useId, useState, type ReactNode } from "react";
 import { CheckIcon, XIcon } from "lucide-react";
@@ -57,7 +58,7 @@ export function AeApprovalSummary({
   const isEdit = kind === "edit";
   // The first line of the command stays visible, so the agent's own words are never the only
   // thing on a card whose code is folded.
-  const peek = kind === "command" && code ? firstLine(code) : null;
+  const peek = kind === "command" && risk !== "destructive" && code ? firstLine(code) : null;
   const peekLine = peek ? (
     <code
       className="block truncate font-mono text-xs whitespace-nowrap text-muted-foreground"
@@ -87,7 +88,12 @@ export function AeApprovalSummary({
   ) : null;
   const codeLabel = isEdit ? "diff" : kind === "tool" ? "details" : "command";
   const codeBlock = code ? (
-    <AeApprovalPreview text={code} fold label={codeLabel} startOpen={isEdit} />
+    <AeApprovalPreview
+      text={code}
+      fold
+      label={codeLabel}
+      startOpen={isEdit || risk === "destructive"}
+    />
   ) : null;
 
   if (risk === "read") {

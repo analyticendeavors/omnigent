@@ -48,23 +48,27 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(screen.getByTestId("approval-card-remember")).toBeDefined();
   });
 
-  it("folds a destructive command under its peek, names the danger and offers no remember option", () => {
+  it("opens a destructive command with a Hide toggle, names the danger and offers no remember option", () => {
     renderCard(bash({ command: "git reset --hard origin/main" }), {
       rememberScope: { tool: "Bash" },
       allowAutoMode: true,
     });
     expect(screen.getByTestId("approval-card").getAttribute("data-risk")).toBe("destructive");
     expect(screen.getByTestId("approval-danger-tag").textContent).toBe("discards work");
-    expect(screen.getByTestId("approval-command-peek").textContent).toBe(
-      "git reset --hard origin/main",
-    );
-    const toggle = screen.getByRole("button", { name: "Show command" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("git reset --hard origin/main").closest("pre")?.hidden).toBe(false);
+    const toggle = screen.getByRole("button", { name: "Hide command" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "Hide command" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Show command" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Approve once" })).toBeDefined();
     expect(screen.queryByTestId("approval-card-remember")).toBeNull();
     expect(screen.queryByRole("button", { name: /auto mode/i })).toBeNull();
+  });
+
+  it("shows a destructive target past the first 80 characters without a click", () => {
+    const command = `rm -rf ${"./build/tmp ".repeat(9)}~/.ssh`;
+    renderCard(bash({ command, description: "Clear the build caches" }));
+    expect(screen.getByText(command).closest("pre")?.hidden).toBe(false);
   });
 
   it("starts an edit's diff open", () => {
