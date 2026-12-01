@@ -21,6 +21,13 @@ const TABLE: [string, string, string | null][] = [
   ["Reading\n  Question: x?", "Reading", "x?"],
   ["The Question: is this one?", "", null],
   ["R\r\nQuestion: x?", "R", "x?"],
+  // Characters outside the splitters' whitespace set stay as they are.
+  ["R\nQuestion: a\u001fb", "R", "a\u001fb"],
+  ["R\nQuestion: a\u0085b", "R", "a\u0085b"],
+  ["R\nQuestion:\ufeff", "R", "\ufeff"],
+  ["R\nQuestion: a\u00a0b", "R", "a\u00a0b"],
+  ["R\n\tQuestion:  a \t b ", "R", "a b"],
+  ["\u001c\n \t\f\v\nQuestion: x?", "\u001c", "x?"],
 ];
 
 describe("aeSplitReading", () => {
