@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createRef } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aeAskCardOf } from "@/lib/aeMasterCard";
@@ -78,7 +79,7 @@ describe("AeAskCard", () => {
       }),
     );
     const root = screen.getByTestId("ae-ask-card");
-    expect(root.className).toContain("overflow-hidden");
+    expect(root.className).toContain("overflow-clip");
     for (const el of root.querySelectorAll("span")) {
       if (el.textContent && el.textContent.length >= 80) {
         expect(el.className).toContain("[overflow-wrap:anywhere]");
@@ -101,5 +102,78 @@ describe("AeAnsweredAsk", () => {
     const line = screen.getByTestId("ae-ask-answered");
     expect(line.textContent).toContain('You picked "Upload now"');
     expect(line.textContent?.toLowerCase()).not.toContain("sent");
+  });
+});
+
+describe("AeAskCard reading (2026-12-01)", () => {
+  const withReading = (reading: string) =>
+    draw(askSchema(undefined, { walk: true, session: true, extra: { reading } }));
+
+  it("draws a markdown table in the Read first box", () => {
+    withReading("| a | b |\n|---|---|\n| 1 | 2 |");
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.getAttribute("aria-label")).toBe("Read first");
+    expect(box.querySelector("table")).not.toBeNull();
+  });
+
+  it("runs no script and keeps no event handler", () => {
+    withReading('<script>alert(1)</script>\n\n<img src=x onerror="alert(1)">');
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.querySelector("script")).toBeNull();
+    expect(box.querySelector("[onerror]")).toBeNull();
+  });
+
+  it.each(["https://e.example/p.png", "data:image/png;base64,AA", "/v1/x"])(
+    "fetches no image from %s",
+    (src) => {
+      withReading(`![x](${src})`);
+      const box = screen.getByTestId("ask-user-question-reading");
+      expect(box.querySelector(`img[src="${src}"]`)).toBeNull();
+    },
+  );
+
+  it("still sends exactly the tile's value", () => {
+    const { card, onChoose } = withReading("Read me");
+    fireEvent.click(screen.getByRole("button", { name: card.choices[0].value }));
+    expect(onChoose).toHaveBeenCalledWith({ choice: card.choices[0].value });
+  });
+
+  it("clips instead of hiding overflow, so the jump pill can float", () => {
+    withReading("x");
+    const root = screen.getByTestId("ae-ask-card");
+    expect(root.className).toContain("overflow-clip");
+    expect(root.className).not.toContain("overflow-hidden");
+  });
+
+  it("puts the reveal marker first in the card, hidden", () => {
+    const ref = createRef<HTMLSpanElement>();
+    const card = aeAskCardOf(askSchema(undefined, { session: true }))!;
+    render(
+      <MemoryRouter>
+        <AeAskCard card={card} onChoose={vi.fn()} revealRef={ref} />
+      </MemoryRouter>,
+    );
+    expect(ref.current?.hidden).toBe(true);
+    expect(ref.current?.parentElement?.firstElementChild).toBe(ref.current);
+  });
+
+  it("offers the reading again on an answered card", () => {
+    const card = aeAskCardOf(
+      askSchema(undefined, { session: true, extra: { reading: "Old text" } }),
+    )!;
+    render(<AeAnsweredAsk card={card} response={{ action: "decline" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show what you read" }));
+    expect(
+      screen.getByRole("button", { name: "Hide what you read" }).getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain("Old text");
+    cleanup();
+    render(
+      <AeAnsweredAsk
+        card={aeAskCardOf(askSchema(undefined, { session: true }))!}
+        response={{ action: "decline" }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /what you read/ })).toBeNull();
   });
 });

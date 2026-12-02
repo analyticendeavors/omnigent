@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { aeAnsweredLine, aeMasterCardOf } from "./aeMasterCard";
+import { aeAnsweredLine, aeMasterCardOf, aeReadingShowable } from "./aeMasterCard";
+import codePoints from "./aeReadingCodePoints.json";
 import { cardSchema, changed } from "./aeMasterCardFixture";
 
 type Obj = Record<string, unknown>;
@@ -166,5 +167,43 @@ describe("aeAnsweredLine", () => {
     });
     expect(aeAnsweredLine(card, pickOf("not one of the values")).kind).toBe("elsewhere");
     expect(aeAnsweredLine(card, { action: "accept" }).kind).toBe("elsewhere");
+  });
+});
+
+describe("aeMasterCardOf reading", () => {
+  const withReading = (reading: unknown, extra: Obj = {}) =>
+    changed(cardSchema(), (card) => {
+      delete card.has_reading;
+      card.reading = reading;
+      Object.assign(card, extra);
+    });
+  it("returns a reading and no note", () => {
+    const card = aeMasterCardOf(withReading("Two fixes:\nA\tb"));
+    expect(card?.reading).toBe("Two fixes:\nA\tb");
+    expect(card?.hasReading).toBe(false);
+  });
+  it("is null when the card carries none", () => {
+    expect(aeMasterCardOf(cardSchema())?.reading).toBeNull();
+  });
+  it("refuses a card with both a reading and the note flag", () => {
+    expect(aeMasterCardOf(withReading("x", { has_reading: true }))).toBeNull();
+  });
+  it.each([
+    ["empty", ""],
+    ["a number", 12],
+    ["null", null],
+  ])("refuses %s", (_name, value) => {
+    expect(aeMasterCardOf(withReading(value))).toBeNull();
+  });
+  it("counts the cap in code points", () => {
+    expect(aeMasterCardOf(withReading("\u{1F600}".repeat(4000)))).not.toBeNull();
+    expect(aeMasterCardOf(withReading("\u{1F600}".repeat(4001)))).toBeNull();
+  });
+  it.each(codePoints.refused)("refuses U+%i in a reading", (point) => {
+    expect(aeReadingShowable(`see${String.fromCodePoint(point)}this`)).toBe(false);
+    expect(aeMasterCardOf(withReading(`see${String.fromCodePoint(point)}this`))).toBeNull();
+  });
+  it.each(codePoints.allowed)("allows U+%i in a reading", (point) => {
+    expect(aeReadingShowable(`see${String.fromCodePoint(point)}this`)).toBe(true);
   });
 });
