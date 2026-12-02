@@ -15,6 +15,7 @@ import { aeChatViewBottom, aeQuestionBelowView } from "@/lib/aeJumpPill";
 import { aeLabelReadingTables } from "@/lib/aeReadingLayout";
 import { cn } from "@/lib/utils";
 import { AeReadingToggle, useAeReadingFold } from "./AeReadingFold";
+import { AeSafeMarkdown } from "./AeSafeMarkdown";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
 
 const NO_TABLE_TOOLBAR = { table: false } as const;
@@ -97,6 +98,7 @@ function JumpToQuestion() {
 export function AeReadFirst({
   reading,
   plain = false,
+  safe = false,
   tall = false,
   label = "Read first",
   question = false,
@@ -106,6 +108,8 @@ export function AeReadFirst({
   reading: string;
   /** Draw the text as it is: no markdown, no links, no images. */
   plain?: boolean;
+  /** The server checked this reading: draw formatting that can never be pressed. */
+  safe?: boolean;
   /** A taller cap, for a plan. */
   tall?: boolean;
   /** Replaces the "Read first" heading. */
@@ -158,7 +162,9 @@ export function AeReadFirst({
           onFocusCapture={f.onFocusCapture}
         >
           {children ??
-            (plain ? (
+            (safe ? (
+              <AeSafeMarkdown text={reading} />
+            ) : plain ? (
               <div className="break-words whitespace-pre-wrap">{reading}</div>
             ) : (
               <FilePathAwareMessageResponse controls={flows ? NO_TABLE_TOOLBAR : undefined}>
