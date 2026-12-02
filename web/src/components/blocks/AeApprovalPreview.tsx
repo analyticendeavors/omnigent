@@ -25,15 +25,25 @@ export function AeApprovalPreview({
   fold,
   label = "details",
   startOpen = false,
+  controlled,
 }: {
   text: string;
   fold: boolean;
   label?: string;
   startOpen?: boolean;
+  /** The caller draws the toggle (the read row's meta line) and owns the open state. */
+  controlled?: { open: boolean; id: string };
 }) {
   const [open, setOpen] = useState(startOpen);
   const regionId = useId();
   if (!fold) return <pre className={PREVIEW_CLASS}>{text}</pre>;
+  if (controlled) {
+    return (
+      <pre id={controlled.id} hidden={!controlled.open} className={PREVIEW_CLASS}>
+        {text}
+      </pre>
+    );
+  }
   return (
     <div className="flex flex-col gap-1">
       <button

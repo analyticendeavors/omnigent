@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApprovalCard } from "./ApprovalCard";
+import { AeApprovalSummary } from "./AeApprovalSummary";
 import { useChatStore } from "@/store/chatStore";
 
 const bash = (obj: Record<string, unknown>) => `Bash(${JSON.stringify(obj)})`;
@@ -203,8 +204,37 @@ describe("AeApprovalSummary through ApprovalCard", () => {
 
   it("keeps a read row's command folded under its peek line", () => {
     renderCard(bash({ command: "git status", description: "Show git status" }));
-    expect(screen.getByRole("button", { name: "Show command" })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^Details/ })).toBeDefined();
     expect(screen.getAllByTestId("approval-command-peek")).toHaveLength(1);
+  });
+
+  it("opens Details and More options each on their own, and neither approves", () => {
+    const submit = renderCard(bash({ command: "git status" }), { rememberScope: { tool: "Bash" } });
+    const details = screen.getByTestId("ae-approval-details-toggle");
+    const more = screen.getByTestId("ae-approval-more-toggle");
+    const meta = screen.getByTestId("approval-meta-line");
+    expect(meta.contains(details) && meta.contains(more)).toBe(true);
+    expect(details.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(details);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("draws no meta line when a read row has no code and no extras", () => {
+    render(
+      <AeApprovalSummary
+        summary={{ risk: "read", kind: "tool", text: "Read a file", source: "derived" }}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        actions={[]}
+      />,
+    );
+    expect(screen.queryByTestId("approval-meta-line")).toBeNull();
+    expect(screen.getByTestId("approval-summary-text").textContent).toBe("Read a file");
   });
 
   it("starts a cut card's code open even in the request phase", () => {
