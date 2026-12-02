@@ -10,6 +10,8 @@
 import "./AeReadFirst.css";
 import { ArrowDownIcon } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { scrollParent } from "@/hooks/useAeRevealTop";
+import { aeQuestionBelowView } from "@/lib/aeJumpPill";
 import { aeLabelReadingTables } from "@/lib/aeReadingLayout";
 import { cn } from "@/lib/utils";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
@@ -25,13 +27,39 @@ function JumpToQuestion() {
     setTarget(next instanceof HTMLElement ? next : null);
   }, []);
   useEffect(() => {
-    if (!target || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => {
-      // Off screen below only: a question scrolled past above needs no pill.
-      setOffScreen(!!entry && !entry.isIntersecting && entry.boundingClientRect.top > 0);
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
+    if (!target) return;
+    const scroller = scrollParent(target);
+    let frame = 0;
+    let queued = false;
+    // Geometry, not observer entries: the oldest entry of a batch can be stale. A question
+    // scrolled past above needs no pill.
+    const measure = () => {
+      queued = false;
+      const viewBottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
+      setOffScreen(
+        aeQuestionBelowView({ targetTop: target.getBoundingClientRect().top, viewBottom }),
+      );
+    };
+    const schedule = () => {
+      if (queued) return;
+      queued = true;
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    const scrollTarget: HTMLElement | Window = scroller ?? window;
+    scrollTarget.addEventListener("scroll", schedule, { passive: true });
+    const io =
+      typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(schedule);
+    io?.observe(target);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    if (scroller) ro?.observe(scroller);
+    if (target.parentElement) ro?.observe(target.parentElement);
+    return () => {
+      cancelAnimationFrame(frame);
+      scrollTarget.removeEventListener("scroll", schedule);
+      io?.disconnect();
+      ro?.disconnect();
+    };
   }, [target]);
   return (
     // Zero height and sticky, so the pill floats at the bottom of the chat without taking space.

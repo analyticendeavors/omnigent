@@ -69,18 +69,25 @@ describe("AskUserQuestionForm reading and tiles", () => {
         disconnect() {}
       },
     );
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => {
+      run();
+      return 1;
+    });
     try {
       draw();
       expect(screen.queryByTestId("ask-user-question-jump")).toBeNull();
       const { cb, el } = observers.at(-1)!;
       expect(el).toBe(screen.getByTestId("ask-user-question-progress").parentElement);
-      const report = (isIntersecting: boolean, top: number) =>
-        act(() =>
+      // The pill reads geometry (2026-12-02); the observer entry is only a trigger.
+      const report = (isIntersecting: boolean, top: number) => {
+        (el as HTMLElement).getBoundingClientRect = () => ({ top }) as DOMRect;
+        return act(() =>
           cb(
             [{ isIntersecting, boundingClientRect: { top } } as IntersectionObserverEntry],
             {} as IntersectionObserver,
           ),
         );
+      };
       report(false, 900);
       const jump = screen.getByTestId("ask-user-question-jump");
       expect(jump.textContent).toBe("Jump to the question");
