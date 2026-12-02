@@ -224,7 +224,10 @@ function parseBody(body: string): ParsedInput | null {
         else if (c === "{" || c === "[") depth += 1;
         else if (c === "}" || c === "]") depth -= 1;
       }
-      if (depth === 1) fields[hit[1]] = unescapeJsonString(hit[2]);
+      // A match that starts at an escaped quote is inside a key's own text, not a key.
+      if (depth === 1 && body[hit.index - 1] !== "\\") {
+        fields[hit[1]] = unescapeJsonString(hit[2]);
+      }
     }
     return { fields, truncated: true, raw: body };
   }

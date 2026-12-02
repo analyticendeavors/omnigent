@@ -221,53 +221,66 @@ describe("ApprovalCard — binary approve/reject", () => {
   });
 });
 
+const LASTING = /always allow|don't ask again|allow all edits|auto mode|this session/i;
+
 /** A cut permission card offers Approve once and Reject and no lasting choice. */
-export function expectApproveOnceOnly() {
+function expectApproveOnceOnly() {
   expect(screen.getByRole("button", { name: "Approve once" })).toBeDefined();
   expect(screen.getAllByRole("button", { name: "Reject" })).toHaveLength(1);
-  expect(
-    screen.queryByRole("button", {
-      name: /always allow|don't ask again|allow all edits|auto mode|this session/i,
-    }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: LASTING })).toBeNull();
   expect(screen.queryByTestId("approval-card-remember")).toBeNull();
 }
 
-describe("ElicitationCard — a preview the server cut", () => {
-  it.each([
-    ["Bash", 'Bash({"command": "ls'],
-    ["Edit", 'Edit({"file_path": "a/B.tsx", "old_string": "x'],
-  ])(
-    "carries content_truncated from the SSE event to a %s card with approve once only",
-    (_t, preview) => {
-      const events = parseEventLines([
-        JSON.stringify({
-          event: "response.elicitation_request",
-          data: {
-            type: "response.elicitation_request",
-            elicitation_id: "elic_cut",
-            params: {
-              mode: "form",
-              message: "Claude wants to call **Bash**",
-              phase: "pre_tool_use",
-              policy_name: "claude_native_permission",
-              content_preview: preview,
-              requestedSchema: {},
-              content_truncated: true,
-              remember_scope: { tool: "Bash" },
-              allow_all_edits: true,
-              allow_auto_mode: true,
-            },
+describe("ElicitationCard — a preview the server flagged as cut", () => {
+  // The previews parse whole, so only the flag can make them approve once only.
+  const cases = [
+    ["Bash", 'Bash({"command": "pnpm install"})'],
+    ["Edit", 'Edit({"file_path":"a/B.tsx","old_string":"x","new_string":"y"})'],
+  ];
+  const cardFor = (preview: string, cut: boolean) => {
+    const events = parseEventLines([
+      JSON.stringify({
+        event: "response.elicitation_request",
+        data: {
+          type: "response.elicitation_request",
+          elicitation_id: "elic_cut",
+          params: {
+            mode: "form",
+            message: "Claude wants to call **Bash**",
+            phase: "pre_tool_use",
+            policy_name: "claude_native_permission",
+            content_preview: preview,
+            requestedSchema: {},
+            ...(cut ? { content_truncated: true } : {}),
+            remember_scope: { tool: "Bash" },
+            allow_all_edits: true,
+            allow_auto_mode: true,
           },
-        }),
-      ]);
-      const bubble = buildBubbles(new BlockStream().reduceSync([...events]), null)[0];
-      if (bubble.kind !== "assistant") throw new Error("Expected an assistant bubble");
-      const item = bubble.items[0];
-      if (item.kind !== "elicitation") throw new Error("Expected an elicitation card");
+        },
+      }),
+    ]);
+    const bubble = buildBubbles(new BlockStream().reduceSync([...events]), null)[0];
+    if (bubble.kind !== "assistant") throw new Error("Expected an assistant bubble");
+    const item = bubble.items[0];
+    if (item.kind !== "elicitation") throw new Error("Expected an elicitation card");
+    return item;
+  };
+
+  it.each(cases)(
+    "carries content_truncated from the event to a %s card: approve once only",
+    (_t, preview) => {
+      const item = cardFor(preview, true);
       expect(item.contentTruncated).toBe(true);
       render(<ElicitationCard item={item} />);
       expectApproveOnceOnly();
+    },
+  );
+
+  it.each(cases)(
+    "keeps a lasting choice on the same whole %s preview with no flag",
+    (_t, preview) => {
+      render(<ElicitationCard item={cardFor(preview, false)} />);
+      expect(screen.getAllByRole("button", { name: LASTING }).length).toBeGreaterThan(0);
     },
   );
 });

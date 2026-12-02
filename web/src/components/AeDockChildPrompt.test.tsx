@@ -24,7 +24,7 @@ const block = (over: Partial<ElicitationBlock>): ElicitationBlock => ({
   message: "Claude wants to call **Bash**",
   phase: "pre_tool_use",
   policyName: "claude_native_permission",
-  contentPreview: 'Bash({"command": "ls',
+  contentPreview: 'Bash({"command": "pnpm install"})',
   requestedSchema: {},
   status: "pending",
   response: null,
@@ -52,7 +52,7 @@ afterEach(() => {
 });
 
 describe("AeDockChildPrompt — a child's cut permission preview", () => {
-  it("offers Approve once and Reject only when the server cut the preview", () => {
+  it("offers Approve once and Reject only when the server flagged a whole preview as cut", () => {
     renderDock(block({ contentTruncated: true }));
     expect(screen.getByRole("button", { name: "Approve once" })).toBeDefined();
     expect(screen.getAllByRole("button", { name: "Reject" })).toHaveLength(1);
@@ -61,7 +61,7 @@ describe("AeDockChildPrompt — a child's cut permission preview", () => {
   });
 
   it("still offers remember on a whole preview the server did not flag", () => {
-    renderDock(block({ contentPreview: 'Bash({"command": "pnpm install"})' }));
+    renderDock(block({}));
     expect(screen.getByTestId("approval-card-remember")).toBeDefined();
   });
 });

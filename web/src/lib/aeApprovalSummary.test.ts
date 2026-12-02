@@ -203,6 +203,12 @@ describe("summarizeApproval", () => {
       expect(decoyOnly).toMatchObject({ truncated: true, risk: "write" });
     });
 
+    it("does not read a key whose own text holds an escaped quote as a command", () => {
+      const s = summarizeApproval(flagged(`Bash({"k\\"command": "ls", "x": "..cut`));
+      expect(s?.kind).not.toBe("command");
+      expect(s).toMatchObject({ truncated: true, risk: "write" });
+    });
+
     it("keeps a destructive command destructive and does not cut Codex", () => {
       expect(summarizeApproval(flagged(bash({ command: "rm -rf ~" })))).toMatchObject({
         truncated: true,
