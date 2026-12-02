@@ -5,7 +5,7 @@
 
 import { useContext, useLayoutEffect, type RefObject } from "react";
 import { ConversationScrollLockContext } from "@/components/ai-elements/conversation";
-import { aeShouldRevealTop } from "@/lib/aeRevealTop";
+import { aeShouldHoldTop, aeShouldRevealTop } from "@/lib/aeRevealTop";
 
 const HOLD_MS = 400;
 /** Watching for a tall card ends this long after mount, so a later tap that grows it cannot move the chat. */
@@ -38,8 +38,8 @@ export function useAeRevealTop(
     // `ref` marks a node inside the card; the card is its parent.
     const card = ref.current?.parentElement;
     if (!pending || !lock || !card || revealed.has(elicitationId)) return;
-    const scroller = scrollParent(card);
-    if (!scroller) return;
+    let scroller: HTMLElement | null = null;
+    let held = false;
     let userScrolled = false;
     let frame = 0;
     const stop = () => {
@@ -47,46 +47,59 @@ export function useAeRevealTop(
       window.clearTimeout(watchTimer);
       observer?.disconnect();
       for (const type of HAND_EVENTS) {
-        scroller.removeEventListener(type, onHand);
+        scroller?.removeEventListener(type, onHand);
         card.removeEventListener(type, onHand);
       }
-    };
-    const attempt = () => {
-      const reveal = aeShouldRevealTop({
-        atBottom: lock.state.isAtBottom,
-        cardHeight: card.getBoundingClientRect().height,
-        spaceBelow: spaceBelow(card, scroller),
-        viewHeight: scroller.clientHeight,
-        done: revealed.has(elicitationId),
-        userScrolled,
-      });
-      if (!reveal) return;
-      revealed.add(elicitationId);
-      stop();
-      // Same recipe as the "Worked for" fold: release the bottom lock and hold scroll anchoring.
-      lock.stopScroll();
-      lock.state.isAtBottom = false;
-      lock.state.escapedFromLock = true;
-      scroller.style.overflowAnchor = "none";
-      window.setTimeout(() => {
-        scroller.style.overflowAnchor = "";
-      }, HOLD_MS);
-      card.scrollIntoView?.({ block: "start" });
     };
     const onHand = () => {
       userScrolled = true;
       stop();
     };
-    for (const type of HAND_EVENTS) {
-      scroller.addEventListener(type, onHand, { passive: true });
-      card.addEventListener(type, onHand, { passive: true });
-    }
+    // The scroller can be missing at mount (the chat and the card render together), so look again on every attempt.
+    const findScroller = () => {
+      scroller = scrollParent(card);
+      if (!scroller) return false;
+      for (const type of HAND_EVENTS) scroller.addEventListener(type, onHand, { passive: true });
+      for (const el of [scroller, scroller.firstElementChild]) if (el) observer?.observe(el);
+      return true;
+    };
+    const attempt = () => {
+      if (!scroller && !findScroller()) return;
+      if (!scroller) return;
+      const size = {
+        cardHeight: card.getBoundingClientRect().height,
+        spaceBelow: spaceBelow(card, scroller),
+        viewHeight: scroller.clientHeight,
+        userScrolled,
+      };
+      const topOffset = card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      const go = held
+        ? aeShouldHoldTop({ ...size, topOffset })
+        : aeShouldRevealTop({ ...size, atBottom: lock.state.isAtBottom, done: false });
+      if (!go) return;
+      held = true;
+      revealed.add(elicitationId);
+      // Same recipe as the "Worked for" fold: release the bottom lock and hold scroll anchoring.
+      // Repeated on every re-apply: a scroll that ends near the bottom makes the library follow it again.
+      lock.stopScroll();
+      lock.state.isAtBottom = false;
+      lock.state.escapedFromLock = true;
+      scroller.style.overflowAnchor = "none";
+      window.setTimeout(() => {
+        if (scroller) scroller.style.overflowAnchor = "";
+      }, HOLD_MS);
+      card.scrollIntoView?.({ block: "start" });
+    };
+    for (const type of HAND_EVENTS) card.addEventListener(type, onHand, { passive: true });
     const watchTimer = window.setTimeout(stop, WATCH_MS);
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => attempt());
     observer?.observe(card);
     attempt();
-    frame = requestAnimationFrame(attempt);
+    frame = requestAnimationFrame(function again() {
+      attempt();
+      frame = requestAnimationFrame(again);
+    });
     return stop;
   }, [ref, pending, elicitationId, lock]);
 }

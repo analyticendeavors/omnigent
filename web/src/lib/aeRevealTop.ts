@@ -25,3 +25,23 @@ export function aeShouldRevealTop(args: {
     args.cardHeight + (args.spaceBelow ?? 0) > args.viewHeight
   );
 }
+
+/**
+ * After the reveal, within the watch window: the chat view or the content resized and the bottom
+ * pin may have moved the card, so scroll back to its top while it is still taller than the view.
+ */
+export function aeShouldHoldTop(args: {
+  cardHeight: number;
+  spaceBelow?: number;
+  viewHeight: number;
+  userScrolled: boolean;
+  /** The card's top minus the scroller's top. */
+  topOffset: number;
+}): boolean {
+  return (
+    !args.userScrolled &&
+    args.viewHeight > 0 &&
+    args.cardHeight + (args.spaceBelow ?? 0) > args.viewHeight &&
+    Math.abs(args.topOffset) > 1
+  );
+}

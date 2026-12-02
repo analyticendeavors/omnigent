@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aeShouldRevealTop } from "./aeRevealTop";
+import { aeShouldHoldTop, aeShouldRevealTop } from "./aeRevealTop";
 
 const base = { atBottom: true, cardHeight: 900, viewHeight: 600, done: false, userScrolled: false };
 
@@ -31,5 +31,23 @@ describe("aeShouldRevealTop", () => {
   });
   it("does nothing before the scroller has a height", () => {
     expect(aeShouldRevealTop({ ...base, viewHeight: 0 })).toBe(false);
+  });
+});
+
+describe("aeShouldHoldTop", () => {
+  const held = { cardHeight: 600, viewHeight: 580, userScrolled: false, topOffset: -40 };
+  it("scrolls back when the card top drifted off the view top", () => {
+    expect(aeShouldHoldTop(held)).toBe(true);
+    expect(aeShouldHoldTop({ ...held, topOffset: 30 })).toBe(true);
+  });
+  it("leaves a card whose top is in place", () => {
+    expect(aeShouldHoldTop({ ...held, topOffset: 0 })).toBe(false);
+  });
+  it("leaves a card that now fits, with the space under it", () => {
+    expect(aeShouldHoldTop({ ...held, viewHeight: 700 })).toBe(false);
+    expect(aeShouldHoldTop({ ...held, viewHeight: 640, spaceBelow: 40 })).toBe(false);
+  });
+  it("leaves a view the person scrolled by hand", () => {
+    expect(aeShouldHoldTop({ ...held, userScrolled: true })).toBe(false);
   });
 });
