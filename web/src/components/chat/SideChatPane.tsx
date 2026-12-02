@@ -266,7 +266,7 @@ export function SideChatPane({
 
   return (
     <ConversationScopeContext.Provider value={childId}>
-      <div className="side-chat-backdrop flex h-full min-h-0 flex-col">
+      <div data-ae-side-pane="" className="side-chat-backdrop flex h-full min-h-0 flex-col">
         <div ref={transcriptRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-4">
           {loadFailed ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">

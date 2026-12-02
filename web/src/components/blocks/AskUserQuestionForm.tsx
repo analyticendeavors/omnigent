@@ -113,6 +113,8 @@ export function AskUserQuestionForm({
   const rootRef = useRef<HTMLDivElement>(null);
   const isArmed = useAeArmed(rootRef);
   const sentRef = useRef(false);
+  // True once the latest key action ran `onSubmit` (a pick sets `sentRef`; a multi-select, several-question or Other answer does not).
+  const submittedRef = useRef(false);
   const [sentLabel, setSentLabel] = useState<string | null>(null);
   useEffect(() => {
     sentRef.current = false;
@@ -231,6 +233,7 @@ export function AskUserQuestionForm({
       sentRef.current = true;
       setSentLabel(pick);
     }
+    submittedRef.current = true;
     onSubmit(finalAnswers);
   };
 
@@ -246,9 +249,13 @@ export function AskUserQuestionForm({
     kind: "question",
     root: () => rootRef.current,
     armed: isArmed,
-    sent: () => sentRef.current,
-    pick: (n) => !sentRef.current && clickAeTile(rootRef.current, n),
+    sent: () => sentRef.current || submittedRef.current,
+    pick: (n) => {
+      submittedRef.current = false;
+      return !sentRef.current && clickAeTile(rootRef.current, n);
+    },
     enter: () => {
+      submittedRef.current = false;
       if (!keyState || sentRef.current) return false;
       const key = questionKey(keyState);
       const picked = selections[key];

@@ -359,6 +359,37 @@ describe("focus after an answer goes to the message box only", () => {
     press("Enter");
     expect(second).not.toHaveBeenCalled();
   });
+  it("Enter that submits a multi-select answer sends focus to the main message box, not the side pane's", async () => {
+    const MULTI = [{ ...QUESTION[0]!, multiSelect: true }];
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return open
+        ? main(
+            "q",
+            <AskUserQuestionForm
+              questions={MULTI}
+              onSubmit={() => setOpen(false)}
+              onReject={vi.fn()}
+            />,
+          )
+        : null;
+    }
+    render(
+      <Keys>
+        <div data-ae-side-pane="">
+          <div data-composer-card>
+            <textarea aria-label="side composer" />
+          </div>
+        </div>
+        <Host />
+        {composer}
+      </Keys>,
+    );
+    armUp();
+    press("1");
+    press("Enter");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("composer")));
+  });
   it("a digit that only opens Details, then a mouse answer, moves no focus", async () => {
     function Host() {
       const [open, setOpen] = useState(true);

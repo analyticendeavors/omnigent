@@ -128,10 +128,13 @@ export function aeKeyOwner(env: AeKeyEnv): AeRegisteredCard | null {
   return page.length === 1 ? page[0]!.card : null;
 }
 
-/** Where focus goes once the answered card has left: the message box, never a card tile. */
+/** Where focus goes once the answered card has left: the main message box (not a dialog's or the side chat's), never a card tile. */
 export function aeFocusAfterAnswer(env: AeKeyEnv): HTMLElement | null {
   if (!onPage(env.active, env.doc)) return null;
-  return env.doc.querySelector<HTMLElement>("[data-composer-card] textarea");
+  const boxes = env.doc.querySelectorAll<HTMLElement>("[data-composer-card] textarea");
+  return (
+    [...boxes].find((box) => box.closest('[role="dialog"], [data-ae-side-pane]') === null) ?? null
+  );
 }
 
 export interface AeKeyDecision {
