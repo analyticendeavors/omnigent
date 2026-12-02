@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AeReadFirst } from "./AeReadFirst";
 import { ApprovalCard } from "./ApprovalCard";
 import { AeApprovalSummary } from "./AeApprovalSummary";
 import type { ApprovalSummary } from "@/lib/aeApprovalSummary";
@@ -10,6 +11,42 @@ function renderRead(summary: ApprovalSummary) {
     <AeApprovalSummary summary={summary} onApprove={vi.fn()} onReject={vi.fn()} actions={[]} />,
   );
 }
+
+afterEach(() => vi.restoreAllMocks());
+
+// jsdom has no layout, so a wrongly passed `fold` would see zero heights and stay open. A tall
+// reading (5000 px in a 600 px view) makes any fold show up as a toggle.
+function tallLayout() {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(5000);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.stubGlobal("innerHeight", 600);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+    height: 60,
+    top: 0,
+    bottom: 60,
+    left: 0,
+    right: 0,
+    width: 0,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  const real = window.getComputedStyle.bind(window);
+  vi.spyOn(window, "getComputedStyle").mockImplementation(
+    (el, pseudo) =>
+      new Proxy(real(el, pseudo), {
+        get: (t, k) => (k === "lineHeight" ? "25.6px" : Reflect.get(t, k)),
+      }),
+  );
+}
+
+describe("the tall layout mock", () => {
+  it("makes a folded question reading show its toggle", () => {
+    tallLayout();
+    render(<AeReadFirst reading={"one\n\ntwo"} question fold />);
+    expect(screen.getByTestId("ask-user-question-reading-toggle")).toBeDefined();
+  });
+});
 
 const bash = (obj: Record<string, unknown>) => `Bash(${JSON.stringify(obj)})`;
 
@@ -196,6 +233,7 @@ describe("AeApprovalSummary through ApprovalCard", () => {
   });
 
   it("keeps the danger tag and the command outside what a long description can push away", () => {
+    tallLayout();
     renderCard(bash({ description: "x".repeat(5000), command: "rm -rf ~" }));
     const box = screen.getByTestId("ask-user-question-reading");
     expect(screen.queryByTestId("ask-user-question-reading-toggle")).toBeNull();
@@ -210,6 +248,7 @@ describe("AeApprovalSummary through ApprovalCard", () => {
   });
 
   it("keeps the cut-off tag and the question outside the Read first box", () => {
+    tallLayout();
     renderCard(attack16(), { contentTruncated: true });
     const box = screen.getByTestId("ask-user-question-reading");
     expect(screen.queryByTestId("ask-user-question-reading-toggle")).toBeNull();

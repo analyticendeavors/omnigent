@@ -5,16 +5,28 @@
 
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { releaseConversationScrollLock } from "@/components/ai-elements/conversation";
 import { scrollParent } from "@/hooks/useAeRevealTop";
 import { AE_FOLD_MAX_LINES, aeReadingFold } from "@/lib/aeReadingFold";
 
 type Phase = "pending" | "folded" | "open";
 
-/** First block of the rendered markdown: step into single-child wrappers. */
-function firstBlock(content: HTMLElement): HTMLElement {
-  let el: Element = content;
-  while (el.children.length === 1 && el.firstElementChild) el = el.firstElementChild;
-  return (el.firstElementChild ?? el) as HTMLElement;
+const BLOCK = "p, ul, ol, table, pre, blockquote, h1, h2, h3, h4, h5, h6, hr, [data-streamdown]";
+/** How long scroll anchoring stays off after an open, as the reveal hold does. */
+const ANCHOR_HOLD_MS = 400;
+
+/**
+ * The reading's first block: step through the renderer's own plain wrapper divs, stop at the first
+ * block (a paragraph, list, table or its wrapper, code, quote, heading) and never step into it.
+ */
+export function firstBlock(content: HTMLElement): HTMLElement {
+  let el: HTMLElement = content;
+  for (;;) {
+    const first = el.firstElementChild;
+    if (!first) return el;
+    if (first.matches(BLOCK) || first.tagName !== "DIV") return first as HTMLElement;
+    el = first as HTMLElement;
+  }
 }
 
 export function useAeReadingFold(enabled: boolean, box: RefObject<HTMLElement | null>) {
@@ -24,6 +36,8 @@ export function useAeReadingFold(enabled: boolean, box: RefObject<HTMLElement | 
   const [expanded, setExpanded] = useState(false);
   const decided = useRef(false);
   const collapsing = useRef(false);
+  /** The box top on screen just before an open, so the text keeps its place. */
+  const anchorTop = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     const el = content.current;
@@ -44,6 +58,34 @@ export function useAeReadingFold(enabled: boolean, box: RefObject<HTMLElement | 
       setPhase("folded");
     }
   }, [enabled, box]);
+
+  // After an open: the chat pins to the bottom while content grows, so put the scroll back until
+  // the box top is where it was (the reader keeps their place; the lock is released as the reveal hold does).
+  useLayoutEffect(() => {
+    const el = box.current;
+    const was = anchorTop.current;
+    if (!expanded || was === null || !el) return;
+    anchorTop.current = null;
+    const scroller = scrollParent(el);
+    if (!scroller) return;
+    const delta = el.getBoundingClientRect().top - was;
+    if (delta) scroller.scrollTop += delta;
+    releaseConversationScrollLock();
+    window.setTimeout(() => {
+      scroller.style.overflowAnchor = "";
+    }, ANCHOR_HOLD_MS);
+  }, [expanded, box]);
+
+  const open = () => {
+    const el = box.current;
+    const scroller = el ? scrollParent(el) : null;
+    if (el && scroller) {
+      anchorTop.current = el.getBoundingClientRect().top;
+      releaseConversationScrollLock();
+      scroller.style.overflowAnchor = "none";
+    }
+    setExpanded(true);
+  };
 
   // After "Show less", bring the box top back if it scrolled above the visible chat.
   useLayoutEffect(() => {
@@ -66,10 +108,11 @@ export function useAeReadingFold(enabled: boolean, box: RefObject<HTMLElement | 
     expanded,
     contentClassName: clipped ? "ae-read-clipped" : undefined,
     contentStyle: style,
-    onFocusCapture: clipped ? () => setExpanded(true) : undefined,
+    onFocusCapture: clipped ? open : undefined,
     toggle: () => {
-      if (expanded) collapsing.current = true;
-      setExpanded(!expanded);
+      if (!expanded) return open();
+      collapsing.current = true;
+      setExpanded(false);
     },
   };
 }
