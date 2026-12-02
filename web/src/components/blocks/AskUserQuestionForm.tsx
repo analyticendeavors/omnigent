@@ -32,7 +32,7 @@
 // passed to ``onSubmit``.
 
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { type ChangeEvent, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
 import { aeSplitDescription, aeSplitReading } from "@/lib/aeReadFirst";
@@ -53,6 +53,11 @@ interface AskUserQuestionFormProps {
   onReject: () => void;
   /** Draws "Explain more" beside Cancel; only a prompt that can carry feedback passes it. */
   onExplainMore?: () => void;
+  /**
+   * A host that keeps this form mounted after a failed send changes this number: the sent guard
+   * clears, so the tiles and Cancel answer again. A remount (a `key`) would wipe typed text.
+   */
+  resetSignal?: number;
 }
 
 /**
@@ -96,15 +101,21 @@ export function AskUserQuestionForm({
   onSubmit,
   onReject,
   onExplainMore,
+  resetSignal,
 }: AskUserQuestionFormProps) {
   // Currently-visible question (carousel index).
   const [currentIndex, setCurrentIndex] = useState(0);
   // One tap (2026-12-02): the form root, the mis-tap guard and the label already sent. The guard
-  // resets when the form remounts, which is what a failed send does (the card goes back to pending).
+  // resets when the form remounts (ApprovalCard: a failed send puts the card back to pending) or
+  // when the host that keeps the form mounted (the Codex card) changes `resetSignal`.
   const rootRef = useRef<HTMLDivElement>(null);
   const isArmed = useAeArmed(rootRef);
   const sentRef = useRef(false);
   const [sentLabel, setSentLabel] = useState<string | null>(null);
+  useEffect(() => {
+    sentRef.current = false;
+    setSentLabel(null);
+  }, [resetSignal]);
 
   // Per-question option selection. Single-select stores a string;
   // multi-select stores a deduped array.
@@ -195,30 +206,36 @@ export function AskUserQuestionForm({
     );
   });
 
-  const handleSubmit = () => {
+  // ``pick`` is a one-tap choice label: it stands in for the selection state, which a state
+  // update may not have committed yet, and the answer is then sent once.
+  const handleSubmit = (pick?: string) => {
     if (sentRef.current) return;
     const finalAnswers: AskUserQuestionAnswers = {};
     for (const q of questions) {
       const key = questionKey(q);
-      const answer = answerForQuestion(
-        q,
-        selections[key] ?? "",
-        customSelected[key] ?? false,
-        customInputs[key] ?? "",
-      );
+      const answer =
+        pick === undefined
+          ? answerForQuestion(
+              q,
+              selections[key] ?? "",
+              customSelected[key] ?? false,
+              customInputs[key] ?? "",
+            )
+          : answerForQuestion(q, pick, false, "");
       if (answer === null) return; // unreachable while ``allAnswered`` gates the button
       finalAnswers[key] = answer;
+    }
+    if (pick !== undefined) {
+      sentRef.current = true;
+      setSentLabel(pick);
     }
     onSubmit(finalAnswers);
   };
 
-  // A single-select, single-question tap or Send: the same answer map Submit builds, sent once.
+  // A single-select, single-question tap or Send, once the mis-tap guard is open.
   const sendOne = (label: string) => {
-    if (sentRef.current || !isArmed()) return;
-    const key = questionKey(questions[0]!);
-    sentRef.current = true;
-    setSentLabel(label);
-    onSubmit({ [key]: label });
+    if (!isArmed()) return;
+    handleSubmit(label);
   };
 
   const current = questions[currentIndex];
@@ -326,6 +343,7 @@ export function AskUserQuestionForm({
                     label={opt.label}
                     description={summary}
                     index={at + 1}
+                    ariaLabel={opt.label}
                     pressed={sentLabel === opt.label}
                     disabled={sent && sentLabel !== opt.label}
                     onClick={() => sendOne(opt.label)}
@@ -345,7 +363,9 @@ export function AskUserQuestionForm({
                   description={summary}
                   details={details}
                   openOnPick
+                  disabled={sent}
                   onSend={oneQuestion ? () => sendOne(opt.label) : undefined}
+                  sendDisabled={sent}
                 />
               );
             })}
@@ -434,7 +454,7 @@ export function AskUserQuestionForm({
         {isLast && (!oneQuestion || customRowChecked) && (
           <Button
             size="sm"
-            onClick={handleSubmit}
+            onClick={() => handleSubmit()}
             disabled={!allAnswered}
             data-testid="ask-user-question-submit"
             className="grow @md/askq:grow-0"

@@ -22,6 +22,8 @@ interface AeActionTileProps {
   plainLabel?: boolean;
   /** The tapped tile after its answer went: keeps focus (aria-disabled, not disabled) and a checked look. */
   pressed?: boolean;
+  /** The button's accessible name when the visible text would also read out the summary. */
+  ariaLabel?: string;
 }
 
 export function AeActionTile({
@@ -35,6 +37,7 @@ export function AeActionTile({
   testId,
   plainLabel,
   pressed,
+  ariaLabel,
 }: AeActionTileProps) {
   const { trackClick } = useOmnigentAnalytics();
   const descId = useId();
@@ -52,7 +55,7 @@ export function AeActionTile({
         onClick();
       }}
       title={title}
-      aria-label={title}
+      aria-label={ariaLabel ?? title}
       aria-describedby={description ? descId : undefined}
       data-ae-choice-index={index}
       data-recommended={recommended ? "true" : "false"}

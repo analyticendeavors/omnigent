@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CodexQuestionCard } from "./CodexQuestionCard";
 
 const send = vi.fn();
+// One question, one tap: the form ignores taps for 500 ms after it mounts (the mis-tap guard).
+const armed = () => new Promise<void>((resolve) => setTimeout(resolve, 600));
 vi.mock("@/store/chatStore", () => ({
   useChatStore: { getState: () => ({ conversationId: "conv_1", boundAgentId: "codex", send }) },
 }));
@@ -27,7 +29,7 @@ describe("CodexQuestionCard", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByTestId("ask-user-question-form")).toBeTruthy();
     expect(screen.getByText("Which path?")).toBeTruthy();
-    expect(screen.getByRole("radio", { name: "B" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "B" })).toBeTruthy();
   });
 
   it("sends one normal user answer and stays answered after reload", async () => {
@@ -38,8 +40,8 @@ describe("CodexQuestionCard", () => {
       questions: [{ title: "Which path?", options: ["A", "B"] }],
     };
     const view = render(<CodexQuestionCard {...props} />);
-    fireEvent.click(screen.getByRole("radio", { name: "B" }));
-    fireEvent.click(screen.getByTestId("ask-user-question-submit"));
+    await armed();
+    fireEvent.click(screen.getByRole("button", { name: "B" }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send.mock.calls[0][0]).toBe("Answer to Codex questions:\nWhich path?: B");
     expect(send.mock.calls[0][3]).toMatchObject({
@@ -119,10 +121,34 @@ describe("CodexQuestionCard", () => {
         questions={[{ title: "Which path?", options: ["A", "B"] }]}
       />,
     );
-    fireEvent.click(screen.getByRole("radio", { name: "A" }));
-    fireEvent.click(screen.getByTestId("ask-user-question-submit"));
+    await armed();
+    fireEvent.click(screen.getByRole("button", { name: "A" }));
     await waitFor(() => expect(screen.getByText("Sending...")).toBeTruthy());
-    expect(screen.getByTestId("ask-user-question-submit")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "B" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+
+  it("answers again after a failed one-tap send, and keeps typed Other text", async () => {
+    send.mockImplementationOnce(async (_text, _agent, _files, opts) => opts.onError("Offline"));
+    send.mockResolvedValue(undefined);
+    render(
+      <CodexQuestionCard
+        conversationId="conv_1"
+        itemId="item_7"
+        questions={[{ title: "Which path?", options: ["A", "B"] }]}
+      />,
+    );
+    await armed();
+    fireEvent.change(screen.getByTestId("ask-user-question-custom-input"), {
+      target: { value: "Half typed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "A" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Offline"));
+    expect(
+      (screen.getByTestId("ask-user-question-custom-input") as HTMLTextAreaElement).value,
+    ).toBe("Half typed");
+    fireEvent.click(screen.getByRole("button", { name: "B" }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1][0]).toBe("Answer to Codex questions:\nWhich path?: B");
   });
 });

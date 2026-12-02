@@ -33,6 +33,8 @@ interface AeOptionTileProps extends InputHTMLAttributes<HTMLInputElement> {
   openOnPick?: boolean;
   /** A "Send this answer" button inside the tile while it is checked (a one-question form). */
   onSend?: () => void;
+  /** The answer already went: the Send button looks off and keeps focus (aria-disabled). */
+  sendDisabled?: boolean;
 }
 
 export function AeOptionTile({
@@ -41,6 +43,7 @@ export function AeOptionTile({
   details,
   openOnPick = false,
   onSend,
+  sendDisabled,
   ...input
 }: AeOptionTileProps) {
   const { text, recommended } = aeOptionLabel(label);
@@ -110,9 +113,10 @@ export function AeOptionTile({
           <Button
             type="button"
             onClick={onSend}
+            aria-disabled={sendDisabled || undefined}
             aria-label={`Send this answer: ${text}`}
             data-testid="ask-user-question-send"
-            className="min-h-11 w-full"
+            className="min-h-11 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             componentId="question.send"
           >
             <CheckIcon className="mr-1 size-4" />

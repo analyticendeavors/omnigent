@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAeArmed } from "./useAeArmed";
 
 let report: (height: number) => void;
+let disconnected = 0;
 
 beforeEach(() => {
+  disconnected = 0;
   vi.useFakeTimers();
   vi.stubGlobal(
     "ResizeObserver",
@@ -15,7 +17,9 @@ beforeEach(() => {
           cb([{ contentRect: { height } } as ResizeObserverEntry], this as ResizeObserver);
       }
       observe() {}
-      disconnect() {}
+      disconnect() {
+        disconnected += 1;
+      }
       unobserve() {}
     },
   );
@@ -60,5 +64,12 @@ describe("useAeArmed", () => {
     expect(probe.armed()).toBe(false);
     act(() => void vi.advanceTimersByTime(1));
     expect(probe.armed()).toBe(true);
+  });
+
+  it("disconnects its observer on unmount", () => {
+    setup();
+    expect(disconnected).toBe(0);
+    cleanup();
+    expect(disconnected).toBe(1);
   });
 });

@@ -420,6 +420,74 @@ describe("AskUserQuestionForm one tap", () => {
     expect(screen.queryByTestId("ask-user-question-prev")).toBeNull();
   });
 
+  it("mode A: the tile's name is the choice label alone and the summary is its description", () => {
+    draw(ONE);
+    armed();
+    const tile = screen.getByRole("button", { name: "Rename (Recommended)" });
+    expect(tile.getAttribute("aria-label")).toBe("Rename (Recommended)");
+    const described = tile.getAttribute("aria-describedby")!;
+    expect(document.getElementById(described)?.textContent).toBe("Rename the column.");
+  });
+
+  it("a choice with a preview and no details is mode B: radios, no one-tap button", () => {
+    const onSubmit = draw([
+      {
+        id: "fix",
+        question: "Which layout?",
+        multiSelect: false,
+        options: [
+          { label: "Two-pane", description: "Side by side", preview: "[a] | [b]" },
+          { label: "Single", description: "One pane" },
+        ],
+      },
+    ]);
+    armed();
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    fireEvent.click(screen.getByRole("radio", { name: /Two-pane/ }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByTestId("ask-user-question-previews")).toBeDefined();
+    expect(screen.getByTestId("ask-user-question-send")).toBeDefined();
+  });
+
+  it("mode B: a height change after the pick drops a Send at 200 ms and sends at 350 ms", () => {
+    const onSubmit = draw(DETAILED);
+    armed();
+    fireEvent.click(screen.getByRole("radio", { name: /Rename/ }));
+    act(() => resize(100));
+    act(() => resize(300));
+    act(() => void vi.advanceTimersByTime(200));
+    fireEvent.click(screen.getByTestId("ask-user-question-send"));
+    expect(onSubmit).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(150));
+    fireEvent.click(screen.getByTestId("ask-user-question-send"));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith({ fix: "Rename" });
+  });
+
+  it("mode B: once sent, the radios are disabled and the Send button is aria-disabled", () => {
+    draw(DETAILED);
+    armed();
+    fireEvent.click(screen.getByRole("radio", { name: /Rename/ }));
+    fireEvent.click(screen.getByTestId("ask-user-question-send"));
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /Skip/ }).disabled).toBe(true);
+    expect(screen.getByTestId("ask-user-question-send").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("a resetSignal change after a send makes the tiles and Cancel live again", () => {
+    const onSubmit = vi.fn();
+    const props = { questions: ONE, onSubmit, onReject: vi.fn() };
+    const view = render(<AskUserQuestionForm {...props} resetSignal={0} />);
+    armed();
+    fireEvent.click(screen.getByRole("button", { name: /Skip/ }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /cancel/i }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /Rename/ }).disabled).toBe(true);
+    view.rerender(<AskUserQuestionForm {...props} resetSignal={1} />);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /cancel/i }).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /Rename/ }));
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onSubmit).toHaveBeenLastCalledWith({ fix: "Rename (Recommended)" });
+  });
+
   it("keeps radios, checkboxes, Submit and Prev for several questions and for multi-select", () => {
     draw();
     const types = () =>

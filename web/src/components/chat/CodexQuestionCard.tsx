@@ -22,6 +22,12 @@ export function CodexQuestionCard({
   const formQuestions = useMemo(() => aeCodexAsClaudeQuestions(questions), [questions]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  // Bumped on every failed send: the form stays mounted here, so it needs the signal to answer again.
+  const [resetSignal, setResetSignal] = useState(0);
+  const fail = (message: string) => {
+    setError(message);
+    setResetSignal((n) => n + 1);
+  };
   const [sent, setSent] = useState(() => localStorage.getItem(`${storageKey}:sent`) === "1");
   const [dismissed, setDismissed] = useState(
     () => localStorage.getItem(`${storageKey}:dismissed`) === "1",
@@ -50,7 +56,7 @@ export function CodexQuestionCard({
     if (submitting.current) return;
     const chat = useChatStore.getState();
     if (chat.conversationId !== conversationId || !chat.boundAgentId) {
-      setError("Open this session to answer the question.");
+      fail("Open this session to answer the question.");
       return;
     }
     submitting.current = true;
@@ -74,7 +80,7 @@ export function CodexQuestionCard({
         pinnedConversationId: conversationId,
         onError: (message) => {
           failed = true;
-          setError(message);
+          fail(message);
         },
       });
       if (!failed) {
@@ -82,7 +88,7 @@ export function CodexQuestionCard({
         setSent(true);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not send answer.");
+      fail(cause instanceof Error ? cause.message : "Could not send answer.");
     } finally {
       submitting.current = false;
       setPending(false);
@@ -99,6 +105,7 @@ export function CodexQuestionCard({
       <fieldset disabled={pending} className="contents">
         <AskUserQuestionForm
           questions={formQuestions}
+          resetSignal={resetSignal}
           onSubmit={(answers) => void submit(answers)}
           onReject={() => {
             if (pending) return;
