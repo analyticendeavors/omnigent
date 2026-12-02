@@ -26,10 +26,14 @@ _logger = logging.getLogger(__name__)
 CHECKIN_TEXT = "Check-in: run your check-in now."
 _MINT_TTL_S = 300
 _POST_TIMEOUT_S = 30.0
+_CLAUSE_MARK = "Hand it to the orchestrator session"
+# The managed hand-off clause, anchored at the end of the prompt: a Focus note cannot supply it.
 _PROMPT = re.compile(
     r"^Scheduled orchestrator check-in\.(?: Focus: (?P<note>.*?))?"
     r" Hand it to the orchestrator session (?:the person|\w+) talks to: call post_message once"
-    r" with session_id (?P<session_id>\S+) and the text ",
+    r" with session_id (?P<session_id>\S+) and the text \"[^\"]*\""
+    r" Then stop\. Only if that call fails, run the check-in yourself as your instructions"
+    r" describe\.$",
     re.DOTALL,
 )
 
@@ -40,7 +44,7 @@ PostSessionMessage = Callable[[str | None, str, str], Awaitable[None]]
 def parse_checkin(prompt: str) -> tuple[str, str] | None:
     """The target session id and the message to post, or None for any other prompt."""
     match = _PROMPT.match(prompt)
-    if match is None:
+    if match is None or prompt.count(_CLAUSE_MARK) != 1:
         return None
     text = CHECKIN_TEXT
     if match["note"]:
@@ -120,7 +124,11 @@ async def _live_target(deps: Any, session_id: str) -> tuple[str, Any | None]:
 
 
 async def _pause(deps: Any, task: ScheduledTask) -> None:
-    await asyncio.to_thread(deps.scheduled_task_store.update, task.id, state="paused")
+    """Pause the row; a store failure is logged and the fire still ends as a skip."""
+    try:
+        await asyncio.to_thread(deps.scheduled_task_store.update, task.id, state="paused")
+    except Exception:  # noqa: BLE001 - the skip is recorded either way; the next fire retries
+        _logger.warning("check-in %s: could not pause the row", task.id, exc_info=True)
 
 
 async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
@@ -139,6 +147,12 @@ async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
     if parsed is None:
         if _CHECKIN_SHAPED.match(task.prompt):
             await _pause(deps, task)
+            if task.prompt.count(_CLAUSE_MARK) > 1:
+                _logger.warning(
+                    "check-in %s holds more than one hand-off clause; nothing posted, row paused",
+                    task.id,
+                )
+                return _skip("check-in holds more than one hand-off clause; row paused")
             _logger.warning("check-in %s names no session; row paused", task.id)
             return _skip("check-in names no session; row paused")
         return FRESH
