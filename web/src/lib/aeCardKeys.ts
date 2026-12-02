@@ -86,19 +86,55 @@ function isMainChatCard(root: HTMLElement): boolean {
   return root.closest("[data-ae-question]") !== null;
 }
 
-/** The card that takes the keys: the one holding focus, else (focus on the page) the newest in view. */
-export function aeKeyOwner(env: AeKeyEnv): AeRegisteredCard | null {
-  const live = env.cards
+interface LiveCard {
+  card: AeRegisteredCard;
+  root: HTMLElement;
+}
+
+function liveCards(list: readonly AeRegisteredCard[]): LiveCard[] {
+  return list
     .map((card) => ({ card, root: card.root() }))
-    .filter((c): c is { card: AeRegisteredCard; root: HTMLElement } => c.root !== null);
+    .filter((c): c is LiveCard => c.root !== null);
+}
+
+/** A question or choice card: a digit there is a tap, never an approval. */
+function isActionable(card: AeRegisteredCard): boolean {
+  return card.kind === "question" || card.kind === "choice";
+}
+
+/** Pending question or choice cards of the main chat that are in view, in page order. */
+function pageCards(env: AeKeyEnv): LiveCard[] {
+  return liveCards(env.cards)
+    .filter((c) => isActionable(c.card) && isMainChatCard(c.root) && env.inView(c.root))
+    .sort((a, b) =>
+      a.root.compareDocumentPosition(b.root) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+    );
+}
+
+/**
+ * The card that takes the keys: the one holding focus. With focus on the page, only when exactly
+ * one question or choice card of the main chat is in view; a permission or plan card never takes
+ * a key from the page, and two cards in view leave the page keys to nobody.
+ */
+export function aeKeyOwner(env: AeKeyEnv): AeRegisteredCard | null {
   if (env.active && !onPage(env.active, env.doc)) {
-    return live.find((c) => c.root.contains(env.active))?.card ?? null;
+    return liveCards(env.cards).find((c) => c.root.contains(env.active))?.card ?? null;
   }
-  const main = live.filter((c) => isMainChatCard(c.root) && env.inView(c.root));
-  main.sort((a, b) =>
-    a.root.compareDocumentPosition(b.root) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-  );
-  return main.length > 0 ? main[main.length - 1]!.card : null;
+  const page = pageCards(env);
+  return page.length === 1 ? page[0]!.card : null;
+}
+
+/** Where focus goes once the answered card has left: a first tile of the one card in view, else the composer. */
+export function aeFocusAfterAnswer(env: AeKeyEnv): HTMLElement | null {
+  if (!onPage(env.active, env.doc)) return null;
+  for (const { card, root } of pageCards(env)) {
+    if (!card.armed()) continue;
+    const tile = [...root.querySelectorAll<HTMLElement>("[data-ae-choice-index]")].find(
+      (t) => !(t as HTMLButtonElement).disabled && t.getAttribute("aria-disabled") !== "true",
+    );
+    if (tile) return tile;
+  }
+  return env.doc.querySelector<HTMLElement>("[data-composer-card] textarea");
 }
 
 export interface AeKeyDecision {

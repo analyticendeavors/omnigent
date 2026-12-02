@@ -77,7 +77,7 @@ export function AeActionTile({
       <span
         className={cn(
           "flex min-w-0 flex-col items-start [overflow-wrap:anywhere]",
-          tagBelow && "flex-1 self-stretch",
+          (tagBelow || keyHint) && "flex-1 self-stretch",
         )}
       >
         <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
@@ -93,14 +93,14 @@ export function AeActionTile({
             {description}
           </span>
         )}
-        {tagBelow && (recommended || keyHint) && (
+        {(tagBelow ? recommended || keyHint : keyHint) && (
           <span
             className={cn(
               "mt-auto min-h-8 items-center justify-between gap-2 pt-1 self-stretch",
-              recommended ? "flex" : AE_KEY_CHIP_ROW_ONLY,
+              recommended && tagBelow ? "flex" : AE_KEY_CHIP_ROW_ONLY,
             )}
           >
-            {recommended && (
+            {recommended && tagBelow && (
               <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
                 Recommended
               </span>

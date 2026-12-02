@@ -53,6 +53,12 @@ vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
   toJSON: () => ({}),
 });
 
+function pressOn(el: Element, key: string) {
+  act(() => {
+    el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+}
+
 function press(key: string) {
   act(() => {
     document.body.dispatchEvent(
@@ -62,17 +68,21 @@ function press(key: string) {
 }
 
 describe("useAeCardKeys on a permission card", () => {
-  it("a digit only focuses tile n and never approves", () => {
-    const { getAllByRole } = render(<App />);
-    press("1");
-    expect(document.activeElement).toBe(getAllByRole("button")[0]);
-    expect(approve).not.toHaveBeenCalled();
-    press("2");
-    expect(document.activeElement).toBe(getAllByRole("button")[1]);
-  });
-  it("Esc rejects when the card owns the keys", () => {
+  it("from the page body a permission card gets no key at all", () => {
     render(<App />);
-    press("Escape");
+    for (const k of ["1", "2", "Enter", "Escape"]) press(k);
+    expect(approve).not.toHaveBeenCalled();
+    expect(reject).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+  });
+  it("with focus inside, a digit only focuses tile n and never approves; Esc rejects", () => {
+    const { getAllByRole } = render(<App />);
+    const [first, second] = getAllByRole("button") as [HTMLElement, HTMLElement];
+    first.focus();
+    pressOn(first, "2");
+    expect(document.activeElement).toBe(second);
+    expect(approve).not.toHaveBeenCalled();
+    pressOn(second, "Escape");
     expect(reject).toHaveBeenCalledTimes(1);
   });
   it("a digit with focus in the composer reaches the composer", () => {

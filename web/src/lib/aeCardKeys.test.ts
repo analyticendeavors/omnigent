@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type AeKeyEnv, type AeRegisteredCard, aeKeyIntent, resolveAeCardKey } from "./aeCardKeys";
+import {
+  type AeKeyEnv,
+  type AeRegisteredCard,
+  aeFocusAfterAnswer,
+  aeKeyIntent,
+  resolveAeCardKey,
+} from "./aeCardKeys";
 
 function key(k: string, extra: Partial<KeyboardEvent> = {}) {
   return {
@@ -140,12 +146,27 @@ describe("resolveAeCardKey: the ignore matrix", () => {
     expect(resolveAeCardKey(key("Enter"), env([a.reg], { active: a.tile }))).toBeNull();
     expect(resolveAeCardKey(key("2"), env([a.reg], { active: a.tile }))?.card).toBe(a.reg);
   });
-  it("two pending cards: the newest in view owns the page; one out of view is skipped", () => {
+  it("two question cards in view: the page owns nothing; with one out of view, the other owns it", () => {
     const a = card("question");
     const b = card("question");
-    expect(resolveAeCardKey(key("1"), env([a.reg, b.reg]))?.card).toBe(b.reg);
+    expect(resolveAeCardKey(key("1"), env([a.reg, b.reg]))).toBeNull();
     const inView = (el: HTMLElement) => el !== b.root;
     expect(resolveAeCardKey(key("1"), env([a.reg, b.reg], { inView }))?.card).toBe(a.reg);
+  });
+  it("a permission or plan card never owns a page key, and does not count toward two cards", () => {
+    const p = card("permission");
+    const q = card("question");
+    expect(resolveAeCardKey(key("1"), env([p.reg]))).toBeNull();
+    expect(resolveAeCardKey(key("Escape"), env([p.reg]))).toBeNull();
+    expect(resolveAeCardKey(key("1"), env([q.reg, p.reg]))?.card).toBe(q.reg);
+    expect(resolveAeCardKey(key("1"), env([q.reg, p.reg], { active: p.tile }))?.card).toBe(p.reg);
+  });
+  it("focus after an answer: the one armed card in view, else the composer, never a permission tile", () => {
+    const q = card("question");
+    const p = card("permission");
+    expect(aeFocusAfterAnswer(env([p.reg]))).toBeNull();
+    expect(aeFocusAfterAnswer(env([q.reg, p.reg]))).toBe(q.tile);
+    expect(aeFocusAfterAnswer(env([q.reg], { active: q.tile }))).toBeNull();
   });
   it("focus inside the older card makes that card the owner", () => {
     const a = card("question");

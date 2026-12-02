@@ -4,6 +4,7 @@
 // 2026-12-01: tiles that fill the width, and one quiet Dismiss when no choice declines.
 
 import { useId, useRef, useState } from "react";
+import { useAeArmed } from "@/hooks/useAeArmed";
 import { useAeCardKeyRegistration } from "@/hooks/useAeCardKeys";
 import { Button } from "@/components/ui/button";
 import { aeChoiceRepeatsMessage, type AeChoiceField } from "@/lib/aeChoiceButtons";
@@ -32,9 +33,11 @@ export function AeChoiceButtons({
     fn();
   };
   const rootRef = useRef<HTMLFieldSetElement>(null);
+  const isArmed = useAeArmed(rootRef);
   useAeCardKeyRegistration({
     kind: "choice",
     root: () => rootRef.current,
+    armed: isArmed,
     escape: () => {
       if (sent || !field.needsReject) return false;
       once(onReject)();
@@ -69,6 +72,7 @@ export function AeChoiceButtons({
             <AeActionTile
               key={choice.value}
               index={index + 1}
+              keyHint={index < 4 ? index + 1 : undefined}
               label={choice.label}
               title={choice.fullLabel}
               disabled={sent}

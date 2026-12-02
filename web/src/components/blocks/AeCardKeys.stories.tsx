@@ -1,13 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useAeCardKeys } from "@/hooks/useAeCardKeys";
 import { StoryQueryRouter } from "@/storybook/StoryProviders";
+import { summarizeApproval } from "@/lib/aeApprovalSummary";
+import { AeApprovalSummary } from "./AeApprovalSummary";
 import { AskUserQuestionForm } from "./AskUserQuestionForm";
 
 // Storybook has no app shell, so this frame binds the card keys the way AppShell does and
-// records what the form sent on `window.__sent`, for the browser check.
+// records what the form sent on `window.sentAnswers`, for the browser check.
 declare global {
   interface Window {
-    __sent?: string[];
+    sentAnswers?: string[];
   }
 }
 
@@ -34,10 +36,10 @@ const meta = {
   ],
   args: {
     onSubmit: (answers) => {
-      (window.__sent ??= []).push(JSON.stringify(answers));
+      (window.sentAnswers ??= []).push(JSON.stringify(answers));
     },
     onReject: () => {
-      (window.__sent ??= []).push("cancel");
+      (window.sentAnswers ??= []).push("cancel");
     },
   },
 } satisfies Meta<typeof AskUserQuestionForm>;
@@ -72,3 +74,54 @@ export const KeysOneTap: Story = { args: ask(false) };
 
 /** Details: a number key picks, Enter sends. */
 export const KeysWithDetails: Story = { args: ask(true) };
+
+const noop = () => undefined;
+
+/** A question card and a destructive permission card: a digit answers the question, never approves. */
+export const KeysQuestionAndDestructive: Story = {
+  args: ask(false),
+  render: (args) => {
+    const summary = summarizeApproval({
+      phase: "tool_call",
+      contentPreview: 'Bash({"command":"rm -rf build"})',
+      message: "",
+      policyName: "p",
+      requestedSchema: {},
+    })!;
+    return (
+      <>
+        <AskUserQuestionForm {...args} />
+        <div data-ae-question="story-permission" className="mt-3">
+          <AeApprovalSummary
+            summary={summary}
+            onApprove={() => (window.sentAnswers ??= []).push("approved")}
+            onReject={noop}
+            actions={[
+              {
+                key: "a",
+                label: "Approve once",
+                description: "",
+                componentId: "x",
+                onClick: () => (window.sentAnswers ??= []).push("approved"),
+              },
+              { key: "r", label: "Not now", description: "", componentId: "y", onClick: noop },
+            ]}
+          />
+        </div>
+      </>
+    );
+  },
+};
+
+/** Two question cards in view: page-level keys do nothing until focus is inside one card. */
+export const KeysTwoQuestionCards: Story = {
+  args: ask(false),
+  render: (args) => (
+    <>
+      <AskUserQuestionForm {...args} />
+      <div data-ae-question="story-second" className="mt-3">
+        <AskUserQuestionForm {...args} />
+      </div>
+    </>
+  ),
+};

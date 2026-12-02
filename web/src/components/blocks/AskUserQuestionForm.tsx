@@ -287,6 +287,12 @@ export function AskUserQuestionForm({
         return true;
       }
       if (sentRef.current) return false;
+      // Other selected: the first Esc clears that choice (the typed text stays), the next cancels.
+      const k = keyState ? questionKey(keyState) : "";
+      if (k && customSelected[k]) {
+        setCustomSelected((prev) => ({ ...prev, [k]: false }));
+        return true;
+      }
       sentRef.current = true;
       onReject();
       return true;
