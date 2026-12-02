@@ -8,7 +8,6 @@ import {
   aeFocusAfterAnswer,
   type AeRegisteredCard,
   clickAeTile,
-  focusAeTile,
   registerAeCard,
   registeredAeCards,
   resolveAeCardKey,
@@ -36,11 +35,13 @@ function keyEnv(): AeKeyEnv {
 }
 
 /**
- * After a key sent an answer, once the answered card has left the page: focus the first tile of
- * the one pending question or choice card in view, else the composer (nothing is typed). Does
- * nothing if the person moved focus meanwhile, and gives up after a few seconds.
+ * After a key sent an answer, once the answered card has left the page: focus the message box
+ * (never a card tile). Does nothing if the person moved focus meanwhile, and gives up after a
+ * few seconds or when the hook unmounts.
  */
 export const FOCUS_HANDOFF_MAX_MS = 5000;
+
+const watchers = new Set<() => void>();
 
 function moveFocusOn(root: HTMLElement | null): void {
   if (!root) return;
@@ -51,13 +52,18 @@ function moveFocusOn(root: HTMLElement | null): void {
     finish();
     return;
   }
-  const watcher = new MutationObserver(() => {
-    if (root.isConnected) return;
+  const stop = (): void => {
     watcher.disconnect();
     window.clearTimeout(giveUp);
+    watchers.delete(stop);
+  };
+  const watcher = new MutationObserver(() => {
+    if (root.isConnected) return;
+    stop();
     finish();
   });
-  const giveUp = window.setTimeout(() => watcher.disconnect(), FOCUS_HANDOFF_MAX_MS);
+  const giveUp = window.setTimeout(stop, FOCUS_HANDOFF_MAX_MS);
+  watchers.add(stop);
   watcher.observe(document.body, { childList: true, subtree: true });
 }
 
@@ -77,10 +83,13 @@ export function useAeCardKeys(): void {
       if (!acted) return;
       e.preventDefault();
       e.stopPropagation();
-      if (card.kind !== "permission" && card.kind !== "plan") moveFocusOn(root);
+      if (intent.type !== "escape" && card.sent()) moveFocusOn(root);
     };
     window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    return () => {
+      window.removeEventListener("keydown", handler);
+      for (const stop of [...watchers]) stop();
+    };
   }, []);
 }
 
@@ -92,6 +101,8 @@ interface CardKeyOptions {
   enter?: () => boolean;
   escape?: () => boolean;
   armed?: () => boolean;
+  /** True once the key just sent an answer; omitted means a pick or Enter always sends. */
+  sent?: () => boolean;
 }
 
 /** Register a card for the keys. Handlers are read at press time, so no re-registration. */
@@ -104,14 +115,13 @@ export function useAeCardKeyRegistration(options: CardKeyOptions): void {
       root: () => latest.current.root(),
       pick: (n) => {
         const o = latest.current;
-        if (o.pick) return o.pick(n);
-        return o.kind === "choice" || o.kind === "question"
-          ? clickAeTile(o.root(), n)
-          : focusAeTile(o.root(), n);
+        if (o.kind === "permission" || o.kind === "plan") return false;
+        return o.pick ? o.pick(n) : clickAeTile(o.root(), n);
       },
       enter: () => latest.current.enter?.() ?? false,
       escape: () => latest.current.escape?.() ?? false,
       armed: () => latest.current.armed?.() ?? true,
+      sent: () => latest.current.sent?.() ?? true,
     };
     return registerAeCard(card);
   }, []);

@@ -74,7 +74,7 @@ export function AeApprovalSummary({
 }: AeApprovalSummaryProps) {
   const { risk, kind, text, cwd, code, danger, truncated } = summary;
   const [moreOpen, setMoreOpen] = useState(false);
-  // Alert drops a ref, so a hidden marker finds the card. A digit only focuses tile n.
+  // Alert drops a ref, so a hidden marker finds the card. A permission card takes no digit.
   const keysMarker = useRef<HTMLSpanElement>(null);
   useAeCardKeyRegistration({
     kind: "permission",
@@ -224,7 +224,6 @@ export function AeApprovalSummary({
             <Button
               size="sm"
               onClick={onApprove}
-              data-ae-choice-index={1}
               aria-label={`Approve: ${text}`}
               componentId="approval.approve"
             >
@@ -235,7 +234,6 @@ export function AeApprovalSummary({
               size="sm"
               variant="outline"
               onClick={onReject}
-              data-ae-choice-index={2}
               aria-label={`Reject: ${text}`}
               componentId="approval.reject"
             >

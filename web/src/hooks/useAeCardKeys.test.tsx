@@ -22,7 +22,7 @@ function Permission() {
     },
   });
   return (
-    <div data-ae-question="q" ref={ref}>
+    <div data-ae-main-chat="" data-ae-question="q" ref={ref}>
       <button type="button" data-ae-choice-index="1" onClick={approve}>
         Approve
       </button>
@@ -75,12 +75,12 @@ describe("useAeCardKeys on a permission card", () => {
     expect(reject).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(document.body);
   });
-  it("with focus inside, a digit only focuses tile n and never approves; Esc rejects", () => {
+  it("with focus inside, a digit does nothing and never approves; Esc rejects", () => {
     const { getAllByRole } = render(<App />);
     const [first, second] = getAllByRole("button") as [HTMLElement, HTMLElement];
     first.focus();
     pressOn(first, "2");
-    expect(document.activeElement).toBe(second);
+    expect(document.activeElement).toBe(first);
     expect(approve).not.toHaveBeenCalled();
     pressOn(second, "Escape");
     expect(reject).toHaveBeenCalledTimes(1);

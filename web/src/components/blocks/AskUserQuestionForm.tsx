@@ -246,6 +246,7 @@ export function AskUserQuestionForm({
     kind: "question",
     root: () => rootRef.current,
     armed: isArmed,
+    sent: () => sentRef.current,
     pick: (n) => !sentRef.current && clickAeTile(rootRef.current, n),
     enter: () => {
       if (!keyState || sentRef.current) return false;

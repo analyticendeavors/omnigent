@@ -60,7 +60,7 @@ export function ExitPlanModeReview({
   };
 
   const rootRef = useRef<HTMLDivElement>(null);
-  // A digit only focuses tile n; Esc closes the feedback box (there is no other dismiss).
+  // A plan card takes no digit; Esc closes the feedback box (there is no other dismiss).
   useAeCardKeyRegistration({
     kind: "plan",
     root: () => rootRef.current,

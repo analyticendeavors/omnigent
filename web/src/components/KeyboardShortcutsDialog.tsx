@@ -97,10 +97,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       },
       { label: "Send the answer on a question card", keys: [ENTER_KEY] },
       { label: "Cancel a question card (closes Details or Other first)", keys: ["Esc"] },
-      {
-        label: "Approval or plan card: 1 to 4 focus a button (focus inside the card); Esc rejects",
-        keys: ["1…4"],
-      },
+      { label: "Reject an approval card (focus inside it; no number keys there)", keys: ["Esc"] },
       { label: "Open model picker", keys: [CTRL_KEY, SHIFT_KEY, "M"] },
       { label: "Switch roles preset (1–9)", keys: [ALT_KEY, "1…9"] },
       { label: "Focus chat input", keys: [CTRL_KEY, SHIFT_KEY, "L"] },
