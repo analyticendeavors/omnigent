@@ -147,14 +147,27 @@ describe("the jump pill follows geometry (2026-12-02)", () => {
     act(() => window.dispatchEvent(new Event("scroll")));
     flush();
     expect(screen.queryByTestId(JUMP)).toBeNull();
+    const winRemoved = vi.spyOn(window, "removeEventListener");
     scroller.style.overflowY = "auto";
     act(() => window.dispatchEvent(new Event("scroll")));
     flush();
+    expect(winRemoved.mock.calls.filter(([type]) => type === "scroll")).toHaveLength(1);
     expect(screen.queryByTestId(JUMP)).not.toBeNull();
     expect(ros.some((r) => r.observed.includes(scroller))).toBe(true);
     rects.target = 100;
     scrollScroller();
     expect(screen.queryByTestId(JUMP)).toBeNull();
+  });
+
+  it("stops walking the ancestors once a scroller is bound, and looks again if it leaves the document", () => {
+    setup();
+    const walked = vi.spyOn(window, "getComputedStyle");
+    scrollScroller();
+    scrollScroller();
+    expect(walked).not.toHaveBeenCalled();
+    scroller.remove();
+    scrollScroller();
+    expect(walked).toHaveBeenCalled();
   });
 
   it("removes its listeners and observers on unmount", () => {

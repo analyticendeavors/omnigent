@@ -41,6 +41,7 @@ function JumpToQuestion() {
     // The scroller can be hidden or absent at mount (a sidebar drag); look again until found,
     // then move the scroll listener from the window to it.
     const bind = () => {
+      if (scroller?.isConnected) return;
       const found = scrollParent(el);
       if (!found || found === scroller) return;
       window.removeEventListener("scroll", schedule);
