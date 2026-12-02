@@ -100,27 +100,88 @@ async def test_focus_note_rides_in_the_posted_text() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("conv", [None, _ArchivedConv(SESSION, "ag_1")])
-async def test_missing_or_archived_session_falls_back_to_a_fresh_session(conv: Any) -> None:
+async def test_missing_or_archived_session_pauses_the_row_and_starts_nothing(conv: Any) -> None:
     posts: list[Any] = []
-    _, convs, launched = await _fire(PLAIN, conv, posts)
-    assert posts == []
-    assert len(convs.created) == 1 and len(launched) == 1
+    store, convs, launched = await _fire(PLAIN, conv, posts)
+    assert posts == [] and convs.created == [] and launched == []
+    assert _paused(store)
+    assert [r["status"] for r in store.runs] == ["skipped"]
+    assert store.runs[0]["error_code"] == "checkin_skipped"
 
 
 @pytest.mark.asyncio
-async def test_failed_post_falls_back_to_a_fresh_session() -> None:
+async def test_failed_post_is_skipped_and_the_row_stays_active() -> None:
     posts: list[Any] = []
-    _, convs, launched = await _fire(PLAIN, _FakeConversation(SESSION, "ag_1"), posts, fail=True)
-    assert len(posts) == 1
-    assert len(convs.created) == 1 and len(launched) == 1
+    store, convs, launched = await _fire(
+        PLAIN, _FakeConversation(SESSION, "ag_1"), posts, fail=True
+    )
+    assert len(posts) == 1 and convs.created == [] and launched == []
+    assert not _paused(store)
+    assert [r["status"] for r in store.runs] == ["skipped"]
 
 
 @pytest.mark.asyncio
-async def test_prompt_without_session_id_fires_a_fresh_session() -> None:
+async def test_check_in_naming_no_session_is_paused_not_fired_fresh() -> None:
     posts: list[Any] = []
-    prompt = "Scheduled orchestrator check-in. Run the check-in, then stop."
-    _, convs, _ = await _fire(prompt, _FakeConversation(SESSION, "ag_1"), posts)
+    prompt = "Scheduled orchestrator check-in. Run the check-in your instructions describe."
+    store, convs, launched = await _fire(prompt, _FakeConversation(SESSION, "ag_1"), posts)
+    assert posts == [] and convs.created == [] and launched == []
+    assert _paused(store)
+    assert [r["status"] for r in store.runs] == ["skipped"]
+
+
+@pytest.mark.asyncio
+async def test_other_prompts_still_fire_a_fresh_session() -> None:
+    posts: list[Any] = []
+    _, convs, _ = await _fire("do the thing", _FakeConversation(SESSION, "ag_1"), posts)
     assert posts == [] and len(convs.created) == 1
+
+
+def _paused(store: FakeScheduledTaskStore) -> bool:
+    return any(u.get("state") == "paused" for u in store.updates)
+
+
+class _Chain(FakeConversationStore):
+    def __init__(self, rows: dict[str, _FakeConversation]) -> None:
+        super().__init__()
+        self.rows = rows
+
+    def get_conversation(self, conversation_id: str) -> Any:
+        return self.rows.get(conversation_id)
+
+
+@pytest.mark.asyncio
+async def test_archived_lead_with_a_handoff_posts_to_the_new_lead() -> None:
+    old = _ArchivedConv(SESSION, "ag_1", labels={"ae.handoff_to": "newlead"})
+    new = _FakeConversation("newlead", "ag_1")
+    store = FakeScheduledTaskStore(rows={"task_1": _task(prompt=PLAIN, user_id="owner")})
+    posts: list[Any] = []
+    deps = _deps(store, conversation_store=_Chain({SESSION: old, "newlead": new}))
+    deps.post_session_message = _poster(posts)
+
+    async def _launch(c: Any, t: Any) -> None:
+        raise AssertionError("no fresh session")
+
+    await build_on_fire(deps, launch_dispatch=_launch)(0, "task_1")
+    await _drain()
+    assert posts == [("owner", "newlead", CHECKIN_TEXT)]
+    assert not _paused(store)
+
+
+@pytest.mark.asyncio
+async def test_handoff_to_a_gone_lead_pauses_the_row() -> None:
+    old = _ArchivedConv(SESSION, "ag_1", labels={"ae.handoff_to": "gone"})
+    store = FakeScheduledTaskStore(rows={"task_1": _task(prompt=PLAIN, user_id="owner")})
+    posts: list[Any] = []
+    deps = _deps(store, conversation_store=_Chain({SESSION: old}))
+    deps.post_session_message = _poster(posts)
+
+    async def _launch(c: Any, t: Any) -> None:
+        raise AssertionError("no fresh session")
+
+    await build_on_fire(deps, launch_dispatch=_launch)(0, "task_1")
+    await _drain()
+    assert posts == [] and _paused(store)
 
 
 @pytest.mark.asyncio

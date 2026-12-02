@@ -2,9 +2,10 @@
 
 The check-in prompt (written by the ``schedule_checkin`` tool) tells a fresh
 session to relay one message to an orchestrator session. When that prompt names
-a live session, the fire posts the message itself, as the owner's next user
-turn, and creates no session. Any other case returns False and the caller runs
-the ordinary fresh-session fire.
+a live session (or the lead that took it over), the fire posts the message itself, as the
+owner's next user turn, and creates no session. A row that names a gone session, or none,
+is paused; a failed post is retried at the next fire. Only a prompt that is not a check-in
+runs the ordinary fresh-session fire.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -75,34 +77,87 @@ def build_session_poster(app: Any, auth_provider: Any | None) -> PostSessionMess
     return post
 
 
-async def relay_checkin(deps: Any, task: ScheduledTask) -> bool:
-    """Post the check-in into its named session; False means fire a fresh session.
+_HANDOFF_LABEL = "ae.handoff_to"
+_HANDOFF_HOPS = 5
+_CHECKIN_SHAPED = re.compile(r"^Scheduled orchestrator check-in\.")
 
-    :returns: True only when the message was accepted. A prompt that names no
-        session, a session that is missing or archived, no poster wired, and a
-        failed post all return False.
+
+@dataclass(frozen=True)
+class RelayResult:
+    """What a check-in fire did: ``posted``, ``skip`` (row paused or retried) or ``fresh``."""
+
+    kind: str
+    detail: str | None = None
+
+
+POSTED = RelayResult("posted")
+FRESH = RelayResult("fresh")
+
+
+def _skip(detail: str) -> RelayResult:
+    return RelayResult("skip", detail)
+
+
+async def _live_target(deps: Any, session_id: str) -> tuple[str, Any | None]:
+    """The session a check-in for *session_id* goes to, following ``ae.handoff_to``.
+
+    :returns: The last session reached and its conversation, or ``None`` when it is missing
+        or archived.
+    """
+    seen = {session_id}
+    current = session_id
+    for _ in range(_HANDOFF_HOPS):
+        conv = await asyncio.to_thread(deps.conversation_store.get_conversation, current)
+        if conv is None:
+            return current, None
+        held = getattr(conv, "labels", None)
+        nxt = str(held.get(_HANDOFF_LABEL) or "").strip() if isinstance(held, dict) else ""
+        if not nxt or nxt in seen:
+            return current, None if getattr(conv, "archived", False) else conv
+        seen.add(nxt)
+        current = nxt
+    return current, None
+
+
+async def _pause(deps: Any, task: ScheduledTask) -> None:
+    await asyncio.to_thread(deps.scheduled_task_store.update, task.id, state="paused")
+
+
+async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
+    """Post the check-in into its named session; never start a fresh session for it.
+
+    :returns: ``posted`` when the message was accepted. ``skip`` when the row names a session
+        that is missing or archived with no live hand-off (the row is paused), when it is a
+        check-in that names no session (an older row; paused), or when the post failed (the
+        next fire retries). ``fresh`` for any prompt that is not a check-in, or when no poster
+        is wired.
     """
     poster: PostSessionMessage | None = getattr(deps, "post_session_message", None)
+    if poster is None:
+        return FRESH
     parsed = parse_checkin(task.prompt)
-    if poster is None or parsed is None:
-        return False
+    if parsed is None:
+        if _CHECKIN_SHAPED.match(task.prompt):
+            await _pause(deps, task)
+            _logger.warning("check-in %s names no session; row paused", task.id)
+            return _skip("check-in names no session; row paused")
+        return FRESH
     session_id, text = parsed
     try:
-        conv = await asyncio.to_thread(deps.conversation_store.get_conversation, session_id)
-        if conv is None or getattr(conv, "archived", False):
+        target, conv = await _live_target(deps, session_id)
+        if conv is None:
+            await _pause(deps, task)
             _logger.info(
-                "check-in %s: session %s is missing or archived; firing a fresh session",
-                task.id,
-                session_id,
+                "check-in %s: session %s is missing or archived; row paused", task.id, target
             )
-            return False
-        await poster(task.user_id, session_id, text)
-    except Exception:  # noqa: BLE001 - any failure falls back to a fresh session
+            return _skip(f"session {target} is missing or archived; row paused")
+        await poster(task.user_id, target, text)
+    except Exception:  # noqa: BLE001 - a failed post is retried at the next fire, never fresh
         _logger.warning(
-            "check-in %s: could not post to session %s; firing a fresh session",
+            "check-in %s: could not post to session %s; will retry at the next fire",
             task.id,
             session_id,
             exc_info=True,
         )
-        return False
-    return True
+        return _skip(f"could not post to session {session_id}; the next fire retries")
+    return POSTED

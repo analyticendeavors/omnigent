@@ -393,8 +393,20 @@ async def _run_fire_for_task(
                 error_code="owner_deleted",
             )
             return
-        if await relay_checkin(deps, task):
+        relayed = await relay_checkin(deps, task)
+        if relayed.kind == "posted":
             await _record_run(deps, task, None, scheduled_at, status="succeeded")
+            return
+        if relayed.kind == "skip":
+            await _record_run(
+                deps,
+                task,
+                None,
+                scheduled_at,
+                status="skipped",
+                error=relayed.detail,
+                error_code="checkin_skipped",
+            )
             return
         managed = task.execution_target == "managed_sandbox"
         if not managed and task.execution_target != "connected_host":
