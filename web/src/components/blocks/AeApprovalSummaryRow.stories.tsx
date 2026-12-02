@@ -63,12 +63,36 @@ export const LongSentence: Story = {
   args: { ...rowArgs, summary: base, hasMore: true, extras },
 };
 
+// An agent-written line never asks the model, so these two stay the same in any environment.
+const agentBase: ApprovalSummary = { ...base, source: "agent" };
+
 export const NoAiSummary: Story = {
-  decorators: [withAi(base, null)],
-  args: { ...rowArgs, summary: base, hasMore: true, extras },
+  decorators: [withAi(agentBase, null)],
+  args: { ...rowArgs, summary: agentBase, hasMore: true, extras },
 };
 
 export const NoExtras: Story = {
-  decorators: [withAi({ ...base, code: undefined }, null)],
-  args: { ...rowArgs, summary: { ...base, code: undefined } },
+  decorators: [withAi({ ...agentBase, code: undefined }, null)],
+  args: { ...rowArgs, summary: { ...agentBase, code: undefined } },
+};
+
+const narrow = (Story: () => React.ReactElement) => (
+  <div className="w-[358px]">
+    <Story />
+  </div>
+);
+
+// A 358 px column on a wide screen: the buttons share their own row by card width.
+export const NarrowColumn: Story = {
+  decorators: [narrow, withAi(base, "Reads the project's README file.")],
+  args: { ...rowArgs, summary: base, hasMore: true, extras },
+};
+
+const longToken =
+  "/home/user/projects/a-very-long-folder-name/another-long-folder/deep/file-name-without-breaks.tsx";
+const longSummary: ApprovalSummary = { ...agentBase, text: `Read ${longToken}` };
+
+export const LongUnbrokenValue: Story = {
+  decorators: [narrow, withAi(longSummary, null)],
+  args: { ...rowArgs, summary: longSummary, hasMore: true, extras },
 };
