@@ -13,7 +13,7 @@ const WATCH_MS = 1500;
 const revealed = new Set<string>();
 const HAND_EVENTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
-function scrollParent(el: HTMLElement): HTMLElement | null {
+export function scrollParent(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
     const overflowY = getComputedStyle(p).overflowY;
     if (overflowY === "auto" || overflowY === "scroll") return p;
