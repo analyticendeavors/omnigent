@@ -1,9 +1,29 @@
 {
-  "_note": "One list for both sides: reading_problem (question_shape.py) and aeReadingShowable (aeMasterCard.ts) must agree on every entry. Code points; refused ones are invisible or control characters.",
+  "_note": "One list for both sides: reading_problem (question_shape.py) and aeReadingShowable (aeMasterCard.ts) must agree on every entry. Code points; refused ones are invisible or control characters. Whole strings follow: a narrow space directly between two letters is refused; U+FE0F is allowed only after a symbol (category So).",
   "refused": [
     8234, 8235, 8236, 8237, 8238, 8294, 8295, 8296, 8297, 8203, 8204, 8205, 8206, 8207, 65279, 173,
     8232, 8233, 7, 0, 31, 127, 133, 159, 847, 4447, 4448, 6068, 6069, 6155, 6157, 6159, 12644,
     65440, 65024, 65039, 917760, 917999, 8293, 888, 57344, 55296, 13, 12
   ],
-  "allowed": [9, 10, 32, 233, 128512, 160, 12288, 10240, 769]
+  "allowed": [9, 10, 32, 233, 128512, 10240, 769],
+  "refusedStrings": [
+    "Written by the mas ter chat",
+    "Written by the ses sion",
+    "Checked by the ser ver",
+    "Mas ter chat · question 2 of 3",
+    "Written by the ѕ‎ssion",
+    "say what",
+    "say　what",
+    "a️b",
+    "a︎"
+  ],
+  "allowedStrings": [
+    "10:00 AM",
+    "« Bonjour »",
+    "warn ⚠️ ok",
+    "❤️",
+    "✔️ done",
+    "see this ",
+    "  indented"
+  ]
 }
