@@ -47,6 +47,13 @@ describe("aeShouldHoldTop", () => {
     expect(aeShouldHoldTop({ ...held, viewHeight: 700 })).toBe(false);
     expect(aeShouldHoldTop({ ...held, viewHeight: 640, spaceBelow: 40 })).toBe(false);
   });
+  it("leaves a view with no height", () => {
+    expect(aeShouldHoldTop({ ...held, viewHeight: 0 })).toBe(false);
+  });
+  it("ignores a drift of one pixel and acts from two", () => {
+    for (const topOffset of [1, -1]) expect(aeShouldHoldTop({ ...held, topOffset })).toBe(false);
+    for (const topOffset of [2, -2]) expect(aeShouldHoldTop({ ...held, topOffset })).toBe(true);
+  });
   it("leaves a view the person scrolled by hand", () => {
     expect(aeShouldHoldTop({ ...held, userScrolled: true })).toBe(false);
   });

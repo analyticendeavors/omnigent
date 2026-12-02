@@ -1,7 +1,7 @@
 // A pending card taller than the chat view opens at its top, not its bottom (omnigent-ae,
-// 2026-12-01). Measured on mount, on the next frame and when the card first resizes, because
-// the chat has not scrolled to a new card when it mounts. Once per elicitation id; stops at
-// the first reveal or the first scroll by hand. Does nothing outside a conversation.
+// 2026-12-01). Looks for the scroller each frame (it can be missing at mount), reveals once per
+// elicitation id, then for 1.5 s re-applies when a resize lets the chat's bottom pin move the card.
+// A scroll by hand, an unmount or the end of the window stops everything. Does nothing outside a conversation.
 
 import { useContext, useLayoutEffect, type RefObject } from "react";
 import { ConversationScrollLockContext } from "@/components/ai-elements/conversation";
@@ -42,7 +42,14 @@ export function useAeRevealTop(
     let held = false;
     let userScrolled = false;
     let frame = 0;
+    let stopped = false;
+    let settled = false;
+    let anchorTimer = 0;
+    let anchorSet = false;
     const stop = () => {
+      stopped = true;
+      window.clearTimeout(anchorTimer);
+      if (anchorSet && scroller) scroller.style.overflowAnchor = "";
       cancelAnimationFrame(frame);
       window.clearTimeout(watchTimer);
       observer?.disconnect();
@@ -64,6 +71,9 @@ export function useAeRevealTop(
       return true;
     };
     const attempt = () => {
+      if (stopped || settled) return;
+      // Not held and not following the bottom: skip every layout read (the frame loop checks again).
+      if (!held && !lock.state.isAtBottom) return;
       if (!scroller && !findScroller()) return;
       if (!scroller) return;
       const size = {
@@ -85,10 +95,16 @@ export function useAeRevealTop(
       lock.state.isAtBottom = false;
       lock.state.escapedFromLock = true;
       scroller.style.overflowAnchor = "none";
-      window.setTimeout(() => {
+      anchorSet = true;
+      window.clearTimeout(anchorTimer);
+      anchorTimer = window.setTimeout(() => {
         if (scroller) scroller.style.overflowAnchor = "";
+        anchorSet = false;
       }, HOLD_MS);
+      const before = scroller.scrollTop;
       card.scrollIntoView?.({ block: "start" });
+      // The top cannot get any closer (nothing left to scroll): stop writing for the rest of the window.
+      if (scroller.scrollTop === before) settled = true;
     };
     for (const type of HAND_EVENTS) card.addEventListener(type, onHand, { passive: true });
     const watchTimer = window.setTimeout(stop, WATCH_MS);
@@ -98,7 +114,7 @@ export function useAeRevealTop(
     attempt();
     frame = requestAnimationFrame(function again() {
       attempt();
-      frame = requestAnimationFrame(again);
+      if (!stopped) frame = requestAnimationFrame(again);
     });
     return stop;
   }, [ref, pending, elicitationId, lock]);
