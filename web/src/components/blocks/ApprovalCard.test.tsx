@@ -792,7 +792,13 @@ describe("ApprovalCard — multi-choice options", () => {
 describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", () => {
   beforeEach(() => {
     useChatStore.setState({ conversationId: "conv_abc", blocks: [] });
+    // A one-question pop-up ignores taps for 500 ms after it mounts (the mis-tap guard).
+    vi.useFakeTimers();
   });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const armed = () => act(() => void vi.advanceTimersByTime(600));
 
   const sampleSinglePreview =
     'AskUserQuestion({"questions": [{"question": "Which framework?", ' +
@@ -825,10 +831,11 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
     expect(screen.getByTestId("ask-user-question-form")).toBeDefined();
     expect(screen.getByText("Which framework?")).toBeDefined();
     expect(screen.getByText("Framework")).toBeDefined();
-    // 2 option radios + 1 custom-row radio (free-form).
-    const radios = screen.getAllByRole("radio");
-    expect(radios).toHaveLength(3);
-    expect(radios[0]!.getAttribute("type")).toBe("radio");
+    // One question, one choice each, no details: the options are one-tap buttons, and only the
+    // custom row (free-form) keeps a radio.
+    expect(screen.getAllByRole("radio")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "React" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Vue" })).toBeDefined();
   });
 
   it("lets a long unbroken URL in the question wrap instead of overflowing", () => {
@@ -896,10 +903,14 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
       />,
     );
 
+    // Submit shows only for the typed answer; a choice tap sends at once.
+    expect(screen.queryByRole("button", { name: /submit/i })).toBeNull();
+    fireEvent.click(screen.getByTestId("ask-user-question-custom-toggle"));
     const submit = screen.getByRole("button", { name: /submit/i });
     expect(submit.hasAttribute("disabled")).toBe(true);
-
-    fireEvent.click(screen.getByLabelText("React"));
+    fireEvent.change(screen.getByTestId("ask-user-question-custom-input"), {
+      target: { value: "Solid" },
+    });
     expect(submit.hasAttribute("disabled")).toBe(false);
   });
 
@@ -928,8 +939,8 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
       />,
     );
 
-    fireEvent.click(screen.getByLabelText("Vue"));
-    fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+    armed();
+    fireEvent.click(screen.getByRole("button", { name: "Vue" }));
 
     expect(submitSpy).toHaveBeenCalledWith(
       "elic_submit",
@@ -975,8 +986,8 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
       />,
     );
 
-    fireEvent.click(screen.getByLabelText("React"));
-    fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+    armed();
+    fireEvent.click(screen.getByRole("button", { name: "React" }));
 
     expect(submitSpy).toHaveBeenCalledWith(
       "elic_codex_id",
@@ -1144,8 +1155,8 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
 
     expect(screen.getByTestId("ask-user-question-form")).toBeDefined();
     expect(screen.getByText("Which database?")).toBeDefined();
-    expect(screen.getByLabelText("Postgres")).toBeDefined();
-    expect(screen.getByLabelText("MySQL")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Postgres" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "MySQL" })).toBeDefined();
   });
 
   it("renders one question at a time and navigates between them via Prev/Next", () => {
@@ -1259,7 +1270,7 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
       />,
     );
 
-    fireEvent.click(screen.getByLabelText("React"));
+    // A choice tap would send at once, so the typed answer is the one that goes.
     fireEvent.change(screen.getByTestId("ask-user-question-custom-input"), {
       target: { value: "Solid" },
     });

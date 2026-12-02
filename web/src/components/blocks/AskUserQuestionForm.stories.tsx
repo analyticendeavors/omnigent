@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent } from "storybook/test";
+import { fn, userEvent } from "storybook/test";
 import { StoryQueryRouter } from "@/storybook/StoryProviders";
 import { AskUserQuestionForm } from "./AskUserQuestionForm";
 
@@ -294,4 +294,60 @@ export const LongReadingFolded: Story = {
 export const ShortReadingNotFolded: Story = {
   ...OneLineReadingTwoOptions,
   decorators: inChatFrame,
+};
+
+const ONE_TAP_QUESTION = "How should the failing import be fixed?";
+
+/** One question, no choice has details: a tap on a choice sends at once. */
+export const OneTapNoDetails: Story = {
+  args: {
+    onSubmit: fn(),
+    questions: [
+      {
+        id: "fix",
+        question: ONE_TAP_QUESTION,
+        header: "Fix",
+        multiSelect: false,
+        options: [
+          { label: "Rename the column (Recommended)", description: "Rename region to area." },
+          { label: "Skip the sheet", description: "Drop the second sheet from the load." },
+          { label: "Stop the load", description: "Leave last night's data in place." },
+        ],
+      },
+    ],
+  },
+};
+
+/** One question, a choice has details: the first tap picks, "Send this answer" sends. */
+export const OneTapWithDetails: Story = {
+  args: {
+    onSubmit: fn(),
+    questions: [
+      {
+        id: "fix",
+        question: ONE_TAP_QUESTION,
+        header: "Fix",
+        multiSelect: false,
+        options: [
+          {
+            label: "Rename the column (Recommended)",
+            description:
+              "Rename region to area in the loader and its tests.\n\n- **load_sales.py**: read `area` instead of `region`\n- **test_load_sales.py**: one fixture column renamed\n- Can be undone with one revert",
+          },
+          { label: "Skip the sheet", description: "Drop the second sheet from the load." },
+          { label: "Stop the load", description: "Leave last night's data in place." },
+        ],
+      },
+    ],
+  },
+};
+
+/** The typed answer keeps Submit. */
+export const OneTapOther: Story = {
+  ...OneTapNoDetails,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      requiredElement(canvasElement, '[data-testid="ask-user-question-custom-toggle"]'),
+    );
+  },
 };

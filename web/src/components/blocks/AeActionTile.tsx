@@ -20,6 +20,8 @@ interface AeActionTileProps {
   testId?: string;
   /** Draw the label whole: no "(recommended)" pill, for a label built from outside text. */
   plainLabel?: boolean;
+  /** The tapped tile after its answer went: keeps focus (aria-disabled, not disabled) and a checked look. */
+  pressed?: boolean;
 }
 
 export function AeActionTile({
@@ -32,6 +34,7 @@ export function AeActionTile({
   title,
   testId,
   plainLabel,
+  pressed,
 }: AeActionTileProps) {
   const { trackClick } = useOmnigentAnalytics();
   const descId = useId();
@@ -42,7 +45,9 @@ export function AeActionTile({
     <button
       type="button"
       disabled={disabled}
+      aria-disabled={pressed ? true : undefined}
       onClick={() => {
+        if (pressed) return;
         if (componentId) trackClick(componentId, "button");
         onClick();
       }}
@@ -53,7 +58,11 @@ export function AeActionTile({
       data-recommended={recommended ? "true" : "false"}
       data-component-id={componentId}
       data-testid={testId}
-      className={cn(AE_TILE_BASE, "text-left disabled:cursor-not-allowed disabled:opacity-60")}
+      className={cn(
+        AE_TILE_BASE,
+        "text-left disabled:cursor-not-allowed disabled:opacity-60",
+        pressed && "cursor-not-allowed border-primary bg-primary/5 ring-1 ring-primary",
+      )}
     >
       <span className="flex min-w-0 flex-col items-start [overflow-wrap:anywhere]">
         <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
