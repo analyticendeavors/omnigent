@@ -28,16 +28,20 @@ function Card({ id }: { id: string }) {
   );
 }
 
+function Harness({ lock, id }: { lock: ConversationScrollLock; id: string }) {
+  return (
+    <ConversationScrollLockContext.Provider value={lock}>
+      <Card id={id} />
+    </ConversationScrollLockContext.Provider>
+  );
+}
+
 function setup() {
   const lock: ConversationScrollLock = {
     stopScroll: vi.fn(),
     state: { isAtBottom: true, escapedFromLock: false },
   };
-  const view = render(
-    <ConversationScrollLockContext.Provider value={lock}>
-      <Card id={`reveal-test-${idCounter++}`} />
-    </ConversationScrollLockContext.Provider>,
-  );
+  const view = render(<Harness lock={lock} id={`reveal-test-${idCounter++}`} />);
   const scroller = view.getByTestId("scroller");
   const card = view.getByTestId("card");
   // A 700 px card in a 600 px view.
@@ -56,7 +60,7 @@ const runFrame = () =>
     frames.clear();
     for (const [, cb] of due) cb(0);
   });
-const countHand = (spy: ReturnType<typeof vi.spyOn>) =>
+const countHand = (spy: { mock: { calls: unknown[][] } }) =>
   spy.mock.calls.filter(([type]) => HAND.includes(type as string)).length;
 
 beforeEach(() => {
