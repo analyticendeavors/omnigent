@@ -182,6 +182,26 @@ describe("resolveAeCardKey: the ignore matrix", () => {
     expect(aeFocusAfterAnswer(env([q.reg]))).toBe(ta);
     expect(aeFocusAfterAnswer(env([q.reg], { active: q.tile }))).toBeNull();
   });
+  it("focus after an answer skips a composer in a dialog or the side pane, even when first in the page", () => {
+    const mk = (host: HTMLElement, name: string) => {
+      const c = document.createElement("div");
+      c.setAttribute("data-composer-card", "");
+      const t = document.createElement("textarea");
+      t.setAttribute("aria-label", name);
+      c.appendChild(t);
+      host.appendChild(c);
+      document.body.appendChild(host);
+      return t;
+    };
+    const side = document.createElement("div");
+    side.setAttribute("data-ae-side-pane", "");
+    const dlg = document.createElement("div");
+    dlg.setAttribute("role", "dialog");
+    mk(side, "side");
+    mk(dlg, "dialog");
+    const main = mk(document.createElement("div"), "main");
+    expect(aeFocusAfterAnswer(env([]))).toBe(main);
+  });
   it("a card in a side pane (outside the main chat) takes no page key", () => {
     const side = card("question", { side: true });
     expect(resolveAeCardKey(key("1"), env([side.reg]))).toBeNull();
