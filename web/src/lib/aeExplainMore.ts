@@ -10,7 +10,7 @@ export const AE_EXPLAIN_MORE_FEEDBACK_V1 =
  * this feedback, and the server hands it to Claude as the reason for the denial. Since
  * 2026-12-02 it also says where a choice's details go.
  */
-export const AE_EXPLAIN_MORE_FEEDBACK = `${AE_EXPLAIN_MORE_FEEDBACK_V1} Above the Question: line, put only what applies to every choice: a summary of what is being decided first, then shared context, a comparison table or an error. Put what each choice does in that choice's description: one summary line that names any effect that cannot be undone, then a line break, then the details (lists, tables and code render). Do not repeat a choice's details in the reading.`;
+export const AE_EXPLAIN_MORE_FEEDBACK = `${AE_EXPLAIN_MORE_FEEDBACK_V1} Above the Question: line, put only what applies to every choice: a summary of what is being decided first, then shared context, a comparison table or an error. Put what each choice does in that choice's description: one short summary line, not wrapped, that names any effect that cannot be undone, then a line break, then the details (lists, tables and code render). Do not repeat a choice's details in the reading.`;
 
 /** Whether a resolved prompt's verdict is that button's (the current text or the older one). */
 export function aeIsExplainMore(response: {
