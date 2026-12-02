@@ -241,6 +241,14 @@ def test_clean_suggestions(raw: str, expected: list[str]) -> None:
         ('Reply with "1", "2" or "3"', ["1", "2", "3"]),
         ("Say 'bridge'/'hold'", ["bridge", "hold"]),
         ('You can say "go" to start.', ["go"]),
+        ('Otherwise say "no".', ["no"]),
+        ('Feel free to say "go"', ["go"]),
+        ('`Say "ship it"` to open the PR', ["ship it"]),
+        ('Reply: "go"', ["go"]),
+        ('Say "go" (or "hold")', ["go", "hold"]),
+        # A conditional clause without a comma reads as prose: precision over recall.
+        ('If the docs say "required", fill it.', []),
+        ('When users reply "stop" they are unsubscribed.', []),
         # Prose about a reply, negations and code offer nothing.
         ('The docs say "required" for this field', []),
         ('Use the answer "42" here', []),

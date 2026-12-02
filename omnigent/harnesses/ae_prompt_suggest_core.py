@@ -103,16 +103,20 @@ _PHRASE: Final = (
 # A phrase the reply offers the user to send: 'Say "ship it" to ...', "reply 'go'".
 # "type" is left out: in a reply it is as often a shell command for the user to run.
 _REPLY_OFFER_RE: Final = re.compile(
-    r"(?<![\w'’])(?:say|reply|answer)[*_]{0,2}(?:\s+with)?\s+" + _PHRASE, re.IGNORECASE
+    r"(?<![\w'’])(?:say|reply|answer)[*_]{0,2}:?(?:\s+with)?\s+" + _PHRASE, re.IGNORECASE
 )
 # More phrases in the same offer: 'Say "ship it" or "hold"', 'Reply "1", "2"'.
-_MORE_PHRASE_RE: Final = re.compile(r"\s*(?:,\s*(?:or\s+)?|/\s*|or\s+)" + _PHRASE, re.IGNORECASE)
+_MORE_PHRASE_RE: Final = re.compile(
+    r"\s*(?:,\s*(?:or\s+)?|/\s*|\(\s*or\s+|or\s+)" + _PHRASE, re.IGNORECASE
+)
 # What an offer's verb may follow (after spaces and emphasis marks): the start of the
 # text, a line, a list item or a clause, or one of these words. Prose that only
 # describes a reply ("the reviewer may reply", "I wouldn't say", "the answer") fails.
 _CLAUSE_END_CHARS: Final = ("\n", ".", ":", ";", "!", "?", ",", "(", "-", "–", "—", ">", "|")
 _CLAUSE_WORD_RE: Final = re.compile(
-    r"(?:^|\W)(?:or|and|then|just|please|simply|now|you\s+(?:can|could|may))$", re.IGNORECASE
+    r"(?:^|\W)(?:or|and|then|just|please|simply|now|so|otherwise"
+    r"|(?:free|remember|need)\s+to|you\s+(?:can|could|may|should))$",
+    re.IGNORECASE,
 )
 # A fenced code block: nothing in it is an offer.
 _FENCE_RE: Final = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
@@ -229,7 +233,7 @@ def _bare_phrase(raw: str) -> str:
 
 def _starts_clause(before: str) -> bool:
     """Whether an offer verb after ``before`` opens a line, list item or clause."""
-    before = before.rstrip(" \t*_")
+    before = before.rstrip(" \t*_`")
     return not before or before.endswith(_CLAUSE_END_CHARS) or bool(_CLAUSE_WORD_RE.search(before))
 
 
@@ -253,7 +257,8 @@ def reply_offers(assistant_text: str) -> list[str]:
     seen: set[str] = set()
     for match in _REPLY_OFFER_RE.finditer(tail):
         verb_at = match.start()
-        if any(start < verb_at < end for start, end in code_spans):
+        # Code holding the verb is a command, unless the span is the offer itself.
+        if any(start < verb_at < end and start != verb_at - 1 for start, end in code_spans):
             continue
         if not _starts_clause(tail[:verb_at]):
             continue
