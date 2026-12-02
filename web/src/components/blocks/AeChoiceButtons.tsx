@@ -3,7 +3,8 @@
 // submit path the schema form uses, and `onReject` its own decline.
 // 2026-12-01: tiles that fill the width, and one quiet Dismiss when no choice declines.
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { useAeCardKeyRegistration } from "@/hooks/useAeCardKeys";
 import { Button } from "@/components/ui/button";
 import { aeChoiceRepeatsMessage, type AeChoiceField } from "@/lib/aeChoiceButtons";
 import { cn } from "@/lib/utils";
@@ -30,8 +31,19 @@ export function AeChoiceButtons({
     setSent(true);
     fn();
   };
+  const rootRef = useRef<HTMLFieldSetElement>(null);
+  useAeCardKeyRegistration({
+    kind: "choice",
+    root: () => rootRef.current,
+    escape: () => {
+      if (sent || !field.needsReject) return false;
+      once(onReject)();
+      return true;
+    },
+  });
   return (
     <fieldset
+      ref={rootRef}
       className="flex min-w-0 flex-col gap-2 border-0 p-0 pt-1"
       data-testid="approval-card-choices"
       aria-describedby={field.description ? descId : undefined}

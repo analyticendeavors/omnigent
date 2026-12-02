@@ -4,7 +4,7 @@
 import { useId } from "react";
 import { useOmnigentAnalytics } from "@/lib/analytics";
 import { aeOptionLabel } from "@/lib/aeReadFirst";
-import { AE_TILE_BASE } from "@/lib/aeTile";
+import { AE_KEY_CHIP, AE_KEY_CHIP_ROW_ONLY, AE_TILE_BASE } from "@/lib/aeTile";
 import { cn } from "@/lib/utils";
 
 interface AeActionTileProps {
@@ -26,6 +26,8 @@ interface AeActionTileProps {
   ariaLabel?: string;
   /** Draw the Recommended tag in a bottom row of the tile (a question form's tiles), not beside the name. */
   tagBelow?: boolean;
+  /** A question form's tile: shows its number key in the bottom row (desktop) and announces it. */
+  keyHint?: number;
 }
 
 export function AeActionTile({
@@ -41,6 +43,7 @@ export function AeActionTile({
   pressed,
   ariaLabel,
   tagBelow,
+  keyHint,
 }: AeActionTileProps) {
   const { trackClick } = useOmnigentAnalytics();
   const descId = useId();
@@ -60,6 +63,7 @@ export function AeActionTile({
       title={title}
       aria-label={ariaLabel ?? title}
       aria-describedby={description ? descId : undefined}
+      aria-keyshortcuts={keyHint ? String(keyHint) : undefined}
       data-ae-choice-index={index}
       data-recommended={recommended ? "true" : "false"}
       data-component-id={componentId}
@@ -89,11 +93,23 @@ export function AeActionTile({
             {description}
           </span>
         )}
-        {recommended && tagBelow && (
-          <span className="mt-auto flex min-h-8 items-center pt-1">
-            <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
-              Recommended
-            </span>
+        {tagBelow && (recommended || keyHint) && (
+          <span
+            className={cn(
+              "mt-auto min-h-8 items-center justify-between gap-2 pt-1 self-stretch",
+              recommended ? "flex" : AE_KEY_CHIP_ROW_ONLY,
+            )}
+          >
+            {recommended && (
+              <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
+                Recommended
+              </span>
+            )}
+            {keyHint && (
+              <kbd aria-hidden="true" className={cn(AE_KEY_CHIP, "ml-auto")}>
+                {keyHint}
+              </kbd>
+            )}
           </span>
         )}
       </span>
