@@ -258,6 +258,7 @@ export function AeApprovalSummary({
           )}
           {!aiFirst && aiLine}
           {agentLine}
+          {peekLine}
           {codeBlock}
           {cwd && (
             <code
