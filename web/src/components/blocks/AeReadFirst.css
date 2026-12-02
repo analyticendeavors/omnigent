@@ -73,3 +73,8 @@
     font-weight: inherit;
   }
 }
+
+/* A folded question reading (2026-12-02): a short fade at the clip edge. */
+.ae-read-clipped {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.75rem), transparent);
+}
