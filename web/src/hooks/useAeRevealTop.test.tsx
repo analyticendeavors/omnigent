@@ -13,6 +13,7 @@ let nextFrame: number;
 let disconnect: ReturnType<typeof vi.fn>;
 let scrollIntoView: ReturnType<typeof vi.fn>;
 let idCounter = 0;
+let resizeCallback: () => void;
 
 function Card({ id }: { id: string }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -36,23 +37,25 @@ function Harness({ lock, id }: { lock: ConversationScrollLock; id: string }) {
   );
 }
 
-function setup() {
+function setup(isAtBottom = true) {
   const lock: ConversationScrollLock = {
     stopScroll: vi.fn(),
-    state: { isAtBottom: true, escapedFromLock: false },
+    state: { isAtBottom, escapedFromLock: false },
   };
   const view = render(<Harness lock={lock} id={`reveal-test-${idCounter++}`} />);
   const scroller = view.getByTestId("scroller");
   const card = view.getByTestId("card");
   // A 700 px card in a 600 px view.
-  card.getBoundingClientRect = () => ({ top: 0, bottom: 700, height: 700 }) as DOMRect;
+  const pos = { top: 0 };
+  card.getBoundingClientRect = () =>
+    ({ top: pos.top, bottom: pos.top + 700, height: 700 }) as DOMRect;
   Object.defineProperty(scroller, "clientHeight", { value: 600 });
   const listeners = (el: HTMLElement) => {
     const add = vi.spyOn(el, "addEventListener");
     const remove = vi.spyOn(el, "removeEventListener");
     return { add, remove };
   };
-  return { view, scroller, card, scrollerSpy: listeners(scroller), cardSpy: listeners(card) };
+  return { view, scroller, card, pos, scrollerSpy: listeners(scroller), cardSpy: listeners(card) };
 }
 const runFrame = () =>
   act(() => {
@@ -78,6 +81,9 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
+      constructor(cb: () => void) {
+        resizeCallback = cb;
+      }
       observe() {}
       unobserve() {}
       disconnect = disconnect;
@@ -109,23 +115,67 @@ describe("useAeRevealTop", () => {
 
   it("attaches each hand listener to a late scroller once", () => {
     const s = setup();
+    scrollIntoView.mockImplementation(() => {
+      s.scroller.scrollTop += 10;
+    });
     runFrame();
     expect(countHand(s.scrollerSpy.add)).toBe(0);
     s.scroller.style.overflowY = "auto";
-    runFrame();
-    runFrame();
-    runFrame();
+    for (let i = 0; i < 5; i++) runFrame();
+    expect(scrollIntoView).toHaveBeenCalled();
     expect(countHand(s.scrollerSpy.add)).toBe(4);
+    s.view.unmount();
+  });
+
+  it("holds after a first apply that moved nothing, when the card then drifts", () => {
+    const s = setup();
+    s.scroller.style.overflowY = "auto";
+    runFrame();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    s.pos.top = -40;
+    act(() => resizeCallback());
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    s.view.unmount();
+  });
+
+  it("stops writing after a re-apply that moved nothing, until a resize reopens the hold", () => {
+    const s = setup();
+    s.scroller.style.overflowY = "auto";
+    runFrame();
+    s.pos.top = -40;
+    runFrame();
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    runFrame();
+    runFrame();
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    act(() => resizeCallback());
+    expect(scrollIntoView).toHaveBeenCalledTimes(3);
+    s.view.unmount();
+  });
+
+  it("reads no scroller geometry and scrolls nothing while the chat is not at the bottom", () => {
+    const s = setup(false);
+    const rect = vi.spyOn(s.scroller, "getBoundingClientRect");
+    s.scroller.style.overflowY = "auto";
+    runFrame();
+    runFrame();
+    act(() => resizeCallback());
+    expect(rect).not.toHaveBeenCalled();
+    expect(scrollIntoView).not.toHaveBeenCalled();
     s.view.unmount();
   });
 
   it("stops on a pointer press on the card and scrolls nothing afterwards", () => {
     const s = setup();
-    fireEvent.pointerDown(s.card);
     s.scroller.style.overflowY = "auto";
     runFrame();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(s.card);
+    s.pos.top = -40;
     runFrame();
-    expect(scrollIntoView).not.toHaveBeenCalled();
+    runFrame();
+    act(() => resizeCallback());
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(frames.size).toBe(0);
     s.view.unmount();
   });

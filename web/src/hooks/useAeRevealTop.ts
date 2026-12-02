@@ -87,6 +87,7 @@ export function useAeRevealTop(
         ? aeShouldHoldTop({ ...size, topOffset })
         : aeShouldRevealTop({ ...size, atBottom: lock.state.isAtBottom, done: false });
       if (!go) return;
+      const wasHeld = held;
       held = true;
       revealed.add(elicitationId);
       // Same recipe as the "Worked for" fold: release the bottom lock and hold scroll anchoring.
@@ -103,13 +104,18 @@ export function useAeRevealTop(
       }, HOLD_MS);
       const before = scroller.scrollTop;
       card.scrollIntoView?.({ block: "start" });
-      // The top cannot get any closer (nothing left to scroll): stop writing for the rest of the window.
-      if (scroller.scrollTop === before) settled = true;
+      // A re-apply that moved nothing means the top cannot get any closer: stop writing until a resize.
+      if (wasHeld && scroller.scrollTop === before) settled = true;
     };
     for (const type of HAND_EVENTS) card.addEventListener(type, onHand, { passive: true });
     const watchTimer = window.setTimeout(stop, WATCH_MS);
     const observer =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => attempt());
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            settled = false;
+            attempt();
+          });
     observer?.observe(card);
     attempt();
     frame = requestAnimationFrame(function again() {
