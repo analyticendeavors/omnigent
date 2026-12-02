@@ -68,8 +68,8 @@ const SPACE_IN_WORD = /(?<=[\p{L}])[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]
 
 /** Whether a reading holds no invisible or direction character: the server refuses these first; this is the second lock. */
 export function aeReadingShowable(value: string): boolean {
-  const text = value.replace(/[\t\n]/g, "");
-  return !INVISIBLE.test(text) && !STRAY_SELECTOR.test(text) && !SPACE_IN_WORD.test(text);
+  const shown = value.replace(/[\t\n]/g, "");
+  return !INVISIBLE.test(shown) && !STRAY_SELECTOR.test(shown) && !SPACE_IN_WORD.test(shown);
 }
 
 export interface AeQuestionCardData {
