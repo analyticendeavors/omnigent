@@ -39,15 +39,17 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(submit).toHaveBeenCalledWith("elic_sum", "accept", undefined, expect.anything());
   });
 
-  it("opens a write command's code with a Hide command button", () => {
+  it("starts a write command's code folded with a Show command button", () => {
     renderCard(bash({ command: "pnpm install", description: "Install packages" }), {
       rememberScope: { tool: "Bash" },
     });
     expect(screen.getByText("Run a command")).toBeDefined();
-    const toggle = screen.getByRole("button", { name: "Hide command" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(toggle);
+    const toggle = screen.getByRole("button", { name: "Show command" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Hide command" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
     expect(screen.getByTestId("approval-card-remember")).toBeDefined();
   });
 
@@ -74,21 +76,21 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(screen.getByText(command).closest("pre")?.hidden).toBe(false);
   });
 
-  it("starts an edit's diff open", () => {
+  it("starts an edit's diff folded", () => {
     renderCard(
       `Edit(${JSON.stringify({ file_path: "a/B.tsx", old_string: "x", new_string: "y" })})`,
     );
     expect(screen.getByText("Edit a file")).toBeDefined();
     expect(screen.getByText("Edit B.tsx: replace 1 lines with 1")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Hide diff" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Show diff" })).toBeDefined();
   });
 
-  it("summarizes a tool it has no special case for and opens its arguments", () => {
+  it("summarizes a tool it has no special case for and folds its arguments", () => {
     renderCard('WebFetch({"url":"https://x.test/a?q=1"})');
     expect(screen.getByTestId("approval-summary-text").textContent).toBe(
       "Fetch x.test/a (sends query data)",
     );
-    expect(screen.getByRole("button", { name: "Hide details" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Show details" })).toBeDefined();
   });
 
   it("names the tool on the card and puts the agent's reason on its own line", () => {
@@ -207,8 +209,8 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(screen.getAllByTestId("approval-command-peek")).toHaveLength(1);
   });
 
-  it("starts a cut card's code open even in the request phase", () => {
-    renderCard(bash({ command: "ls" }), { contentTruncated: true, phase: "request" });
+  it.each(["request", "pre_tool_use"])("starts a cut card's code open in the %s phase", (phase) => {
+    renderCard(bash({ command: "ls" }), { contentTruncated: true, phase });
     expect(screen.getByRole("button", { name: "Hide command" })).toBeDefined();
   });
 

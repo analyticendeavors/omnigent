@@ -83,25 +83,25 @@ describe("ApprovalCard code under the message", () => {
     expect(previewOf(/git push --force origin main/).hidden).toBe(false);
   });
 
-  it("opens a native tool prompt's command under a summary line", () => {
+  it("folds a native tool prompt's command under a summary line", () => {
     card({
       message: "Claude wants to call **Bash**",
       phase: "pre_tool_use",
       policyName: "claude_native_permission",
       preview: 'Bash({"command": "git push origin main"})',
     });
-    expect(screen.getByRole("button", { name: "Hide command" })).toBeDefined();
-    expect(previewOf(/git push origin main/).hidden).toBe(false);
+    expect(screen.getByRole("button", { name: "Show command" })).toBeDefined();
+    expect(previewOf(/git push origin main/).hidden).toBe(true);
   });
 
-  it("opens a native tool prompt's arguments when its command is unusable", () => {
+  it("folds a native tool prompt's arguments when its command is unusable", () => {
     card({
       message: "Claude wants to call **Bash**",
       phase: "pre_tool_use",
       policyName: "claude_native_permission",
       preview: 'Bash({"command": 42})',
     });
-    expect(screen.getByRole("button", { name: "Hide details" })).toBeDefined();
-    expect(previewOf(/"command": 42/).hidden).toBe(false);
+    expect(screen.getByRole("button", { name: "Show details" })).toBeDefined();
+    expect(previewOf(/"command": 42/).hidden).toBe(true);
   });
 });

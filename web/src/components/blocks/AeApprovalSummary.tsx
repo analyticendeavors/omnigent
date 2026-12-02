@@ -1,10 +1,10 @@
 // A pending approval that leads with a plain-English line and sizes by risk (2026-11-27).
 // The owner: the raw tool JSON hid what the agent wanted, and a read-only `git status` took
 // as much room as a file deletion. Read-only is one row, a normal write is the standard
-// card with the code folded, and a destructive command gets a red border, a tag naming the
-// danger, the code open with a Hide command toggle (2026-12-01: a long command filled a phone
-// screen; it starts open so a dangerous target past the first line is never hidden), and no
-// remember option. 2026-12-01: write and destructive cards take the read-first frame: tags,
+// card, and a destructive command gets a red border, a tag naming the danger, the code open
+// with a Hide command toggle (a dangerous target past the first line is never hidden), and no
+// remember option. 2026-12-02: every other card's code starts folded behind a Show toggle; only
+// a destructive command and a cut-off preview start open. 2026-12-01: write and destructive cards take the read-first frame: tags,
 // then one capped Read first box, the question, tiles that fill the width and one quiet Reject.
 
 import { useId, useState, type ReactNode, type RefObject } from "react";
@@ -38,8 +38,6 @@ interface AeApprovalSummaryProps {
   rejectComponentId?: string;
   /** Test id of the tile grid (the Codex command card keeps its own). */
   actionsTestId?: string;
-  /** A request-phase ask repeats the person's own message, so its code starts folded. */
-  requestPhase?: boolean;
   /** A node inside the card that `useAeRevealTop` measures from. */
   revealRef?: RefObject<HTMLSpanElement | null>;
   /** Only the options beyond Approve and Reject (remember, auto mode, ...): the read row's More panel. */
@@ -59,7 +57,6 @@ export function AeApprovalSummary({
   actions,
   rejectComponentId,
   actionsTestId,
-  requestPhase = false,
   revealRef,
   extras,
   hasMore = false,
@@ -109,7 +106,7 @@ export function AeApprovalSummary({
       text={code}
       fold
       label={codeLabel}
-      startOpen={risk !== "read" && (!requestPhase || risk === "destructive" || truncated === true)}
+      startOpen={risk === "destructive" || truncated === true}
     />
   ) : null;
 

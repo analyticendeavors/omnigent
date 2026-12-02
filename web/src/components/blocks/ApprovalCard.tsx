@@ -952,7 +952,6 @@ export function ApprovalCard({
         actionsTestId={
           isCodexCommandApproval && !aeApproveOnce ? "codex-command-actions" : undefined
         }
-        requestPhase={aeFoldsApprovalPreview(phase)}
         revealRef={cardRef}
         extras={isCodexCommandApproval ? codexExtras : binaryExtras}
         hasMore={Boolean(
