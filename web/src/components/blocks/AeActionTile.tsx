@@ -1,6 +1,7 @@
 // A one-tap choice tile (omnigent-ae, 2026-12-01): looks like `AeOptionTile`, but it is a
 // button that sends its answer at once. Used by choice cards and the plan card.
 
+import { useId } from "react";
 import { useOmnigentAnalytics } from "@/lib/analytics";
 import { aeOptionLabel } from "@/lib/aeReadFirst";
 import { AE_TILE_BASE } from "@/lib/aeTile";
@@ -17,6 +18,8 @@ interface AeActionTileProps {
   componentId?: string;
   title?: string;
   testId?: string;
+  /** Draw the label whole: no "(recommended)" pill, for a label built from outside text. */
+  plainLabel?: boolean;
 }
 
 export function AeActionTile({
@@ -28,9 +31,13 @@ export function AeActionTile({
   componentId,
   title,
   testId,
+  plainLabel,
 }: AeActionTileProps) {
   const { trackClick } = useOmnigentAnalytics();
-  const { text, recommended } = aeOptionLabel(label);
+  const descId = useId();
+  const { text, recommended } = plainLabel
+    ? { text: label, recommended: false }
+    : aeOptionLabel(label);
   return (
     <button
       type="button"
@@ -41,6 +48,7 @@ export function AeActionTile({
       }}
       title={title}
       aria-label={title}
+      aria-describedby={description ? descId : undefined}
       data-ae-choice-index={index}
       data-recommended={recommended ? "true" : "false"}
       data-component-id={componentId}
@@ -56,7 +64,11 @@ export function AeActionTile({
             </span>
           )}
         </span>
-        {description && <span className="text-sm text-muted-foreground">{description}</span>}
+        {description && (
+          <span id={descId} className="text-sm text-muted-foreground">
+            {description}
+          </span>
+        )}
       </span>
     </button>
   );

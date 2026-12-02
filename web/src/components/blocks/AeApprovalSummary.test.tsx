@@ -201,6 +201,34 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(box.contains(screen.getByTestId("approval-question"))).toBe(false);
   });
 
+  it("keeps a read row's command folded under its peek line", () => {
+    renderCard(bash({ command: "git status", description: "Show git status" }));
+    expect(screen.getByRole("button", { name: "Show command" })).toBeDefined();
+    expect(screen.getAllByTestId("approval-command-peek")).toHaveLength(1);
+  });
+
+  it("starts a cut card's code open even in the request phase", () => {
+    renderCard(bash({ command: "ls" }), { contentTruncated: true, phase: "request" });
+    expect(screen.getByRole("button", { name: "Hide command" })).toBeDefined();
+  });
+
+  it("lets a long unbroken policy label wrap inside the title", () => {
+    renderCard(bash({ command: "pnpm install" }), { policyName: "p".repeat(200) });
+    const label = screen.getByText(/^· p+$/);
+    expect(label).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+  });
+
+  it("draws a remember target ending in (recommended) whole, with no pill", () => {
+    renderCard(`WebFetch(${JSON.stringify({ url: "https://a.com/x" })})`, {
+      rememberScope: { tool: "WebFetch", host: "a.com (recommended)" },
+    });
+    const tile = screen.getByTestId("approval-card-remember");
+    expect(tile.getAttribute("data-recommended")).toBe("false");
+    expect(tile.textContent).toContain("a.com (recommended)");
+    expect(screen.queryByText("Recommended")).toBeNull();
+    expect(tile).toHaveAccessibleDescription(/Won't ask again for a\.com \(recommended\)/);
+  });
+
   it("keeps a schema form when a tool prompt also carries a form schema", () => {
     renderCard(bash({ command: "ls" }), {
       requestedSchema: {

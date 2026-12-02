@@ -20,6 +20,25 @@ describe("AeActionTile", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
+  it("draws a plain label whole, with its description announced", () => {
+    render(
+      <AeActionTile
+        index={1}
+        plainLabel
+        label="Approve & don't ask again for a.com (recommended)"
+        title="Approve & don't ask again for a.com (recommended)"
+        description="Won't ask again for any call."
+        onClick={() => undefined}
+      />,
+    );
+    const tile = screen.getByRole("button");
+    expect(tile.getAttribute("data-recommended")).toBe("false");
+    expect(tile.textContent).toContain("a.com (recommended)");
+    expect(screen.queryByText("Recommended")).toBeNull();
+    expect(tile).toHaveAccessibleDescription("Won't ask again for any call.");
+    expect(tile).toHaveAccessibleName("Approve & don't ask again for a.com (recommended)");
+  });
+
   it("does not click while disabled", () => {
     const onClick = vi.fn();
     render(<AeActionTile index={1} label="A" disabled onClick={onClick} />);

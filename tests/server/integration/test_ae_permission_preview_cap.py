@@ -64,3 +64,14 @@ async def test_long_input_is_cut_and_flagged(client: httpx.AsyncClient) -> None:
 async def test_short_input_has_no_flag(client: httpx.AsyncClient) -> None:
     event = await _publish(client, {"command": "ls -la"})
     assert "content_truncated" not in event["params"]
+
+
+async def test_escape_heavy_input_is_flagged_and_the_event_stays_small(
+    client: httpx.AsyncClient,
+) -> None:
+    # Quotes and backslashes double when JSON escapes them: the worst case for event size.
+    event = await _publish(client, {"command": '"\\' * 10000})
+    assert event["params"]["content_truncated"] is True
+    size = len(json.dumps(event))
+    print(f"escape-heavy event size: {size}")
+    assert size < 40_000

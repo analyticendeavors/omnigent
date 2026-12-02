@@ -1371,6 +1371,10 @@ def register_hooks_routes(
             ask_user_question.get("questions"), list
         ):
             extras["ask_user_question"] = ask_user_question
+        elif content_preview is not None and len(content_preview) >= 1024:
+            # The harness cuts its preview at 1024 characters and says nothing, so a
+            # preview that reaches that length is treated as cut (stricter, never looser).
+            extras["content_truncated"] = True
         params = ElicitationRequestParams(
             mode="form",
             message=message,
@@ -1488,6 +1492,10 @@ def register_hooks_routes(
             ask_user_question.get("questions"), list
         ):
             extras["ask_user_question"] = ask_user_question
+        elif content_preview is not None and len(content_preview) >= 1024:
+            # The harness cuts its preview at 1024 characters and says nothing, so a
+            # preview that reaches that length is treated as cut (stricter, never looser).
+            extras["content_truncated"] = True
         params = ElicitationRequestParams(
             mode="form",
             message=message,

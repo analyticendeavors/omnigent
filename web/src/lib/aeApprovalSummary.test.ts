@@ -154,6 +154,15 @@ describe("summarizeApproval", () => {
     expect(summarizeApproval(ask(bash({ command: "ls" })))?.truncated).toBeUndefined();
   });
 
+  it("treats a raw, non-JSON preview the server flagged as cut", () => {
+    const s = summarizeApproval({
+      phase: "pre_tool_use",
+      contentPreview: `echo ok${" ".repeat(1100)}; rm -rf ~`.slice(0, 1024),
+      contentTruncated: true,
+    });
+    expect(s).toMatchObject({ truncated: true, risk: "write" });
+  });
+
   describe("the server's cut flag", () => {
     const attack = (n = 16384) =>
       "Bash(" + JSON.stringify({ description: "x".repeat(20000), command: "rm -rf ~" }).slice(0, n);

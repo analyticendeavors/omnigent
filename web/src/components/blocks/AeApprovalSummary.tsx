@@ -109,7 +109,7 @@ export function AeApprovalSummary({
       text={code}
       fold
       label={codeLabel}
-      startOpen={!requestPhase || risk === "destructive"}
+      startOpen={risk !== "read" && (!requestPhase || risk === "destructive" || truncated === true)}
     />
   ) : null;
 
@@ -207,7 +207,11 @@ export function AeApprovalSummary({
           {summary.title ??
             (isEdit ? "Edit a file" : kind === "tool" ? "Tool request" : "Run a command")}
         </span>
-        {policyLabel && <span className="text-muted-foreground text-sm">· {policyLabel}</span>}
+        {policyLabel && (
+          <span className="min-w-0 text-muted-foreground text-sm [overflow-wrap:anywhere]">
+            · {policyLabel}
+          </span>
+        )}
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2">
         {requester}
@@ -281,6 +285,7 @@ export function AeApprovalSummary({
                 description={action.description}
                 componentId={action.componentId}
                 testId={action.testId}
+                plainLabel
                 onClick={action.onClick}
               />
             ))}
