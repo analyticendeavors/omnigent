@@ -206,4 +206,10 @@ describe("aeMasterCardOf reading", () => {
   it.each(codePoints.allowed)("allows U+%i in a reading", (point) => {
     expect(aeReadingShowable(`see${String.fromCodePoint(point)}this`)).toBe(true);
   });
+  it.each(codePoints.refusedStrings)("refuses the string %j in a reading", (value) => {
+    expect(aeReadingShowable(value)).toBe(false);
+  });
+  it.each(codePoints.allowedStrings)("allows the string %j in a reading", (value) => {
+    expect(aeReadingShowable(value)).toBe(true);
+  });
 });
