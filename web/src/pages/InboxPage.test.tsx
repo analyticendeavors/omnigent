@@ -39,6 +39,7 @@ vi.mock("@/components/blocks/ApprovalCard", () => ({
     message,
     status,
     allowAutoMode,
+    contentTruncated,
     onSubmit,
     requester,
   }: {
@@ -46,10 +47,15 @@ vi.mock("@/components/blocks/ApprovalCard", () => ({
     message: string;
     status: string;
     allowAutoMode?: boolean;
+    contentTruncated?: boolean;
     onSubmit: (id: string, action: "accept" | "decline", content?: Record<string, unknown>) => void;
     requester?: { sessionId: string; ancestorSessionId: string } | null;
   }) => (
-    <div data-testid="approval-card" data-status={status}>
+    <div
+      data-testid="approval-card"
+      data-status={status}
+      data-content-truncated={String(contentTruncated === true)}
+    >
       <span>{message}</span>
       {requester && (
         <span data-testid="approval-card-requester">
@@ -252,6 +258,26 @@ describe("InboxPage approval items", () => {
     expect(item).toHaveAttribute("data-expanded", "true");
     // Header reflects the count summary.
     expect(screen.getByText(/1 approval/)).toBeInTheDocument();
+  });
+
+  it("hands the server's cut flag to the card, so a cut preview stays approve once only", async () => {
+    // WHY: the page builds the card from the snapshot's raw params; dropping the
+    // flag there would give a cut Bash prompt its "don't ask again" back.
+    const row = conversation({ id: "sess_1" });
+    vi.mocked(conversationsHook.useConversations).mockReturnValue(conversationsStub([row]));
+    vi.mocked(sessionsApi.getSession).mockResolvedValue({
+      pendingElicitations: [
+        rawElicitation("eli_cut", "Claude wants to call **Bash**", {
+          phase: "pre_tool_use",
+          content_preview: 'Bash({"command": "ls',
+          content_truncated: true,
+        }),
+      ],
+    } as unknown as Awaited<ReturnType<typeof sessionsApi.getSession>>);
+    renderPage();
+
+    const card = await screen.findByTestId("approval-card");
+    expect(card).toHaveAttribute("data-content-truncated", "true");
   });
 
   it("excludes archived rows and rows with no pending prompts", async () => {

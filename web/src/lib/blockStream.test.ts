@@ -1746,6 +1746,27 @@ describe("BlockStream — elicitation", () => {
     expect(elic!.ctx.responseId).toBe("resp_1");
   });
 
+  it("carries the server's cut flag from the event onto the block", () => {
+    const base = {
+      type: "elicitation_request" as const,
+      elicitationId: "elic_cut",
+      message: "Claude wants to call **Bash**",
+      requestedSchema: {},
+      mode: "form" as const,
+      phase: "pre_tool_use",
+      policyName: "claude_native_permission",
+      contentPreview: 'Bash({"command": "ls',
+      rememberScope: { tool: "Bash" },
+    };
+    const flagged = reduce([
+      { type: "response_created", response: makeResponse({ responseId: "resp_1" }) },
+      { ...base, contentTruncated: true },
+    ]);
+    const cut = flagged.find((b): b is ElicitationBlock => b.type === "elicitation");
+    expect(cut?.contentTruncated).toBe(true);
+    expect(cut?.rememberScope).toEqual({ tool: "Bash" });
+  });
+
   it("stamps a REQUEST-phase elicitation with its own response id, not the prior turn's", () => {
     // A follow-up REQUEST-phase ASK arrives BEFORE the next turn starts,
     // so `state.responseId` still holds the previous turn's id. If the

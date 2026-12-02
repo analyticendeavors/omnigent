@@ -210,8 +210,21 @@ function parseBody(body: string): ParsedInput | null {
   } catch {
     const fields: Record<string, unknown> = {};
     const re = /"([A-Za-z_]+)"\s*:\s*"((?:[^"\\]|\\.)*)("?)/g;
+    // Only top-level keys count: a nested object's "command" is never the tool's command.
+    let depth = 0;
+    let at = 0;
+    let inString = false;
     for (let hit = re.exec(body); hit !== null; hit = re.exec(body)) {
-      fields[hit[1]] = unescapeJsonString(hit[2]);
+      for (; at < hit.index; at += 1) {
+        const c = body[at];
+        if (inString) {
+          if (c === "\\") at += 1;
+          else if (c === '"') inString = false;
+        } else if (c === '"') inString = true;
+        else if (c === "{" || c === "[") depth += 1;
+        else if (c === "}" || c === "]") depth -= 1;
+      }
+      if (depth === 1) fields[hit[1]] = unescapeJsonString(hit[2]);
     }
     return { fields, truncated: true, raw: body };
   }

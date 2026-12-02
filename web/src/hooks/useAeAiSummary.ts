@@ -36,6 +36,7 @@ export function aeAiSummaryBody(summary: ApprovalSummary): AeAiSummaryBody | nul
   return {
     tool,
     line: scrub(summary.text).slice(0, MAX_LINE),
+    // Only a guard: code over MAX_ARGS returned null above; scrub could still lengthen it.
     args: scrub(summary.code ?? "").slice(0, MAX_ARGS),
   };
 }

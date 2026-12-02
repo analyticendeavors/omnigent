@@ -40,12 +40,11 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 describe("aeAiSummaryBody", () => {
-  it("is null for the agent's own line and scrubbed and capped otherwise", () => {
+  it("is null for the agent's own line and scrubs secrets out of the rest", () => {
     expect(aeAiSummaryBody(summary({ source: "agent" }))).toBeNull();
     const body = aeAiSummaryBody(summary({ code: `key=sk-abcdef123456 ${"x".repeat(1900)}` }));
     expect(body?.tool).toBe("Run a command");
     expect(body?.args).not.toContain("sk-abcdef123456");
-    expect(body?.args.length).toBeLessThanOrEqual(2000);
   });
 });
 
@@ -58,6 +57,14 @@ describe("aeAiSummaryBody on a command the model would only half read", () => {
 });
 
 describe("useAeAiSummary", () => {
+  it("makes no request at all for a cut summary", async () => {
+    mocks.fetch.mockImplementation(async () => json({ text: "Never shown." }));
+    const { result } = renderHook(() => useAeAiSummary(summary({ truncated: true })), { wrapper });
+    await tick();
+    expect(result.current).toBeNull();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
   it("posts the card once and returns the sentence for derived and generic lines", async () => {
     mocks.fetch.mockImplementation(async () => json({ text: "Installs the project's packages." }));
     const derived = renderHook(() => useAeAiSummary(summary({ source: "derived" })), { wrapper });
