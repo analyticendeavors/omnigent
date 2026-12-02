@@ -11,6 +11,7 @@ import { useContext, useSyncExternalStore } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { AE_MASTER_CHAT_QUERY_KEY, readAeMasterChatId } from "@/lib/aeMasterChat";
 import { subscribeToQueryKeys } from "@/lib/aeQueryCacheSubscribe";
+import { AE_MCP_TOOL_NAME } from "@/lib/aeChoiceCard";
 
 /** The key of the card's data inside the pop-up's `requestedSchema`. */
 export const AE_CARD_KEY = "x-ae-card";
@@ -49,6 +50,21 @@ export interface AeCardChoice {
 
 export const AE_CARD_READING_NOTE =
   "This question comes with text to read first. Open the session to read it.";
+/** The most a reading holds, in code points; `question_shape.READING_CAP` is the server's copy. */
+export const AE_CARD_READING_CAP = 4000;
+export const AE_CARD_READING_LABEL = "Written by the session, not checked";
+
+// Control, format, line and paragraph separators, unassigned, private-use and surrogate
+// characters (tab and line feed pass), plus the letters and selectors that draw as nothing.
+const INVISIBLE = new RegExp(
+  String.raw`[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cn}\p{Co}\p{Cs}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]`,
+  "u",
+);
+
+/** Whether a reading holds no invisible or direction character: the server refuses these first; this is the second lock. */
+export function aeReadingShowable(value: string): boolean {
+  return !INVISIBLE.test(value.replace(/[\t\n]/g, ""));
+}
 
 export interface AeQuestionCardData {
   ref: string;
@@ -59,7 +75,9 @@ export interface AeQuestionCardData {
   topic: string | null;
   quote: string | null;
   question: string;
-  /** The question came with text to read first, which this card does not carry. */
+  /** The session's own text above its question, drawn plain; null when none was carried. */
+  reading: string | null;
+  /** The question came with text to read first that this card could not carry. */
   hasReading: boolean;
   choices: AeCardChoice[];
   skip: { value: string; label: string };
@@ -67,6 +85,13 @@ export interface AeQuestionCardData {
 }
 
 type Obj = Record<string, unknown>;
+
+/** A card's `reading`: null when absent, undefined when it must refuse the card. */
+function readingOf(card: Obj): string | null | undefined {
+  if (!("reading" in card)) return null;
+  const reading = text(card.reading, AE_CARD_READING_CAP);
+  return reading !== null && aeReadingShowable(reading) ? reading : undefined;
+}
 
 export function isObj(value: unknown): value is Obj {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -139,9 +164,11 @@ export function aeMasterCardOf(
       "skip",
       "stop",
     ],
-    ["topic", "quote", "has_reading"],
+    ["topic", "quote", "has_reading", "reading"],
   );
   if (!card || card.v !== 1 || card.kind !== "question") return null;
+  const reading = readingOf(card);
+  if (reading === undefined || (reading !== null && "has_reading" in card)) return null;
   const ref = text(card.ref, CAPS.ref);
   const position = whole(card.position);
   const total = whole(card.total);
@@ -185,6 +212,7 @@ export function aeMasterCardOf(
     topic,
     quote,
     question,
+    reading,
     // Only the server's exact `true` draws the fixed sentence.
     hasReading: card.has_reading === true,
     choices,
@@ -245,9 +273,11 @@ export function useAeMasterCard(
   requestedSchema: Record<string, unknown> | null | undefined,
   conversationId: string | null | undefined,
   mirrored: boolean,
+  toolName?: string | null,
 ): AeQuestionCardData | null {
   const masterId = useAeMasterChatIdIfCached();
   if (mirrored || !conversationId || conversationId !== masterId) return null;
+  if (toolName && toolName !== AE_MCP_TOOL_NAME) return null; // another server's key is no card
   return aeMasterCardOf(requestedSchema);
 }
 
@@ -431,6 +461,8 @@ export interface AeAskChoice {
 
 export interface AeAskCardData {
   question: string;
+  /** The master chat's own text above its question, drawn as markdown; null when none. */
+  reading: string | null;
   choices: AeAskChoice[];
   session: { id: string; title: string } | null;
   waited: string | null;
@@ -469,9 +501,11 @@ export function aeAskCardOf(
   const card = exact(
     requestedSchema[AE_CARD_KEY],
     ["v", "kind", "question", "choices"],
-    ["session", "waited", "skip", "stop", "notnow"],
+    ["session", "waited", "skip", "stop", "notnow", "reading"],
   );
   if (!card || card.v !== 1 || card.kind !== "ask") return null;
+  const reading = readingOf(card);
+  if (reading === undefined) return null;
   const question = text(card.question, ASK_CAPS.question);
   if (!question || !Array.isArray(card.choices)) return null;
   if (card.choices.length < 1 || card.choices.length > AE_CARD_MAX_CHOICES) return null;
@@ -517,7 +551,7 @@ export function aeAskCardOf(
   const expected = [...choices.map((c) => c.value), ...footers];
   if (!Array.isArray(offered) || offered.length !== expected.length) return null;
   if (!expected.every((value, i) => offered[i] === value)) return null;
-  return { question, choices, session, waited, skip, stop, notNow };
+  return { question, reading, choices, session, waited, skip, stop, notNow };
 }
 
 /** The answered ask card in one line. It never says sent: only the tool knows what it posted. */
@@ -546,9 +580,11 @@ export function useAeAskCard(
   requestedSchema: Record<string, unknown> | null | undefined,
   conversationId: string | null | undefined,
   mirrored: boolean,
+  toolName?: string | null,
 ): AeAskCardData | null {
   const masterId = useAeMasterChatIdIfCached();
   if (mirrored || !conversationId || conversationId !== masterId) return null;
+  if (toolName && toolName !== AE_MCP_TOOL_NAME) return null;
   return aeAskCardOf(requestedSchema);
 }
 
