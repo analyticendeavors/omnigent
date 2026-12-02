@@ -2,9 +2,9 @@
 // The owner: the raw tool JSON hid what the agent wanted, and a read-only `git status` took
 // as much room as a file deletion. Read-only is one row, a normal write is the standard
 // card, and a destructive command gets a red border, a tag naming the danger, the code open
-// with a Hide command toggle (a dangerous target past the first line is never hidden), and no
-// remember option. 2026-12-02: every other card's code starts folded behind a Show toggle; only
-// a destructive command and a cut-off preview start open. 2026-12-01: write and destructive cards take the read-first frame: tags,
+// behind a Show command toggle with its first line peeking out, and no remember option.
+// 2026-12-02: the code starts folded on every card, destructive and cut-off ones included, behind
+// a Show toggle; the first-line peek stays visible. 2026-12-01: write and destructive cards take the read-first frame: tags,
 // then one capped Read first box, the question, tiles that fill the width and one quiet Reject.
 
 import {
@@ -73,7 +73,7 @@ export function AeApprovalSummary({
   const { risk, kind, text, cwd, code, danger, truncated } = summary;
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
-  const [detailsOpen, setDetailsOpen] = useState(truncated === true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsId = useId();
   // Haiku's plain-English rewrite of a line no agent wrote. It leads; the derived line stays
   // visible under it, so a line steered by crafted arguments is never the only description.
@@ -81,7 +81,7 @@ export function AeApprovalSummary({
   const isEdit = kind === "edit";
   // The first line of the command stays visible, so the agent's own words are never the only
   // thing on a card whose code is folded.
-  const peek = kind === "command" && risk !== "destructive" && code ? firstLine(code) : null;
+  const peek = kind === "command" && code ? firstLine(code) : null;
   const peekLine = peek ? (
     <code
       className="block truncate font-mono text-xs whitespace-nowrap text-muted-foreground"
@@ -110,14 +110,7 @@ export function AeApprovalSummary({
     </span>
   ) : null;
   const codeLabel = isEdit ? "diff" : kind === "tool" ? "details" : "command";
-  const codeBlock = code ? (
-    <AeApprovalPreview
-      text={code}
-      fold
-      label={codeLabel}
-      startOpen={risk === "destructive" || truncated === true}
-    />
-  ) : null;
+  const codeBlock = code ? <AeApprovalPreview text={code} fold label={codeLabel} /> : null;
 
   if (risk === "read") {
     const toggleClass =

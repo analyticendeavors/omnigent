@@ -98,27 +98,38 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(screen.getByTestId("approval-card-remember")).toBeDefined();
   });
 
-  it("opens a destructive command with a Hide toggle, names the danger and offers no remember option", () => {
+  it("folds a destructive command behind a Show toggle, names the danger and offers no remember option", () => {
     renderCard(bash({ command: "git reset --hard origin/main" }), {
       rememberScope: { tool: "Bash" },
       allowAutoMode: true,
     });
     expect(screen.getByTestId("approval-card").getAttribute("data-risk")).toBe("destructive");
     expect(screen.getByTestId("approval-danger-tag").textContent).toBe("discards work");
-    expect(screen.getByText("git reset --hard origin/main").closest("pre")?.hidden).toBe(false);
-    const toggle = screen.getByRole("button", { name: "Hide command" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("approval-command-peek").textContent).toBe(
+      "git reset --hard origin/main",
+    );
+    const toggle = screen.getByRole("button", { name: "Show command" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("git reset --hard origin/main", { selector: "pre" }).hidden).toBe(true);
     fireEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "Show command" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Hide command" })).toBeDefined();
+    expect(screen.getByText("git reset --hard origin/main", { selector: "pre" }).hidden).toBe(
+      false,
+    );
     expect(screen.getByRole("button", { name: "Approve once" })).toBeDefined();
     expect(screen.queryByTestId("approval-card-remember")).toBeNull();
     expect(screen.queryByRole("button", { name: /auto mode/i })).toBeNull();
   });
 
-  it("shows a destructive target past the first 80 characters without a click", () => {
+  it("folds a long destructive command to its first 80 characters and opens it on Show", () => {
     const command = `rm -rf ${"./build/tmp ".repeat(9)}~/.ssh`;
     renderCard(bash({ command, description: "Clear the build caches" }));
-    expect(screen.getByText(command).closest("pre")?.hidden).toBe(false);
+    const peek = screen.getByTestId("approval-command-peek").textContent ?? "";
+    expect(peek.length).toBeLessThanOrEqual(80);
+    expect(peek.endsWith("…")).toBe(true);
+    expect(screen.getByText(command, { selector: "pre" }).hidden).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Show command" }));
+    expect(screen.getByText(command, { selector: "pre" }).hidden).toBe(false);
   });
 
   it("starts an edit's diff folded", () => {
@@ -243,7 +254,7 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     ).toBeTruthy();
     expect(box.contains(screen.getByTestId("approval-danger-tag"))).toBe(false);
     expect(box.contains(screen.getByTestId("approval-summary-text"))).toBe(true);
-    expect(screen.getByText("rm -rf ~").closest("pre")?.hidden).toBe(false);
+    expect(screen.getByTestId("approval-command-peek").textContent).toBe("rm -rf ~");
     expect(screen.getByTestId("approval-question").textContent).toBe("Run this command?");
   });
 
@@ -303,7 +314,7 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(row.contains(screen.getByRole("button", { name: /^Reject/ }))).toBe(true);
   });
 
-  it("starts a cut-off read row's code open", () => {
+  it("starts a cut-off read row's code folded", () => {
     renderRead({
       risk: "read",
       kind: "tool",
@@ -313,28 +324,36 @@ describe("AeApprovalSummary through ApprovalCard", () => {
       truncated: true,
     });
     const toggle = screen.getByTestId("ae-approval-details-toggle");
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("cut off code").closest("pre")?.hidden).toBe(false);
-  });
-
-  it.each(["request", "pre_tool_use"])("starts a cut card's code open in the %s phase", (phase) => {
-    renderCard(bash({ command: "ls" }), { contentTruncated: true, phase });
-    expect(screen.getByRole("button", { name: "Hide command" })).toBeDefined();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("cut off code").closest("pre")?.hidden).toBe(true);
   });
 
   it.each(["request", "pre_tool_use"])(
-    "starts a destructive command open in the %s phase",
+    "starts a cut card's code folded in the %s phase",
+    (phase) => {
+      renderCard(bash({ command: "ls" }), { contentTruncated: true, phase });
+      expect(screen.getByRole("button", { name: "Show command" })).toBeDefined();
+      expect(screen.getByTestId("approval-command-peek").textContent).toBe("ls");
+      fireEvent.click(screen.getByRole("button", { name: "Show command" }));
+      expect(screen.getByRole("button", { name: "Hide command" })).toBeDefined();
+    },
+  );
+
+  it.each(["request", "pre_tool_use"])(
+    "starts a destructive command folded with its peek in the %s phase",
     (phase) => {
       renderCard(bash({ command: "git reset --hard origin/main" }), { phase });
-      expect(screen.getByRole("button", { name: "Hide command" })).toBeDefined();
-      expect(screen.queryByTestId("approval-command-peek")).toBeNull();
+      expect(screen.getByRole("button", { name: "Show command" })).toBeDefined();
+      expect(screen.getByTestId("approval-command-peek").textContent).toBe(
+        "git reset --hard origin/main",
+      );
     },
   );
 
   it.each([
-    ["an edit", `Edit({"file_path": "a/B.tsx", "old_string": "x", "new_string": "y`, "Hide diff"],
-    ["a tool call", `WebFetch({"url": "https://x.test/a?q=`, "Hide details"],
-  ])("starts a cut %s open in both phases", (_n, preview, name) => {
+    ["an edit", `Edit({"file_path": "a/B.tsx", "old_string": "x", "new_string": "y`, "Show diff"],
+    ["a tool call", `WebFetch({"url": "https://x.test/a?q=`, "Show details"],
+  ])("starts a cut %s folded in both phases", (_n, preview, name) => {
     for (const phase of ["request", "pre_tool_use"]) {
       cleanup();
       renderCard(preview, { contentTruncated: true, phase });
