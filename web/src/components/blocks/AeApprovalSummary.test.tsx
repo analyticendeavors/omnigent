@@ -2,7 +2,14 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApprovalCard } from "./ApprovalCard";
 import { AeApprovalSummary } from "./AeApprovalSummary";
+import type { ApprovalSummary } from "@/lib/aeApprovalSummary";
 import { useChatStore } from "@/store/chatStore";
+
+function renderRead(summary: ApprovalSummary) {
+  render(
+    <AeApprovalSummary summary={summary} onApprove={vi.fn()} onReject={vi.fn()} actions={[]} />,
+  );
+}
 
 const bash = (obj: Record<string, unknown>) => `Bash(${JSON.stringify(obj)})`;
 
@@ -217,26 +224,47 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     const meta = screen.getByTestId("approval-meta-line");
     expect(meta.contains(details) && meta.contains(more)).toBe(true);
     expect(details.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const panel = (toggle: HTMLElement) =>
+      document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(panel(details)).not.toBeNull();
+    expect(panel(more)).not.toBeNull();
+    expect(panel(details)?.hidden).toBe(true);
+    expect(panel(more)?.hidden).toBe(true);
     fireEvent.click(details);
     expect(details.getAttribute("aria-expanded")).toBe("true");
     expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(panel(details)?.hidden).toBe(false);
+    expect(panel(more)?.hidden).toBe(true);
     fireEvent.click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(panel(more)?.hidden).toBe(false);
     expect(details.getAttribute("aria-expanded")).toBe("true");
     expect(submit).not.toHaveBeenCalled();
   });
 
-  it("draws no meta line when a read row has no code and no extras", () => {
-    render(
-      <AeApprovalSummary
-        summary={{ risk: "read", kind: "tool", text: "Read a file", source: "derived" }}
-        onApprove={vi.fn()}
-        onReject={vi.fn()}
-        actions={[]}
-      />,
-    );
+  it("draws a bare read row as one row with no meta line", () => {
+    renderRead({ risk: "read", kind: "tool", text: "Read a file", source: "derived" });
     expect(screen.queryByTestId("approval-meta-line")).toBeNull();
-    expect(screen.getByTestId("approval-summary-text").textContent).toBe("Read a file");
+    const text = screen.getByTestId("approval-summary-text");
+    const approve = screen.getByRole("button", { name: /^Approve/ });
+    // The sentence and both buttons share the one row.
+    const row = screen.getByTestId("approval-read-row");
+    expect(row.contains(text) && row.contains(approve)).toBe(true);
+    expect(row.contains(screen.getByRole("button", { name: /^Reject/ }))).toBe(true);
+  });
+
+  it("starts a cut-off read row's code open", () => {
+    renderRead({
+      risk: "read",
+      kind: "tool",
+      text: "Read a file",
+      source: "derived",
+      code: "cut off code",
+      truncated: true,
+    });
+    const toggle = screen.getByTestId("ae-approval-details-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("cut off code").closest("pre")?.hidden).toBe(false);
   });
 
   it.each(["request", "pre_tool_use"])("starts a cut card's code open in the %s phase", (phase) => {

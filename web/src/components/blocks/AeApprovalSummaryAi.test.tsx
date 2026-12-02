@@ -2,7 +2,7 @@
 // and a failed or absent answer keeps today's card (omnigent-ae, 2026-11-27).
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
@@ -18,6 +18,14 @@ const json = (body: unknown, status = 200) =>
 
 function renderCard(contentPreview: string, status: "pending" | "responded" = "pending") {
   const client = new QueryClient();
+  return renderWith(client, contentPreview, status);
+}
+
+function renderWith(
+  client: QueryClient,
+  contentPreview: string,
+  status: "pending" | "responded" = "pending",
+) {
   render(
     <QueryClientProvider client={client}>
       <ApprovalCard
@@ -35,6 +43,7 @@ function renderCard(contentPreview: string, status: "pending" | "responded" = "p
 }
 
 const derived = `Bash(${JSON.stringify({ command: "pnpm install" })})`;
+const readCmd = `Bash(${JSON.stringify({ command: "git status" })})`;
 const agentWritten = `Bash(${JSON.stringify({ command: "pnpm install", description: "Install packages" })})`;
 
 const tick = () =>
@@ -93,5 +102,31 @@ describe("AI summary on an approval card", () => {
     renderCard(derived, "responded");
     await tick();
     expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("puts the AI label, the own line and Details on the meta line in that order", async () => {
+    mocks.fetch.mockResolvedValue(json({ text: "Installs the project's packages." }));
+    renderCard(readCmd);
+    await waitFor(() => expect(screen.getByTestId("approval-ai-text")).toBeDefined());
+    const meta = screen.getByTestId("approval-meta-line");
+    expect(meta.textContent).toBe("AI summary·Run a command·Details");
+  });
+
+  it("keeps Details open when the AI sentence arrives after it was opened", async () => {
+    let resolve: (r: Response) => void = () => undefined;
+    mocks.fetch.mockReturnValue(
+      new Promise<Response>((r) => {
+        resolve = r;
+      }),
+    );
+    renderCard(readCmd);
+    const toggle = screen.getByTestId("ae-approval-details-toggle");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    resolve(json({ text: "Installs the project's packages." }));
+    await waitFor(() => expect(screen.getByTestId("approval-ai-text")).toBeDefined());
+    const after = screen.getByTestId("ae-approval-details-toggle");
+    expect(after.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(after.getAttribute("aria-controls") ?? "")?.hidden).toBe(false);
   });
 });

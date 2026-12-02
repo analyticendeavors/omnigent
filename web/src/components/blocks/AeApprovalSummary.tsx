@@ -73,7 +73,7 @@ export function AeApprovalSummary({
   const { risk, kind, text, cwd, code, danger, truncated } = summary;
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(truncated === true);
   const detailsId = useId();
   // Haiku's plain-English rewrite of a line no agent wrote. It leads; the derived line stays
   // visible under it, so a line steered by crafted arguments is never the only description.
@@ -132,7 +132,11 @@ export function AeApprovalSummary({
     if (aiText) metaParts.push(<span key="ai">AI summary</span>);
     if (aiText)
       metaParts.push(
-        <span key="own" data-testid="approval-summary-text">
+        <span
+          key="own"
+          className="min-w-0 [overflow-wrap:anywhere]"
+          data-testid="approval-summary-text"
+        >
           {text}
         </span>,
       );
@@ -173,25 +177,31 @@ export function AeApprovalSummary({
         data-testid="approval-card"
         data-state="pending"
         data-risk="read"
-        className={cn("flex flex-col gap-1 py-2 px-4", className)}
+        className={cn("@container/read flex flex-col gap-1 py-2 px-4", className)}
       >
         {requester}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2" data-testid="approval-read-row">
           <div className="flex min-w-0 flex-1 basis-60 gap-2">
             <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-success" />
             <span className="flex min-w-0 flex-1 flex-col">
               {aiText ? (
-                <span className="text-base text-foreground" data-testid="approval-ai-summary">
+                <span
+                  className="text-base text-foreground [overflow-wrap:anywhere]"
+                  data-testid="approval-ai-summary"
+                >
                   <span data-testid="approval-ai-text">{scrub(aiText)}</span>
                 </span>
               ) : (
-                <span className="text-ui" data-testid="approval-summary-text">
+                <span
+                  className="text-ui [overflow-wrap:anywhere]"
+                  data-testid="approval-summary-text"
+                >
                   {text}
                 </span>
               )}
               {metaParts.length > 0 && (
                 <span
-                  className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
+                  className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
                   data-testid="approval-meta-line"
                 >
                   {metaParts.map((part, i) => (
@@ -204,7 +214,7 @@ export function AeApprovalSummary({
               )}
             </span>
           </div>
-          <div className="flex max-[480px]:w-full max-[480px]:[&>button]:flex-1 gap-2">
+          <div className="flex @max-[30rem]/read:w-full @max-[30rem]/read:[&>button]:flex-1 gap-2">
             <Button
               size="sm"
               onClick={onApprove}
