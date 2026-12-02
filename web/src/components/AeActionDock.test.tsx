@@ -358,6 +358,24 @@ describe("AeActionDock", () => {
     }
   });
 
+  it("a deploy seen waiting shows its live line when the merge is past the keep window", async () => {
+    window.localStorage.setItem(
+      "ae-action-dock:deploys:s1",
+      JSON.stringify([[`${REPO}#194`, Date.now() - 3600_000]]),
+    );
+    serveLive();
+    const live = vi.mocked(authenticatedFetch).getMockImplementation()!;
+    const mergedAt = new Date(Date.now() - 5 * 3600_000).toISOString();
+    vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
+      String(input).endsWith("/deploy")
+        ? live(input, init)
+        : json(card(194, { state: "merged", merged_at: mergedAt })),
+    );
+    renderDock([`Merged ${url(194)}`]);
+    const chip = await screen.findByTestId("ae-dock-live");
+    expect(chip.textContent).toContain("live in ae-v0.18.0.42");
+  });
+
   it("a badge opens the list and the caret closes it", async () => {
     serve({ 180: card(180) });
     renderDock([`See ${url(180)}`], [question]);

@@ -219,13 +219,12 @@ export function useAeActionDockItems(
   });
   const withCards: AeDockPr[] = prs.map((pr, i) => ({ ...pr, card: cards[i]?.data }));
   const [track, setTrack] = useState<AeDeployTrack>(() => loadTrack(sessionId, Date.now()));
-  // A deploy this page saw waiting is asked about until it lands, however old the merge.
+  // A deploy this page saw waiting is asked about through its live line, however old the merge.
   const mergedRelease = withCards.filter(
     (pr) =>
       aeHasDeployState(pr.repo) &&
       (aeDockDeployRecent(pr, Date.now(), TRACK_KEEP_MS) ||
-        (pr.card?.state === "merged" &&
-          track[aeDockPrAnchor(pr.repo, pr.number)]?.liveAt === null)),
+        (pr.card?.state === "merged" && aeDockPrAnchor(pr.repo, pr.number) in track)),
   );
   const deployResults = useQueries({
     queries: mergedRelease.map(({ repo, number }) =>
