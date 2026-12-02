@@ -13,6 +13,7 @@ import {
   MessageCircleQuestionMark,
 } from "lucide-react";
 import { type RefObject, useId, useRef, useState } from "react";
+import { useAeArmed } from "@/hooks/useAeArmed";
 import { useAeCardKeyRegistration } from "@/hooks/useAeCardKeys";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +29,7 @@ import {
 } from "@/lib/aeMasterCard";
 import { Link, useLocation } from "@/lib/routing";
 import { sessionNavigationSearch } from "@/lib/sessionNavigation";
+import { AE_KEY_CHIP_MCARD } from "@/lib/aeTile";
 import { cn } from "@/lib/utils";
 import { AeClampedMessage } from "./AeClampedMessage";
 import { AeReadFirst } from "./AeReadFirst";
@@ -116,7 +118,8 @@ export function AeQuestionCard({
   const [sent, setSent] = useState(false);
   const ids = useId();
   const rootRef = useRef<HTMLDivElement>(null);
-  useAeCardKeyRegistration({ kind: "choice", root: () => rootRef.current });
+  const isArmed = useAeArmed(rootRef);
+  useAeCardKeyRegistration({ kind: "choice", root: () => rootRef.current, armed: isArmed });
   const pick = (value: string) => () => {
     if (sent) return;
     setSent(true);
@@ -332,7 +335,8 @@ export function AeAskCard({
   const [sent, setSent] = useState(false);
   const ids = useId();
   const rootRef = useRef<HTMLDivElement>(null);
-  useAeCardKeyRegistration({ kind: "choice", root: () => rootRef.current });
+  const isArmed = useAeArmed(rootRef);
+  useAeCardKeyRegistration({ kind: "choice", root: () => rootRef.current, armed: isArmed });
   const pick = (value: string) => () => {
     if (sent) return;
     setSent(true);
@@ -419,6 +423,11 @@ export function AeAskCard({
                   >
                     {line}
                   </span>
+                )}
+                {i < 4 && (
+                  <kbd aria-hidden="true" className={cn(AE_KEY_CHIP_MCARD, "mt-auto self-end")}>
+                    {i + 1}
+                  </kbd>
                 )}
               </button>
             );
