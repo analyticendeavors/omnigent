@@ -1203,8 +1203,9 @@ describe("AeActionDock child prompts", () => {
     renderChildDock([ask]);
     fireEvent.click(await screen.findByTestId("ae-dock-child-answer"));
     const prompt = await screen.findByTestId("ae-dock-child-prompt");
+    // One question, one tap: the pop-up ignores taps for 500 ms after it mounts, then a tap sends.
+    await new Promise((resolve) => setTimeout(resolve, 600));
     fireEvent.click(within(prompt).getByText("Keep it"));
-    fireEvent.click(within(prompt).getByRole("button", { name: /submit/i }));
     await waitFor(() =>
       expect(authenticatedFetch).toHaveBeenCalledWith(
         "/v1/sessions/conv_child/elicitations/fam1/resolve",
