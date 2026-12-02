@@ -16,9 +16,21 @@ const PIPE = /(?<!\\)\|/g;
 // One leading block mark: a quote, a bullet, a heading hash, an ordered number or a task box.
 const LEAD = /[ \t]*([>*+\-#]|\d{1,9}[.)]|\[[ xX]\])/y;
 
-/** How many quote, bullet or number marks open a line (every step consumes a character). */
+/** Columns of leading space or tab, a tab counting 4. */
+function indent(line: string): number {
+  let cols = 0;
+  for (const char of line) {
+    if (char === " ") cols += 1;
+    else if (char === "\t") cols += 4;
+    else break;
+  }
+  return cols;
+}
+
+/** How deep a line nests: its quote, bullet and number marks plus its indentation columns
+ * divided by 2 (every step consumes a character). */
 function nesting(line: string): number {
-  let depth = 0;
+  let depth = Math.floor(indent(line) / 2);
   LEAD.lastIndex = 0;
   let found = LEAD.exec(line);
   while (found) {
