@@ -1,7 +1,6 @@
-// The action dock's data. Pull requests are the session's tracked list, read
-// through the inline cards' own query keys and fetchers, so the dock and the
-// cards agree; pending questions are the ones the transcript floats to the bottom,
-// published by Transcript.tsx. omnigent-ae, 2026-10-20.
+// The action dock's data. Pull requests are the session's tracked list, read through
+// the inline cards' own query keys and fetchers, so the dock and the cards agree;
+// pending questions are the ones Transcript.tsx floats to the bottom and publishes.
 
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -219,8 +218,14 @@ export function useAeActionDockItems(
     })),
   });
   const withCards: AeDockPr[] = prs.map((pr, i) => ({ ...pr, card: cards[i]?.data }));
+  const [track, setTrack] = useState<AeDeployTrack>(() => loadTrack(sessionId, Date.now()));
+  // A deploy this page saw waiting is asked about until it lands, however old the merge.
   const mergedRelease = withCards.filter(
-    (pr) => aeHasDeployState(pr.repo) && aeDockDeployRecent(pr, Date.now(), TRACK_KEEP_MS),
+    (pr) =>
+      aeHasDeployState(pr.repo) &&
+      (aeDockDeployRecent(pr, Date.now(), TRACK_KEEP_MS) ||
+        (pr.card?.state === "merged" &&
+          track[aeDockPrAnchor(pr.repo, pr.number)]?.liveAt === null)),
   );
   const deployResults = useQueries({
     queries: mergedRelease.map(({ repo, number }) =>
@@ -234,7 +239,6 @@ export function useAeActionDockItems(
   });
   const deploysKey = [...deploys].map(([anchor, d]) => `${anchor}:${d.state}`).join(",");
 
-  const [track, setTrack] = useState<AeDeployTrack>(() => loadTrack(sessionId, Date.now()));
   const [now, setNow] = useState(() => Date.now());
   const [, setDismissals] = useState(0);
   const deploysRef = useRef(deploys);
