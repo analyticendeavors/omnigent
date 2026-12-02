@@ -537,6 +537,63 @@ async def test_cursor_permission_request_hook_stamps_ask_user_question_extra(
     assert resp.status_code == 200, resp.text
 
 
+@pytest.mark.parametrize(
+    ("preview", "ask", "flagged"),
+    [("x" * 1024, None, True), ("x" * 1023, None, False), ("x" * 1024, {"questions": []}, False)],
+)
+async def test_cursor_permission_hook_flags_a_preview_at_the_harness_cap(
+    client: httpx.AsyncClient, preview: str, ask: dict | None, flagged: bool
+) -> None:
+    """A Cursor preview at the 1,024 harness cap is stamped cut; shorter ones are not."""
+    agent = await create_test_agent(client, "test-cursor-cut-flag")
+    session_id = await _create_session(client, agent["id"])
+    elicitation_id = f"elicit_cursor_{session_id}_cut"
+    payload: dict = {
+        "elicitation_id": elicitation_id,
+        "operation_type": "shell",
+        "message": "Run this command?",
+        "content_preview": preview,
+    }
+    if ask is not None:
+        payload["ask_user_question"] = ask
+    drain_task = asyncio.create_task(_drain_until_elicitation(session_id))
+    await asyncio.sleep(0.05)
+    hook_task = asyncio.create_task(
+        client.post(f"/v1/sessions/{session_id}/hooks/cursor-permission-request", json=payload)
+    )
+    event = await drain_task
+    assert ("content_truncated" in event["params"]) is flagged
+    verdict = await _post_approval(client, session_id, elicitation_id, "decline")
+    assert verdict.status_code == 202, verdict.text
+    await hook_task
+
+
+async def test_native_permission_hook_flags_a_preview_at_the_harness_cap(
+    client: httpx.AsyncClient,
+) -> None:
+    """The generic native hook (Hermes, OpenCode, Kiro) flags a preview at the 1,024 cap too."""
+    agent = await create_test_agent(client, "test-native-cut-flag")
+    session_id = await _create_session(client, agent["id"])
+    elicitation_id = f"elicit_native_{session_id}_cut"
+    drain_task = asyncio.create_task(_drain_until_elicitation(session_id))
+    await asyncio.sleep(0.05)
+    hook_task = asyncio.create_task(
+        client.post(
+            f"/v1/sessions/{session_id}/hooks/native-permission-request",
+            json={
+                "elicitation_id": elicitation_id,
+                "operation_type": "shell",
+                "content_preview": "x" * 1024,
+            },
+        )
+    )
+    event = await drain_task
+    assert event["params"]["content_truncated"] is True
+    verdict = await _post_approval(client, session_id, elicitation_id, "decline")
+    assert verdict.status_code == 202, verdict.text
+    await hook_task
+
+
 async def test_top_level_elicitations_route_is_not_mounted(
     app: FastAPI,
     client: httpx.AsyncClient,

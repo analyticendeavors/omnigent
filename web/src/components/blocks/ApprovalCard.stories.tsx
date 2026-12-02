@@ -437,3 +437,12 @@ export const AnsweredRemembered: Story = {
     response: { action: "accept", content: { remember: true } },
   },
 };
+
+// A policy name with no break points must wrap inside the title at 358 px.
+export const PermissionLongPolicyLabel: Story = {
+  args: {
+    ...bashArgs,
+    policyName: "approve_every_shell_command_".repeat(8),
+    contentPreview: `Bash(${JSON.stringify({ command: "pnpm install", description: "Install packages" })})`,
+  },
+};
