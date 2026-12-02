@@ -48,6 +48,11 @@ const REHYPE = [
 ] as unknown as NonNullable<StreamdownProps["rehypePlugins"]>;
 
 const heading = ({ children }: ComponentProps<"p">) => <p className="font-semibold">{children}</p>;
+// Plain list elements: Streamdown's own `li` carries `[&>p]:inline`, which would draw the
+// paragraphs and headings of one item side by side as one line (the server's wording checks
+// read them as separate blocks), and its `ul` and `ol` are `list-inside`, so a wrapped item
+// continues under its bullet. Overridden: ul, ol, li. Checked and left alone: blockquote, td
+// and th carry no class that turns a child block inline.
 // Plain elements only: Streamdown's own `pre` adds `data-block`, which brings back the copy and
 // download buttons. Both `pre` and `code` are overridden so neither path can reach them.
 const COMPONENTS = {
@@ -57,8 +62,22 @@ const COMPONENTS = {
   h4: heading,
   h5: heading,
   h6: heading,
+  ul: ({ children }: ComponentProps<"ul">) => (
+    <ul className="list-outside list-disc pl-5">{children}</ul>
+  ),
+  ol: ({ children, start }: ComponentProps<"ol">) => (
+    <ol className="list-outside list-decimal pl-5" start={start}>
+      {children}
+    </ol>
+  ),
+  li: ({ children }: ComponentProps<"li">) => <li className="py-0.5">{children}</li>,
+  // A long code line makes the block scroll, and Chrome then makes it a Tab stop; -1 keeps the
+  // keyboard out of the reading.
   pre: ({ children }: ComponentProps<"pre">) => (
-    <pre className="my-2 max-w-full overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-sm">
+    <pre
+      tabIndex={-1}
+      className="my-2 max-w-full overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-sm"
+    >
       {children}
     </pre>
   ),
@@ -92,7 +111,7 @@ export function AeSafeMarkdown({ text }: { text: string }) {
   return (
     <PlainOnError text={text}>
       <Streamdown
-        className="ae-safe-markdown space-y-2 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_table]:w-full [&_th]:text-left [&_th]:font-semibold"
+        className="ae-safe-markdown space-y-2 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_table]:w-full [&_th]:text-left [&_th]:font-semibold"
         mode="static"
         parseIncompleteMarkdown={false}
         dir="ltr"

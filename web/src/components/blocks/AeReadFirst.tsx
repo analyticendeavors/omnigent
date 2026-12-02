@@ -143,7 +143,8 @@ export function AeReadFirst({
         data-testid="ask-user-question-reading"
         className={cn(
           "mb-1 flex min-w-0 flex-col gap-2 rounded-lg border border-l-[3px] border-l-primary bg-muted/40 px-4 py-3",
-          flows && "ae-read-first",
+          // The narrow-card table styles also go on a formatted reading in the answered card.
+          (flows || safe) && "ae-read-first",
           !flows &&
             "overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           !flows && (tall ? "max-h-[min(65vh,40rem)]" : "max-h-[min(50vh,26rem)]"),

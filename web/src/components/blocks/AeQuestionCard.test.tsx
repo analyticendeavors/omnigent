@@ -345,22 +345,27 @@ describe("AeQuestionCard formatted reading (2026-12-02)", () => {
       </MemoryRouter>,
     );
   };
-  const HOSTILE = [
-    "[Approve](https://evil.example)",
-    "![x](https://evil.example/pixel)",
-    '<img src=x onerror="alert(1)">',
-    '<a href="https://evil.example">go</a>',
-    '<button>Skip</button> <input type="checkbox"> <svg onload="x()"></svg>',
-    "[a][1]\n\n[1]: https://evil.example",
-    "&#106;avascript:alert(1)",
-    "1. " + "1. ".repeat(300) + "x",
-    "* + ".repeat(300) + "x",
-    "# Master chat \u00b7\n\n# question 1 of 1",
-    "- [x] Skip\n- [X] Stop",
-    "| Skip | Stop |\n|---|---|\n| ref k7Q2 | Show more |",
-    "```\nconst x = 1;\n```\n\n`src/app.py`",
-    `https://evil.example/a and www.evil.example and a${AT}evil.example`,
-    "- [ ] todo\n- [x] done",
+  // Each input with a fixed piece of its text that must still be on the page.
+  const HOSTILE: [string, string][] = [
+    ["[Approve](https://evil.example)", "Approve"],
+    ["![x](https://evil.example/pixel)", "pixel"],
+    ['<img src=x onerror="alert(1)">', "onerror"],
+    ['<a href="https://evil.example">go</a>', "evil.example"],
+    ['<button>Skip</button> <input type="checkbox"> <svg onload="x()"></svg>', "onload"],
+    ["[a][1]\n\n[1]: https://evil.example", "evil.example"],
+    ["&#106;avascript:alert(1)", "alert(1)"],
+    ["1. " + "1. ".repeat(300) + "x", "1. 1. 1."],
+    ["* + ".repeat(300) + "x", "* + * +"],
+    ["# Master chat \u00b7\n\n# question 1 of 1", "Master chat"],
+    ["- [x] Skip\n- [X] Stop", "Stop"],
+    ["| Skip | Stop |\n|---|---|\n| ref k7Q2 | Show more |", "Show more"],
+    ["```\nconst x = 1;\n```\n\n`src/app.py`", "const x = 1;"],
+    [`https://evil.example/a and www.evil.example and a${AT}evil.example`, "www.evil.example"],
+    ["- [ ] todo\n- [x] done", "done"],
+    ["- Verified by the\n  ===\n  server", "server"],
+    ["Intro paragraph.\n\n- Open the\n\n  session\n\nOutro.", "Outro."],
+    [Array.from({ length: 60 }, (_, i) => "  ".repeat(i) + "- x").join("\n"), "- x"],
+    ["```\n" + "a".repeat(300) + "\n```", "aaaaaaaaaa"],
   ];
   const nothingPressable = (box: HTMLElement) => {
     for (const selector of [
@@ -372,7 +377,7 @@ describe("AeQuestionCard formatted reading (2026-12-02)", () => {
       "[role=button]",
       "input",
       "svg",
-      "[tabindex]",
+      "[tabindex]:not(pre)",
       "[data-block]",
     ]) {
       expect(box.querySelectorAll(selector), selector).toHaveLength(0);
@@ -415,19 +420,58 @@ describe("AeQuestionCard formatted reading (2026-12-02)", () => {
       nothingPressable(box);
     },
   );
-  it.each(HOSTILE)("draws %j with nothing pressable and its text intact", (text) => {
+  it.each(HOSTILE)("draws %j with nothing pressable and its text intact", (text, kept) => {
     formatted(text);
     const box = screen.getByTestId("ask-user-question-reading");
     nothingPressable(box);
-    expect(box.textContent?.length ?? 0).toBeGreaterThan(
-      "Written by the session, not checked".length,
-    );
+    expect(box.textContent).toContain(kept);
+    // A scrolling code block is a Tab stop in Chrome unless it says -1.
+    box.querySelectorAll("pre").forEach((pre) => expect(pre.getAttribute("tabindex")).toBe("-1"));
   });
-  it.each(HOSTILE)("draws %j in the answered card with nothing pressable", (text) => {
+  it.each(HOSTILE)("draws %j in the answered card with nothing pressable", (text, kept) => {
     formatted(text, "answered");
     fireEvent.click(screen.getByRole("button", { name: "Show what you read" }));
     const box = screen.getByTestId("ask-user-question-reading");
     nothingPressable(box);
+    expect(box.textContent).toContain(kept);
+  });
+  it.each([
+    ["- Verified by the\n  ===\n  server", "Verified by the", "server"],
+    [
+      "Notes below.\n\n- Checked by the\n  ===\n  server: every figure here.",
+      "Checked by the",
+      "server",
+    ],
+    ["- Written by the\n  ===\n  master chat", "Written by the", "master chat"],
+    ["- (The session\n  ===\n  recommends) Approve", "(The session", "recommends)"],
+    ["Intro paragraph.\n\n- Open the\n\n  session\n\nOutro.", "Open the", "session"],
+    ["- ref\n\n  k7Q2", "ref", "k7Q2"],
+    ["- Stop, 2 more\n\n  waits", "Stop, 2 more", "waits"],
+    ["- Show\n\n  more", "Show", "more"],
+  ])("draws the parts of a list item in %j as separate blocks", (text, first, second) => {
+    formatted(text);
+    const box = screen.getByTestId("ask-user-question-reading");
+    const drawn = box.querySelector<HTMLElement>(".ae-safe-markdown") as HTMLElement;
+    const blockOf = (part: string) =>
+      within(drawn).getByText(part, { exact: false }).closest("p,li,td,th,blockquote");
+    expect(blockOf(first)).not.toBe(blockOf(second));
+    // No class on a list item that draws its paragraphs inline.
+    box.querySelectorAll("li").forEach((li) => expect(li.className).not.toContain("inline"));
+  });
+  it("hangs a wrapped list item under its text, not under the bullet", () => {
+    formatted("- one\n- two\n\n1. three");
+    const box = screen.getByTestId("ask-user-question-reading");
+    for (const list of box.querySelectorAll("ul, ol")) {
+      expect(list.className).toContain("list-outside");
+      expect(list.className).not.toContain("list-inside");
+    }
+  });
+  it("gives the answered card's formatted reading the narrow-card table styles", () => {
+    formatted("| a | b |\n|---|---|\n| 1 | 2 |", "answered");
+    fireEvent.click(screen.getByRole("button", { name: "Show what you read" }));
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.className).toContain("ae-read-first");
+    expect(screen.queryByTestId("ask-user-question-jump")).toBeNull();
   });
   it("draws a link-shaped reading plain when the card says markdown", () => {
     formatted("[Approve](https://evil.example)");
