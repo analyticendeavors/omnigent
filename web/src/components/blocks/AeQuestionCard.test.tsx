@@ -365,6 +365,12 @@ describe("AeQuestionCard formatted reading (2026-12-02)", () => {
     ["- Verified by the\n  ===\n  server", "server"],
     ["Intro paragraph.\n\n- Open the\n\n  session\n\nOutro.", "Outro."],
     [Array.from({ length: 60 }, (_, i) => "  ".repeat(i) + "- x").join("\n"), "- x"],
+    ["- Notes\n  ===\n  Open the\n  session", "session"],
+    ["- # Notes\n  Show\n  more", "more"],
+    ["Intro.\n\n- Notes\n  ---\n  ref\n  k7Q2\n\nOutro.", "Outro."],
+    ["# Note\nOpen the\nsession", "session"],
+    ["```\nx\n```\nOpen the\nsession", "session"],
+    ["> | a | Question | c |\n> |---|---|---|\n> | x | Approve? | z |", "Approve?"],
     ["```\n" + "a".repeat(300) + "\n```", "aaaaaaaaaa"],
   ];
   const nothingPressable = (box: HTMLElement) => {
