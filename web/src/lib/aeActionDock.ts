@@ -7,7 +7,7 @@ import { aeCompactTokens } from "@/lib/aeCompactSuggestion";
 import { type AeAccountChoice, type AeLimitGate, aeLimitGateShort } from "@/lib/aeLimitGate";
 import { type AePrDeploy, aeHasDeployState } from "@/lib/aePrDeploy";
 import { type AePrReceipt, aePrReceipt } from "@/lib/aePrReceipt";
-import { type AePrCard, aeCiText, aeReadyToMerge } from "@/lib/aePrs";
+import { type AePrCard, aeCiText, aeReadyToMerge, parseAePrUrl } from "@/lib/aePrs";
 import { aeSplitReading } from "@/lib/aeReadFirst";
 
 export type AeDockKind =
@@ -216,7 +216,32 @@ export interface AeDockPr {
   card?: AePrCard;
 }
 
-/** The transcript's pull requests that are ready to merge, first mentioned first. */
+/**
+ * The dock's pull requests: every github.com one the session tracks, by repo and
+ * number (the list's own order moves as they are touched). Never read from the
+ * transcript: the page holds only its newest items, so an older link would drop out.
+ */
+export function aeDockTrackedPrs(
+  tracked: readonly { url: string }[] | undefined,
+): { url: string; repo: string; number: number }[] {
+  const byAnchor = new Map<string, { url: string; repo: string; number: number }>();
+  for (const { url } of tracked ?? []) {
+    const parsed = parseAePrUrl(url);
+    if (!parsed) continue;
+    const anchor = aeDockPrAnchor(parsed.repo, parsed.number);
+    if (!byAnchor.has(anchor)) byAnchor.set(anchor, { url, ...parsed });
+  }
+  return [...byAnchor.values()].sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number);
+}
+
+/** Whether to ask about a merged pull request's deploy: merged within `keepMs`, or at no known time. */
+export function aeDockDeployRecent(pr: AeDockPr, now: number, keepMs: number): boolean {
+  if (pr.card?.state !== "merged") return false;
+  const mergedAt = Date.parse(pr.card.merged_at ?? "");
+  return !Number.isFinite(mergedAt) || now - mergedAt < keepMs;
+}
+
+/** The tracked pull requests that are ready to merge, lowest number first. */
 export function aeDockMerges(prs: readonly AeDockPr[]): AeDockMerge[] {
   const items: AeDockMerge[] = [];
   prs.forEach((pr, order) => {
@@ -227,7 +252,7 @@ export function aeDockMerges(prs: readonly AeDockPr[]): AeDockMerge[] {
   return items;
 }
 
-/** The transcript's open draft pull requests, first mentioned first. */
+/** The tracked open draft pull requests, lowest number first. */
 export function aeDockDrafts(prs: readonly AeDockPr[]): AeDockDraft[] {
   const items: AeDockDraft[] = [];
   prs.forEach((pr, order) => {
@@ -238,7 +263,7 @@ export function aeDockDrafts(prs: readonly AeDockPr[]): AeDockDraft[] {
   return items;
 }
 
-/** The transcript's other open pull requests (not drafts, not ready), first mentioned first. */
+/** The tracked other open pull requests (not drafts, not ready), lowest number first. */
 export function aeDockWaiting(prs: readonly AeDockPr[]): AeDockWaiting[] {
   const items: AeDockWaiting[] = [];
   prs.forEach((pr, order) => {

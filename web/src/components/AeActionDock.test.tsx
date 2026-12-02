@@ -586,6 +586,22 @@ describe("AeActionDock", () => {
     expect(screen.getByTestId("ae-dock-lead").textContent).toContain("#181");
   });
 
+  it("offers Merge for a tracked pull request the loaded chat never links", async () => {
+    serve({ 180: card(180) });
+    useChatStore.setState({ conversationId: "s1", blocks: [said("Builders are running.", "m0")] });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(["github-info", "s1"], { available: true, prs: [{ url: url(180) }] });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <AeActionDock sessionId="s1" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect((await screen.findByTestId("ae-dock-lead")).textContent).toContain("#180");
+    expect(screen.getByTestId("ae-dock-merge")).toBeTruthy();
+  });
+
   it("offers nothing for a pull request the session does not track", async () => {
     serve({ 180: card(180) });
     useChatStore.setState({ conversationId: "s1", blocks: [said(`See ${url(180)}`, "m0")] });
@@ -604,7 +620,8 @@ describe("AeActionDock", () => {
       });
     });
     expect(screen.queryByTestId("ae-action-dock")).toBeNull();
-    expect(readsBesidesProgress()).toEqual([]);
+    // Only the tracked one is read; the quoted link never is.
+    expect(readsBesidesProgress()).toEqual([`/v1/ae/prs/${REPO}/5`]);
   });
 
   it("lists a pull request linked twice with different casing once", async () => {
