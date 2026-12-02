@@ -14,6 +14,7 @@ import { scrollParent } from "@/hooks/useAeRevealTop";
 import { aeChatViewBottom, aeQuestionBelowView } from "@/lib/aeJumpPill";
 import { aeLabelReadingTables } from "@/lib/aeReadingLayout";
 import { cn } from "@/lib/utils";
+import { AeReadingToggle, useAeReadingFold } from "./AeReadingFold";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
 
 const NO_TABLE_TOOLBAR = { table: false } as const;
@@ -99,6 +100,7 @@ export function AeReadFirst({
   tall = false,
   label = "Read first",
   question = false,
+  fold = false,
   children,
 }: {
   reading: string;
@@ -110,11 +112,14 @@ export function AeReadFirst({
   label?: string;
   /** A question's reading: it flows uncapped, with the jump pill. */
   question?: boolean;
+  /** Start a long reading folded to its first block, with a "Show the rest" button. */
+  fold?: boolean;
   /** Drawn in place of the text, for content with its own renderer. */
   children?: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const flows = question;
+  const f = useAeReadingFold(fold, box);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -143,7 +148,15 @@ export function AeReadFirst({
         <span className="shrink-0 text-xs font-bold tracking-wider text-primary uppercase">
           {label}
         </span>
-        <div className="min-w-0 text-ui text-foreground [overflow-wrap:anywhere]">
+        <div
+          ref={f.content}
+          className={cn(
+            "min-w-0 text-ui text-foreground [overflow-wrap:anywhere]",
+            f.contentClassName,
+          )}
+          style={f.contentStyle}
+          onFocusCapture={f.onFocusCapture}
+        >
           {children ??
             (plain ? (
               <div className="break-words whitespace-pre-wrap">{reading}</div>
@@ -153,6 +166,7 @@ export function AeReadFirst({
               </FilePathAwareMessageResponse>
             ))}
         </div>
+        {(f.folded || f.expanded) && <AeReadingToggle expanded={f.expanded} onClick={f.toggle} />}
       </div>
       {flows && <JumpToQuestion />}
     </>

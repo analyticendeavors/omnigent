@@ -198,6 +198,11 @@ describe("AeApprovalSummary through ApprovalCard", () => {
   it("keeps the danger tag and the command outside what a long description can push away", () => {
     renderCard(bash({ description: "x".repeat(5000), command: "rm -rf ~" }));
     const box = screen.getByTestId("ask-user-question-reading");
+    expect(screen.queryByTestId("ask-user-question-reading-toggle")).toBeNull();
+    expect(
+      screen.getByTestId("approval-danger-tag").compareDocumentPosition(box) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(box.contains(screen.getByTestId("approval-danger-tag"))).toBe(false);
     expect(box.contains(screen.getByTestId("approval-summary-text"))).toBe(true);
     expect(screen.getByText("rm -rf ~").closest("pre")?.hidden).toBe(false);
@@ -207,6 +212,12 @@ describe("AeApprovalSummary through ApprovalCard", () => {
   it("keeps the cut-off tag and the question outside the Read first box", () => {
     renderCard(attack16(), { contentTruncated: true });
     const box = screen.getByTestId("ask-user-question-reading");
+    expect(screen.queryByTestId("ask-user-question-reading-toggle")).toBeNull();
+    // The tag comes before the reading box in the page.
+    expect(
+      screen.getByTestId("approval-cutoff-tag").compareDocumentPosition(box) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(box.contains(screen.getByTestId("approval-cutoff-tag"))).toBe(false);
     expect(box.contains(screen.getByTestId("approval-question"))).toBe(false);
   });
