@@ -2150,6 +2150,7 @@ describe("ApprovalCard — the master chat's question card, patch B (2026-11-29)
       status?: "pending" | "responded";
       response?: { action: "accept" | "decline"; content?: Record<string, unknown> } | null;
       masterId?: string | null;
+      toolName?: string;
     } = {},
   ) => {
     const client = new QueryClient();
@@ -2174,11 +2175,28 @@ describe("ApprovalCard — the master chat's question card, patch B (2026-11-29)
             response={over.response ?? null}
             conversationId={"conversationId" in over ? over.conversationId : MASTER}
             requester={over.requester ?? null}
+            toolName={over.toolName}
           />
         </MemoryRouter>
       </QueryClientProvider>,
     );
   };
+
+  it("opens a card with a reading at its top: the reveal marker is its first child", () => {
+    renderCard({ schema: cardSchema(undefined, { reading: "Read this\nfirst" }) });
+    const root = screen.getByTestId("ae-question-card");
+    expect(root.firstElementChild?.tagName).toBe("SPAN");
+    expect(root.firstElementChild?.hasAttribute("hidden")).toBe(true);
+    expect(screen.getByTestId("ask-user-question-reading")).toBeDefined();
+  });
+
+  it("draws the card for this app's own tool and the plain card for another server's", () => {
+    renderCard({ toolName: "mcp:ae" });
+    expect(screen.getByTestId("ae-question-card")).toBeDefined();
+    cleanup();
+    renderCard({ toolName: "mcp:other" });
+    expect(screen.queryByTestId("ae-question-card")).toBeNull();
+  });
 
   it("draws the card in the registered master chat", () => {
     renderCard();

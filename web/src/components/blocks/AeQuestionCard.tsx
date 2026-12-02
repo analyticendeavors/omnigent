@@ -2,6 +2,8 @@
 // the tile's upper left, its label, its meaning, a tag on the one the session recommends. The
 // whole tile is the button. Drawn only from the parsed card data (`@/lib/aeMasterCard`); every
 // word is a plain text node, and the one link is built here from the session id.
+// 2026-12-01: both cards show the reading above the question (the relay card's plain, the ask
+// card's as markdown) in the Read first box; an answered card can open it again.
 
 import {
   CheckIcon,
@@ -10,12 +12,13 @@ import {
   InfoIcon,
   MessageCircleQuestionMark,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { type RefObject, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   AE_ASK_NOTICE,
   AE_CARD_FIELD,
   AE_CARD_MAX_PIPS,
+  AE_CARD_READING_LABEL,
   AE_CARD_READING_NOTE,
   aeAnsweredLine,
   aeAskAnsweredLine,
@@ -26,6 +29,7 @@ import { Link, useLocation } from "@/lib/routing";
 import { sessionNavigationSearch } from "@/lib/sessionNavigation";
 import { cn } from "@/lib/utils";
 import { AeClampedMessage } from "./AeClampedMessage";
+import { AeReadFirst } from "./AeReadFirst";
 
 // Text from a session may have no spaces at all; every such string wraps inside the card.
 const WRAP = "[overflow-wrap:anywhere]";
@@ -55,6 +59,32 @@ function SessionLink({
   );
 }
 
+/** The answered card's way back to what the owner read: closed until asked. */
+function AnsweredReading({
+  reading,
+  plain,
+  label,
+}: {
+  reading: string;
+  plain?: boolean;
+  label?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="self-start text-sm text-primary underline-offset-2 hover:underline"
+      >
+        {open ? "Hide what you read" : "Show what you read"}
+      </button>
+      {open && <AeReadFirst reading={reading} plain={plain} label={label} />}
+    </>
+  );
+}
+
 function Pips({ position, total }: { position: number; total: number }) {
   if (total > AE_CARD_MAX_PIPS) return null;
   return (
@@ -73,10 +103,13 @@ export function AeQuestionCard({
   card,
   onChoose,
   className,
+  revealRef,
 }: {
   card: AeQuestionCardData;
   onChoose: (content: Record<string, string>) => void;
   className?: string;
+  /** Marks the card for `useAeRevealTop`, which reads this span's parent as the card. */
+  revealRef?: RefObject<HTMLSpanElement | null>;
 }) {
   // One tap only: a double tap must not post the verdict twice.
   const [sent, setSent] = useState(false);
@@ -94,6 +127,7 @@ export function AeQuestionCard({
         className,
       )}
     >
+      {revealRef && <span ref={revealRef} hidden />}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <MessageCircleQuestionMark className="size-4 shrink-0 text-yellow-600 dark:text-yellow-400" />
         <span className="font-semibold whitespace-nowrap">Master chat</span>
@@ -138,7 +172,10 @@ export function AeQuestionCard({
           <AeClampedMessage message={card.quote} lines={2} plain />
         </div>
       )}
-      {card.hasReading && (
+      {card.reading && (
+        <AeReadFirst reading={card.reading} plain question label={AE_CARD_READING_LABEL} />
+      )}
+      {card.hasReading && !card.reading && (
         <div
           className="flex min-w-0 items-start gap-1.5 text-sm"
           data-testid="ae-card-reading-note"
@@ -247,18 +284,25 @@ export function AeAnsweredQuestion({
       data-state="responded"
       data-kind={kind}
       className={cn(
-        "flex min-w-0 flex-wrap items-center gap-x-1.5 rounded-lg border border-muted px-4 py-2 text-sm text-muted-foreground",
+        "flex min-w-0 flex-col gap-1 rounded-lg border border-muted px-4 py-2 text-sm text-muted-foreground",
         className,
       )}
     >
-      <Icon
-        className={cn(
-          "size-4 shrink-0",
-          kind === "pick" ? "text-success" : "text-muted-foreground",
-        )}
-      />
-      <span className={cn(WRAP, "min-w-0 font-medium text-foreground")}>{card.session.title}</span>
-      <span className={cn(WRAP, "min-w-0")}>· {text}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+        <Icon
+          className={cn(
+            "size-4 shrink-0",
+            kind === "pick" ? "text-success" : "text-muted-foreground",
+          )}
+        />
+        <span className={cn(WRAP, "min-w-0 font-medium text-foreground")}>
+          {card.session.title}
+        </span>
+        <span className={cn(WRAP, "min-w-0")}>· {text}</span>
+      </div>
+      {card.reading && (
+        <AnsweredReading reading={card.reading} plain label={AE_CARD_READING_LABEL} />
+      )}
     </div>
   );
 }
@@ -272,10 +316,12 @@ export function AeAskCard({
   card,
   onChoose,
   className,
+  revealRef,
 }: {
   card: AeAskCardData;
   onChoose: (content: Record<string, string>) => void;
   className?: string;
+  revealRef?: RefObject<HTMLSpanElement | null>;
 }) {
   const [sent, setSent] = useState(false);
   const ids = useId();
@@ -289,10 +335,11 @@ export function AeAskCard({
     <div
       data-testid="ae-ask-card"
       className={cn(
-        "@container/mcard flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-lg border bg-card px-4 py-3.5 text-card-foreground",
+        "@container/mcard flex min-w-0 flex-col gap-2.5 overflow-clip rounded-lg border bg-card px-4 py-3.5 text-card-foreground",
         className,
       )}
     >
+      {revealRef && <span ref={revealRef} hidden />}
       <div className="flex min-w-0 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2">
           <MessageCircleQuestionMark className="size-4 shrink-0 text-yellow-600 dark:text-yellow-400" />
@@ -318,6 +365,7 @@ export function AeAskCard({
           )}
         </div>
       )}
+      {card.reading && <AeReadFirst reading={card.reading} question />}
       <fieldset className="flex min-w-0 flex-col gap-2.5 border-0 p-0" disabled={sent}>
         <legend className={cn(WRAP, "mb-2.5 max-w-full p-0 text-base leading-snug font-semibold")}>
           {card.question}
@@ -415,20 +463,23 @@ export function AeAnsweredAsk({
       data-state="responded"
       data-kind={kind}
       className={cn(
-        "flex min-w-0 flex-wrap items-center gap-x-1.5 rounded-lg border border-muted px-4 py-2 text-sm text-muted-foreground",
+        "flex min-w-0 flex-col gap-1 rounded-lg border border-muted px-4 py-2 text-sm text-muted-foreground",
         className,
       )}
     >
-      <Icon
-        className={cn(
-          "size-4 shrink-0",
-          kind === "pick" ? "text-success" : "text-muted-foreground",
-        )}
-      />
-      <span className={cn(WRAP, "min-w-0 font-medium text-foreground")}>
-        {card.session ? card.session.title : "Master chat asks"}
-      </span>
-      <span className={cn(WRAP, "min-w-0")}>· {text}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+        <Icon
+          className={cn(
+            "size-4 shrink-0",
+            kind === "pick" ? "text-success" : "text-muted-foreground",
+          )}
+        />
+        <span className={cn(WRAP, "min-w-0 font-medium text-foreground")}>
+          {card.session ? card.session.title : "Master chat asks"}
+        </span>
+        <span className={cn(WRAP, "min-w-0")}>· {text}</span>
+      </div>
+      {card.reading && <AnsweredReading reading={card.reading} />}
     </div>
   );
 }
