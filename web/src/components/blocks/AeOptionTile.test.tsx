@@ -134,3 +134,39 @@ describe("aeTileGridClass details", () => {
     expect(aeTileGridClass(2, { details: false })).not.toContain("items-start");
   });
 });
+
+describe("AeOptionTile Send button", () => {
+  it("shows Send only while checked and given onSend, and presses it once", () => {
+    const onSend = vi.fn();
+    const { rerender } = render(
+      <AeOptionTile
+        type="radio"
+        id="a"
+        label="Rename (Recommended)"
+        checked={false}
+        onChange={vi.fn()}
+        onSend={onSend}
+      />,
+    );
+    expect(screen.queryByTestId("ask-user-question-send")).toBeNull();
+    rerender(
+      <AeOptionTile
+        type="radio"
+        id="a"
+        label="Rename (Recommended)"
+        checked
+        onChange={vi.fn()}
+        onSend={onSend}
+      />,
+    );
+    const send = screen.getByTestId("ask-user-question-send");
+    expect(send.getAttribute("aria-label")).toBe("Send this answer: Rename");
+    fireEvent.click(send);
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws no Send button without onSend, checked or not", () => {
+    render(<AeOptionTile type="radio" id="a" label="Rename" checked onChange={vi.fn()} />);
+    expect(screen.queryByTestId("ask-user-question-send")).toBeNull();
+  });
+});

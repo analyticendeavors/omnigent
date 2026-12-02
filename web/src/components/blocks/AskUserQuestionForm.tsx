@@ -32,10 +32,12 @@
 // passed to ``onSubmit``.
 
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { type ChangeEvent, useState } from "react";
+import { type ChangeEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
 import { aeSplitDescription, aeSplitReading } from "@/lib/aeReadFirst";
+import { useAeArmed } from "@/hooks/useAeArmed";
+import { AeActionTile } from "./AeActionTile";
 import { AeOptionTile, aeTileGridClass } from "./AeOptionTile";
 import { AeReadFirst } from "./AeReadFirst";
 
@@ -97,6 +99,12 @@ export function AskUserQuestionForm({
 }: AskUserQuestionFormProps) {
   // Currently-visible question (carousel index).
   const [currentIndex, setCurrentIndex] = useState(0);
+  // One tap (2026-12-02): the form root, the mis-tap guard and the label already sent. The guard
+  // resets when the form remounts, which is what a failed send does (the card goes back to pending).
+  const rootRef = useRef<HTMLDivElement>(null);
+  const isArmed = useAeArmed(rootRef);
+  const sentRef = useRef(false);
+  const [sentLabel, setSentLabel] = useState<string | null>(null);
 
   // Per-question option selection. Single-select stores a string;
   // multi-select stores a deduped array.
@@ -188,6 +196,7 @@ export function AskUserQuestionForm({
   });
 
   const handleSubmit = () => {
+    if (sentRef.current) return;
     const finalAnswers: AskUserQuestionAnswers = {};
     for (const q of questions) {
       const key = questionKey(q);
@@ -201,6 +210,15 @@ export function AskUserQuestionForm({
       finalAnswers[key] = answer;
     }
     onSubmit(finalAnswers);
+  };
+
+  // A single-select, single-question tap or Send: the same answer map Submit builds, sent once.
+  const sendOne = (label: string) => {
+    if (sentRef.current || !isArmed()) return;
+    const key = questionKey(questions[0]!);
+    sentRef.current = true;
+    setSentLabel(label);
+    onSubmit({ [key]: label });
   };
 
   const current = questions[currentIndex];
@@ -231,6 +249,11 @@ export function AskUserQuestionForm({
 
   const split = current.options.map((opt) => aeSplitDescription(opt.description ?? ""));
   const hasDetails = split.some((part) => part.details);
+  const oneQuestion = questions.length === 1 && !current.multiSelect;
+  // Mode A: no choice has details, so a tap sends. Mode B: a picked tile carries a Send button.
+  // A choice with a preview needs a pick too: the preview shows under the tiles once it is picked.
+  const tapSends = oneQuestion && !hasDetails && !current.options.some((opt) => opt.preview);
+  const sent = sentLabel !== null;
 
   const customRowId = `${currentKey}__custom`;
   const customRowChecked = customSelected[currentKey] ?? false;
@@ -241,6 +264,7 @@ export function AskUserQuestionForm({
       size="sm"
       variant="outline"
       onClick={onReject}
+      disabled={sent}
       className={onExplainMore ? undefined : "ml-auto"}
       componentId="question.cancel"
     >
@@ -251,6 +275,7 @@ export function AskUserQuestionForm({
 
   return (
     <div
+      ref={rootRef}
       className="@container/askq flex min-w-0 flex-col gap-2 text-foreground"
       data-testid="ask-user-question-form"
     >
@@ -294,6 +319,20 @@ export function AskUserQuestionForm({
                   />
                 );
               }
+              if (tapSends) {
+                return (
+                  <AeActionTile
+                    key={opt.label}
+                    label={opt.label}
+                    description={summary}
+                    index={at + 1}
+                    pressed={sentLabel === opt.label}
+                    disabled={sent && sentLabel !== opt.label}
+                    onClick={() => sendOne(opt.label)}
+                    componentId="question.choice"
+                  />
+                );
+              }
               return (
                 <AeOptionTile
                   key={opt.label}
@@ -306,6 +345,7 @@ export function AskUserQuestionForm({
                   description={summary}
                   details={details}
                   openOnPick
+                  onSend={oneQuestion ? () => sendOne(opt.label) : undefined}
                 />
               );
             })}
@@ -359,18 +399,25 @@ export function AskUserQuestionForm({
         )}
       </fieldset>
 
+      {sent && (
+        <p role="status" aria-live="polite" className="sr-only">
+          Answer sent: {sentLabel}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setCurrentIndex((i) => i - 1)}
-          disabled={isFirst}
-          data-testid="ask-user-question-prev"
-          componentId="question.prev"
-        >
-          <ChevronLeftIcon className="mr-1 size-3.5" />
-          Prev
-        </Button>
+        {!oneQuestion && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setCurrentIndex((i) => i - 1)}
+            disabled={isFirst}
+            data-testid="ask-user-question-prev"
+            componentId="question.prev"
+          >
+            <ChevronLeftIcon className="mr-1 size-3.5" />
+            Prev
+          </Button>
+        )}
         {!isLast && (
           <Button
             size="sm"
@@ -384,7 +431,7 @@ export function AskUserQuestionForm({
             <ChevronRightIcon className="ml-1 size-3.5" />
           </Button>
         )}
-        {isLast && (
+        {isLast && (!oneQuestion || customRowChecked) && (
           <Button
             size="sm"
             onClick={handleSubmit}
@@ -404,6 +451,7 @@ export function AskUserQuestionForm({
               size="sm"
               variant="ghost"
               onClick={onExplainMore}
+              disabled={sent}
               data-testid="ask-user-question-explain-more"
               componentId="question.explain_more"
             >

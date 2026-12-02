@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
 import { AskUserQuestionForm } from "./AskUserQuestionForm";
 
@@ -246,5 +246,159 @@ describe("AskUserQuestionForm details inside choices", () => {
     draw();
     expect(screen.getByText("1 and 2.")).toBeDefined();
     expect(screen.queryByRole("button", { name: /^Details/ })).toBeNull();
+  });
+});
+
+describe("AskUserQuestionForm one tap", () => {
+  const ONE: ClaudeQuestion[] = [
+    {
+      id: "fix",
+      question: "How should it be fixed?",
+      multiSelect: false,
+      options: [
+        { label: "Rename (Recommended)", description: "Rename the column." },
+        { label: "Skip" },
+      ],
+    },
+  ];
+  const DETAILED: ClaudeQuestion[] = [
+    {
+      id: "fix",
+      question: "How should it be fixed?",
+      multiSelect: false,
+      options: [
+        { label: "Rename", description: "Rename the column.\n\n- one\n- two" },
+        { label: "Skip", description: "Skip the sheet." },
+      ],
+    },
+  ];
+  let resize: (height: number) => void = () => undefined;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          resize = (height) =>
+            cb([{ contentRect: { height } } as ResizeObserverEntry], this as ResizeObserver);
+        }
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const armed = () => act(() => void vi.advanceTimersByTime(600));
+
+  it("mode A: tiles are buttons, one tap sends once with {key: label}, a second does nothing", () => {
+    const onSubmit = draw(ONE);
+    armed();
+    expect(screen.queryAllByRole("radio")).toHaveLength(1); // only the Other row
+    const tile = screen.getByRole("button", { name: /Rename/ });
+    fireEvent.click(tile);
+    fireEvent.click(tile);
+    fireEvent.click(screen.getByRole("button", { name: /Skip/ }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith({ fix: "Rename (Recommended)" });
+    expect(tile.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /Skip/ }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /cancel/i }).disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toContain("Answer sent: Rename (Recommended)");
+  });
+
+  it("mode A: arrow keys do not send, and the summary describes the button", () => {
+    const onSubmit = draw(ONE);
+    armed();
+    const tile = screen.getByRole("button", { name: /Rename/ });
+    fireEvent.keyDown(tile, { key: "ArrowDown" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(tile.getAttribute("aria-describedby")).not.toBeNull();
+  });
+
+  it("mode A: a tap in the first 500 ms is dropped, one after is sent", () => {
+    const onSubmit = draw(ONE);
+    act(() => void vi.advanceTimersByTime(100));
+    fireEvent.click(screen.getByRole("button", { name: /Rename/ }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(500));
+    fireEvent.click(screen.getByRole("button", { name: /Rename/ }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("mode A: a tap within 300 ms of a height change is dropped", () => {
+    const onSubmit = draw(ONE);
+    armed();
+    act(() => resize(100));
+    act(() => resize(160));
+    act(() => void vi.advanceTimersByTime(200));
+    fireEvent.click(screen.getByRole("button", { name: /Skip/ }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(150));
+    fireEvent.click(screen.getByRole("button", { name: /Skip/ }));
+    expect(onSubmit).toHaveBeenCalledWith({ fix: "Skip" });
+  });
+
+  it("mode A: Other shows the text box and Submit, and Submit is hidden until then; Prev is hidden", () => {
+    const onSubmit = draw(ONE);
+    armed();
+    expect(screen.queryByTestId("ask-user-question-submit")).toBeNull();
+    expect(screen.queryByTestId("ask-user-question-prev")).toBeNull();
+    fireEvent.click(screen.getByTestId("ask-user-question-custom-toggle"));
+    fireEvent.change(screen.getByTestId("ask-user-question-custom-input"), {
+      target: { value: "Something else" },
+    });
+    fireEvent.click(screen.getByTestId("ask-user-question-submit"));
+    expect(onSubmit).toHaveBeenCalledWith({ fix: "Something else" });
+  });
+
+  it("mode B: the first tap picks and opens details without sending; Send is in the picked tile only", () => {
+    const onSubmit = draw(DETAILED);
+    armed();
+    expect(screen.queryByTestId("ask-user-question-send")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Rename/ }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getAllByTestId("ask-user-question-option-details")).toHaveLength(1);
+    const sends = screen.getAllByTestId("ask-user-question-send");
+    expect(sends).toHaveLength(1);
+    expect(screen.getByRole("radio", { name: /Rename/ }).closest("[data-recommended]")).toBe(
+      sends[0]!.closest("[data-recommended]"),
+    );
+    fireEvent.click(sends[0]!);
+    fireEvent.click(sends[0]!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith({ fix: "Rename" });
+  });
+
+  it("mode B: a tap before the guard opens is dropped; pressing Details neither picks nor shows Send", () => {
+    const onSubmit = draw(DETAILED);
+    fireEvent.click(screen.getByRole("button", { name: "Details for Rename" }));
+    expect(screen.queryByTestId("ask-user-question-send")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Skip/ }));
+    fireEvent.click(screen.getByTestId("ask-user-question-send"));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("ask-user-question-prev")).toBeNull();
+  });
+
+  it("keeps radios, checkboxes, Submit and Prev for several questions and for multi-select", () => {
+    draw();
+    const types = () =>
+      Array.from(
+        screen.getByTestId("ask-user-question-section").querySelectorAll("input"),
+        (el) => el.type,
+      );
+    expect(types()).toEqual(["radio", "radio", "radio"]);
+    expect(screen.getByTestId("ask-user-question-prev")).toBeDefined();
+    fireEvent.click(screen.getByTestId("ask-user-question-next"));
+    expect(types()).toEqual(["checkbox", "checkbox", "checkbox"]);
+    expect(screen.getByTestId("ask-user-question-submit")).toBeDefined();
+    cleanup();
+    draw([{ question: "Which?", multiSelect: true, options: [{ label: "A" }, { label: "B" }] }]);
+    expect(types()).toEqual(["checkbox", "checkbox", "checkbox"]);
+    expect(screen.getByTestId("ask-user-question-submit")).toBeDefined();
+    expect(screen.queryByTestId("ask-user-question-send")).toBeNull();
   });
 });

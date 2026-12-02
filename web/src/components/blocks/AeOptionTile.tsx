@@ -3,8 +3,9 @@
 // 2026-12-02: a choice with details gets a "Details" button beside that label and a panel below
 // it. Both sit outside the label (a button inside a label is invalid), so neither selects.
 
-import { ChevronDownIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { type InputHTMLAttributes, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { aeOptionLabel } from "@/lib/aeReadFirst";
 import { AE_TILE_CHECKED } from "@/lib/aeTile";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,8 @@ interface AeOptionTileProps extends InputHTMLAttributes<HTMLInputElement> {
   details?: string;
   /** Picking the choice opens its details (a single-select question). */
   openOnPick?: boolean;
+  /** A "Send this answer" button inside the tile while it is checked (a one-question form). */
+  onSend?: () => void;
 }
 
 export function AeOptionTile({
@@ -37,6 +40,7 @@ export function AeOptionTile({
   description,
   details,
   openOnPick = false,
+  onSend,
   ...input
 }: AeOptionTileProps) {
   const { text, recommended } = aeOptionLabel(label);
@@ -101,6 +105,21 @@ export function AeOptionTile({
         </button>
       )}
       {details && open && <AeOptionDetails id={panelId} details={details} />}
+      {onSend && input.checked && (
+        <div className="px-3 pb-3">
+          <Button
+            type="button"
+            onClick={onSend}
+            aria-label={`Send this answer: ${text}`}
+            data-testid="ask-user-question-send"
+            className="min-h-11 w-full"
+            componentId="question.send"
+          >
+            <CheckIcon className="mr-1 size-4" />
+            Send this answer
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
