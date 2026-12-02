@@ -530,6 +530,26 @@ describe("AeActionDock", () => {
     expect(screen.queryByRole("group", { name: "Confirm merge" })).toBeNull();
   });
 
+  it("keeps asking about a deploy it saw waiting when the merge is past the keep window", async () => {
+    const mergedAt = new Date(Date.now() - 5 * 3600_000).toISOString();
+    serve({ 179: card(179, { state: "merged", merged_at: mergedAt }) });
+    window.localStorage.setItem(
+      "ae-action-dock:deploys:s1",
+      JSON.stringify([[`${REPO}#179`, Date.now() - 3600_000]]),
+    );
+    renderDock([`Merged ${url(179)}`]);
+    const lead = await screen.findByTestId("ae-dock-lead");
+    expect(lead.textContent).toContain("deploy waits on 2 busy sessions");
+  });
+
+  it("asks nothing about the deploy of a merge past the keep window it never saw waiting", async () => {
+    const mergedAt = new Date(Date.now() - 5 * 3600_000).toISOString();
+    serve({ 179: card(179, { state: "merged", merged_at: mergedAt }) });
+    renderDock([`Merged ${url(179)}`]);
+    await waitFor(() => expect(readsBesidesProgress()).toEqual([`/v1/ae/prs/${REPO}/179`]));
+    expect(screen.queryByTestId("ae-action-dock")).toBeNull();
+  });
+
   it("a merged omnigent-ae pull request first seen waiting shows its deploy line", async () => {
     serve({ 179: card(179, { state: "merged" }) });
     renderDock([`Merged ${url(179)}`]);
