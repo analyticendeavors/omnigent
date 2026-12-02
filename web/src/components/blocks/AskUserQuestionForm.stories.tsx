@@ -351,3 +351,45 @@ export const OneTapOther: Story = {
     );
   },
 };
+
+// Tile layout stories: one height per row, the Details button in the bottom row.
+const tileQuestion = (id: string, options: { label: string; description: string }[]): Story => ({
+  args: {
+    onSubmit: fn(),
+    questions: [
+      {
+        id,
+        question: "Merge pull request 740 now?",
+        header: "Merge 740",
+        multiSelect: false,
+        options,
+      },
+    ],
+  },
+});
+const MORE = "\n\n- one line of details\n- another line";
+const labelled = (count: number) =>
+  Array.from({ length: count }, (_, at) => ({
+    label: at === 0 ? "First choice (Recommended)" : `Choice number ${at + 1}`,
+    description: `Summary of choice ${at + 1}.${MORE}`,
+  }));
+
+export const TilesThreeChoices = tileQuestion("tiles3", [
+  { label: "Merge now (Recommended)", description: `Merge 740, justfile change included.${MORE}` },
+  {
+    label: "Merge, Codex cards keep Submit",
+    description: `One more fix round first, then merge.${MORE}`,
+  },
+  { label: "Hold", description: `Leave 740 open.${MORE}` },
+]);
+export const TilesTwoChoices = tileQuestion("tiles2", labelled(2));
+export const TilesFourChoices = tileQuestion("tiles4", labelled(4));
+export const TilesSixChoices = tileQuestion("tiles6", labelled(6));
+export const TilesLongName = tileQuestion("tileslong", [
+  {
+    label: "A choice whose name is sixty characters long, to show wrapping (Recommended)",
+    description: `Short summary.${MORE}`,
+  },
+  { label: "Hold", description: `Leave it open.${MORE}` },
+  { label: "Stop", description: `Stop here.${MORE}` },
+]);

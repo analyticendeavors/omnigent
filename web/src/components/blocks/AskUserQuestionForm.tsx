@@ -317,7 +317,7 @@ export function AskUserQuestionForm({
           {shown.question}
         </legend>
         <div className="flex flex-col gap-2">
-          <div className={aeTileGridClass(current.options.length, { details: hasDetails })}>
+          <div className={aeTileGridClass(current.options.length)}>
             {current.options.map((opt, at) => {
               const { summary, details } = split[at]!;
               const inputId = `${currentKey}-${opt.label}`;
@@ -344,6 +344,7 @@ export function AskUserQuestionForm({
                     description={summary}
                     index={at + 1}
                     ariaLabel={opt.label}
+                    tagBelow
                     pressed={sentLabel === opt.label}
                     disabled={sent && sentLabel !== opt.label}
                     onClick={() => sendOne(opt.label)}

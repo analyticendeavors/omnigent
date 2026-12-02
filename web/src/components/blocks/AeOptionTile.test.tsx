@@ -128,10 +128,45 @@ describe("aeTileGridClass", () => {
   });
 });
 
-describe("aeTileGridClass details", () => {
-  it("lets tiles keep their own height only when a choice has details", () => {
-    expect(aeTileGridClass(2, { details: true })).toContain("items-start");
-    expect(aeTileGridClass(2, { details: false })).not.toContain("items-start");
+describe("aeTileGridClass heights", () => {
+  it("never aligns tiles to the start, so the tiles of a row end at one height", () => {
+    expect(aeTileGridClass(2)).not.toContain("items-start");
+  });
+});
+
+describe("AeOptionTile bottom row", () => {
+  const rowOf = (el: HTMLElement) => el.parentElement!;
+  it("puts the Recommended tag and the Details button in one row after the summary", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AeOptionTile
+          type="radio"
+          id="a"
+          label="Rename (Recommended)"
+          description="Do it."
+          details="More."
+        />
+      </QueryClientProvider>,
+    );
+    const button = screen.getByTestId("ask-user-question-option-details-toggle");
+    const tag = screen.getByText("Recommended");
+    expect(rowOf(button)).toBe(rowOf(tag));
+    expect(button.className).not.toContain("absolute");
+    const summary = screen.getByText("Do it.");
+    expect(summary.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The tag stays part of what a screen reader reads for the choice.
+    const described = screen.getByRole("radio").getAttribute("aria-describedby")!.split(" ");
+    expect(described.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      "Do it.",
+      "Recommended",
+    ]);
+  });
+
+  it("draws no bottom row for a tile with neither a tag nor details", () => {
+    const { container } = render(
+      <AeOptionTile type="radio" id="a" label="Rename" description="Do it." />,
+    );
+    expect(container.querySelector("label")!.nextElementSibling).toBeNull();
   });
 });
 
