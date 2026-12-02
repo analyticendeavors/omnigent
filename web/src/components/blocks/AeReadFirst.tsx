@@ -11,7 +11,7 @@ import "./AeReadFirst.css";
 import { ArrowDownIcon } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scrollParent } from "@/hooks/useAeRevealTop";
-import { aeQuestionBelowView } from "@/lib/aeJumpPill";
+import { aeChatViewBottom, aeQuestionBelowView } from "@/lib/aeJumpPill";
 import { aeLabelReadingTables } from "@/lib/aeReadingLayout";
 import { cn } from "@/lib/utils";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
@@ -28,35 +28,49 @@ function JumpToQuestion() {
   }, []);
   useEffect(() => {
     if (!target) return;
-    const scroller = scrollParent(target);
+    let scroller: HTMLElement | null = null;
     let frame = 0;
     let queued = false;
-    // Geometry, not observer entries: the oldest entry of a batch can be stale. A question
-    // scrolled past above needs no pill.
-    const measure = () => {
-      queued = false;
-      const viewBottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
-      setOffScreen(
-        aeQuestionBelowView({ targetTop: target.getBoundingClientRect().top, viewBottom }),
-      );
-    };
+    let ro: ResizeObserver | null = null;
     const schedule = () => {
       if (queued) return;
       queued = true;
       frame = requestAnimationFrame(measure);
     };
-    measure();
-    const scrollTarget: HTMLElement | Window = scroller ?? window;
-    scrollTarget.addEventListener("scroll", schedule, { passive: true });
+    // The scroller can be hidden or absent at mount (a sidebar drag); look again until found,
+    // then move the scroll listener from the window to it.
+    const bind = () => {
+      const found = scrollParent(target);
+      if (!found || found === scroller) return;
+      window.removeEventListener("scroll", schedule);
+      scroller?.removeEventListener("scroll", schedule);
+      scroller = found;
+      scroller.addEventListener("scroll", schedule, { passive: true });
+      ro?.observe(scroller);
+    };
+    // Geometry, not observer entries: the oldest entry of a batch can be stale. A question
+    // scrolled past above needs no pill.
+    function measure() {
+      queued = false;
+      bind();
+      const viewBottom = scroller
+        ? aeChatViewBottom(scroller.getBoundingClientRect().bottom)
+        : window.innerHeight;
+      setOffScreen(
+        aeQuestionBelowView({ targetTop: target.getBoundingClientRect().top, viewBottom }),
+      );
+    }
+    window.addEventListener("scroll", schedule, { passive: true });
     const io =
       typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(schedule);
     io?.observe(target);
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    if (scroller) ro?.observe(scroller);
+    ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     if (target.parentElement) ro?.observe(target.parentElement);
+    measure();
     return () => {
       cancelAnimationFrame(frame);
-      scrollTarget.removeEventListener("scroll", schedule);
+      window.removeEventListener("scroll", schedule);
+      scroller?.removeEventListener("scroll", schedule);
       io?.disconnect();
       ro?.disconnect();
     };

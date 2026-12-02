@@ -30,26 +30,47 @@ describe("AeReadFirst outside a question (2026-12-01)", () => {
 });
 
 describe("the jump pill follows geometry (2026-12-02)", () => {
-  function setup() {
-    const resizers: (() => void)[] = [];
+  const JUMP = "ask-user-question-jump";
+  const rects = { target: 1500, scrollerBottom: 800 };
+  let ros: { observed: Element[]; disconnected: boolean; cb: () => void }[] = [];
+  let frames: (() => void)[] = [];
+  let scroller: HTMLElement;
+
+  // Geometry is stubbed before render, so the mount measurement sees it.
+  function setup({ scrollable = true } = {}) {
+    rects.target = 1500;
+    rects.scrollerBottom = 800;
+    ros = [];
+    frames = [];
     vi.stubGlobal(
       "ResizeObserver",
       class {
+        rec: (typeof ros)[number];
         constructor(cb: () => void) {
-          resizers.push(cb);
+          this.rec = { observed: [], disconnected: false, cb };
+          ros.push(this.rec);
         }
-        observe() {}
-        disconnect() {}
+        observe(el: Element) {
+          this.rec.observed.push(el);
+        }
+        disconnect() {
+          this.rec.disconnected = true;
+        }
       },
     );
     vi.stubGlobal("IntersectionObserver", undefined);
-    const frames: (() => void)[] = [];
     vi.stubGlobal("requestAnimationFrame", (cb: () => void) => frames.push(cb));
-    const scroller = document.createElement("div");
-    scroller.style.overflowY = "auto";
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.getAttribute("data-testid") === "target") return { top: rects.target } as DOMRect;
+      if (this === scroller) return { bottom: rects.scrollerBottom } as DOMRect;
+      return { top: 0, bottom: 0 } as DOMRect;
+    });
+    scroller = document.createElement("div");
+    if (scrollable) scroller.style.overflowY = "auto";
     document.body.appendChild(scroller);
-    let targetTop = 1500;
-    scroller.getBoundingClientRect = () => ({ bottom: 800 }) as DOMRect;
     const view = render(
       <>
         <AeReadFirst reading="read me" question />
@@ -57,36 +78,99 @@ describe("the jump pill follows geometry (2026-12-02)", () => {
       </>,
       { container: scroller.appendChild(document.createElement("div")) },
     );
-    screen.getByTestId("target").getBoundingClientRect = () => ({ top: targetTop }) as DOMRect;
-    // Mount measured before the stub; re-measure through the scroller's own event.
-    return {
-      scroller,
-      resizers,
-      flush: () => act(() => frames.splice(0).forEach((cb) => cb())),
-      move: (top: number) => {
-        targetTop = top;
-      },
-      view,
-    };
+    return view;
   }
+  const flush = () => act(() => frames.splice(0).forEach((cb) => cb()));
+  const scrollScroller = () => {
+    act(() => scroller.dispatchEvent(new Event("scroll")));
+    flush();
+  };
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    scroller?.remove();
+  });
 
-  it("shows while the question is below the view, hides after a scroll or a resize brings it in", () => {
-    const t = setup();
-    act(() => t.scroller.dispatchEvent(new Event("scroll")));
-    t.flush();
-    expect(screen.queryByTestId("ask-user-question-jump")).not.toBeNull();
-    t.move(300);
-    act(() => t.scroller.dispatchEvent(new Event("scroll")));
-    t.flush();
-    expect(screen.queryByTestId("ask-user-question-jump")).toBeNull();
-    t.move(1500);
-    act(() => t.scroller.dispatchEvent(new Event("scroll")));
-    t.flush();
-    expect(screen.queryByTestId("ask-user-question-jump")).not.toBeNull();
-    t.move(300);
-    act(() => t.resizers.forEach((cb) => cb()));
-    t.flush();
-    expect(screen.queryByTestId("ask-user-question-jump")).toBeNull();
-    t.scroller.remove();
+  it("measures on mount, with no event", () => {
+    setup();
+    expect(screen.queryByTestId(JUMP)).not.toBeNull();
+    cleanup();
+    rects.target = 300;
+    render(
+      <>
+        <AeReadFirst reading="read me" question />
+        <div data-testid="target" />
+      </>,
+      { container: scroller.appendChild(document.createElement("div")) },
+    );
+    expect(screen.queryByTestId(JUMP)).toBeNull();
+  });
+
+  it("hides after a scroll or a resize brings the question in, and shows when it leaves", () => {
+    setup();
+    rects.target = 300;
+    scrollScroller();
+    expect(screen.queryByTestId(JUMP)).toBeNull();
+    rects.target = 1500;
+    scrollScroller();
+    expect(screen.queryByTestId(JUMP)).not.toBeNull();
+    rects.target = 300;
+    act(() => ros.forEach((r) => r.cb()));
+    flush();
+    expect(screen.queryByTestId(JUMP)).toBeNull();
+  });
+
+  it("counts the faded last 32 px of the chat as below the view", () => {
+    setup();
+    rects.target = 790;
+    scrollScroller();
+    expect(screen.queryByTestId(JUMP)).not.toBeNull();
+    rects.target = 760;
+    scrollScroller();
+    expect(screen.queryByTestId(JUMP)).toBeNull();
+  });
+
+  it("falls back to the window when no ancestor scrolls", () => {
+    vi.stubGlobal("innerHeight", 700);
+    setup({ scrollable: false });
+    expect(screen.queryByTestId(JUMP)).not.toBeNull();
+    rects.target = 100;
+    act(() => window.dispatchEvent(new Event("scroll")));
+    flush();
+    expect(screen.queryByTestId(JUMP)).toBeNull();
+  });
+
+  it("binds to a scroller that becomes scrollable after mount", () => {
+    setup({ scrollable: false });
+    rects.target = 500;
+    rects.scrollerBottom = 400;
+    act(() => window.dispatchEvent(new Event("scroll")));
+    flush();
+    expect(screen.queryByTestId(JUMP)).toBeNull();
+    scroller.style.overflowY = "auto";
+    act(() => window.dispatchEvent(new Event("scroll")));
+    flush();
+    expect(screen.queryByTestId(JUMP)).not.toBeNull();
+    expect(ros.some((r) => r.observed.includes(scroller))).toBe(true);
+    rects.target = 100;
+    scrollScroller();
+    expect(screen.queryByTestId(JUMP)).toBeNull();
+  });
+
+  it("removes its listeners and observers on unmount", () => {
+    const view = setup();
+    const removed = vi.spyOn(scroller, "removeEventListener");
+    const winRemoved = vi.spyOn(window, "removeEventListener");
+    act(() => scroller.dispatchEvent(new Event("scroll")));
+    expect(frames.length).toBe(1);
+    view.unmount();
+    expect(removed).toHaveBeenCalledWith("scroll", expect.any(Function));
+    expect(winRemoved).toHaveBeenCalledWith("scroll", expect.any(Function));
+    expect(cancelAnimationFrame).toHaveBeenCalled();
+    expect(ros.every((r) => r.disconnected)).toBe(true);
+    const errors = vi.spyOn(console, "error");
+    scroller.dispatchEvent(new Event("scroll"));
+    flush();
+    expect(errors).not.toHaveBeenCalled();
   });
 });

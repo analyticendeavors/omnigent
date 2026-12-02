@@ -53,6 +53,41 @@ describe("AskUserQuestionForm reading and tiles", () => {
     expect(table.querySelector("tbody td")?.getAttribute("role")).toBe("cell");
   });
 
+  it("ignores a stale first entry in a batch: the target's geometry decides (2026-12-02)", () => {
+    let cb!: IntersectionObserverCallback;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(c: IntersectionObserverCallback) {
+          cb = c;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => {
+      run();
+      return 1;
+    });
+    try {
+      draw();
+      const el = screen.getByTestId("ask-user-question-progress").parentElement as HTMLElement;
+      el.getBoundingClientRect = () => ({ top: 300 }) as DOMRect;
+      act(() =>
+        cb(
+          [
+            { isIntersecting: false, boundingClientRect: { top: 900 } },
+            { isIntersecting: true, boundingClientRect: { top: 300 } },
+          ] as IntersectionObserverEntry[],
+          {} as IntersectionObserver,
+        ),
+      );
+      expect(screen.queryByTestId("ask-user-question-jump")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("offers a jump to the question while it is below the screen (2026-12-01)", () => {
     const observers: { cb: IntersectionObserverCallback; el?: Element }[] = [];
     vi.stubGlobal(
