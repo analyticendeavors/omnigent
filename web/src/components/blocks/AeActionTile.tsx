@@ -24,6 +24,8 @@ interface AeActionTileProps {
   pressed?: boolean;
   /** The button's accessible name when the visible text would also read out the summary. */
   ariaLabel?: string;
+  /** Draw the Recommended tag in a bottom row of the tile (a question form's tiles), not beside the name. */
+  tagBelow?: boolean;
 }
 
 export function AeActionTile({
@@ -38,6 +40,7 @@ export function AeActionTile({
   plainLabel,
   pressed,
   ariaLabel,
+  tagBelow,
 }: AeActionTileProps) {
   const { trackClick } = useOmnigentAnalytics();
   const descId = useId();
@@ -67,10 +70,15 @@ export function AeActionTile({
         pressed && "cursor-not-allowed border-primary bg-primary/5 ring-1 ring-primary",
       )}
     >
-      <span className="flex min-w-0 flex-col items-start [overflow-wrap:anywhere]">
+      <span
+        className={cn(
+          "flex min-w-0 flex-col items-start [overflow-wrap:anywhere]",
+          tagBelow && "flex-1 self-stretch",
+        )}
+      >
         <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
           <span className="min-w-0 font-medium">{text}</span>
-          {recommended && (
+          {recommended && !tagBelow && (
             <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
               Recommended
             </span>
@@ -79,6 +87,13 @@ export function AeActionTile({
         {description && (
           <span id={descId} className="text-sm text-muted-foreground">
             {description}
+          </span>
+        )}
+        {recommended && tagBelow && (
+          <span className="mt-auto flex min-h-8 items-center pt-1">
+            <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
+              Recommended
+            </span>
           </span>
         )}
       </span>
