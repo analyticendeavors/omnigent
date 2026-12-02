@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 interface AeActionTileProps {
   label: string;
   description?: string;
-  /** 1-based place among the tiles; a later change binds number keys to it. */
+  /** 1-based place among the tiles; the `data-ae-choice-index` it sets is read only by question and choice cards (permission and plan cards take no digit). */
   index: number;
   disabled?: boolean;
   onClick: () => void;
