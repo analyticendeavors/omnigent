@@ -17,7 +17,12 @@ from tests.server.integration.test_sessions_permission_request_hook import (
 FEEDBACK = (
     "The user asked for more detail before answering. Write what they need to read to "
     "decide (or expand what you wrote), put it above the question in the same question "
-    'text ending with a line that starts with "Question:", then ask again.'
+    'text ending with a line that starts with "Question:", then ask again. Above the '
+    "Question: line, put only what applies to every choice: a summary of what is being "
+    "decided first, then shared context, a comparison table or an error. Put what each "
+    "choice does in that choice's description: one summary line that names any effect "
+    "that cannot be undone, then a line break, then the details (lists, tables and code "
+    "render). Do not repeat a choice's details in the reading."
 )
 
 
