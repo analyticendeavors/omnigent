@@ -4,7 +4,10 @@ import { CodexQuestionCard } from "./CodexQuestionCard";
 
 const send = vi.fn();
 // One question, one tap: the form ignores taps for 500 ms after it mounts (the mis-tap guard).
-const armed = () => new Promise<void>((resolve) => setTimeout(resolve, 600));
+const armed = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 600);
+  });
 vi.mock("@/store/chatStore", () => ({
   useChatStore: { getState: () => ({ conversationId: "conv_1", boundAgentId: "codex", send }) },
 }));
