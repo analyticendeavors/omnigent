@@ -229,6 +229,26 @@ def test_clean_suggestions(raw: str, expected: list[str]) -> None:
         ("He said \"ok\" and the essay's 'tone' was fine.", []),
         ('Say "' + "x" * (core.MAX_OFFER_CHARS + 1) + '" to keep it.', []),
         ("No offers here.", []),
+        # Markdown around the phrase or the verb.
+        ("Say `ship it` to open the PR", ["ship it"]),
+        ("Say **ship it** to go", ["ship it"]),
+        ('Say "**ship it**" now', ["ship it"]),
+        ('Say **"ship it"** to open the PR.', ["ship it"]),
+        ('1. **Say "ship it"** to open', ["ship it"]),
+        ('- **Say** "go" to start', ["go"]),
+        # More than one phrase in one offer.
+        ('Say "ship it" or "hold"', ["ship it", "hold"]),
+        ('Reply with "1", "2" or "3"', ["1", "2", "3"]),
+        ("Say 'bridge'/'hold'", ["bridge", "hold"]),
+        ('You can say "go" to start.', ["go"]),
+        # Prose about a reply, negations and code offer nothing.
+        ('The docs say "required" for this field', []),
+        ('Use the answer "42" here', []),
+        ('I wouldn\'t say "merge" yet. Wait for CI.', []),
+        ('Shouldn\'t say "x".', []),
+        ('The reviewer may reply "needs changes" after looking.', []),
+        ('Example:\n```text\nreply "go"\n```\nDo not send that.', []),
+        ('Run `reply "go"` in the shell.', []),
     ],
 )
 def test_reply_offers(reply: str, expected: list[str]) -> None:
@@ -253,6 +273,13 @@ def test_reply_offers_reads_only_the_tail() -> None:
         ("Run the installer\nThanks", ["ship it"], ["ship it", "Run the installer", "Thanks"]),
         ("NONE", ["ship it"], ["ship it"]),
         ("a\nb", ["x", "y", "z", "w"], ["x", "y", "z"]),
+        ("", ["ship it", "Ship it!"], ["ship it"]),
+        (
+            '**Say "ship it"** to have the bot open the PR\nThanks',
+            ["ship it"],
+            ["ship it", "Thanks"],
+        ),
+        ('Type "ship it" to open the PR', ["ship it"], ["ship it"]),
         # An echo of a phrase the reply never offered stays whole.
         (
             'Say "hello" to the new teammate',
@@ -304,6 +331,40 @@ async def test_suggest_and_post_offers_survive_a_failed_side_call(
             "data": {"suggestion": expected[0], "suggestions": expected},
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_the_fallback_dedupes_the_offers(on_path: Path) -> None:
+    _fake_claude(on_path, "print('boom'); sys.exit(3)")
+    server = _Server()
+    async with server.client() as client:
+        await core.suggest_and_post(
+            client,
+            session_id="conv_a",
+            context=suggest.TurnContext("fix it", 'Say "ship it". Or say "ship it." again.'),
+            state=suggest.SuggestionState(),
+        )
+    assert [post["data"]["suggestions"] for post in server.posts] == [["ship it"]]
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_during_the_side_call_posts_no_offers(on_path: Path) -> None:
+    _fake_claude(on_path, "time.sleep(30); print('late')")
+    server = _Server()
+    async with server.client() as client:
+        task = asyncio.create_task(
+            core.suggest_and_post(
+                client,
+                session_id="conv_a",
+                context=suggest.TurnContext("fix it", 'Say "ship it" to open the PR.'),
+                state=suggest.SuggestionState(),
+            )
+        )
+        await asyncio.sleep(0.5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert server.posts == []
 
 
 def test_clean_suggestions_cuts_long_lines_at_a_word() -> None:

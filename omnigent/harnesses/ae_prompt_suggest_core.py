@@ -94,21 +94,34 @@ _OFFER_RE: Final = re.compile(
     re.IGNORECASE,
 )
 
+# A quoted phrase, in straight, curly or single quotes, backticks or bold, with optional
+# emphasis marks around it ('**"ship it"**').
+_PHRASE: Final = (
+    r"""[*_]{0,2}(?:"([^"\n]+)"|“([^”\n]+)”|‘([^’\n]+)’|'([^'\n]+?)'(?=[\s,.;:!?)*_/]|$)"""
+    r"""|`([^`\n]+)`|\*\*([^*\n]+)\*\*)[*_]{0,2}"""
+)
 # A phrase the reply offers the user to send: 'Say "ship it" to ...', "reply 'go'".
 # "type" is left out: in a reply it is as often a shell command for the user to run.
 _REPLY_OFFER_RE: Final = re.compile(
-    r"""(?<![\w'’])(?:say|reply|answer)(?:\s+with)?\s+"""
-    r"""(?:"([^"\n]+)"|“([^”\n]+)”|‘([^’\n]+)’|'([^'\n]+?)'(?=[\s,.;:!?)]|$))""",
-    re.IGNORECASE,
+    r"(?<![\w'’])(?:say|reply|answer)[*_]{0,2}(?:\s+with)?\s+" + _PHRASE, re.IGNORECASE
 )
-# An offer the reply turns down ("don't say 'merge' yet") is no offer.
-_NEGATION_RE: Final = re.compile(r"\b(?:never|not|don't|don’t)\s*$", re.IGNORECASE)
+# More phrases in the same offer: 'Say "ship it" or "hold"', 'Reply "1", "2"'.
+_MORE_PHRASE_RE: Final = re.compile(r"\s*(?:,\s*(?:or\s+)?|/\s*|or\s+)" + _PHRASE, re.IGNORECASE)
+# What an offer's verb may follow (after spaces and emphasis marks): the start of the
+# text, a line, a list item or a clause, or one of these words. Prose that only
+# describes a reply ("the reviewer may reply", "I wouldn't say", "the answer") fails.
+_CLAUSE_END_CHARS: Final = ("\n", ".", ":", ";", "!", "?", ",", "(", "-", "–", "—", ">", "|")
+_CLAUSE_WORD_RE: Final = re.compile(
+    r"(?:^|\W)(?:or|and|then|just|please|simply|now|you\s+(?:can|could|may))$", re.IGNORECASE
+)
+# A fenced code block: nothing in it is an offer.
+_FENCE_RE: Final = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
+_INLINE_CODE_RE: Final = re.compile(r"`[^`\n]+`")
 # A quoted offer longer than this is prose, not a phrase to send.
 MAX_OFFER_CHARS: Final = 60
 # The model echoing an offer with the reply's sentence after it ('Say "ship it" to open ...').
 _ECHO_RE: Final = re.compile(
-    r"""^["'“‘`]?(?:say|type|reply|answer)(?:\s+with)?\s+"""
-    r"""(?:"([^"]+)"|“([^”]+)”|‘([^’]+)’|'(.+?)'(?=[\s,.]|$))""",
+    r"""^["'“‘`*_]*(?:say|type|reply|answer)[*_]{0,2}(?:\s+with)?\s+""" + _PHRASE,
     re.IGNORECASE,
 )
 
@@ -204,30 +217,57 @@ def _is_none(raw: str) -> bool:
     return raw.strip().strip("\"'`“”‘’").rstrip(".").upper() == NONE_REPLY
 
 
+def _first_group(match: re.Match[str]) -> str:
+    """The one phrase group a :data:`_PHRASE` match filled."""
+    return next(group for group in match.groups() if group)
+
+
+def _bare_phrase(raw: str) -> str:
+    """A captured phrase on one line, without emphasis marks or trailing separators."""
+    return " ".join(raw.split()).strip(" *_`,;:")
+
+
+def _starts_clause(before: str) -> bool:
+    """Whether an offer verb after ``before`` opens a line, list item or clause."""
+    before = before.rstrip(" \t*_")
+    return not before or before.endswith(_CLAUSE_END_CHARS) or bool(_CLAUSE_WORD_RE.search(before))
+
+
 def reply_offers(assistant_text: str) -> list[str]:
     """
     The phrases the reply offers the user to send, in the reply's order.
 
-    ``Say "ship it" to open the PR ...`` and ``reply 'go'`` give ``ship it`` and ``go``.
-    Only the reply's tail is read, the span the side call sees.
+    ``Say "ship it" to open the PR`` and ``reply 'go' or 'hold'`` give
+    ``ship it``, ``go`` and ``hold``. Only the reply's tail is read, the span
+    the side call sees. The verb must open a line, list item or clause, so
+    prose about a reply (``the reviewer may reply "x"``, ``I wouldn't say "x"``)
+    and code (fenced blocks, inline code holding the verb) offer nothing.
 
     :param assistant_text: The assistant's last reply.
     :returns: Each offered phrase once (case-folded), on one line, at most
-        :data:`MAX_OFFER_CHARS` long; a negated offer (``don't say "merge"``)
-        is skipped.
+        :data:`MAX_OFFER_CHARS` long.
     """
-    tail = assistant_text[-MAX_CONTEXT_CHARS:]
+    tail = _FENCE_RE.sub(lambda m: " " * len(m.group()), assistant_text[-MAX_CONTEXT_CHARS:])
+    code_spans = [m.span() for m in _INLINE_CODE_RE.finditer(tail)]
     offers: list[str] = []
     seen: set[str] = set()
     for match in _REPLY_OFFER_RE.finditer(tail):
-        if _NEGATION_RE.search(tail[max(0, match.start() - 12) : match.start()]):
+        verb_at = match.start()
+        if any(start < verb_at < end for start, end in code_spans):
             continue
-        phrase = " ".join(next(group for group in match.groups() if group).split())
-        phrase = phrase.strip(" ,;:")
-        if not phrase or len(phrase) > MAX_OFFER_CHARS or phrase.casefold() in seen:
+        if not _starts_clause(tail[:verb_at]):
             continue
-        seen.add(phrase.casefold())
-        offers.append(phrase)
+        phrases = [_first_group(match)]
+        pos = match.end()
+        while (more := _MORE_PHRASE_RE.match(tail, pos)) is not None:
+            phrases.append(_first_group(more))
+            pos = more.end()
+        for raw in phrases:
+            phrase = _bare_phrase(raw)
+            if not phrase or len(phrase) > MAX_OFFER_CHARS or phrase.casefold() in seen:
+                continue
+            seen.add(phrase.casefold())
+            offers.append(phrase)
     return offers
 
 
@@ -244,8 +284,8 @@ def _clean_line(raw: str, offers: frozenset[str] = frozenset()) -> str | None:
     if offer:
         line = next(group for group in offer.groups() if group)
     elif (echo := _ECHO_RE.match(line)) is not None:
-        phrase = next(group for group in echo.groups() if group)
-        if phrase.strip().casefold() in offers:
+        phrase = _bare_phrase(_first_group(echo))
+        if phrase.casefold() in offers:
             line = phrase
     line = line.strip("\"'`“”‘’").strip()
     # A bracketed aside is the model explaining itself, not a guess.
@@ -625,14 +665,15 @@ async def suggest_and_post(
 
     The phrases the reply offers (``Say "ship it" to ...``) rank first, and still
     post when the side call fails or times out. The caller has applied its own
-    skip rules. Raises only on cancel or a failed post; each harness's task
+    skip rules: a session it skips (no login, another provider) gets no offers
+    either. Raises only on cancel or a failed post; each harness's task
     wrapper logs the latter.
     """
     offers = reply_offers(context.assistant_text)
     suggestions = await run_side_call(
         build_side_call_prompt(context), login_env=login_env, offers=offers
     )
-    suggestions = suggestions or offers[:MAX_SUGGESTIONS]
+    suggestions = suggestions or clean_suggestions("", offers)
     if not suggestions or client.is_closed:
         return
     # Marked first, so a cancel while the POST is in flight still gets its clear.
