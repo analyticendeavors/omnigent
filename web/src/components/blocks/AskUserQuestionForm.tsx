@@ -254,7 +254,7 @@ export function AskUserQuestionForm({
       className="@container/askq flex min-w-0 flex-col gap-2 text-foreground"
       data-testid="ask-user-question-form"
     >
-      {reading && <AeReadFirst key={`reading:${currentKey}`} reading={reading} question />}
+      {reading && <AeReadFirst key={`reading:${reading}`} reading={reading} question fold />}
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <span data-testid="ask-user-question-progress">
           Question {currentIndex + 1} of {questions.length}:

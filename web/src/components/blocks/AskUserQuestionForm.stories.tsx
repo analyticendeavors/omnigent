@@ -254,3 +254,44 @@ function requiredElement(root: HTMLElement, selector: string): HTMLElement {
   if (!element) throw new Error(`Story element not found: ${selector}`);
   return element;
 }
+
+// A chat-shaped frame: a scroller about 600 px tall, so the fold's 40% rule has a real scroller.
+const inChatFrame: Story["decorators"] = [
+  (Story) => (
+    <div
+      data-testid="story-chat-scroller"
+      className="h-[600px] w-[min(44rem,calc(100vw-2rem))] overflow-y-auto"
+    >
+      <Story />
+    </div>
+  ),
+];
+
+export const LongReadingFolded: Story = {
+  decorators: inChatFrame,
+  args: {
+    questions: [
+      {
+        question: [
+          "The nightly load stopped, and three fixes are on the table. What each one touches:",
+          "| Fix | File | Risk | Effort |\n|---|---|---|---|\n| Rename the column | `load_sales.py` | low | 5 min |\n| Skip the sheet | `load_sales.py` | medium | 10 min |\n| Stop the load | `schedule.yml` | high | 1 min |",
+          ...Array.from(
+            { length: 14 },
+            (_, i) =>
+              `Step ${i + 1} ran and left its output unchanged, so nothing there explains the error.`,
+          ),
+          "See [the run log](https://example.com/runs/1) for the rest.",
+          "Question: How should the failing import be fixed?",
+        ].join("\n\n"),
+        header: "Fix",
+        multiSelect: false,
+        options: choices("Rename the column", "Skip the sheet", "Stop the load"),
+      },
+    ],
+  },
+};
+
+export const ShortReadingNotFolded: Story = {
+  ...OneLineReadingTwoOptions,
+  decorators: inChatFrame,
+};

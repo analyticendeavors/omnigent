@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AeReadFirst } from "./AeReadFirst";
 
@@ -185,5 +185,93 @@ describe("the jump pill follows geometry (2026-12-02)", () => {
     scroller.dispatchEvent(new Event("scroll"));
     flush();
     expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("a folded question reading (2026-12-02)", () => {
+  const TOGGLE = "ask-user-question-reading-toggle";
+  const LONG = "A first paragraph.\n\nMore text.\n\n[a link](https://example.com)";
+
+  // jsdom has no layout: give the content a full height, the first block a height, a line
+  // height, and the document a window height.
+  function layout({ full = 900, block = 60, view = 600 } = {}) {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(full);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      height: block,
+      top: 0,
+      bottom: block,
+      left: 0,
+      right: 0,
+      width: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    vi.stubGlobal("innerHeight", view);
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      return new Proxy(style, {
+        get: (t, k) => (k === "lineHeight" ? "25.6px" : Reflect.get(t, k)),
+      });
+    });
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("starts folded with a Show the rest button, opens, and folds again", () => {
+    layout();
+    render(<AeReadFirst reading={LONG} question fold />);
+    const toggle = screen.getByTestId(TOGGLE);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toBe("Show the rest");
+    const content = screen.getByTestId("ask-user-question-reading").children[1] as HTMLElement;
+    expect(content.style.maxHeight).toBe("102.4px");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.textContent).toBe("Show less");
+    expect(content.style.maxHeight).toBe("");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(content.style.maxHeight).toBe("102.4px");
+  });
+
+  it("opens when keyboard focus lands inside the clipped reading", () => {
+    layout();
+    render(<AeReadFirst reading={LONG} question fold />);
+    const inside = (
+      screen.getByTestId("ask-user-question-reading").children[1] as HTMLElement
+    ).querySelector("a, button, p");
+    expect(inside).not.toBeNull();
+    fireEvent.focusIn(inside!);
+    expect(screen.getByTestId(TOGGLE).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("shows no button for a short reading", () => {
+    layout({ full: 200 });
+    render(<AeReadFirst reading={LONG} question fold />);
+    expect(screen.queryByTestId(TOGGLE)).toBeNull();
+    const content = screen.getByTestId("ask-user-question-reading").children[1] as HTMLElement;
+    expect(content.style.maxHeight).toBe("");
+    expect(content.className).not.toContain("ae-read-clipped");
+  });
+
+  it("never folds without the fold prop, whatever the heights", () => {
+    layout({ full: 5000 });
+    render(<AeReadFirst reading={LONG} question />);
+    expect(screen.queryByTestId(TOGGLE)).toBeNull();
+    const box = screen.getByTestId("ask-user-question-reading");
+    const content = box.children[1] as HTMLElement;
+    expect(content.getAttribute("style")).toBeNull();
+    expect(content.className).toBe("min-w-0 text-ui text-foreground [overflow-wrap:anywhere]");
+    expect(box.children.length).toBe(2);
+  });
+
+  it("decides once: a reading that grows later does not fold", () => {
+    layout({ full: 200 });
+    const view = render(<AeReadFirst reading={LONG} question fold />);
+    layout({ full: 5000 });
+    view.rerender(<AeReadFirst reading={LONG} question fold />);
+    expect(screen.queryByTestId(TOGGLE)).toBeNull();
   });
 });

@@ -151,6 +151,43 @@ describe("AskUserQuestionForm reading and tiles", () => {
     expect(screen.getByTestId("ask-user-question-reading").textContent).toContain("Two changes:");
   });
 
+  it("passes fold to the reading and keeps one reading's open state across Next (2026-12-02)", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      height: 60,
+      top: 0,
+      bottom: 60,
+      left: 0,
+      right: 0,
+      width: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      return new Proxy(style, {
+        get: (t, k) => (k === "lineHeight" ? "25.6px" : Reflect.get(t, k)),
+      });
+    });
+    const shared = (q: string): ClaudeQuestion => ({
+      question: `${FIRST.split("\n\nQuestion:")[0]}\n\nQuestion: ${q}`,
+      multiSelect: false,
+      options: [{ label: "A" }, { label: "B" }],
+    });
+    draw([shared("First?"), shared("Second?")]);
+    const toggle = screen.getByTestId("ask-user-question-reading-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("radio", { name: "A" }));
+    fireEvent.click(screen.getByTestId("ask-user-question-next"));
+    expect(
+      screen.getByTestId("ask-user-question-reading-toggle").getAttribute("aria-expanded"),
+    ).toBe("true");
+    vi.restoreAllMocks();
+  });
+
   it("tags the recommended choice and submits the original keys and labels", () => {
     const onSubmit = draw();
     expect(screen.getByText("Recommended")).toBeDefined();
