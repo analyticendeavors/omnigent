@@ -217,6 +217,95 @@ def test_clean_suggestions(raw: str, expected: list[str]) -> None:
     assert suggest.clean_suggestions(raw) == expected
 
 
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ('Done.\nNext:\n1. Say "ship it" to have the bot open the PR.', ["ship it"]),
+        ("Say 'bridge' to merge the dev bridge, or reply 'hold' to wait.", ["bridge", "hold"]),
+        ("Reply “go” and it starts. Say ‘go’ again later.", ["go"]),
+        ("Answer with 'B' to file it.", ["B"]),
+        ('Don\'t say "merge" yet; say "wait" instead.', ["wait"]),
+        ('Type "npm test" into the terminal.', []),
+        ("He said \"ok\" and the essay's 'tone' was fine.", []),
+        ('Say "' + "x" * (core.MAX_OFFER_CHARS + 1) + '" to keep it.', []),
+        ("No offers here.", []),
+    ],
+)
+def test_reply_offers(reply: str, expected: list[str]) -> None:
+    assert core.reply_offers(reply) == expected
+
+
+def test_reply_offers_reads_only_the_tail() -> None:
+    reply = 'Say "early" to start.\n' + "~" * core.MAX_CONTEXT_CHARS + '\nSay "late" to end.'
+    assert core.reply_offers(reply) == ["late"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "offers", "expected"),
+    [
+        # The model echoes the reply's whole line: only the offered phrase is kept.
+        (
+            'Say "ship it" to have the bot open the PR\nRun the installer\nThanks',
+            ["ship it"],
+            ["ship it", "Run the installer", "Thanks"],
+        ),
+        ("ship it\nRun the installer", ["ship it"], ["ship it", "Run the installer"]),
+        ("Run the installer\nThanks", ["ship it"], ["ship it", "Run the installer", "Thanks"]),
+        ("NONE", ["ship it"], ["ship it"]),
+        ("a\nb", ["x", "y", "z", "w"], ["x", "y", "z"]),
+        # An echo of a phrase the reply never offered stays whole.
+        (
+            'Say "hello" to the new teammate',
+            ["ship it"],
+            ["ship it", 'Say "hello" to the new teammate'],
+        ),
+    ],
+)
+def test_clean_suggestions_puts_the_reply_offers_first(
+    raw: str, offers: list[str], expected: list[str]
+) -> None:
+    assert suggest.clean_suggestions(raw, offers) == expected
+
+
+def test_side_call_prompt_asks_for_options_not_none() -> None:
+    assert "at least two" in core.SYSTEM_PROMPT
+    assert core.NONE_REPLY not in core.SYSTEM_PROMPT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "print('Say \"ship it\" to have the bot open the PR'); print('Thanks')",
+            ["ship it", "Thanks"],
+        ),
+        ("print('boom'); sys.exit(3)", ["ship it"]),
+        ("print('NONE')", ["ship it"]),
+    ],
+)
+async def test_suggest_and_post_offers_survive_a_failed_side_call(
+    on_path: Path, body: str, expected: list[str]
+) -> None:
+    _fake_claude(on_path, body)
+    server = _Server()
+    state = suggest.SuggestionState()
+    reply = 'Fixed.\nNext:\n1. Say "ship it" to have the bot open the PR.'
+    async with server.client() as client:
+        await core.suggest_and_post(
+            client,
+            session_id="conv_a",
+            context=suggest.TurnContext("fix it", reply),
+            state=state,
+        )
+    assert server.posts == [
+        {
+            "type": "external_session_suggestion",
+            "data": {"suggestion": expected[0], "suggestions": expected},
+        }
+    ]
+
+
 def test_clean_suggestions_cuts_long_lines_at_a_word() -> None:
     (cleaned,) = suggest.clean_suggestions("word " * 60)
     assert len(cleaned) <= suggest.MAX_SUGGESTION_CHARS

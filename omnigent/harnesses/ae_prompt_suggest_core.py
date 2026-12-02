@@ -74,8 +74,8 @@ SYSTEM_PROMPT: Final = (
     f"{MAX_SUGGESTION_CHARS} characters, with no numbering, no quotes and no "
     'explanation. When the reply offers a phrase to say (Say "draft it" to ...), '
     "the guess is that phrase alone (draft it), never the reply's sentence. "
-    "Give fewer lines rather than weak ones. If no next message is "
-    f"clearly likely, answer {NONE_REPLY}."
+    "Always give at least two lines: when nothing specific is likely, a short "
+    "acknowledgement or the natural follow-up question still counts."
 )
 # Two guesses this alike (difflib ratio, case-folded) count as one, unless the
 # words they differ in carry a digit or an identifier ("PR 121" vs "PR 122").
@@ -91,6 +91,24 @@ _OFFER_RE: Final = re.compile(
     r"""^["'“‘`]?(?:say|type|reply|answer)\s+"""
     r"""(?:"([^"]+)"|“([^”]+)”|‘([^’]+)’|'(.+?)'(?=[\s,.]|$))"""
     r"""\s*(?:[,.]?\s*["'”’`]?$|.*\bI(?:'ll|’ll| will)?\b)""",
+    re.IGNORECASE,
+)
+
+# A phrase the reply offers the user to send: 'Say "ship it" to ...', "reply 'go'".
+# "type" is left out: in a reply it is as often a shell command for the user to run.
+_REPLY_OFFER_RE: Final = re.compile(
+    r"""(?<![\w'’])(?:say|reply|answer)(?:\s+with)?\s+"""
+    r"""(?:"([^"\n]+)"|“([^”\n]+)”|‘([^’\n]+)’|'([^'\n]+?)'(?=[\s,.;:!?)]|$))""",
+    re.IGNORECASE,
+)
+# An offer the reply turns down ("don't say 'merge' yet") is no offer.
+_NEGATION_RE: Final = re.compile(r"\b(?:never|not|don't|don’t)\s*$", re.IGNORECASE)
+# A quoted offer longer than this is prose, not a phrase to send.
+MAX_OFFER_CHARS: Final = 60
+# The model echoing an offer with the reply's sentence after it ('Say "ship it" to open ...').
+_ECHO_RE: Final = re.compile(
+    r"""^["'“‘`]?(?:say|type|reply|answer)(?:\s+with)?\s+"""
+    r"""(?:"([^"]+)"|“([^”]+)”|‘([^’]+)’|'(.+?)'(?=[\s,.]|$))""",
     re.IGNORECASE,
 )
 
@@ -186,12 +204,49 @@ def _is_none(raw: str) -> bool:
     return raw.strip().strip("\"'`“”‘’").rstrip(".").upper() == NONE_REPLY
 
 
-def _clean_line(raw: str) -> str | None:
-    """One output line without list marker or wrapping quotes, cut at a word to the bound."""
+def reply_offers(assistant_text: str) -> list[str]:
+    """
+    The phrases the reply offers the user to send, in the reply's order.
+
+    ``Say "ship it" to open the PR ...`` and ``reply 'go'`` give ``ship it`` and ``go``.
+    Only the reply's tail is read, the span the side call sees.
+
+    :param assistant_text: The assistant's last reply.
+    :returns: Each offered phrase once (case-folded), on one line, at most
+        :data:`MAX_OFFER_CHARS` long; a negated offer (``don't say "merge"``)
+        is skipped.
+    """
+    tail = assistant_text[-MAX_CONTEXT_CHARS:]
+    offers: list[str] = []
+    seen: set[str] = set()
+    for match in _REPLY_OFFER_RE.finditer(tail):
+        if _NEGATION_RE.search(tail[max(0, match.start() - 12) : match.start()]):
+            continue
+        phrase = " ".join(next(group for group in match.groups() if group).split())
+        phrase = phrase.strip(" ,;:")
+        if not phrase or len(phrase) > MAX_OFFER_CHARS or phrase.casefold() in seen:
+            continue
+        seen.add(phrase.casefold())
+        offers.append(phrase)
+    return offers
+
+
+def _clean_line(raw: str, offers: frozenset[str] = frozenset()) -> str | None:
+    """
+    One output line without list marker or wrapping quotes, cut at a word to the bound.
+
+    :param raw: One line of the side call's output.
+    :param offers: The reply's offered phrases, case-folded; a line echoing one
+        with the reply's sentence after it is cut to the phrase.
+    """
     line = _LIST_MARKER_RE.sub("", raw.strip())
     offer = _OFFER_RE.match(line)
     if offer:
         line = next(group for group in offer.groups() if group)
+    elif (echo := _ECHO_RE.match(line)) is not None:
+        phrase = next(group for group in echo.groups() if group)
+        if phrase.strip().casefold() in offers:
+            line = phrase
     line = line.strip("\"'`“”‘’").strip()
     # A bracketed aside is the model explaining itself, not a guess.
     if not line or line.startswith(("(", "[")):
@@ -216,22 +271,32 @@ def _is_near_duplicate(line: str, kept: list[str]) -> bool:
     return False
 
 
-def clean_suggestions(raw: str) -> list[str]:
+def clean_suggestions(raw: str, offers: list[str] | None = None) -> list[str]:
     """
     The ranked suggestions to show, from the side call's raw output.
 
     :param raw: Everything the side call printed, one guess per line.
-    :returns: Up to :data:`MAX_SUGGESTIONS` lines in the model's order, each
-        without list marker or wrapping quotes and cut at a word boundary to
-        :data:`MAX_SUGGESTION_CHARS`; near duplicates of an earlier line and
-        bracketed asides dropped. Reading stops at a ``NONE`` line, so ``NONE``
-        first, or empty output, gives none.
+    :param offers: The reply's offered phrases (:func:`reply_offers`), if any.
+        They rank first, and a model line echoing one with the reply's
+        sentence after it (``Say "ship it" to open the PR ...``) is cut to the phrase.
+    :returns: Up to :data:`MAX_SUGGESTIONS` lines, the offers first, then the
+        model's in its order, each without list marker or wrapping quotes and
+        cut at a word boundary to :data:`MAX_SUGGESTION_CHARS`; near
+        duplicates of an earlier line and bracketed asides dropped. Reading
+        stops at a ``NONE`` line, so ``NONE`` first, or empty output, leaves
+        only the offers.
     """
     kept: list[str] = []
+    for offer in offers or []:
+        if len(kept) == MAX_SUGGESTIONS:
+            return kept
+        if not _is_near_duplicate(offer, kept):
+            kept.append(offer)
+    folded_offers = frozenset(offer.casefold() for offer in offers or [])
     for raw_line in raw.splitlines():
-        if _is_none(raw_line):
+        if len(kept) == MAX_SUGGESTIONS or _is_none(raw_line):
             break
-        line = _clean_line(raw_line)
+        line = _clean_line(raw_line, folded_offers)
         if line is None or _is_near_duplicate(line, kept):
             continue
         kept.append(line)
@@ -404,11 +469,14 @@ async def run_side_call(
     *,
     timeout_s: float = SIDE_CALL_TIMEOUT_S,
     login_env: Mapping[str, str] | None = None,
+    offers: list[str] | None = None,
 ) -> list[str]:
     """
     Run one isolated ``claude -p`` call and return its cleaned answers.
 
     :param prompt: The side call's user message.
+    :param offers: The reply's offered phrases, for :func:`clean_suggestions`;
+        a failed call returns none of them.
     :param timeout_s: Seconds before the call is killed.
     :param login_env: The account's login environment from
         :func:`account_login_env`, layered over this process's; ``None`` or
@@ -449,7 +517,7 @@ async def run_side_call(
     if proc.returncode != 0:
         _logger.debug("prompt suggestion side call exited %s", proc.returncode)
         return []
-    return clean_suggestions(stdout.decode("utf-8", errors="replace"))
+    return clean_suggestions(stdout.decode("utf-8", errors="replace"), offers)
 
 
 def uses_default_provider(bridge_dir: Path | None, env: Mapping[str, str] | None = None) -> bool:
@@ -555,10 +623,16 @@ async def suggest_and_post(
     """
     Run the side call for one turn and post its answers, if any.
 
-    The caller has applied its own skip rules. Raises only on cancel or a
-    failed post; each harness's task wrapper logs the latter.
+    The phrases the reply offers (``Say "ship it" to ...``) rank first, and still
+    post when the side call fails or times out. The caller has applied its own
+    skip rules. Raises only on cancel or a failed post; each harness's task
+    wrapper logs the latter.
     """
-    suggestions = await run_side_call(build_side_call_prompt(context), login_env=login_env)
+    offers = reply_offers(context.assistant_text)
+    suggestions = await run_side_call(
+        build_side_call_prompt(context), login_env=login_env, offers=offers
+    )
+    suggestions = suggestions or offers[:MAX_SUGGESTIONS]
     if not suggestions or client.is_closed:
         return
     # Marked first, so a cancel while the POST is in flight still gets its clear.
