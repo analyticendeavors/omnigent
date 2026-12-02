@@ -184,6 +184,7 @@ export function AeApprovalSummary({
         data-risk="read"
         className={cn("@container/read flex flex-col gap-1 py-2 px-4", className)}
       >
+        <span ref={keysMarker} hidden />
         {requester}
         <div className="flex flex-wrap items-center gap-2" data-testid="approval-read-row">
           <div className="flex min-w-0 flex-1 basis-60 gap-2">
@@ -223,6 +224,7 @@ export function AeApprovalSummary({
             <Button
               size="sm"
               onClick={onApprove}
+              data-ae-choice-index={1}
               aria-label={`Approve: ${text}`}
               componentId="approval.approve"
             >
@@ -233,6 +235,7 @@ export function AeApprovalSummary({
               size="sm"
               variant="outline"
               onClick={onReject}
+              data-ae-choice-index={2}
               aria-label={`Reject: ${text}`}
               componentId="approval.reject"
             >

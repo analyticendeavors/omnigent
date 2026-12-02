@@ -23,6 +23,13 @@ afterEach(() => {
   cleanup();
 });
 
+/** A button's visible label without the hidden number chip. */
+function labelOf(el: HTMLElement): string {
+  const copy = el.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll("[aria-hidden='true']").forEach((n) => n.remove());
+  return copy.textContent ?? "";
+}
+
 describe("ApprovalCard — binary approve/reject", () => {
   it("renders Approve and Reject buttons when requestedSchema has no enum", () => {
     // Policy-ASK and PermissionRequest cards arrive with an empty
@@ -1972,9 +1979,9 @@ describe("ApprovalCard — AE single-choice form shows one button per choice", (
     );
 
     const continueBtn = screen.getByRole("button", { name: "Continue the operation" });
-    expect(continueBtn.textContent).toBe("Continue the operation");
+    expect(labelOf(continueBtn)).toBe("Continue the operation");
     expect(continueBtn.getAttribute("title")).toBe("Continue the operation");
-    expect(screen.getByRole("button", { name: "Decline the operation" }).textContent).toBe(
+    expect(labelOf(screen.getByRole("button", { name: "Decline the operation" }))).toBe(
       "Decline the operation",
     );
     expect(screen.queryByRole("combobox")).toBeNull();
@@ -2102,7 +2109,7 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
     const values = [long, "b", "c", "d", "e", "f"];
     const { props } = choose(values, "T", "m");
     render(<ApprovalCard {...props} status="pending" response={null} />);
-    expect(screen.getByRole("button", { name: long }).textContent).toBe(long);
+    expect(labelOf(screen.getByRole("button", { name: long }))).toBe(long);
     expect(screen.getByTestId("approval-card-choices").querySelectorAll("button")).toHaveLength(7);
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeDefined();
@@ -2142,10 +2149,10 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
     });
     render(<ApprovalCard {...props} status="pending" response={null} />);
     // The name is the aria-label, which was whole even when the text was trimmed: read the text.
-    expect(screen.getByRole("button", { name: "Keep the current index" }).textContent).toBe(
+    expect(labelOf(screen.getByRole("button", { name: "Keep the current index" }))).toBe(
       "Keep the current index",
     );
-    expect(screen.getByRole("button", { name: "Rebuild the current index" }).textContent).toBe(
+    expect(labelOf(screen.getByRole("button", { name: "Rebuild the current index" }))).toBe(
       "Rebuild the current index",
     );
   });

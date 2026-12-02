@@ -91,9 +91,16 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
         label: "Accept approval prompt (not a destructive or cut-off command)",
         keys: [MOD_KEY, ENTER_KEY],
       },
-      { label: "Answer a question card: choice 1 to 4", keys: ["1…4"] },
+      {
+        label: "Answer a question card: choice 1 to 4 (one card in view, or focus inside it)",
+        keys: ["1…4"],
+      },
       { label: "Send the answer on a question card", keys: [ENTER_KEY] },
-      { label: "Cancel a question card", keys: ["Esc"] },
+      { label: "Cancel a question card (closes Details or Other first)", keys: ["Esc"] },
+      {
+        label: "Approval or plan card: 1 to 4 focus a button (focus inside the card); Esc rejects",
+        keys: ["1…4"],
+      },
       { label: "Open model picker", keys: [CTRL_KEY, SHIFT_KEY, "M"] },
       { label: "Switch roles preset (1–9)", keys: [ALT_KEY, "1…9"] },
       { label: "Focus chat input", keys: [CTRL_KEY, SHIFT_KEY, "L"] },

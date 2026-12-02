@@ -36,11 +36,12 @@ afterEach(() => {
 });
 
 describe("useApproveHotkey", () => {
-  // A real preview: an empty one cannot be read, so the card treats it as cut off.
+  // A real block carries a phase and a preview; summarizeApproval reads both, and throws without a phase.
   const pending = {
     type: "elicitation",
     elicitationId: "e1",
     status: "pending",
+    phase: "tool_call",
     contentPreview: 'Write({"file_path":"/tmp/a.txt","content":"x"})',
   };
 

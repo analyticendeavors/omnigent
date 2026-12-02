@@ -4,6 +4,8 @@
 import { useEffect, useRef } from "react";
 import {
   type AeCardKind,
+  type AeKeyEnv,
+  aeFocusAfterAnswer,
   type AeRegisteredCard,
   clickAeTile,
   focusAeTile,
@@ -20,36 +22,49 @@ function inViewport(el: HTMLElement): boolean {
   return r.bottom > 0 && r.top < window.innerHeight;
 }
 
-/** After a key sent an answer: first tile of the next pending card, else the composer (no typing). */
-function moveFocusOn(root: HTMLElement | null): void {
-  const check = (): void => {
-    if (root?.isConnected) return;
-    for (const card of registeredAeCards().reverse()) {
-      const next = card.root();
-      const tile = next?.querySelector<HTMLElement>("[data-ae-choice-index]");
-      if (tile) {
-        tile.focus();
-        return;
-      }
-    }
-    document.querySelector<HTMLElement>("[data-composer-card] textarea")?.focus();
+function keyEnv(): AeKeyEnv {
+  const chatId = useChatStore.getState().conversationId;
+  return {
+    active: document.activeElement,
+    doc: document,
+    overlayOpen: overlayIsOpen(),
+    dockOpen: document.querySelector("[data-ae-dock-open]") !== null,
+    voiceOn: chatId ? getVoiceSnapshot(chatId).on : false,
+    cards: registeredAeCards(),
+    inView: inViewport,
   };
-  window.setTimeout(check, 150);
+}
+
+/**
+ * After a key sent an answer, once the answered card has left the page: focus the first tile of
+ * the one pending question or choice card in view, else the composer (nothing is typed). Does
+ * nothing if the person moved focus meanwhile, and gives up after a few seconds.
+ */
+export const FOCUS_HANDOFF_MAX_MS = 5000;
+
+function moveFocusOn(root: HTMLElement | null): void {
+  if (!root) return;
+  const finish = (): void => {
+    aeFocusAfterAnswer(keyEnv())?.focus();
+  };
+  if (!root.isConnected) {
+    finish();
+    return;
+  }
+  const watcher = new MutationObserver(() => {
+    if (root.isConnected) return;
+    watcher.disconnect();
+    window.clearTimeout(giveUp);
+    finish();
+  });
+  const giveUp = window.setTimeout(() => watcher.disconnect(), FOCUS_HANDOFF_MAX_MS);
+  watcher.observe(document.body, { childList: true, subtree: true });
 }
 
 export function useAeCardKeys(): void {
   useEffect(() => {
     const handler = (e: globalThis.KeyboardEvent): void => {
-      const chatId = useChatStore.getState().conversationId;
-      const decision = resolveAeCardKey(e, {
-        active: document.activeElement,
-        doc: document,
-        overlayOpen: overlayIsOpen(),
-        dockOpen: document.querySelector("[data-ae-dock-open]") !== null,
-        voiceOn: chatId ? getVoiceSnapshot(chatId).on : false,
-        cards: registeredAeCards(),
-        inView: inViewport,
-      });
+      const decision = resolveAeCardKey(e, keyEnv());
       if (!decision) return;
       const { card, intent } = decision;
       const root = card.root();

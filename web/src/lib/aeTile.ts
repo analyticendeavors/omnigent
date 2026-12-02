@@ -16,3 +16,6 @@ export const AE_KEY_CHIP =
 
 /** A bottom row that holds only the chip shows on the same screens as the chip. */
 export const AE_KEY_CHIP_ROW_ONLY = "hidden @md/askq:[@media(pointer:fine)]:flex";
+
+/** The same chip on the master chat's cards, whose width container is `mcard`. */
+export const AE_KEY_CHIP_MCARD = AE_KEY_CHIP.replace("@md/askq", "@md/mcard");
