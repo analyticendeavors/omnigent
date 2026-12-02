@@ -14,11 +14,13 @@ import {
   aeDockChildPromptText,
   aeDockDeploys,
   aeDockDrafts,
+  aeDockDeployRecent,
   aeDockMerges,
   aeDockPrAnchor,
   aeDockQuestions,
   aeDockQuestionText,
   aeDockSummary,
+  aeDockTrackedPrs,
   aeTrayMaxHeight,
   aeDockWaiting,
   aeDraftText,
@@ -99,6 +101,40 @@ describe("questions", () => {
       ["a", 0],
       ["b", 1],
     ]);
+  });
+});
+
+describe("tracked pull requests", () => {
+  const at = (repo: string, n: number) => ({ url: `https://github.com/${repo}/pull/${n}` });
+
+  it("lists every tracked github.com pull request by repo and number, once each", () => {
+    const tracked = [
+      at("other/side", 7),
+      at("Acme/Tool", 110),
+      at("acme/tool", 100),
+      at("acme/tool", 110),
+      { url: "https://gitlab.com/acme/tool/-/merge_requests/3" },
+    ];
+    expect(aeDockTrackedPrs(tracked).map((ref) => `${ref.repo}#${ref.number}`)).toEqual([
+      "acme/tool#100",
+      "acme/tool#110",
+      "other/side#7",
+    ]);
+  });
+
+  it("has none while the tracked list is unknown", () => {
+    expect(aeDockTrackedPrs(undefined)).toEqual([]);
+  });
+
+  it("asks about a deploy for a merge inside the keep window, or one with no merge time", () => {
+    const now = Date.parse("2026-10-20T23:00:00Z");
+    const merged = (merged_at: string | null) => ({
+      ...pr(9, { state: "merged", merged_at }),
+    });
+    expect(aeDockDeployRecent(merged("2026-10-20T21:56:00Z"), now, 4 * 3600_000)).toBe(true);
+    expect(aeDockDeployRecent(merged("2026-10-20T18:00:00Z"), now, 4 * 3600_000)).toBe(false);
+    expect(aeDockDeployRecent(merged(null), now, 4 * 3600_000)).toBe(true);
+    expect(aeDockDeployRecent(pr(9), now, 4 * 3600_000)).toBe(false);
   });
 });
 

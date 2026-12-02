@@ -1,6 +1,6 @@
-// The action dock's data. Pull requests come from the whole transcript through
-// the inline cards' own query keys and fetchers, so the dock and the cards
-// agree; pending questions are the ones the transcript floats to the bottom,
+// The action dock's data. Pull requests are the session's tracked list, read
+// through the inline cards' own query keys and fetchers, so the dock and the
+// cards agree; pending questions are the ones the transcript floats to the bottom,
 // published by Transcript.tsx. omnigent-ae, 2026-10-20.
 
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,16 +21,17 @@ import {
   aeBranchUpdatePending,
   aeDockArrange,
   aeDockChildPrompts,
+  aeDockDeployRecent,
   aeDockDeploys,
   aeDockDrafts,
   aeDockWaiting,
   aeDockMerges,
   aeDockPrAnchor,
   aeDockQuestions,
+  aeDockTrackedPrs,
 } from "@/lib/aeActionDock";
 import { type AePrDeploy, aeHasDeployState, aePrDeployQuery } from "@/lib/aePrDeploy";
-import { type AePrCard, aePrUrlsIn, fetchAePrCard, parseAePrUrl } from "@/lib/aePrs";
-import type { AnyBlock } from "@/lib/blocks";
+import { type AePrCard, fetchAePrCard } from "@/lib/aePrs";
 import { aeFamilyPrompts } from "@/lib/aeFamilyPrompts";
 import { aeSplitReading } from "@/lib/aeReadFirst";
 import { useChatStore } from "@/store/chatStore";
@@ -117,25 +118,6 @@ function useDockChildPrompts(sessionId: string | undefined) {
   );
 }
 
-// ── pull requests in the transcript ────────────────────────────────────
-
-const urlsOfBlock = new WeakMap<AnyBlock, string[]>();
-
-/** Every pull request URL in the transcript's finished replies, first mention first. */
-export function aePrUrlsInBlocks(blocks: readonly AnyBlock[]): string[] {
-  const seen = new Set<string>();
-  for (const block of blocks) {
-    if (block.type !== "text_done") continue;
-    let urls = urlsOfBlock.get(block);
-    if (!urls) {
-      urls = aePrUrlsIn(block.fullText ?? "");
-      urlsOfBlock.set(block, urls);
-    }
-    for (const url of urls) seen.add(url);
-  }
-  return [...seen];
-}
-
 // ── deploys this page saw waiting, kept across a reload ────────────────
 
 function trackKey(sessionId: string) {
@@ -195,9 +177,6 @@ export function useAeActionDockItems(
   sessionId: string | undefined,
   questionsOnScreen: ReadonlySet<string>,
 ): { items: AeDockItem[]; dismiss: (anchor: string) => void } {
-  const joined = useChatStore((s) =>
-    s.conversationId === sessionId ? aePrUrlsInBlocks(s.blocks).join("\n") : "",
-  );
   // The panel's tracked list, read only (never fetched from here), as the inline cards do.
   const info = useQuery({
     queryKey: ["github-info", sessionId],
@@ -205,23 +184,9 @@ export function useAeActionDockItems(
     enabled: false,
   });
   const tracked = info.data?.prs;
-  const prs = useMemo(() => {
-    // Only the session's own pull requests: a link merely quoted (another
-    // session's, in a handoff) must never offer Merge. Unknown list, no items.
-    if (!tracked || !joined) return [];
-    const keep = new Set(tracked.map((pr) => pr.url.toLowerCase()));
-    const seen = new Set<string>();
-    const out: { url: string; repo: string; number: number }[] = [];
-    for (const url of joined.split("\n")) {
-      const parsed = parseAePrUrl(url);
-      if (!parsed || !keep.has(url.toLowerCase())) continue;
-      const anchor = aeDockPrAnchor(parsed.repo, parsed.number);
-      if (seen.has(anchor)) continue;
-      seen.add(anchor);
-      out.push({ url, ...parsed });
-    }
-    return out;
-  }, [joined, tracked]);
+  // Every pull request the session tracks, linked in the loaded transcript or
+  // not. Unknown list, no items; a link merely quoted is never tracked.
+  const prs = useMemo(() => aeDockTrackedPrs(tracked), [tracked]);
   // The cards' own query. It polls only while no card in the feed polls it,
   // fresh and every 2 s while an Update branch from the dock waits on the new head.
   const queryClient = useQueryClient();
@@ -255,7 +220,7 @@ export function useAeActionDockItems(
   });
   const withCards: AeDockPr[] = prs.map((pr, i) => ({ ...pr, card: cards[i]?.data }));
   const mergedRelease = withCards.filter(
-    (pr) => pr.card?.state === "merged" && aeHasDeployState(pr.repo),
+    (pr) => aeHasDeployState(pr.repo) && aeDockDeployRecent(pr, Date.now(), TRACK_KEEP_MS),
   );
   const deployResults = useQueries({
     queries: mergedRelease.map(({ repo, number }) =>
