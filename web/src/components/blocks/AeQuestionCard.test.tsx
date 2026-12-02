@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createRef } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aeMasterCardOf } from "@/lib/aeMasterCard";
-import { cardSchema, SESSION_ID } from "@/lib/aeMasterCardFixture";
+import { cardSchema, LOGIN_CHOICES, SESSION_ID } from "@/lib/aeMasterCardFixture";
 import { AeAnsweredQuestion, AeQuestionCard } from "./AeQuestionCard";
 
 afterEach(cleanup);
@@ -243,5 +244,88 @@ describe("AeAnsweredQuestion", () => {
     );
     cleanup();
     expect(draw1({ action: "auto_resolved" }).textContent).toContain("· Closed elsewhere");
+  });
+});
+
+describe("AeQuestionCard reading (2026-12-01)", () => {
+  const withReading = (reading: string) => draw(cardSchema(LOGIN_CHOICES, { reading }));
+  const MARKUP = [
+    "[Approve](https://evil.example)",
+    "![x](https://evil.example/pixel)",
+    '<img src=x onerror="alert(1)">',
+    '<a href="https://evil.example">go</a>',
+    "`src/app.py`",
+  ];
+
+  it("draws the labelled box above the question and no note", () => {
+    withReading("Line one\nLine two");
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.getAttribute("aria-label")).toBe("Written by the session, not checked");
+    expect(box.textContent).toContain("Line one\nLine two");
+    const legend = screen.getByText(/Retry|login|token|\?/, { selector: "legend" });
+    expect(box.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId("ae-card-reading-note")).toBeNull();
+  });
+
+  it("keeps the note when the card carries only the flag", () => {
+    draw(cardSchema(LOGIN_CHOICES, { has_reading: true }));
+    expect(screen.getByTestId("ae-card-reading-note")).toBeDefined();
+    expect(screen.queryByTestId("ask-user-question-reading")).toBeNull();
+  });
+
+  it("draws markup as literal text: no link, no image", () => {
+    withReading(MARKUP.join("\n"));
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.querySelectorAll("a, img")).toHaveLength(0);
+    for (const source of MARKUP) expect(box.textContent).toContain(source);
+  });
+
+  it("cannot draw a button, tag or link from the reading", () => {
+    const { card } = withReading("1. Retry twice\nSkip\nOpen the session");
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.textContent).toContain("Skip");
+    expect(screen.getAllByRole("button")).toHaveLength(card.choices.length + 2);
+    expect(screen.getAllByRole("link", { name: /Open the session/ })).toHaveLength(1);
+  });
+
+  it("still sends exactly the tile's value", () => {
+    const { card, onChoose } = withReading("Read me");
+    fireEvent.click(screen.getByRole("button", { name: card.choices[1].value }));
+    expect(onChoose).toHaveBeenCalledWith({ choice: card.choices[1].value });
+  });
+
+  it("puts the reveal marker first in the card, hidden", () => {
+    const ref = createRef<HTMLSpanElement>();
+    const card = aeMasterCardOf(cardSchema())!;
+    render(
+      <MemoryRouter>
+        <AeQuestionCard card={card} onChoose={vi.fn()} revealRef={ref} />
+      </MemoryRouter>,
+    );
+    expect(ref.current?.hidden).toBe(true);
+    expect(ref.current?.parentElement).toBe(screen.getByTestId("ae-question-card"));
+    expect(ref.current?.parentElement?.firstElementChild).toBe(ref.current);
+  });
+
+  it("offers the reading again on an answered card, closed until asked", () => {
+    const card = aeMasterCardOf(cardSchema(LOGIN_CHOICES, { reading: "Old text" }))!;
+    render(
+      <AeAnsweredQuestion
+        card={card}
+        response={{ action: "accept", content: { choice: card.choices[0].value } }}
+      />,
+    );
+    expect(screen.queryByTestId("ask-user-question-reading")).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Show what you read" });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain("Old text");
+    expect(screen.queryByTestId("ask-user-question-jump")).toBeNull();
+  });
+
+  it("shows no toggle on an answered card without a reading", () => {
+    const card = aeMasterCardOf(cardSchema())!;
+    render(<AeAnsweredQuestion card={card} response={{ action: "decline" }} />);
+    expect(screen.queryByRole("button", { name: /what you read/ })).toBeNull();
   });
 });

@@ -1,0 +1,9 @@
+{
+  "_note": "One list for both sides: reading_problem (question_shape.py) and aeReadingShowable (aeMasterCard.ts) must agree on every entry. Code points; refused ones are invisible or control characters.",
+  "refused": [
+    8234, 8235, 8236, 8237, 8238, 8294, 8295, 8296, 8297, 8203, 8204, 8205, 8206, 8207, 65279, 173,
+    8232, 8233, 7, 0, 31, 127, 133, 159, 847, 4447, 4448, 6068, 6069, 6155, 6157, 6159, 12644,
+    65440, 65024, 65039, 917760, 917999, 8293, 888, 57344, 55296, 13, 12
+  ],
+  "allowed": [9, 10, 32, 233, 128512, 160, 12288, 10240, 769]
+}

@@ -393,10 +393,10 @@ export function ApprovalCard({
   const isSchemaForm = schemaFormFields.length > 0;
   // AE: a one-field enum of 2 to 4 values is one button per value, not a form.
   const aeChoice = isSchemaForm ? aeChoiceField(requestedSchema) : null;
-  const aeCard = useAeMasterCard(requestedSchema, conversationId, requester != null);
+  const aeCard = useAeMasterCard(requestedSchema, conversationId, requester != null, toolName);
   const aeFinished = useAeFinishedCard(requestedSchema, conversationId, requester != null);
   const aeFixes = useAeFixCard(requestedSchema, conversationId, requester != null);
-  const aeAsk = useAeAskCard(requestedSchema, conversationId, requester != null);
+  const aeAsk = useAeAskCard(requestedSchema, conversationId, requester != null, toolName);
   const aeQueue = useAeQueueCard(requestedSchema, conversationId, requester != null);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
   // A pending card taller than the chat view opens at its top (AE).
@@ -879,8 +879,23 @@ export function ApprovalCard({
   }
 
   if (aeCard)
-    return <AeQuestionCard card={aeCard} onChoose={submitSchemaAnswers} className={className} />;
-  if (aeAsk) return <AeAskCard card={aeAsk} onChoose={submitSchemaAnswers} className={className} />;
+    return (
+      <AeQuestionCard
+        card={aeCard}
+        onChoose={submitSchemaAnswers}
+        className={className}
+        revealRef={cardRef}
+      />
+    );
+  if (aeAsk)
+    return (
+      <AeAskCard
+        card={aeAsk}
+        onChoose={submitSchemaAnswers}
+        className={className}
+        revealRef={cardRef}
+      />
+    );
   if (aeQueue)
     return <AeQueueCard card={aeQueue} onChoose={submitSchemaAnswers} className={className} />;
   if (aeFinished)
