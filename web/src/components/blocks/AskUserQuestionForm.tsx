@@ -35,7 +35,7 @@ import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-reac
 import { type ChangeEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
-import { aeSplitReading } from "@/lib/aeReadFirst";
+import { aeSplitDescription, aeSplitReading } from "@/lib/aeReadFirst";
 import { AeOptionTile, aeTileGridClass } from "./AeOptionTile";
 import { AeReadFirst } from "./AeReadFirst";
 
@@ -229,6 +229,9 @@ export function AskUserQuestionForm({
     (opt) => selectedLabels.includes(opt.label) && opt.preview,
   );
 
+  const split = current.options.map((opt) => aeSplitDescription(opt.description ?? ""));
+  const hasDetails = split.some((part) => part.details);
+
   const customRowId = `${currentKey}__custom`;
   const customRowChecked = customSelected[currentKey] ?? false;
   const customRowValue = customInputs[currentKey] ?? "";
@@ -251,13 +254,7 @@ export function AskUserQuestionForm({
       className="@container/askq flex min-w-0 flex-col gap-2 text-foreground"
       data-testid="ask-user-question-form"
     >
-      {reading && (
-        <AeReadFirst
-          key={`reading:${currentKey}`}
-          reading={reading}
-          question
-        />
-      )}
+      {reading && <AeReadFirst key={`reading:${currentKey}`} reading={reading} question />}
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <span data-testid="ask-user-question-progress">
           Question {currentIndex + 1} of {questions.length}:
@@ -278,8 +275,9 @@ export function AskUserQuestionForm({
           {shown.question}
         </legend>
         <div className="flex flex-col gap-2">
-          <div className={aeTileGridClass(current.options.length)}>
-            {current.options.map((opt) => {
+          <div className={aeTileGridClass(current.options.length, { details: hasDetails })}>
+            {current.options.map((opt, at) => {
+              const { summary, details } = split[at]!;
               const inputId = `${currentKey}-${opt.label}`;
               if (current.multiSelect) {
                 const sel = selections[currentKey];
@@ -291,7 +289,8 @@ export function AskUserQuestionForm({
                     checked={Array.isArray(sel) && sel.includes(opt.label)}
                     onChange={() => handleMultiToggle(currentKey, opt.label)}
                     label={opt.label}
-                    description={opt.description}
+                    description={summary}
+                    details={details}
                   />
                 );
               }
@@ -304,7 +303,9 @@ export function AskUserQuestionForm({
                   checked={selections[currentKey] === opt.label && !customSelected[currentKey]}
                   onChange={() => handleSingleSelect(currentKey, opt.label)}
                   label={opt.label}
-                  description={opt.description}
+                  description={summary}
+                  details={details}
+                  openOnPick
                 />
               );
             })}

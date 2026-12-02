@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aeOptionLabel, aeSplitReading } from "./aeReadFirst";
+import { aeOptionLabel, aeSplitDescription, aeSplitReading } from "./aeReadFirst";
 
 // The same table as `ae_omni_policies/tests/test_question_shape.py`. `null` = input unchanged.
 const TABLE: [string, string, string | null][] = [
@@ -52,5 +52,27 @@ describe("aeOptionLabel", () => {
     for (const label of ["Plain", "(Recommended) first", "(Recommended)"]) {
       expect(aeOptionLabel(label)).toEqual({ text: label, recommended: false });
     }
+  });
+});
+
+// The same table as `test_question_shape.py`: [input, summary, details].
+const DESCRIPTIONS: [string, string, string][] = [
+  ["Rename the column.", "Rename the column.", ""],
+  ["", "", ""],
+  ["Summary\nDetails here", "Summary", "Details here"],
+  ["Summary\n\nDetails\n\n- a\n- b\n\n", "Summary", "Details\n\n- a\n- b"],
+  ["Summary\n", "Summary", ""],
+  ["Summary\n \t\n", "Summary", ""],
+  ["\n\nSummary\nDetails", "Summary", "Details"],
+  ["Summary  \r\n\r\nDetails", "Summary", "Details"],
+  ["  Summary \n  indented code", "Summary", "  indented code"],
+  ["\n \n", "", ""],
+  ["S\u00a0x\nD", "S\u00a0x", "D"],
+  ["\u001c\nD", "\u001c", "D"],
+];
+
+describe("aeSplitDescription", () => {
+  it.each(DESCRIPTIONS)("splits %j", (input, summary, details) => {
+    expect(aeSplitDescription(input)).toEqual({ summary, details });
   });
 });

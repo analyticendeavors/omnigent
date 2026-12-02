@@ -1,15 +1,21 @@
-// One choice of a question pop-up as a tile (omnigent-ae, 2026-11-30). The tile is the
-// native input's own <label>, so keyboard and screen reader behaviour are the input's.
+// One choice of a question pop-up as a tile (omnigent-ae, 2026-11-30). The name and summary line
+// are the native input's own <label>, so keyboard and screen reader behaviour are the input's.
+// 2026-12-02: a choice with details gets a "Details" button beside that label and a panel below
+// it. Both sit outside the label (a button inside a label is invalid), so neither selects.
 
-import type { InputHTMLAttributes } from "react";
+import { ChevronDownIcon } from "lucide-react";
+import { type InputHTMLAttributes, useState } from "react";
 import { aeOptionLabel } from "@/lib/aeReadFirst";
-import { AE_TILE_BASE, AE_TILE_CHECKED } from "@/lib/aeTile";
+import { AE_TILE_CHECKED } from "@/lib/aeTile";
 import { cn } from "@/lib/utils";
+import { AeOptionDetails } from "./AeOptionDetails";
 
 /** Columns follow the card's width: 3 or 6 choices go three across when wide; 2, 4 or more two. */
-export function aeTileGridClass(count: number): string {
+export function aeTileGridClass(count: number, opts?: { details?: boolean }): string {
   return cn(
     "grid grid-cols-1 gap-2",
+    // An opened tile must not stretch its neighbour.
+    opts?.details && "items-start",
     (count === 2 || count >= 4) && "@md/askq:grid-cols-2",
     (count === 3 || count === 6) && "@xl/askq:grid-cols-3",
   );
@@ -18,30 +24,69 @@ export function aeTileGridClass(count: number): string {
 interface AeOptionTileProps extends InputHTMLAttributes<HTMLInputElement> {
   id: string;
   label: string;
+  /** The one summary line. */
   description?: string;
+  /** Markdown under the "Details" button; no button without it. */
+  details?: string;
+  /** Picking the choice opens its details (a single-select question). */
+  openOnPick?: boolean;
 }
 
-export function AeOptionTile({ label, description, ...input }: AeOptionTileProps) {
+export function AeOptionTile({
+  label,
+  description,
+  details,
+  openOnPick = false,
+  ...input
+}: AeOptionTileProps) {
   const { text, recommended } = aeOptionLabel(label);
+  const [open, setOpen] = useState(false);
+  const panelId = `${input.id}__details`;
   return (
-    <label
-      htmlFor={input.id}
+    <div
       data-recommended={recommended ? "true" : "false"}
       // Only a checked tile looks selected; a recommended one is told apart by its tag.
-      className={`${AE_TILE_BASE} ${AE_TILE_CHECKED}`}
+      className={`flex min-h-11 min-w-0 flex-wrap items-start rounded-lg border bg-muted/40 text-ui text-foreground hover:bg-muted ${AE_TILE_CHECKED}`}
     >
-      <input {...input} className="mt-1 shrink-0" />
-      <span className="flex min-w-0 flex-col items-start [overflow-wrap:anywhere]">
-        <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
-          <span className="min-w-0 font-medium">{text}</span>
-          {recommended && (
-            <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
-              Recommended
-            </span>
-          )}
+      <label
+        htmlFor={input.id}
+        className="flex min-w-0 flex-1 basis-0 cursor-pointer items-start gap-2 px-3 py-2.5"
+      >
+        <input
+          {...input}
+          onChange={(event) => {
+            input.onChange?.(event);
+            if (openOnPick && details && event.target.checked) setOpen(true);
+          }}
+          className="mt-1 shrink-0"
+        />
+        <span className="flex min-w-0 flex-col items-start [overflow-wrap:anywhere]">
+          <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
+            <span className="min-w-0 font-medium">{text}</span>
+            {recommended && (
+              <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
+                Recommended
+              </span>
+            )}
+          </span>
+          {description && <span className="text-sm text-muted-foreground">{description}</span>}
         </span>
-        {description && <span className="text-sm text-muted-foreground">{description}</span>}
-      </span>
-    </label>
+      </label>
+      {details && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={`Details for ${text}`}
+          data-testid="ask-user-question-option-details-toggle"
+          onClick={() => setOpen((was) => !was)}
+          className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Details
+          <ChevronDownIcon className={cn("size-4 transition-transform", open && "rotate-180")} />
+        </button>
+      )}
+      {details && open && <AeOptionDetails id={panelId} details={details} />}
+    </div>
   );
 }

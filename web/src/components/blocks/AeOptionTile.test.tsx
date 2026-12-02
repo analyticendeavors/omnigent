@@ -1,5 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AeOptionTile, aeTileGridClass } from "./AeOptionTile";
 
 afterEach(cleanup);
@@ -7,7 +8,7 @@ afterEach(cleanup);
 describe("AeOptionTile", () => {
   it("does not draw an unchecked recommended choice as selected", () => {
     render(<AeOptionTile type="radio" id="a" label="All five (Recommended)" />);
-    const tile = screen.getByText("All five").closest("label")!;
+    const tile = screen.getByText("All five").closest("[data-recommended]")!;
     expect(screen.getByRole<HTMLInputElement>("radio").checked).toBe(false);
     expect(screen.getByText("Recommended")).toBeDefined();
     // The selected look is only ever conditional on a checked input.
@@ -15,6 +16,71 @@ describe("AeOptionTile", () => {
       expect(tile.classList.contains(selected)).toBe(false);
       expect(tile.classList.contains(`has-checked:${selected}`)).toBe(true);
     }
+  });
+});
+
+describe("AeOptionTile details", () => {
+  const DETAILS = "| a | b |\n|---|---|\n| 1 | 2 |\n\n[the log](https://example.com/log)";
+  const tile = (extra: Partial<Parameters<typeof AeOptionTile>[0]> = {}) => {
+    const onChange = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AeOptionTile
+          type="radio"
+          id="a"
+          label="Rename"
+          description="Rename it."
+          details={DETAILS}
+          onChange={onChange}
+          {...extra}
+        />
+      </QueryClientProvider>,
+    );
+    return onChange;
+  };
+
+  it("has no button for a summary alone", () => {
+    tile({ details: undefined });
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("Rename it.")).toBeDefined();
+  });
+
+  it("opens and closes the details without picking the choice", () => {
+    const onChange = tile();
+    const button = screen.getByRole("button", { name: "Details for Rename" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.closest("label")).toBeNull();
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    const panel = screen.getByTestId("ask-user-question-option-details");
+    expect(button.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.closest("label")).toBeNull();
+    expect(panel.querySelector("table")).not.toBeNull();
+    fireEvent.click(panel.querySelector("a")!);
+    fireEvent.click(panel);
+    expect(screen.getByRole<HTMLInputElement>("radio").checked).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(screen.queryByTestId("ask-user-question-option-details")).toBeNull();
+  });
+
+  it("opens the details when the choice is picked, only when asked to", () => {
+    tile({ openOnPick: true });
+    fireEvent.click(screen.getByRole("radio"));
+    expect(screen.queryByTestId("ask-user-question-option-details")).not.toBeNull();
+  });
+
+  it("leaves the details shut on a pick that is not asked to open them", () => {
+    tile({ type: "checkbox" });
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.queryByTestId("ask-user-question-option-details")).toBeNull();
+  });
+
+  it("keeps details the person opened when the choice is picked", () => {
+    tile({ openOnPick: true });
+    fireEvent.click(screen.getByRole("button"));
+    fireEvent.click(screen.getByRole("radio"));
+    expect(screen.queryByTestId("ask-user-question-option-details")).not.toBeNull();
   });
 });
 
@@ -31,5 +97,12 @@ describe("aeTileGridClass", () => {
     [6, [TWO, THREE]],
   ])("lays out %i choices", (count, columns) => {
     expect(aeTileGridClass(count)).toBe(["grid grid-cols-1 gap-2", ...columns].join(" "));
+  });
+});
+
+describe("aeTileGridClass details", () => {
+  it("lets tiles keep their own height only when a choice has details", () => {
+    expect(aeTileGridClass(2, { details: true })).toContain("items-start");
+    expect(aeTileGridClass(2, { details: false })).not.toContain("items-start");
   });
 });

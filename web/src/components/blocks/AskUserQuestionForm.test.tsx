@@ -191,3 +191,60 @@ describe("AskUserQuestionForm explain more", () => {
     expect(onReject).not.toHaveBeenCalled();
   });
 });
+
+describe("AskUserQuestionForm details inside choices", () => {
+  const WITH_DETAILS = (multiSelect: boolean): ClaudeQuestion[] => [
+    {
+      question: "Which fix?",
+      multiSelect,
+      options: [
+        { label: "Rename", description: "Rename the column.\n\n| a | b |\n|---|---|\n| 1 | 2 |" },
+        { label: "Skip", description: "Skip the sheet." },
+      ],
+    },
+    { question: "Next one?", multiSelect: false, options: [{ label: "A" }, { label: "B" }] },
+  ];
+  const panels = () => screen.queryAllByTestId("ask-user-question-option-details");
+
+  it("shows the summary and a Details button only on the choice that has details", () => {
+    draw(WITH_DETAILS(false));
+    expect(screen.getByText("Rename the column.")).toBeDefined();
+    expect(screen.queryByText(/Skip the sheet/)).not.toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Details for/ })).toHaveLength(1);
+    expect(panels()).toHaveLength(0);
+  });
+
+  it("opens a picked choice's details in a single-select question, and Details never picks", () => {
+    draw(WITH_DETAILS(false));
+    fireEvent.click(screen.getByRole("button", { name: "Details for Rename" }));
+    expect(panels()).toHaveLength(1);
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /Rename/ }).checked).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Details for Rename" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Rename/ }));
+    expect(panels()).toHaveLength(1);
+  });
+
+  it("does not open details on a pick in a multi-select question", () => {
+    draw(WITH_DETAILS(true));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Rename/ }));
+    expect(panels()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Details for Rename" }));
+    expect(panels()).toHaveLength(1);
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Rename/ }).checked).toBe(true);
+  });
+
+  it("starts the tiles shut again after Next and Prev", () => {
+    draw(WITH_DETAILS(false));
+    fireEvent.click(screen.getByRole("radio", { name: /Rename/ }));
+    expect(panels()).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("ask-user-question-next"));
+    fireEvent.click(screen.getByTestId("ask-user-question-prev"));
+    expect(panels()).toHaveLength(0);
+  });
+
+  it("keeps a description with no line break whole, with no button", () => {
+    draw();
+    expect(screen.getByText("1 and 2.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Details/ })).toBeNull();
+  });
+});

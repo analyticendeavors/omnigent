@@ -40,3 +40,25 @@ export function aeOptionLabel(label: string): { text: string; recommended: boole
   const text = label.replace(RECOMMENDED, "");
   return text && text !== label ? { text, recommended: true } : { text: label, recommended: false };
 }
+
+export interface AeSplitDescription {
+  /** The text before the first line break: the one line a tile shows. */
+  summary: string;
+  /** Markdown after it, blank lines trimmed; empty when there is none. */
+  details: string;
+}
+
+/**
+ * A choice's description as a summary line and details (2026-12-02). A description with no line
+ * break, or nothing after it, is a summary alone. `split_description` in
+ * `ae_omni_policies/question_shape.py` follows the same rule.
+ */
+export function aeSplitDescription(text: string): AeSplitDescription {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  if (lines.length === 1) return { summary: text, details: "" };
+  while (lines.length > 0 && BLANK.test(lines[0]!)) lines.shift();
+  const summary = (lines.shift() ?? "").replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
+  while (lines.length > 0 && BLANK.test(lines[0]!)) lines.shift();
+  while (lines.length > 0 && BLANK.test(lines[lines.length - 1]!)) lines.pop();
+  return { summary, details: lines.join("\n") };
+}

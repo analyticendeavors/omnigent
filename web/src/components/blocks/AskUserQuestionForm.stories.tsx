@@ -155,6 +155,76 @@ export const NoReading = reading("Which library should the chart use?", "", [
   "None",
 ]);
 
+const FIX_DETAILS = [
+  "Rename `region` to `area` in the loader and its tests.",
+  "",
+  "| File | Change |",
+  "|---|---|",
+  "| `load_sales.py` | read `area` instead of `region` |",
+  "| `test_load_sales.py` | one fixture column renamed |",
+  "",
+  "```python",
+  'frame = frame.rename(columns={"region": "area"})  # a long line that has to scroll inside the tile, not widen it',
+  "```",
+].join("\n");
+
+export const DetailsInChoices: Story = {
+  args: {
+    questions: [
+      {
+        id: "fix",
+        question: "How should the failing import be fixed?",
+        header: "Fix",
+        multiSelect: false,
+        options: [
+          { label: "Rename the column (Recommended)", description: FIX_DETAILS },
+          {
+            label: "Skip the sheet",
+            description:
+              "Drop the second sheet from the load.\n\nThe totals will miss that sheet until it is fixed. [The run log](https://example.com/runs/1) shows which rows.",
+          },
+          { label: "Stop the load", description: "Leave last night's data in place." },
+        ],
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      requiredElement(canvasElement, "#fix-Rename\\ the\\ column\\ \\(Recommended\\)"),
+    );
+  },
+};
+
+export const DetailsMultiSelect: Story = {
+  args: {
+    questions: [
+      {
+        id: "extras",
+        question: "Which extras should ship with it?",
+        header: "Extras",
+        multiSelect: true,
+        options: [
+          { label: "Tests", description: "Cover the new path.\n\n- one unit test\n- one fixture" },
+          {
+            label: "Docs",
+            description: "Update the guide.\n\nOne paragraph and a changelog line.",
+          },
+          { label: "Nothing", description: "Ship the code alone." },
+        ],
+      },
+    ],
+  },
+};
+
+export const OwnerExampleOldStyle = reading(
+  "Which of the two should be applied?",
+  [
+    "**Option A.** Rename the column in the loader.",
+    "**Option B.** Skip the second sheet until it is fixed.",
+  ].join("\n\n"),
+  ["Option A (Recommended)", "Option B"],
+);
+
 export const ExplainMoreFooter: Story = {
   args: { ...NoReading.args, onExplainMore: () => undefined },
 };
