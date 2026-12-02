@@ -57,13 +57,19 @@ export const AE_CARD_READING_LABEL = "Written by the session, not checked";
 // Control, format, line and paragraph separators, unassigned, private-use and surrogate
 // characters (tab and line feed pass), plus the letters and selectors that draw as nothing.
 const INVISIBLE = new RegExp(
-  String.raw`[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cn}\p{Co}\p{Cs}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]`,
+  String.raw`[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cn}\p{Co}\p{Cs}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\uffa0\ufe00-\ufe0e\u{e0100}-\u{e01ef}]`,
   "u",
 );
 
+// U+FE0F is honest only right after a symbol (an emoji); a space other than U+0020 directly
+// between two letters draws about one pixel wide and splits a word the server compares.
+const STRAY_SELECTOR = /(?<!\p{So})\ufe0f/u;
+const SPACE_IN_WORD = /(?<=[\p{L}])[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000](?=[\p{L}])/u;
+
 /** Whether a reading holds no invisible or direction character: the server refuses these first; this is the second lock. */
 export function aeReadingShowable(value: string): boolean {
-  return !INVISIBLE.test(value.replace(/[\t\n]/g, ""));
+  const text = value.replace(/[\t\n]/g, "");
+  return !INVISIBLE.test(text) && !STRAY_SELECTOR.test(text) && !SPACE_IN_WORD.test(text);
 }
 
 export interface AeQuestionCardData {
