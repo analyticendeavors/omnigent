@@ -16,7 +16,7 @@ declare global {
 function KeysFrame({ children }: { children: React.ReactNode }) {
   useAeCardKeys();
   return (
-    <div data-ae-question="story" className="w-[min(100vw,48rem)] p-4">
+    <div data-ae-main-chat="" data-ae-question="story" className="w-[min(100vw,48rem)] p-4">
       {children}
     </div>
   );
@@ -77,7 +77,7 @@ export const KeysWithDetails: Story = { args: ask(true) };
 
 const noop = () => undefined;
 
-/** A question card and a destructive permission card: a digit answers the question, never approves. */
+/** A question card and a destructive permission card: a digit answers the question; the permission card takes no digit. */
 export const KeysQuestionAndDestructive: Story = {
   args: ask(false),
   render: (args) => {

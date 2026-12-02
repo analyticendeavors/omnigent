@@ -1,19 +1,21 @@
 // Number keys, Enter and Esc for the pop-up cards (omnigent-ae, 2026-12-02). Pure: which key
 // means what, which registered card owns it, and when it is ignored. `useAeCardKeys` binds it.
-// A key never does more than a tap on the same control; on a permission or plan card a digit only
-// moves focus to tile n, so Enter (the tile's own native press) is what approves.
+// A key never does more than a tap on the same control; a permission or plan card takes no digit at
+// all, so only Tab and the control's own Enter or click can approve.
 
 export type AeCardKind = "question" | "choice" | "permission" | "plan";
 
 export interface AeRegisteredCard {
   kind: AeCardKind;
   root: () => HTMLElement | null;
-  /** Digit n (1 to 4). True when it acted. */
+  /** Digit n (1 to 4). True when it acted; a permission or plan card never does. */
   pick: (n: number) => boolean;
   /** Enter from the page or from inside the card (not from a button). True when it acted. */
   enter: () => boolean;
   /** Esc. True when it acted. */
   escape: () => boolean;
+  /** True once the action just taken sent an answer (a pick that only opens Details has not). */
+  sent: () => boolean;
   /** False inside the one-tap mis-tap guard window: every key does nothing, like a tap. */
   armed: () => boolean;
 }
@@ -83,7 +85,9 @@ export interface AeKeyEnv {
 
 /** A card of the main chat (not the dock tray, the Inbox or a side pane). */
 function isMainChatCard(root: HTMLElement): boolean {
-  return root.closest("[data-ae-question]") !== null;
+  return (
+    root.closest("[data-ae-question]") !== null && root.closest("[data-ae-main-chat]") !== null
+  );
 }
 
 interface LiveCard {
@@ -124,16 +128,9 @@ export function aeKeyOwner(env: AeKeyEnv): AeRegisteredCard | null {
   return page.length === 1 ? page[0]!.card : null;
 }
 
-/** Where focus goes once the answered card has left: a first tile of the one card in view, else the composer. */
+/** Where focus goes once the answered card has left: the message box, never a card tile. */
 export function aeFocusAfterAnswer(env: AeKeyEnv): HTMLElement | null {
   if (!onPage(env.active, env.doc)) return null;
-  for (const { card, root } of pageCards(env)) {
-    if (!card.armed()) continue;
-    const tile = [...root.querySelectorAll<HTMLElement>("[data-ae-choice-index]")].find(
-      (t) => !(t as HTMLButtonElement).disabled && t.getAttribute("aria-disabled") !== "true",
-    );
-    if (tile) return tile;
-  }
   return env.doc.querySelector<HTMLElement>("[data-composer-card] textarea");
 }
 
@@ -157,14 +154,6 @@ export function resolveAeCardKey(e: KeyFacts, env: AeKeyEnv): AeKeyDecision | nu
 /** The tile n of a card root: one-tap tiles and option tiles carry `data-ae-choice-index`. */
 export function aeTileOf(root: HTMLElement | null, n: number): HTMLElement | null {
   return root?.querySelector<HTMLElement>(`[data-ae-choice-index="${n}"]`) ?? null;
-}
-
-/** Digit on a permission or plan card: move focus to tile n; never press it. */
-export function focusAeTile(root: HTMLElement | null, n: number): boolean {
-  const tile = aeTileOf(root, n);
-  if (!tile) return false;
-  tile.focus();
-  return true;
 }
 
 /** Digit on a one-tap choice card: the same as a tap on tile n. */

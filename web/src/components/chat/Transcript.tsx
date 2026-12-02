@@ -347,6 +347,7 @@ function TranscriptImpl({
       conversation area without requiring Conversation to forward refs. */}
       <div
         ref={setConversationEl}
+        data-ae-main-chat=""
         className="@container/chat relative flex min-h-0 flex-1 overflow-hidden"
       >
         <Conversation

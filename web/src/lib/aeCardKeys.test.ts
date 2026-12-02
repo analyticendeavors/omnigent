@@ -20,13 +20,23 @@ function key(k: string, extra: Partial<KeyboardEvent> = {}) {
   };
 }
 
-function card(kind: AeRegisteredCard["kind"], opts: { main?: boolean; armed?: boolean } = {}) {
+function card(
+  kind: AeRegisteredCard["kind"],
+  opts: { main?: boolean; side?: boolean; armed?: boolean } = {},
+) {
   const root = document.createElement("div");
   if (opts.main !== false) {
     const wrap = document.createElement("div");
     wrap.setAttribute("data-ae-question", "q");
     wrap.appendChild(root);
-    document.body.appendChild(wrap);
+    if (opts.side) {
+      document.body.appendChild(wrap);
+    } else {
+      const pane = document.createElement("div");
+      pane.setAttribute("data-ae-main-chat", "");
+      pane.appendChild(wrap);
+      document.body.appendChild(pane);
+    }
   } else {
     document.body.appendChild(root);
   }
@@ -40,6 +50,7 @@ function card(kind: AeRegisteredCard["kind"], opts: { main?: boolean; armed?: bo
     enter: vi.fn(() => true),
     escape: vi.fn(() => true),
     armed: () => opts.armed ?? true,
+    sent: () => true,
   };
   return { reg, root, tile };
 }
@@ -161,12 +172,20 @@ describe("resolveAeCardKey: the ignore matrix", () => {
     expect(resolveAeCardKey(key("1"), env([q.reg, p.reg]))?.card).toBe(q.reg);
     expect(resolveAeCardKey(key("1"), env([q.reg, p.reg], { active: p.tile }))?.card).toBe(p.reg);
   });
-  it("focus after an answer: the one armed card in view, else the composer, never a permission tile", () => {
+  it("focus after an answer: the message box only, never a card tile, and only from the page body", () => {
     const q = card("question");
-    const p = card("permission");
-    expect(aeFocusAfterAnswer(env([p.reg]))).toBeNull();
-    expect(aeFocusAfterAnswer(env([q.reg, p.reg]))).toBe(q.tile);
+    const composer = document.createElement("div");
+    composer.setAttribute("data-composer-card", "");
+    const ta = document.createElement("textarea");
+    composer.appendChild(ta);
+    document.body.appendChild(composer);
+    expect(aeFocusAfterAnswer(env([q.reg]))).toBe(ta);
     expect(aeFocusAfterAnswer(env([q.reg], { active: q.tile }))).toBeNull();
+  });
+  it("a card in a side pane (outside the main chat) takes no page key", () => {
+    const side = card("question", { side: true });
+    expect(resolveAeCardKey(key("1"), env([side.reg]))).toBeNull();
+    expect(resolveAeCardKey(key("1"), env([side.reg], { active: side.tile }))?.card).toBe(side.reg);
   });
   it("focus inside the older card makes that card the owner", () => {
     const a = card("question");

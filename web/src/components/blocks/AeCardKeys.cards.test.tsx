@@ -23,7 +23,9 @@ function Keys({ children }: { children: ReactNode }) {
   useAeCardKeys();
   return (
     <QueryClientProvider client={client}>
-      <MemoryRouter>{children}</MemoryRouter>
+      <MemoryRouter>
+        <div data-ae-main-chat="">{children}</div>
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -125,14 +127,36 @@ const DETAILED = [
 ];
 
 describe("a digit never approves a permission card (real AeApprovalSummary)", () => {
-  it("with focus inside, a digit only focuses tile n; Enter on it is the native press", () => {
+  it("with focus inside the card, a digit does nothing: no focus move, no approval", () => {
     const p = permission();
     render(<Keys>{main("p", p.node)}</Keys>);
-    const tile = screen.getByRole("button", { name: /Approve once/ });
     const inside = screen.getByRole("button", { name: /Not now/ });
     inside.focus();
-    press("1", inside);
-    expect(document.activeElement).toBe(tile);
+    for (const n of ["1", "2", "3", "4"]) press(n, inside);
+    expect(document.activeElement).toBe(inside);
+    expect(p.approve).not.toHaveBeenCalled();
+  });
+  it("focus on the details toggle of a destructive card: a digit moves nothing and a question card gets nothing", () => {
+    const p = permission();
+    const onSubmit = vi.fn();
+    render(
+      <Keys>
+        {main("p", p.node)}
+        {main(
+          "q",
+          <AskUserQuestionForm questions={QUESTION} onSubmit={onSubmit} onReject={vi.fn()} />,
+        )}
+      </Keys>,
+    );
+    armUp();
+    const toggle = screen.getByTestId("ae-approval-details-toggle");
+    toggle.focus();
+    const ev = press("1", toggle);
+    expect(document.activeElement).toBe(toggle);
+    expect(p.approve).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(ev.defaultPrevented).toBe(false);
+    press("Enter", toggle);
     expect(p.approve).not.toHaveBeenCalled();
   });
   it("from the page body no key reaches a permission card, Esc included", () => {
@@ -278,6 +302,92 @@ describe("focus after an answer", () => {
       });
     });
     expect(document.activeElement).toBe(screen.getByLabelText("other"));
+  });
+});
+
+describe("focus after an answer goes to the message box only", () => {
+  const composer = (
+    <div data-composer-card>
+      <textarea aria-label="composer" />
+    </div>
+  );
+  it("a second question card that scrolls into view gets no focus, and Enter answers nothing", async () => {
+    const second = vi.fn();
+    function Pair() {
+      const [first, setFirst] = useState(true);
+      return (
+        <>
+          {first &&
+            main(
+              "a",
+              <AskUserQuestionForm
+                questions={QUESTION}
+                onSubmit={() => setFirst(false)}
+                onReject={vi.fn()}
+              />,
+            )}
+          {main(
+            "b",
+            <AskUserQuestionForm questions={QUESTION} onSubmit={second} onReject={vi.fn()} />,
+          )}
+        </>
+      );
+    }
+    render(
+      <Keys>
+        <Pair />
+        {composer}
+      </Keys>,
+    );
+    armUp();
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+      top: 10,
+      bottom: 50,
+      left: 0,
+      right: 100,
+      width: 100,
+      height: 40,
+      x: 0,
+      y: 10,
+      toJSON: () => ({}),
+    });
+    // Two cards in view: a page digit does nothing; focus inside the first card answers it.
+    const inside = screen.getAllByRole("button", { name: "Rename it" })[0]!;
+    inside.focus();
+    press("1", inside);
+    await waitFor(() => expect(document.activeElement).toBe(document.body));
+    press("Enter");
+    expect(second).not.toHaveBeenCalled();
+  });
+  it("a digit that only opens Details, then a mouse answer, moves no focus", async () => {
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return open
+        ? main(
+            "q",
+            <AskUserQuestionForm
+              questions={DETAILED}
+              onSubmit={() => setOpen(false)}
+              onReject={vi.fn()}
+            />,
+          )
+        : null;
+    }
+    render(
+      <Keys>
+        <Host />
+        {composer}
+      </Keys>,
+    );
+    armUp();
+    press("1");
+    fireEvent.click(screen.getByTestId("ask-user-question-send"));
+    await act(async () => {
+      await new Promise<void>((r) => {
+        setTimeout(r, 30);
+      });
+    });
+    expect(document.activeElement).toBe(document.body);
   });
 });
 
@@ -476,7 +586,7 @@ describe("AskUserQuestionForm keys", () => {
 });
 
 describe("ExitPlanModeReview keys", () => {
-  it("a digit focuses tile n and never accepts; Esc closes the feedback box", () => {
+  it("takes no digit; Esc closes the feedback box", () => {
     const onAccept = vi.fn();
     const onAcceptAuto = vi.fn();
     render(
@@ -496,7 +606,7 @@ describe("ExitPlanModeReview keys", () => {
     const tile1 = screen.getByRole("button", { name: /Yes, auto mode/ });
     tile1.focus();
     press("3", tile1);
-    expect(document.activeElement).toBe(tile3);
+    expect(document.activeElement).toBe(tile1);
     expect(onAccept).not.toHaveBeenCalled();
     expect(onAcceptAuto).not.toHaveBeenCalled();
     fireEvent.click(tile3);
@@ -505,5 +615,36 @@ describe("ExitPlanModeReview keys", () => {
     cancel.focus();
     press("Escape", cancel);
     expect(screen.queryByTestId("exit-plan-mode-feedback")).toBeNull();
+  });
+});
+
+describe("a link in the plan text", () => {
+  it("with focus on it, a digit moves nothing and a question card gets nothing", () => {
+    const onAcceptAuto = vi.fn();
+    const onSubmit = vi.fn();
+    render(
+      <Keys>
+        {main(
+          "p",
+          <ExitPlanModeReview
+            plan="See [the notes](https://example.com/notes)."
+            onAccept={vi.fn()}
+            onAcceptAuto={onAcceptAuto}
+            onReject={vi.fn()}
+          />,
+        )}
+        {main(
+          "q",
+          <AskUserQuestionForm questions={QUESTION} onSubmit={onSubmit} onReject={vi.fn()} />,
+        )}
+      </Keys>,
+    );
+    armUp();
+    const link = screen.getByRole("link", { name: "the notes" });
+    link.focus();
+    press("1", link);
+    expect(document.activeElement).toBe(link);
+    expect(onAcceptAuto).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
