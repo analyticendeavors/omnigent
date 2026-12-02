@@ -7,7 +7,14 @@
 // remember option. 2026-12-01: write and destructive cards take the read-first frame: tags,
 // then one capped Read first box, the question, tiles that fill the width and one quiet Reject.
 
-import { useId, useState, type ReactNode, type RefObject } from "react";
+import {
+  Fragment,
+  useId,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { CheckIcon, XIcon } from "lucide-react";
 import { AE_ICON_CHEVRON_RIGHT } from "@/lib/aeAgentsIcons";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
@@ -69,6 +76,8 @@ export function AeApprovalSummary({
   const { risk, kind, text, cwd, code, danger, truncated } = summary;
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
   // Haiku's plain-English rewrite of a line no agent wrote. It leads; the derived line stays
   // visible under it, so a line steered by crafted arguments is never the only description.
   const aiText = useAeAiSummary(summary);
@@ -114,6 +123,54 @@ export function AeApprovalSummary({
   ) : null;
 
   if (risk === "read") {
+    const toggleClass =
+      "-mx-1 flex items-center gap-0.5 rounded-md px-1 hover:bg-muted hover:text-foreground";
+    const chevron = (open: boolean) => (
+      <AeTablerSvg
+        node={AE_ICON_CHEVRON_RIGHT}
+        className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")}
+      />
+    );
+    const metaParts: ReactElement[] = [];
+    if (aiText) metaParts.push(<span key="ai">AI summary</span>);
+    if (aiText)
+      metaParts.push(
+        <span key="own" data-testid="approval-summary-text">
+          {text}
+        </span>,
+      );
+    if (code) {
+      metaParts.push(
+        <button
+          key="details"
+          type="button"
+          onClick={() => setDetailsOpen((was) => !was)}
+          aria-expanded={detailsOpen}
+          aria-controls={detailsId}
+          data-testid="ae-approval-details-toggle"
+          className={toggleClass}
+        >
+          Details
+          {chevron(detailsOpen)}
+        </button>,
+      );
+    }
+    if (hasMore) {
+      metaParts.push(
+        <button
+          key="more"
+          type="button"
+          onClick={() => setMoreOpen((was) => !was)}
+          aria-expanded={moreOpen}
+          aria-controls={moreId}
+          data-testid="ae-approval-more-toggle"
+          className={toggleClass}
+        >
+          More options
+          {chevron(moreOpen)}
+        </button>,
+      );
+    }
     return (
       <Alert
         data-testid="approval-card"
@@ -123,58 +180,68 @@ export function AeApprovalSummary({
       >
         {requester}
         <div className="flex flex-wrap items-center gap-2">
-          <span aria-hidden className="size-2 shrink-0 rounded-full bg-success" />
-          <span className="flex min-w-0 flex-1 flex-col">
-            {aiLine}
-            <span
-              className={cn("text-ui", aiText && "text-sm text-muted-foreground")}
-              data-testid="approval-summary-text"
-            >
-              {text}
+          <div className="flex min-w-0 flex-1 basis-60 gap-2">
+            <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-success" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              {aiText ? (
+                <span className="text-base text-foreground" data-testid="approval-ai-summary">
+                  <span data-testid="approval-ai-text">{scrub(aiText)}</span>
+                </span>
+              ) : (
+                <span className="text-ui" data-testid="approval-summary-text">
+                  {text}
+                </span>
+              )}
+              {metaParts.length > 0 && (
+                <span
+                  className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
+                  data-testid="approval-meta-line"
+                >
+                  {metaParts.map((part, i) => (
+                    <Fragment key={part.key}>
+                      {i > 0 && <span aria-hidden>·</span>}
+                      {part}
+                    </Fragment>
+                  ))}
+                </span>
+              )}
             </span>
-          </span>
-          <Button
-            size="sm"
-            onClick={onApprove}
-            aria-label={`Approve: ${text}`}
-            componentId="approval.approve"
-          >
-            <CheckIcon className="mr-1 size-3.5" />
-            Approve
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={onReject}
-            aria-label={`Reject: ${text}`}
-            componentId="approval.reject"
-          >
-            <XIcon className="mr-1 size-3.5" />
-            Reject
-          </Button>
+          </div>
+          <div className="flex max-[480px]:w-full max-[480px]:[&>button]:flex-1 gap-2">
+            <Button
+              size="sm"
+              onClick={onApprove}
+              aria-label={`Approve: ${text}`}
+              componentId="approval.approve"
+            >
+              <CheckIcon className="mr-1 size-3.5" />
+              Approve
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onReject}
+              aria-label={`Reject: ${text}`}
+              componentId="approval.reject"
+            >
+              <XIcon className="mr-1 size-3.5" />
+              Reject
+            </Button>
+          </div>
         </div>
         {peekLine}
         {agentLine}
-        {codeBlock}
+        {code && (
+          <AeApprovalPreview
+            text={code}
+            fold
+            label={codeLabel}
+            controlled={{ open: detailsOpen, id: detailsId }}
+          />
+        )}
         {hasMore && (
-          <div className="flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={() => setMoreOpen((was) => !was)}
-              aria-expanded={moreOpen}
-              aria-controls={moreId}
-              data-testid="ae-approval-more-toggle"
-              className="-mx-1 flex w-fit items-center gap-1 rounded-md px-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <AeTablerSvg
-                node={AE_ICON_CHEVRON_RIGHT}
-                className={cn("size-3.5 shrink-0 transition-transform", moreOpen && "rotate-90")}
-              />
-              More options
-            </button>
-            <div id={moreId} hidden={!moreOpen} className="flex flex-wrap gap-2">
-              {extras}
-            </div>
+          <div id={moreId} hidden={!moreOpen} className="flex flex-wrap gap-2">
+            {extras}
           </div>
         )}
       </Alert>
