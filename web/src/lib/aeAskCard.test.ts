@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { aeAskAnsweredLine, aeAskCardOf, AE_ASK_NOT_NOW } from "@/lib/aeMasterCard";
+import {
+  aeAskAnsweredLine,
+  aeAskCardOf,
+  aeReadingShowable,
+  AE_ASK_NOT_NOW,
+} from "@/lib/aeMasterCard";
+import codePoints from "@/lib/aeReadingCodePoints.json";
 import { askSchema, changed, SESSION_ID } from "@/lib/aeMasterCardFixture";
 
 const walk = () => askSchema(undefined, { walk: true, session: true, waited: "2d 14h" });
@@ -128,5 +134,31 @@ describe("aeAskAnsweredLine", () => {
     expect(line(card, "auto_resolved", undefined, "unanswered")).toBe("Expired, not answered");
     expect(line(card, "auto_resolved")).toBe("Closed elsewhere");
     expect(line(card, "accept", "something else")).toBe("Closed elsewhere");
+  });
+});
+
+describe("aeAskCardOf reading", () => {
+  const withReading = (reading: unknown) =>
+    askSchema(undefined, { session: true, extra: { reading } });
+  it("returns the reading, or null when there is none", () => {
+    expect(aeAskCardOf(withReading("A | B\n---|---\n1 | 2"))?.reading).toBe(
+      "A | B\n---|---\n1 | 2",
+    );
+    expect(aeAskCardOf(askSchema(undefined, { session: true }))?.reading).toBeNull();
+  });
+  it.each([
+    ["empty", ""],
+    ["a number", 12],
+    ["null", null],
+  ])("refuses %s", (_name, value) => {
+    expect(aeAskCardOf(withReading(value))).toBeNull();
+  });
+  it("counts the cap in code points", () => {
+    expect(aeAskCardOf(withReading("\u{1F600}".repeat(4000)))).not.toBeNull();
+    expect(aeAskCardOf(withReading("\u{1F600}".repeat(4001)))).toBeNull();
+  });
+  it.each(codePoints.refused)("refuses U+%i in a reading", (point) => {
+    expect(aeAskCardOf(withReading(`see${String.fromCodePoint(point)}this`))).toBeNull();
+    expect(aeReadingShowable(`see${String.fromCodePoint(point)}this`)).toBe(false);
   });
 });
