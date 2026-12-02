@@ -63,10 +63,12 @@ function SessionLink({
 function AnsweredReading({
   reading,
   plain,
+  safe,
   label,
 }: {
   reading: string;
   plain?: boolean;
+  safe?: boolean;
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -80,7 +82,7 @@ function AnsweredReading({
       >
         {open ? "Hide what you read" : "Show what you read"}
       </button>
-      {open && <AeReadFirst reading={reading} plain={plain} label={label} />}
+      {open && <AeReadFirst reading={reading} plain={plain} safe={safe} label={label} />}
     </>
   );
 }
@@ -173,7 +175,13 @@ export function AeQuestionCard({
         </div>
       )}
       {card.reading && (
-        <AeReadFirst reading={card.reading} plain question label={AE_CARD_READING_LABEL} />
+        <AeReadFirst
+          reading={card.reading}
+          plain
+          safe={card.readingFormatted}
+          question
+          label={AE_CARD_READING_LABEL}
+        />
       )}
       {card.hasReading && !card.reading && (
         <div
@@ -301,7 +309,12 @@ export function AeAnsweredQuestion({
         <span className={cn(WRAP, "min-w-0")}>· {text}</span>
       </div>
       {card.reading && (
-        <AnsweredReading reading={card.reading} plain label={AE_CARD_READING_LABEL} />
+        <AnsweredReading
+          reading={card.reading}
+          plain
+          safe={card.readingFormatted}
+          label={AE_CARD_READING_LABEL}
+        />
       )}
     </div>
   );

@@ -12,6 +12,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { AE_MASTER_CHAT_QUERY_KEY, readAeMasterChatId } from "@/lib/aeMasterChat";
 import { subscribeToQueryKeys } from "@/lib/aeQueryCacheSubscribe";
 import { AE_MCP_TOOL_NAME } from "@/lib/aeChoiceCard";
+import { aeSafeReading } from "@/lib/aeSafeReading";
 
 /** The key of the card's data inside the pop-up's `requestedSchema`. */
 export const AE_CARD_KEY = "x-ae-card";
@@ -84,6 +85,8 @@ export interface AeQuestionCardData {
   question: string;
   /** The session's own text above its question, drawn plain; null when none was carried. */
   reading: string | null;
+  /** The server checked the reading strictly: draw it with safe formatting, not plain. */
+  readingFormatted: boolean;
   /** The question came with text to read first that this card could not carry. */
   hasReading: boolean;
   choices: AeCardChoice[];
@@ -171,11 +174,16 @@ export function aeMasterCardOf(
       "skip",
       "stop",
     ],
-    ["topic", "quote", "has_reading", "reading"],
+    ["topic", "quote", "has_reading", "reading", "reading_format"],
   );
   if (!card || card.v !== 1 || card.kind !== "question") return null;
   const reading = readingOf(card);
   if (reading === undefined || (reading !== null && "has_reading" in card)) return null;
+  // Only the one value the server sets, and only with a reading to draw: anything else, and
+  // the whole card falls back to the ordinary pop-up.
+  if ("reading_format" in card && (reading === null || card.reading_format !== "markdown")) {
+    return null;
+  }
   const ref = text(card.ref, CAPS.ref);
   const position = whole(card.position);
   const total = whole(card.total);
@@ -220,6 +228,7 @@ export function aeMasterCardOf(
     quote,
     question,
     reading,
+    readingFormatted: card.reading_format === "markdown" && aeSafeReading(reading ?? ""),
     // Only the server's exact `true` draws the fixed sentence.
     hasReading: card.has_reading === true,
     choices,

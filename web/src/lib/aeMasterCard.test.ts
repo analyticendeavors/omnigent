@@ -213,3 +213,34 @@ describe("aeMasterCardOf reading", () => {
     expect(aeReadingShowable(value)).toBe(true);
   });
 });
+
+describe("aeMasterCardOf reading_format (2026-12-02)", () => {
+  const withFormat = (extra: Obj, reading: string | null = "**Plan**\n\n- one") =>
+    changed(cardSchema(), (card) => {
+      delete card.has_reading;
+      if (reading !== null) card.reading = reading;
+      Object.assign(card, extra);
+    });
+  it("reads the one value the server sets", () => {
+    const card = aeMasterCardOf(withFormat({ reading_format: "markdown" }));
+    expect(card?.readingFormatted).toBe(true);
+  });
+  it("draws plain when the key is absent (an older server)", () => {
+    expect(aeMasterCardOf(withFormat({}))?.readingFormatted).toBe(false);
+  });
+  it.each(["html", "Markdown", "", true, 1, null])("refuses the value %j", (value) => {
+    expect(aeMasterCardOf(withFormat({ reading_format: value }))).toBeNull();
+  });
+  it("refuses reading_format without a reading", () => {
+    expect(aeMasterCardOf(withFormat({ reading_format: "markdown" }, null))).toBeNull();
+  });
+  it("refuses reading_format together with has_reading", () => {
+    expect(
+      aeMasterCardOf(withFormat({ reading_format: "markdown", has_reading: true })),
+    ).toBeNull();
+  });
+  it.each(codePoints.formattedRefused)("draws %j plain even with the flag set", (text) => {
+    const card = aeMasterCardOf(withFormat({ reading_format: "markdown" }, text.slice(0, 4000)));
+    expect(card?.readingFormatted ?? false).toBe(false);
+  });
+});
