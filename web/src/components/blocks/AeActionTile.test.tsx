@@ -20,6 +20,22 @@ describe("AeActionTile", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
+  it("with tagBelow puts the tag under the summary and keeps the name", () => {
+    render(
+      <AeActionTile
+        index={1}
+        label="Ship it (Recommended)"
+        description="Now."
+        tagBelow
+        onClick={vi.fn()}
+      />,
+    );
+    const summary = screen.getByText("Now.");
+    const tag = screen.getByText("Recommended");
+    expect(summary.compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Ship it").textContent).toBe("Ship it");
+  });
+
   it("draws a plain label whole, with its description announced", () => {
     render(
       <AeActionTile

@@ -6,7 +6,7 @@
 // name gets the whole text width; tiles in a grid row stretch to one height.
 
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { type InputHTMLAttributes, useId, useState } from "react";
+import { type InputHTMLAttributes, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { aeOptionLabel } from "@/lib/aeReadFirst";
 import { AE_TILE_CHECKED } from "@/lib/aeTile";
@@ -53,7 +53,12 @@ export function AeOptionTile({
   const panelId = useId();
   const summaryId = useId();
   const tagId = useId();
-  const describedBy = [description && summaryId, recommended && tagId].filter(Boolean).join(" ");
+  const nameId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  // The name a screen reader read before the tag left the label: name, tag, summary.
+  const labelledBy = [nameId, recommended && tagId, description && summaryId]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div
       data-recommended={recommended ? "true" : "false"}
@@ -66,8 +71,10 @@ export function AeOptionTile({
       >
         <input
           {...input}
-          // The Recommended tag sits outside the label, so it is read as part of the description.
-          aria-describedby={describedBy || undefined}
+          ref={inputRef}
+          // The Recommended tag sits outside the label, so the name is built from its parts.
+          aria-labelledby={labelledBy}
+          aria-describedby={description ? summaryId : undefined}
           onChange={(event) => {
             input.onChange?.(event);
             if (openOnPick && details && event.target.checked) setOpen(true);
@@ -75,7 +82,9 @@ export function AeOptionTile({
           className="mt-1 size-[13px] shrink-0"
         />
         <span className="flex min-w-0 flex-col items-start [overflow-wrap:anywhere]">
-          <span className="min-w-0 font-medium">{text}</span>
+          <span id={nameId} className="min-w-0 font-medium">
+            {text}
+          </span>
           {description && (
             <span id={summaryId} className="text-sm text-muted-foreground">
               {description}
@@ -84,18 +93,22 @@ export function AeOptionTile({
         </span>
       </label>
       {(recommended || details) && (
-        // Level with the text (radio 13px + gap-2 + px-3), not the radio. The button's 44px hit
-        // area overlaps the row's padding, so the row stays compact.
-        <div className="-mt-1.5 flex min-h-8 items-center justify-between gap-2 pr-2 pb-1.5 pl-[calc(0.75rem+13px+0.5rem)]">
-          {recommended ? (
+        // Level with the text (radio 13px + gap-2 + px-3), not the radio. It starts where the
+        // summary ends; the Details button's 44px hit area reaches down into the bottom padding,
+        // never up over the text. A click on the tag or the empty part picks, like the label.
+        <div
+          onClick={(event) => {
+            if (!(event.target as HTMLElement).closest("button")) inputRef.current?.click();
+          }}
+          className="-mt-2.5 flex cursor-pointer flex-wrap items-start justify-between gap-x-2 pr-2 pb-3 pl-[calc(0.75rem+13px+0.5rem)]"
+        >
+          {recommended && (
             <span
               id={tagId}
-              className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary"
+              className="mt-[13px] rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary"
             >
               Recommended
             </span>
-          ) : (
-            <span />
           )}
           {details && (
             <button
@@ -105,7 +118,7 @@ export function AeOptionTile({
               aria-label={`Details for ${text}`}
               data-testid="ask-user-question-option-details-toggle"
               onClick={() => setOpen((was) => !was)}
-              className="-my-1.5 flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="-mb-3 ml-auto flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Details
               <ChevronDownIcon
