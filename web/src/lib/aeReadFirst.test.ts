@@ -76,3 +76,18 @@ describe("aeSplitDescription", () => {
     expect(aeSplitDescription(input)).toEqual({ summary, details });
   });
 });
+
+describe("aeSplitDescription on large input", () => {
+  it("splits 200,000 blank lines and a long space run in linear time", () => {
+    const blanks = "\n".repeat(200_000);
+    const start = performance.now();
+    expect(aeSplitDescription(`Summary${blanks}Details`)).toEqual({
+      summary: "Summary",
+      details: "Details",
+    });
+    expect(aeSplitDescription(`${blanks}Summary${blanks}Details${blanks}`).summary).toBe("Summary");
+    expect(aeSplitDescription(`a${" ".repeat(100_000)}b\nD`).summary.length).toBe(100_002);
+    expect(aeSplitReading(`R${blanks}Question: x?`)).toEqual({ reading: "R", question: "x?" });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});

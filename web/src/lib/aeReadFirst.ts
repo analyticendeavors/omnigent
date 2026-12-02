@@ -10,6 +10,25 @@ const MARKER = /^[ \t\n\r\f\v]*Question:/;
 const RUNS = /[ \t\n\r\f\v]+/g;
 const BLANK = /^[ \t\n\r\f\v]*$/;
 
+/** *text* without leading and trailing splitter whitespace, by index (a regex backtracks on long runs). */
+function trimSpace(text: string): string {
+  const isSpace = (ch: string | undefined) => ch !== undefined && " \t\n\r\f\v".includes(ch);
+  let first = 0;
+  while (isSpace(text[first])) first += 1;
+  let last = text.length;
+  while (last > first && isSpace(text[last - 1])) last -= 1;
+  return text.slice(first, last);
+}
+
+/** *lines* without the blank ones at both ends: one pass to find them, one slice to cut. */
+function trimBlankLines(lines: string[]): string[] {
+  let first = 0;
+  while (first < lines.length && BLANK.test(lines[first]!)) first += 1;
+  let last = lines.length;
+  while (last > first && BLANK.test(lines[last - 1]!)) last -= 1;
+  return lines.slice(first, last);
+}
+
 export interface AeSplitQuestion {
   /** Markdown to read first; empty when the text carries none. */
   reading: string;
@@ -27,10 +46,7 @@ export function aeSplitReading(text: string): AeSplitQuestion {
     // Every run is one space by now.
     .replace(/^ | $/g, "");
   if (!question) return { reading: "", question: text };
-  const above = lines.slice(0, at);
-  while (above.length > 0 && BLANK.test(above[0]!)) above.shift();
-  while (above.length > 0 && BLANK.test(above[above.length - 1]!)) above.pop();
-  return { reading: above.join("\n"), question };
+  return { reading: trimBlankLines(lines.slice(0, at)).join("\n"), question };
 }
 
 const RECOMMENDED = /\s*\(recommended\)\s*$/i;
@@ -56,9 +72,7 @@ export interface AeSplitDescription {
 export function aeSplitDescription(text: string): AeSplitDescription {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   if (lines.length === 1) return { summary: text, details: "" };
-  while (lines.length > 0 && BLANK.test(lines[0]!)) lines.shift();
-  const summary = (lines.shift() ?? "").replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
-  while (lines.length > 0 && BLANK.test(lines[0]!)) lines.shift();
-  while (lines.length > 0 && BLANK.test(lines[lines.length - 1]!)) lines.pop();
-  return { summary, details: lines.join("\n") };
+  const body = trimBlankLines(lines);
+  const summary = trimSpace(body[0] ?? "");
+  return { summary, details: trimBlankLines(body.slice(1)).join("\n") };
 }

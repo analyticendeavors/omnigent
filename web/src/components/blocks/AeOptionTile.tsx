@@ -4,7 +4,7 @@
 // it. Both sit outside the label (a button inside a label is invalid), so neither selects.
 
 import { ChevronDownIcon } from "lucide-react";
-import { type InputHTMLAttributes, useState } from "react";
+import { type InputHTMLAttributes, useId, useState } from "react";
 import { aeOptionLabel } from "@/lib/aeReadFirst";
 import { AE_TILE_CHECKED } from "@/lib/aeTile";
 import { cn } from "@/lib/utils";
@@ -41,27 +41,37 @@ export function AeOptionTile({
 }: AeOptionTileProps) {
   const { text, recommended } = aeOptionLabel(label);
   const [open, setOpen] = useState(false);
-  const panelId = `${input.id}__details`;
+  // Generated: the input id carries the question text, with spaces a reference cannot hold.
+  const panelId = useId();
+  const summaryId = useId();
   return (
     <div
       data-recommended={recommended ? "true" : "false"}
       // Only a checked tile looks selected; a recommended one is told apart by its tag.
-      className={`flex min-h-11 min-w-0 flex-wrap items-start rounded-lg border bg-muted/40 text-ui text-foreground hover:bg-muted ${AE_TILE_CHECKED}`}
+      className={`relative flex min-h-11 min-w-0 flex-col rounded-lg border bg-muted/40 text-ui text-foreground hover:bg-muted ${AE_TILE_CHECKED}`}
     >
       <label
         htmlFor={input.id}
-        className="flex min-w-0 flex-1 basis-0 cursor-pointer items-start gap-2 px-3 py-2.5"
+        className="flex min-w-0 cursor-pointer items-start gap-2 px-3 py-2.5"
       >
         <input
           {...input}
+          aria-describedby={description ? summaryId : undefined}
           onChange={(event) => {
             input.onChange?.(event);
             if (openOnPick && details && event.target.checked) setOpen(true);
           }}
-          className="mt-1 shrink-0"
+          // Level with the name, which a tall name row centres.
+          className={cn("shrink-0", details ? "mt-[9px]" : "mt-1")}
         />
         <span className="flex min-w-0 flex-col items-start [overflow-wrap:anywhere]">
-          <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
+          <span
+            className={cn(
+              "flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]",
+              // Room for the Details button, which sits over this row's right end.
+              details && "min-h-9 pr-[5.75rem]",
+            )}
+          >
             <span className="min-w-0 font-medium">{text}</span>
             {recommended && (
               <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
@@ -69,7 +79,11 @@ export function AeOptionTile({
               </span>
             )}
           </span>
-          {description && <span className="text-sm text-muted-foreground">{description}</span>}
+          {description && (
+            <span id={summaryId} className="text-sm text-muted-foreground">
+              {description}
+            </span>
+          )}
         </span>
       </label>
       {details && (
@@ -80,7 +94,7 @@ export function AeOptionTile({
           aria-label={`Details for ${text}`}
           data-testid="ask-user-question-option-details-toggle"
           onClick={() => setOpen((was) => !was)}
-          className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute top-0 right-0 flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Details
           <ChevronDownIcon className={cn("size-4 transition-transform", open && "rotate-180")} />

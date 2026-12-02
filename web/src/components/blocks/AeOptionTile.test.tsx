@@ -20,7 +20,8 @@ describe("AeOptionTile", () => {
 });
 
 describe("AeOptionTile details", () => {
-  const DETAILS = "| a | b |\n|---|---|\n| 1 | 2 |\n\n[the log](https://example.com/log)";
+  const DETAILS =
+    "| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n\n[the log](https://example.com/log)";
   const tile = (extra: Partial<Parameters<typeof AeOptionTile>[0]> = {}) => {
     const onChange = vi.fn();
     render(
@@ -56,12 +57,39 @@ describe("AeOptionTile details", () => {
     expect(button.getAttribute("aria-controls")).toBe(panel.id);
     expect(panel.closest("label")).toBeNull();
     expect(panel.querySelector("table")).not.toBeNull();
+    // The same labelling the Read first reading gets, so a narrow tile draws cells with labels.
+    const labels = Array.from(panel.querySelectorAll("tbody td"), (td) =>
+      td.getAttribute("data-ae-label"),
+    );
+    expect(labels).toEqual(["a", "b", "c"]);
     fireEvent.click(panel.querySelector("a")!);
     fireEvent.click(panel);
     expect(screen.getByRole<HTMLInputElement>("radio").checked).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(button);
     expect(screen.queryByTestId("ask-user-question-option-details")).toBeNull();
+  });
+
+  it("names the panel by a generated id even when the input id has spaces and parentheses", () => {
+    tile({ id: "Which fix? (now)-Rename (Recommended)" });
+    const button = screen.getByRole("button", { name: /^Details for/ });
+    fireEvent.click(button);
+    const tokens = button.getAttribute("aria-controls")!.split(/\s+/);
+    expect(tokens).toHaveLength(1);
+    for (const token of tokens) {
+      expect(document.getElementById(token)).toBe(
+        screen.getByTestId("ask-user-question-option-details"),
+      );
+    }
+  });
+
+  it("describes the input by the summary line only", () => {
+    tile();
+    const described = screen.getByRole("radio").getAttribute("aria-describedby")!;
+    expect(document.getElementById(described)?.textContent).toBe("Rename it.");
+    cleanup();
+    tile({ description: undefined });
+    expect(screen.getByRole("radio").hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("opens the details when the choice is picked, only when asked to", () => {

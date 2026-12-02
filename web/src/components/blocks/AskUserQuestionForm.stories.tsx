@@ -155,13 +155,24 @@ export const NoReading = reading("Which library should the chart use?", "", [
   "None",
 ]);
 
+// The centered layout shrinks a story to its content; these fill the frame, as a card does.
+const fillFrame: Story["decorators"] = [
+  (Story) => (
+    <div className="w-[min(44rem,calc(100vw-2rem))]">
+      <Story />
+    </div>
+  ),
+];
+
+const withFill = (story: Story): Story => ({ ...story, decorators: fillFrame });
+
 const FIX_DETAILS = [
   "Rename `region` to `area` in the loader and its tests.",
   "",
-  "| File | Change |",
-  "|---|---|",
-  "| `load_sales.py` | read `area` instead of `region` |",
-  "| `test_load_sales.py` | one fixture column renamed |",
+  "| File | Change | Why |",
+  "|---|---|---|",
+  "| `load_sales.py` | read `area` instead of `region` | the export renamed it |",
+  "| `test_load_sales.py` | one fixture column renamed | keeps the test honest |",
   "",
   "```python",
   'frame = frame.rename(columns={"region": "area"})  # a long line that has to scroll inside the tile, not widen it',
@@ -169,6 +180,7 @@ const FIX_DETAILS = [
 ].join("\n");
 
 export const DetailsInChoices: Story = {
+  decorators: fillFrame,
   args: {
     questions: [
       {
@@ -196,6 +208,7 @@ export const DetailsInChoices: Story = {
 };
 
 export const DetailsMultiSelect: Story = {
+  decorators: fillFrame,
   args: {
     questions: [
       {
@@ -209,6 +222,11 @@ export const DetailsMultiSelect: Story = {
             label: "Docs",
             description: "Update the guide.\n\nOne paragraph and a changelog line.",
           },
+          {
+            label: "Changelog",
+            description:
+              "Add a changelog line.\n\nOne line under today's date, linking the pull request.",
+          },
           { label: "Nothing", description: "Ship the code alone." },
         ],
       },
@@ -216,13 +234,15 @@ export const DetailsMultiSelect: Story = {
   },
 };
 
-export const OwnerExampleOldStyle = reading(
-  "Which of the two should be applied?",
-  [
-    "**Option A.** Rename the column in the loader.",
-    "**Option B.** Skip the second sheet until it is fixed.",
-  ].join("\n\n"),
-  ["Option A (Recommended)", "Option B"],
+export const OwnerExampleOldStyle = withFill(
+  reading(
+    "Which of the two should be applied?",
+    [
+      "**Option A.** Rename the column in the loader.",
+      "**Option B.** Skip the second sheet until it is fixed.",
+    ].join("\n\n"),
+    ["Option A (Recommended)", "Option B"],
+  ),
 );
 
 export const ExplainMoreFooter: Story = {
