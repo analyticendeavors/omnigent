@@ -123,6 +123,7 @@ describe("aeTileGridClass", () => {
     [4, [TWO]],
     [5, [TWO]],
     [6, [TWO, THREE]],
+    [7, [TWO]],
   ])("lays out %i choices", (count, columns) => {
     expect(aeTileGridClass(count)).toBe(["grid grid-cols-1 gap-2", ...columns].join(" "));
   });
@@ -154,12 +155,49 @@ describe("AeOptionTile bottom row", () => {
     expect(button.className).not.toContain("absolute");
     const summary = screen.getByText("Do it.");
     expect(summary.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The tag stays part of what a screen reader reads for the choice.
-    const described = screen.getByRole("radio").getAttribute("aria-describedby")!.split(" ");
-    expect(described.map((id) => document.getElementById(id)?.textContent)).toEqual([
-      "Do it.",
-      "Recommended",
-    ]);
+    // The tag is read once, in the name, not again in the description.
+    expect(screen.getByRole("radio")).toHaveAccessibleName("Rename Recommended Do it.");
+    expect(screen.getByRole("radio")).toHaveAccessibleDescription("Do it.");
+  });
+
+  it("keeps the exact accessible name of a choice with and without a tag or summary", () => {
+    const { rerender } = render(<AeOptionTile type="radio" id="a" label="Rename (Recommended)" />);
+    expect(screen.getByRole("radio")).toHaveAccessibleName("Rename Recommended");
+    rerender(<AeOptionTile type="radio" id="a" label="Rename" description="Do it." />);
+    expect(screen.getByRole("radio")).toHaveAccessibleName("Rename Do it.");
+    rerender(<AeOptionTile type="radio" id="a" label="Rename" />);
+    expect(screen.getByRole("radio")).toHaveAccessibleName("Rename");
+  });
+
+  it("picks the choice on a click on the tag or the empty part of the row, never on Details", () => {
+    const onChange = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AeOptionTile
+          type="radio"
+          id="a"
+          label="Rename (Recommended)"
+          details="More."
+          onChange={onChange}
+        />
+      </QueryClientProvider>,
+    );
+    const button = screen.getByTestId("ask-user-question-option-details-toggle");
+    fireEvent.click(button);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Recommended"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole<HTMLInputElement>("radio").checked).toBe(true);
+    cleanup();
+    onChange.mockClear();
+    render(<AeOptionTile type="radio" id="b" label="Hold" details="More." onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("ask-user-question-option-details-toggle").parentElement!);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws a bottom row with the tag only for a tag and no details", () => {
+    render(<AeOptionTile type="radio" id="a" label="Rename (Recommended)" />);
+    expect(screen.getByText("Recommended").parentElement!.querySelector("button")).toBeNull();
   });
 
   it("draws no bottom row for a tile with neither a tag nor details", () => {
