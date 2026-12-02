@@ -206,7 +206,6 @@ describe("ApprovalCard — binary approve/reject", () => {
     );
 
     const rememberButton = screen.getByRole("button", { name: /approve and remember/i });
-    expect(rememberButton.getAttribute("data-variant")).toBe("outline");
 
     fireEvent.click(rememberButton);
 
@@ -528,7 +527,7 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
     });
     expect(rememberButton).toBeDefined();
     // The tooltip spells out the (session-scoped) domain grant.
-    expect(rememberButton.getAttribute("title")).toBe(
+    expect(rememberButton.textContent).toContain(
       "Won't ask again for github.com for the rest of this session",
     );
     expect(screen.getByRole("button", { name: /^approve$/i })).toBeDefined();
@@ -569,7 +568,7 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
     const rememberButton = screen.getByRole("button", { name: /don't ask again for Bash/i });
     expect(rememberButton).toBeDefined();
     // Tool-wide grant is broader than a domain — the tooltip says "any".
-    expect(rememberButton.getAttribute("title")).toBe(
+    expect(rememberButton.textContent).toContain(
       "Won't ask again for any Bash call for the rest of this session",
     );
   });
@@ -589,14 +588,9 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
       />,
     );
     // jsdom cannot measure width, so this pins the classes that do the wrapping.
-    expect(screen.getByTestId("approval-card-remember")).toHaveClass(
-      "h-auto",
-      "min-h-7",
-      "max-w-full",
-      "shrink",
-      "whitespace-normal",
-      "wrap-anywhere",
-    );
+    const tile = screen.getByTestId("approval-card-remember");
+    expect(tile).toHaveClass("min-w-0");
+    expect(tile.querySelector("[class*='overflow-wrap:anywhere']")).not.toBeNull();
   });
 
   it("submits {action: 'accept', content: {remember: true}} on click", () => {

@@ -259,6 +259,19 @@ class TestToElicitationParamsPermission:
         params = to_elicitation_params(_PERMISSION_PENDING)
         assert json.loads(params.content_preview or "") == {"action": "command", "target": "pwd"}
 
+    def test_long_preview_is_cut_at_1024_and_flagged(self) -> None:
+        pending = {
+            **_PERMISSION_PENDING,
+            "spec": {"resource": {"action": "command", "target": "x" * 3000}},
+        }
+        params = to_elicitation_params(pending)
+        assert len(params.content_preview or "") == 1024
+        assert (params.model_extra or {}).get("content_truncated") is True
+
+    def test_short_preview_has_no_flag(self) -> None:
+        params = to_elicitation_params(_PERMISSION_PENDING)
+        assert "content_truncated" not in (params.model_extra or {})
+
 
 # ── to_interaction_payload: ask_question ────────────────────────────
 

@@ -16,6 +16,7 @@ interface AeActionTileProps {
   /** Analytics id, tracked on click like a Button's. */
   componentId?: string;
   title?: string;
+  testId?: string;
 }
 
 export function AeActionTile({
@@ -26,6 +27,7 @@ export function AeActionTile({
   onClick,
   componentId,
   title,
+  testId,
 }: AeActionTileProps) {
   const { trackClick } = useOmnigentAnalytics();
   const { text, recommended } = aeOptionLabel(label);
@@ -42,6 +44,7 @@ export function AeActionTile({
       data-ae-choice-index={index}
       data-recommended={recommended ? "true" : "false"}
       data-component-id={componentId}
+      data-testid={testId}
       className={cn(AE_TILE_BASE, "text-left disabled:cursor-not-allowed disabled:opacity-60")}
     >
       <span className="flex min-w-0 flex-col items-start [overflow-wrap:anywhere]">

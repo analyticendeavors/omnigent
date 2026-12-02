@@ -1,4 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import type { ReactElement } from "react";
 import { ApprovalCard } from "./ApprovalCard";
 
 const meta = {
@@ -33,7 +36,7 @@ export const DestructiveLongCommand: Story = {
     policyName: "claude_native_permission",
     contentPreview: `Bash(${JSON.stringify({
       command:
-        "S=/tmp/scratch/skip2; rm -rf $S/fr2 $S/prof2; mkdir -p $S/fr2 $S/prof2; time node scripts/render_motion.mjs --chrome-command '[\"chrome\", \"--no-sandbox\", \"--headless\"]' --out $S/fr2 --profile $S/prof2 --frames 120 --width 1080 --height 1920",
+        'S=/tmp/scratch/skip2; rm -rf $S/fr2 $S/prof2; mkdir -p $S/fr2 $S/prof2; time node scripts/render_motion.mjs --chrome-command \'["chrome", "--no-sandbox", "--headless"]\' --out $S/fr2 --profile $S/prof2 --frames 120 --width 1080 --height 1920',
       description: "Run the frame capture straight from the shell to see its real behaviour",
     })})`,
   },
@@ -312,14 +315,14 @@ const cutArgs = {
   contentTruncated: true,
 };
 
-const cutAt = (input: Record<string, string>) => `Bash(${JSON.stringify(input)}`.slice(0, 1024);
+const cutAt = (input: Record<string, string>) => `Bash(${JSON.stringify(input)}`.slice(0, 16384);
 
 // The server cut the preview before the command key: no command shows, the card is a write,
 // and it offers Approve once and Reject only.
 export const PermissionCutNoCommand: Story = {
   args: {
     ...cutArgs,
-    contentPreview: cutAt({ description: "padding ".repeat(300), command: "rm -rf ~" }),
+    contentPreview: cutAt({ description: "padding ".repeat(2500), command: "rm -rf ~" }),
   },
 };
 
@@ -328,7 +331,7 @@ export const PermissionCutCommandVisible: Story = {
   args: {
     ...cutArgs,
     contentPreview: cutAt({
-      command: "printf '%s' " + "padding ".repeat(300),
+      command: "printf '%s' " + "padding ".repeat(2500),
       description: "Print a long line",
     }),
   },
@@ -342,5 +345,95 @@ export const PermissionDestructiveWhole: Story = {
     policyName: "claude_native_permission",
     rememberScope: { tool: "Bash" },
     contentPreview: `Bash(${JSON.stringify({ command: "rm -rf ~/.cache/build", description: "Clear the build cache" })})`,
+  },
+};
+
+// The server's 16,384 character cut, a preview of 20,000 characters.
+const LONG_PRINTF = "printf '%s\\n' " + "'padding line' ".repeat(1400);
+const subagent = { sessionId: "conv_child", ancestorSessionId: "conv_root" };
+const withRouter = (Story: () => ReactElement) => (
+  <QueryClientProvider client={new QueryClient()}>
+    <MemoryRouter>
+      <Story />
+    </MemoryRouter>
+  </QueryClientProvider>
+);
+const bashArgs = {
+  message: "Claude wants to call **Bash**",
+  phase: "pre_tool_use",
+  policyName: "claude_native_permission",
+};
+
+export const PermissionShortCommand: Story = {
+  args: {
+    ...bashArgs,
+    contentPreview: `Bash(${JSON.stringify({ command: "pnpm install", description: "Install packages" })})`,
+    rememberScope: { tool: "Bash" },
+    allowAutoMode: true,
+  },
+};
+
+export const PermissionLongCommand: Story = {
+  args: {
+    ...bashArgs,
+    contentPreview:
+      `Bash(${JSON.stringify({ command: LONG_PRINTF.repeat(1), description: "Print a long line" })}`.slice(
+        0,
+        16384,
+      ),
+    contentTruncated: true,
+  },
+};
+
+export const PermissionDestructive: Story = {
+  decorators: [withRouter],
+  args: {
+    ...bashArgs,
+    requester: subagent,
+    contentPreview: `Bash(${JSON.stringify({ command: "rm -rf ~/.cache/build", description: "Clear the build cache. ".repeat(220) })})`,
+  },
+};
+
+const lines = (tag: string) =>
+  Array.from({ length: 40 }, (_, i) => `${tag} line ${i + 1} of the edit`).join("\n");
+
+export const PermissionFileEdit: Story = {
+  args: {
+    ...bashArgs,
+    message: "Claude wants to call **Edit**",
+    contentPreview: `Edit(${JSON.stringify({ file_path: "src/auth/callback.ts", old_string: lines("old"), new_string: lines("new") })})`,
+    allowAllEdits: true,
+  },
+};
+
+export const AnsweredApprovedOnce: Story = {
+  decorators: [withRouter],
+  args: {
+    ...bashArgs,
+    requester: subagent,
+    contentPreview: `Bash(${JSON.stringify({ command: "rm -rf ~/.cache/build" })})`,
+    status: "responded",
+    response: { action: "accept" },
+  },
+};
+
+export const AnsweredPermissionRejected: Story = {
+  args: {
+    ...bashArgs,
+    contentPreview: `Bash(${JSON.stringify({ command: "pnpm install" })})`,
+    status: "responded",
+    response: { action: "decline" },
+  },
+};
+
+export const AnsweredRemembered: Story = {
+  args: {
+    message: "Claude wants to call **WebFetch**",
+    phase: "pre_tool_use",
+    policyName: "claude_native_permission",
+    contentPreview: 'WebFetch({"url":"https://github.com/x"})',
+    rememberScope: { tool: "WebFetch", host: "github.com" },
+    status: "responded",
+    response: { action: "accept", content: { remember: true } },
   },
 };

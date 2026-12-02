@@ -7,6 +7,16 @@ describe("aeShouldRevealTop", () => {
   it("reveals a card taller than the view when the chat follows the bottom", () => {
     expect(aeShouldRevealTop(base)).toBe(true);
   });
+  it("reveals a card that is shorter than the view but not with the space under it", () => {
+    expect(aeShouldRevealTop({ ...base, cardHeight: 634, viewHeight: 639, spaceBelow: 39 })).toBe(
+      true,
+    );
+  });
+  it("leaves a card that fits with room to spare under it", () => {
+    expect(aeShouldRevealTop({ ...base, cardHeight: 500, viewHeight: 639, spaceBelow: 39 })).toBe(
+      false,
+    );
+  });
   it("leaves a card that fits", () => {
     expect(aeShouldRevealTop({ ...base, cardHeight: 300 })).toBe(false);
   });

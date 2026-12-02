@@ -4,9 +4,10 @@
 // card with the code folded, and a destructive command gets a red border, a tag naming the
 // danger, the code open with a Hide command toggle (2026-12-01: a long command filled a phone
 // screen; it starts open so a dangerous target past the first line is never hidden), and no
-// remember option.
+// remember option. 2026-12-01: write and destructive cards take the read-first frame: tags,
+// then one capped Read first box, the question, tiles that fill the width and one quiet Reject.
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode, type RefObject } from "react";
 import { CheckIcon, XIcon } from "lucide-react";
 import { AE_ICON_CHEVRON_RIGHT } from "@/lib/aeAgentsIcons";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
@@ -15,9 +16,14 @@ import { Button } from "@/components/ui/button";
 import type { ApprovalSummary } from "@/lib/aeApprovalSummary";
 import { scrub } from "@/lib/aeApprovalSummaryTools";
 import { useAeAiSummary } from "@/hooks/useAeAiSummary";
+import { aePermissionQuestion, type AePermissionTileSpec } from "@/lib/aePermissionActions";
 import { cn } from "@/lib/utils";
+import { AeActionTile } from "./AeActionTile";
 import { AeApprovalPreview } from "./AeApprovalPreview";
 import { AeClampedMessage } from "./AeClampedMessage";
+import { aeTileGridClass } from "./AeOptionTile";
+import { AeReadFirst } from "./AeReadFirst";
+import { ElicitationMessage } from "./ElicitationMessage";
 
 const PEEK_CHARS = 80;
 
@@ -27,8 +33,15 @@ interface AeApprovalSummaryProps {
   policyLabel?: string;
   onApprove: () => void;
   onReject: () => void;
-  /** The standard button row: the write card's buttons, the read row's "More" panel. */
-  buttons: ReactNode;
+  /** The write card's tiles; each click sends what its old button sent. */
+  actions: readonly (AePermissionTileSpec & { onClick: () => void })[];
+  rejectComponentId?: string;
+  /** Test id of the tile grid (the Codex command card keeps its own). */
+  actionsTestId?: string;
+  /** A request-phase ask repeats the person's own message, so its code starts folded. */
+  requestPhase?: boolean;
+  /** A node inside the card that `useAeRevealTop` measures from. */
+  revealRef?: RefObject<HTMLSpanElement | null>;
   /** Only the options beyond Approve and Reject (remember, auto mode, ...): the read row's More panel. */
   extras?: ReactNode;
   /** Whether `extras` offers anything beyond Approve and Reject (remember, auto mode, ...). */
@@ -43,7 +56,11 @@ export function AeApprovalSummary({
   policyLabel,
   onApprove,
   onReject,
-  buttons,
+  actions,
+  rejectComponentId,
+  actionsTestId,
+  requestPhase = false,
+  revealRef,
   extras,
   hasMore = false,
   requester,
@@ -92,7 +109,7 @@ export function AeApprovalSummary({
       text={code}
       fold
       label={codeLabel}
-      startOpen={isEdit || risk === "destructive"}
+      startOpen={!requestPhase || risk === "destructive"}
     />
   ) : null;
 
@@ -165,9 +182,6 @@ export function AeApprovalSummary({
   }
 
   const destructive = risk === "destructive";
-  // A command the server cut off may hide a destructive tail, so it gets the same
-  // approve-once-or-reject buttons as a destructive one.
-  const approveOnce = destructive || truncated === true;
   return (
     <Alert
       data-testid="approval-card"
@@ -179,7 +193,9 @@ export function AeApprovalSummary({
         className,
       )}
     >
-      <AlertTitle className="flex items-center gap-2 text-ui">
+      {/* Alert drops a ref, so a marker inside it stands for the card (useAeRevealTop). */}
+      {revealRef && <span ref={revealRef} hidden />}
+      <AlertTitle className="flex flex-wrap items-center gap-2 text-ui">
         <span
           aria-hidden
           className={cn(
@@ -187,27 +203,15 @@ export function AeApprovalSummary({
             destructive ? "bg-destructive" : "bg-yellow-600 dark:bg-yellow-400",
           )}
         />
-        {summary.title ??
-          (isEdit ? "Edit a file" : kind === "tool" ? "Tool request" : "Run a command")}
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          {summary.title ??
+            (isEdit ? "Edit a file" : kind === "tool" ? "Tool request" : "Run a command")}
+        </span>
         {policyLabel && <span className="text-muted-foreground text-sm">· {policyLabel}</span>}
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2">
         {requester}
-        {aiFirst && aiLine}
-        <span
-          className={cn(
-            aiText && aiFirst ? "text-sm text-muted-foreground" : "text-base text-foreground",
-            summary.fullMessage && "truncate",
-          )}
-          data-testid="approval-summary-text"
-        >
-          {text}
-        </span>
-        {!aiFirst && aiLine}
-        {summary.fullMessage && <AeClampedMessage message={summary.fullMessage} />}
-        {agentLine}
-        {peekLine}
-        {((destructive && danger) || truncated || cwd) && (
+        {((destructive && danger) || truncated) && (
           <span className="flex flex-wrap items-center gap-2 text-sm">
             {destructive && danger && (
               <span
@@ -225,24 +229,69 @@ export function AeApprovalSummary({
                 {kind === "command" ? "command cut off" : "preview cut off"}
               </span>
             )}
-            {cwd && <code className="rounded bg-muted px-1 py-0.5 font-mono">{cwd}</code>}
           </span>
         )}
-        {codeBlock}
-        {approveOnce ? (
-          <div className="flex flex-wrap gap-2 pt-1">
-            <Button size="sm" onClick={onApprove} componentId="approval.approve_once">
-              <CheckIcon className="mr-1 size-3.5" />
-              Approve once
-            </Button>
-            <Button size="sm" variant="outline" onClick={onReject} componentId="approval.reject">
-              <XIcon className="mr-1 size-3.5" />
-              Reject
-            </Button>
+        <AeReadFirst reading="">
+          {aiFirst && aiLine}
+          {summary.fullMessage ? (
+            <>
+              <span
+                className="block truncate text-base text-foreground"
+                data-testid="approval-summary-text"
+              >
+                {text}
+              </span>
+              <div data-testid="approval-full-message">
+                <ElicitationMessage message={summary.fullMessage} />
+              </div>
+            </>
+          ) : (
+            <div
+              className={
+                aiText && aiFirst ? "text-sm text-muted-foreground" : "text-base text-foreground"
+              }
+              data-testid="approval-summary-text"
+            >
+              <AeClampedMessage message={text} lines={3} plain />
+            </div>
+          )}
+          {!aiFirst && aiLine}
+          {agentLine}
+          {codeBlock}
+          {cwd && (
+            <code
+              data-testid="approval-cwd"
+              className="w-fit max-w-full rounded bg-muted px-1 py-0.5 font-mono text-sm [overflow-wrap:anywhere]"
+            >
+              {cwd}
+            </code>
+          )}
+        </AeReadFirst>
+        <p className="text-ui font-medium text-foreground" data-testid="approval-question">
+          {aePermissionQuestion(summary)}
+        </p>
+        <div className="@container/askq min-w-0">
+          <div className={aeTileGridClass(actions.length)} data-testid={actionsTestId}>
+            {actions.map((action, i) => (
+              <AeActionTile
+                key={action.key}
+                index={i + 1}
+                label={action.label}
+                title={action.label}
+                description={action.description}
+                componentId={action.componentId}
+                testId={action.testId}
+                onClick={action.onClick}
+              />
+            ))}
           </div>
-        ) : (
-          buttons
-        )}
+        </div>
+        <div className="flex justify-end">
+          <Button size="sm" variant="outline" onClick={onReject} componentId={rejectComponentId}>
+            <XIcon className="mr-1 size-3.5" />
+            Reject
+          </Button>
+        </div>
       </AlertDescription>
     </Alert>
   );
