@@ -155,7 +155,7 @@ describe("summarizeApproval", () => {
   });
 
   describe("the server's cut flag", () => {
-    const attack = (n = 1024) =>
+    const attack = (n = 16384) =>
       "Bash(" + JSON.stringify({ description: "x".repeat(20000), command: "rm -rf ~" }).slice(0, n);
     const flagged = (contentPreview: string) => ({
       phase: "pre_tool_use",
@@ -221,19 +221,19 @@ describe("summarizeApproval", () => {
       expect(codex?.truncated).toBeUndefined();
     });
 
-    it("splits read and write at the cap boundary (1,023 / 1,024 / 1,025)", () => {
+    it("splits read and write at the cap boundary (16,383 / 16,384 / 16,385)", () => {
       const sized = (len: number) => {
         const base = JSON.stringify({ command: "git status", description: "" }).length;
         return JSON.stringify({ command: "git status", description: "d".repeat(len - base) });
       };
-      for (const len of [1023, 1024]) {
+      for (const len of [16383, 16384]) {
         const body = sized(len);
         expect(body).toHaveLength(len);
         const whole = summarizeApproval(ask(`Bash(${body})`));
         expect(whole?.risk).toBe("read");
         expect(whole?.truncated).toBeUndefined();
       }
-      const cut = `Bash(${sized(1025).slice(0, 1024)}`;
+      const cut = `Bash(${sized(16385).slice(0, 16384)}`;
       expect(summarizeApproval(flagged(cut))).toMatchObject({ truncated: true, risk: "write" });
     });
   });

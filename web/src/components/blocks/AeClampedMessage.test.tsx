@@ -100,7 +100,7 @@ describe("AeClampedMessage", () => {
 });
 
 describe("ApprovalCard long generic message", () => {
-  it("folds the message and keeps Approve and Reject right under it", () => {
+  it("shows the whole message in the capped box and keeps Approve and Reject under it", () => {
     fakeLayout(true);
     render(
       <ApprovalCard
@@ -114,14 +114,11 @@ describe("ApprovalCard long generic message", () => {
         response={null}
       />,
     );
-    expect(screen.getByTestId("ae-clamped-message").getAttribute("data-clamped")).toBe("true");
+    const full = screen.getByTestId("approval-full-message");
+    expect(screen.getByTestId("ask-user-question-reading").contains(full)).toBe(true);
     const approve = screen.getByRole("button", { name: /^approve/i });
     const reject = screen.getByRole("button", { name: /reject/i });
-    const toggle = screen.getByTestId("ae-clamped-message-toggle");
-    expect(toggle.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(toggle);
-    expect(screen.getByTestId("ae-clamped-message").getAttribute("data-clamped")).toBe("false");
-    expect(approve).toBeDefined();
+    expect(full.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(reject).toBeDefined();
   });
 });

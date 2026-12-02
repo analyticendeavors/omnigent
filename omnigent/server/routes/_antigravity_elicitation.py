@@ -21,6 +21,7 @@ import json
 import logging
 from typing import Any
 
+from omnigent.server.routes.sessions.ae_preview_cap import ae_cut_preview
 from omnigent.server.schemas import ElicitationRequestParams, ElicitationResult
 
 _logger = logging.getLogger(__name__)
@@ -182,9 +183,12 @@ def _agy_permission_params(
     if command:
         message = f"Antigravity wants to run: {command}"
 
+    preview, preview_cut = ae_cut_preview(preview, 1024)
     extras: dict[str, Any] = {
         "permission_spec": spec,
     }
+    if preview_cut:
+        extras["content_truncated"] = True
     if command:
         extras["command"] = command
     if isinstance(trajectory_id, str) and trajectory_id:
@@ -199,7 +203,7 @@ def _agy_permission_params(
         phase="agy_permission",
         policy_name="agy_native_permission",
         # The card reads the action and target to tell a command from a file write or a fetch.
-        content_preview=preview[:1024],
+        content_preview=preview,
         **extras,
     )
 

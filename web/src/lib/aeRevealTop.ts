@@ -1,11 +1,15 @@
 // When a pending card should scroll its own top into view (omnigent-ae, 2026-12-01). The chat
 // pins to the bottom, so a card taller than the view opens with its top off screen. The
-// decision is on size, not position: at mount the chat has not scrolled to the card yet.
+// decision is on size, not position: at mount the chat has not scrolled to the card yet. It
+// counts the space under the card too: a 634 px card in a 639 px view, with 39 px under it,
+// still opened with its top hidden.
 
 export function aeShouldRevealTop(args: {
   /** The chat is following the bottom. */
   atBottom: boolean;
   cardHeight: number;
+  /** Content under the card inside the scroller (padding, a following row); it also scrolls past the top. */
+  spaceBelow?: number;
   /** Visible height of the chat's scroller. */
   viewHeight: number;
   /** This card already did it once. */
@@ -18,6 +22,6 @@ export function aeShouldRevealTop(args: {
     !args.userScrolled &&
     args.atBottom &&
     args.viewHeight > 0 &&
-    args.cardHeight > args.viewHeight
+    args.cardHeight + (args.spaceBelow ?? 0) > args.viewHeight
   );
 }

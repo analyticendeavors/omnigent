@@ -21,6 +21,13 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
+/** What sits under the card inside the scroller's content. */
+function spaceBelow(card: HTMLElement, scroller: HTMLElement): number {
+  const bottomInContent =
+    card.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top + scroller.scrollTop;
+  return Math.max(0, scroller.scrollHeight - bottomInContent);
+}
+
 export function useAeRevealTop(
   ref: RefObject<HTMLElement | null>,
   pending: boolean,
@@ -48,6 +55,7 @@ export function useAeRevealTop(
       const reveal = aeShouldRevealTop({
         atBottom: lock.state.isAtBottom,
         cardHeight: card.getBoundingClientRect().height,
+        spaceBelow: spaceBelow(card, scroller),
         viewHeight: scroller.clientHeight,
         done: revealed.has(elicitationId),
         userScrolled,

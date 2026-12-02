@@ -48,7 +48,7 @@ async def _publish(client: httpx.AsyncClient, tool_input: dict[str, Any]) -> dic
 
 
 async def test_long_input_is_cut_and_flagged(client: httpx.AsyncClient) -> None:
-    tool_input = {"description": "x" * (CAP + 1000), "command": "rm -rf ~"}
+    tool_input = {"description": "x" * 20000, "command": "rm -rf ~"}
     event = await _publish(client, tool_input)
     params = event["params"]
     assert (
@@ -57,6 +57,8 @@ async def test_long_input_is_cut_and_flagged(client: httpx.AsyncClient) -> None:
     )
     assert "rm -rf" not in params["content_preview"]
     assert params["content_truncated"] is True
+    size = len(json.dumps(event))
+    assert size < 17_500
 
 
 async def test_short_input_has_no_flag(client: httpx.AsyncClient) -> None:

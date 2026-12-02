@@ -26,6 +26,9 @@ function renderCard(contentPreview: string, extra: Record<string, unknown> = {})
   return submitSpy;
 }
 
+const attack16 = () =>
+  bash({ description: "x".repeat(20000), command: "rm -rf ~" }).slice(0, 16384);
+
 describe("AeApprovalSummary through ApprovalCard", () => {
   it("shows a read-only command as one row with inline Approve and Reject", () => {
     const submit = renderCard(bash({ command: "git status", description: "Show git status" }));
@@ -36,15 +39,15 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(submit).toHaveBeenCalledWith("elic_sum", "accept", undefined, expect.anything());
   });
 
-  it("folds a write command's code behind a Show command button", () => {
+  it("opens a write command's code with a Hide command button", () => {
     renderCard(bash({ command: "pnpm install", description: "Install packages" }), {
       rememberScope: { tool: "Bash" },
     });
     expect(screen.getByText("Run a command")).toBeDefined();
-    const toggle = screen.getByRole("button", { name: "Show command" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(toggle);
+    const toggle = screen.getByRole("button", { name: "Hide command" });
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByTestId("approval-card-remember")).toBeDefined();
   });
 
@@ -80,12 +83,12 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(screen.getByRole("button", { name: "Hide diff" })).toBeDefined();
   });
 
-  it("summarizes a tool it has no special case for and folds its arguments", () => {
+  it("summarizes a tool it has no special case for and opens its arguments", () => {
     renderCard('WebFetch({"url":"https://x.test/a?q=1"})');
     expect(screen.getByTestId("approval-summary-text").textContent).toBe(
       "Fetch x.test/a (sends query data)",
     );
-    expect(screen.getByRole("button", { name: "Show details" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Hide details" })).toBeDefined();
   });
 
   it("names the tool on the card and puts the agent's reason on its own line", () => {
@@ -126,16 +129,16 @@ describe("AeApprovalSummary through ApprovalCard", () => {
   });
 
   it("always shows the command's first line, cut at 80 characters", () => {
-    const long = `echo ${"a".repeat(120)}`;
-    renderCard(bash({ command: `${long}\nsecond line`, description: "Say a lot" }));
+    const long = `ls ${"a".repeat(120)}`;
+    renderCard(bash({ command: `${long}\nls second`, description: "Say a lot" }));
     const peek = screen.getByTestId("approval-command-peek");
     expect(peek.textContent).toBe(`${long.slice(0, 79)}… (+1 more line)`);
-    expect(peek.textContent).not.toContain("second line");
+    expect(peek.textContent).not.toContain("second");
   });
 
   it("says how many more lines a multi-line command has", () => {
-    renderCard(bash({ command: "echo ok\nmv a b\n\nmv c d", description: "Do things" }));
-    expect(screen.getByTestId("approval-command-peek").textContent).toBe("echo ok (+2 more lines)");
+    renderCard(bash({ command: "ls ok\nls b\n\nls d", description: "Do things" }));
+    expect(screen.getByTestId("approval-command-peek").textContent).toBe("ls ok (+2 more lines)");
   });
 
   it("marks a cut-off command and offers approve once or reject only", () => {
@@ -150,7 +153,7 @@ describe("AeApprovalSummary through ApprovalCard", () => {
   });
 
   describe("a preview the server cut", () => {
-    const attack = bash({ description: "x".repeat(2000), command: "rm -rf ~" }).slice(0, 1024);
+    const attack = bash({ description: "x".repeat(20000), command: "rm -rf ~" }).slice(0, 16384);
 
     it.each([
       ["with the server flag", { contentTruncated: true }],
@@ -180,6 +183,22 @@ describe("AeApprovalSummary through ApprovalCard", () => {
       expect(screen.queryByText("Accept & allow all edits")).toBeNull();
       expect(screen.getByRole("button", { name: "Approve once" })).toBeDefined();
     });
+  });
+
+  it("keeps the danger tag and the command outside what a long description can push away", () => {
+    renderCard(bash({ description: "x".repeat(5000), command: "rm -rf ~" }));
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.contains(screen.getByTestId("approval-danger-tag"))).toBe(false);
+    expect(box.contains(screen.getByTestId("approval-summary-text"))).toBe(true);
+    expect(screen.getByText("rm -rf ~").closest("pre")?.hidden).toBe(false);
+    expect(screen.getByTestId("approval-question").textContent).toBe("Run this command?");
+  });
+
+  it("keeps the cut-off tag and the question outside the Read first box", () => {
+    renderCard(attack16(), { contentTruncated: true });
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.contains(screen.getByTestId("approval-cutoff-tag"))).toBe(false);
+    expect(box.contains(screen.getByTestId("approval-question"))).toBe(false);
   });
 
   it("keeps a schema form when a tool prompt also carries a form schema", () => {

@@ -48,6 +48,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDescendantSession } from "@/hooks/useChildSessions";
 import { summarizeApproval } from "@/lib/aeApprovalSummary";
+import { aePermissionActions } from "@/lib/aePermissionActions";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
 import { aeChoiceCardParts } from "@/lib/aeChoiceCard";
@@ -910,6 +911,32 @@ export function ApprovalCard({
           toolName,
           contentTruncated,
         });
+  const aeApproveOnce = aeSummary
+    ? aeSummary.risk === "destructive" || aeSummary.truncated === true
+    : false;
+  const permissionActions = aePermissionActions({
+    kind: aeSummary?.kind ?? "command",
+    approveOnce: aeApproveOnce,
+    codexCommand: isCodexCommandApproval,
+    hasExecPolicyAmendment: execPolicyAmendment !== null,
+    codexPersistModes,
+    allowAutoMode: Boolean(allowAutoMode),
+    allowAllEdits: Boolean(allowAllEdits),
+    rememberTarget,
+    rememberNote: rememberTitle,
+  });
+  const noop = () => {};
+  const tileHandlers: Record<string, () => void> = {
+    approve_once: () => submitBinary("accept"),
+    approve: () => submitBinary("accept"),
+    codex_approve: () => submitBinary("accept"),
+    session: () => submitCodexPersist("session"),
+    always: () => submitCodexPersist("always"),
+    auto_mode: submitAutoMode,
+    allow_edits: submitAllowAllEdits,
+    remember: submitRemember,
+    codex_remember: () => execPolicyAmendment && submitExecPolicyAmendment(execPolicyAmendment),
+  };
   if (aeSummary) {
     return (
       <AeApprovalSummary
@@ -917,7 +944,16 @@ export function ApprovalCard({
         policyLabel={policyLabel}
         onApprove={() => submitBinary("accept")}
         onReject={() => submitBinary("decline")}
-        buttons={isCodexCommandApproval ? codexCommandButtons : binaryButtons}
+        actions={permissionActions.tiles.map((t) => ({
+          ...t,
+          onClick: tileHandlers[t.key] ?? noop,
+        }))}
+        rejectComponentId={permissionActions.rejectComponentId}
+        actionsTestId={
+          isCodexCommandApproval && !aeApproveOnce ? "codex-command-actions" : undefined
+        }
+        requestPhase={aeFoldsApprovalPreview(phase)}
+        revealRef={cardRef}
         extras={isCodexCommandApproval ? codexExtras : binaryExtras}
         hasMore={Boolean(
           allowAutoMode ||
