@@ -28,6 +28,7 @@ function JumpToQuestion() {
   }, []);
   useEffect(() => {
     if (!target) return;
+    const el = target;
     let scroller: HTMLElement | null = null;
     let frame = 0;
     let queued = false;
@@ -40,7 +41,7 @@ function JumpToQuestion() {
     // The scroller can be hidden or absent at mount (a sidebar drag); look again until found,
     // then move the scroll listener from the window to it.
     const bind = () => {
-      const found = scrollParent(target);
+      const found = scrollParent(el);
       if (!found || found === scroller) return;
       window.removeEventListener("scroll", schedule);
       scroller?.removeEventListener("scroll", schedule);
@@ -56,16 +57,14 @@ function JumpToQuestion() {
       const viewBottom = scroller
         ? aeChatViewBottom(scroller.getBoundingClientRect().bottom)
         : window.innerHeight;
-      setOffScreen(
-        aeQuestionBelowView({ targetTop: target.getBoundingClientRect().top, viewBottom }),
-      );
+      setOffScreen(aeQuestionBelowView({ targetTop: el.getBoundingClientRect().top, viewBottom }));
     }
     window.addEventListener("scroll", schedule, { passive: true });
     const io =
       typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(schedule);
-    io?.observe(target);
+    io?.observe(el);
     ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    if (target.parentElement) ro?.observe(target.parentElement);
+    if (el.parentElement) ro?.observe(el.parentElement);
     measure();
     return () => {
       cancelAnimationFrame(frame);
