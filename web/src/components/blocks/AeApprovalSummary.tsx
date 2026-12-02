@@ -84,7 +84,7 @@ export function AeApprovalSummary({
   const peek = kind === "command" && code ? firstLine(code) : null;
   const peekLine = peek ? (
     <code
-      className="block truncate font-mono text-xs whitespace-nowrap text-muted-foreground"
+      className="block w-0 min-w-full truncate font-mono text-xs whitespace-nowrap text-muted-foreground"
       data-testid="approval-command-peek"
     >
       {peek}
@@ -372,7 +372,10 @@ export function AeApprovalSummary({
 
 function firstLine(code: string): string {
   const lines = code.split("\n").filter((l) => l.trim() !== "");
-  const first = (lines[0] ?? "").trim();
+  // A leading comment says nothing about what runs: peek the first line that is not one,
+  // unless every line is a comment.
+  const shown = lines.findIndex((l) => !l.trim().startsWith("#"));
+  const first = (lines[shown < 0 ? 0 : shown] ?? "").trim();
   const cut = first.length > PEEK_CHARS ? `${first.slice(0, PEEK_CHARS - 1)}…` : first;
   const more = lines.length - 1;
   return more > 0 ? `${cut} (+${more} more ${more === 1 ? "line" : "lines"})` : cut;

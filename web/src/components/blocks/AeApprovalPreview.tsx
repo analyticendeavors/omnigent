@@ -24,17 +24,15 @@ export function AeApprovalPreview({
   text,
   fold,
   label = "details",
-  startOpen = false,
   controlled,
 }: {
   text: string;
   fold: boolean;
   label?: string;
-  startOpen?: boolean;
   /** The caller draws the toggle (the read row's meta line) and owns the open state. */
   controlled?: { open: boolean; id: string };
 }) {
-  const [open, setOpen] = useState(startOpen);
+  const [open, setOpen] = useState(false);
   const regionId = useId();
   if (!fold) return <pre className={PREVIEW_CLASS}>{text}</pre>;
   if (controlled) {

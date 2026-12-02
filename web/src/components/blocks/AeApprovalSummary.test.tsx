@@ -374,6 +374,23 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(screen.getByTestId("approval-command-peek").textContent).toBe("pnpm install");
   });
 
+  it("peeks the first line that is not a comment, and counts the lines it hides", () => {
+    renderCard(bash({ command: "# cleanup\nrm -rf ~/.cache/build" }));
+    expect(screen.getByTestId("approval-command-peek").textContent).toBe(
+      "rm -rf ~/.cache/build (+1 more line)",
+    );
+  });
+
+  it("peeks the first line when every line is a comment", () => {
+    renderCard(bash({ command: "# one\n# two" }));
+    expect(screen.getByTestId("approval-command-peek").textContent).toBe("# one (+1 more line)");
+  });
+
+  it("keeps the peek out of the card's own width so a flex parent cannot stretch the card", () => {
+    renderCard(bash({ command: "rm -rf ~/.cache/build" }));
+    expect(screen.getByTestId("approval-command-peek")).toHaveClass("w-0", "min-w-full");
+  });
+
   it("shows no peek line on a folded edit's diff", () => {
     renderCard(`Edit({"file_path": "a/B.tsx", "old_string": "x", "new_string": "y"})`);
     expect(screen.getByRole("button", { name: "Show diff" })).toBeDefined();
