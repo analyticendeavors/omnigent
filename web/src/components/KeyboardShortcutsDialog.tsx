@@ -87,7 +87,13 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { label: "Recall previous prompt", keys: [UP] },
       { label: "Recall next prompt", keys: [DOWN] },
-      { label: "Accept approval prompt", keys: [MOD_KEY, ENTER_KEY] },
+      {
+        label: "Accept approval prompt (not a destructive or cut-off command)",
+        keys: [MOD_KEY, ENTER_KEY],
+      },
+      { label: "Answer a question card: choice 1 to 4", keys: ["1…4"] },
+      { label: "Send the answer on a question card", keys: [ENTER_KEY] },
+      { label: "Cancel a question card", keys: ["Esc"] },
       { label: "Open model picker", keys: [CTRL_KEY, SHIFT_KEY, "M"] },
       { label: "Switch roles preset (1–9)", keys: [ALT_KEY, "1…9"] },
       { label: "Focus chat input", keys: [CTRL_KEY, SHIFT_KEY, "L"] },

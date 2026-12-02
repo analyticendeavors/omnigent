@@ -9,7 +9,7 @@ import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { type InputHTMLAttributes, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { aeOptionLabel } from "@/lib/aeReadFirst";
-import { AE_TILE_CHECKED } from "@/lib/aeTile";
+import { AE_KEY_CHIP, AE_KEY_CHIP_ROW_ONLY, AE_TILE_CHECKED } from "@/lib/aeTile";
 import { cn } from "@/lib/utils";
 import { AeOptionDetails } from "./AeOptionDetails";
 
@@ -36,6 +36,8 @@ interface AeOptionTileProps extends InputHTMLAttributes<HTMLInputElement> {
   onSend?: () => void;
   /** The answer already went: the Send button looks off and keeps focus (aria-disabled). */
   sendDisabled?: boolean;
+  /** The number key of this tile (1 to 4): a chip in the bottom row on desktop, announced to readers. */
+  keyHint?: number;
 }
 
 export function AeOptionTile({
@@ -45,6 +47,7 @@ export function AeOptionTile({
   openOnPick = false,
   onSend,
   sendDisabled,
+  keyHint,
   ...input
 }: AeOptionTileProps) {
   const { text, recommended } = aeOptionLabel(label);
@@ -75,6 +78,7 @@ export function AeOptionTile({
           // The Recommended tag sits outside the label, so the name is built from its parts.
           aria-labelledby={labelledBy}
           aria-describedby={description ? summaryId : undefined}
+          aria-keyshortcuts={keyHint ? String(keyHint) : undefined}
           onChange={(event) => {
             input.onChange?.(event);
             if (openOnPick && details && event.target.checked) setOpen(true);
@@ -92,7 +96,7 @@ export function AeOptionTile({
           )}
         </span>
       </label>
-      {(recommended || details) && (
+      {(recommended || details || keyHint) && (
         // Level with the text (radio 13px + gap-2 + px-3), not the radio. It starts where the
         // summary ends; the Details button's 44px hit area reaches down into the bottom padding,
         // never up over the text. A click on the tag or the empty part picks, like the label.
@@ -100,7 +104,10 @@ export function AeOptionTile({
           onClick={(event) => {
             if (!(event.target as HTMLElement).closest("button")) inputRef.current?.click();
           }}
-          className="-mt-2.5 flex cursor-pointer flex-wrap items-start justify-between gap-x-2 pr-2 pb-3 pl-[calc(0.75rem+13px+0.5rem)]"
+          className={cn(
+            "-mt-2.5 cursor-pointer flex-wrap items-start justify-between gap-x-2 pr-2 pb-3 pl-[calc(0.75rem+13px+0.5rem)]",
+            recommended || details ? "flex" : AE_KEY_CHIP_ROW_ONLY,
+          )}
         >
           {recommended && (
             <span
@@ -125,6 +132,11 @@ export function AeOptionTile({
                 className={cn("size-4 transition-transform", open && "rotate-180")}
               />
             </button>
+          )}
+          {keyHint && (
+            <kbd aria-hidden="true" className={cn(AE_KEY_CHIP, "mt-[13px] ml-auto")}>
+              {keyHint}
+            </kbd>
           )}
         </div>
       )}

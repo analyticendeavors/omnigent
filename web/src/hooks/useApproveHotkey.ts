@@ -8,6 +8,8 @@
 // stops the event so the composer never sees it; when nothing is pending it
 // leaves the event untouched, so Cmd/Ctrl+Enter keeps whatever meaning it had.
 //
+// A destructive or cut-off permission card is skipped (it asks for Approve once on purpose).
+//
 // Only plain accept/decline prompts (command, edit, plan, codex command) are
 // accepted. AskUserQuestion elicitations are skipped: they require choosing a
 // specific option, so a blanket "accept" carries no answer and the user must
@@ -29,6 +31,7 @@ import { hasCommandModifier, isMacPlatform } from "@/lib/hotkeys";
 import type { ElicitationBlock } from "@/lib/blocks";
 import { useChatStore } from "@/store/chatStore";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
+import { summarizeApproval } from "@/lib/aeApprovalSummary";
 
 /**
  * Whether the keystroke landed in a text field that holds a draft — the
@@ -86,6 +89,23 @@ export function useApproveHotkey(isMac = isMacPlatform()): void {
         !newest.askUserQuestion && schemaFields(newest.requestedSchema).length === 0;
       if (!takesAPlainVerdict) return;
       const pending = newest;
+
+      // A destructive or cut-off permission card is never approved by a chord: the card asks
+      // for Approve once on purpose. No fallback to an older card. Same function as the card.
+      const summary = summarizeApproval({
+        phase: newest.phase,
+        contentPreview: newest.contentPreview ?? "",
+        codexCommand: newest.codexCommand,
+        message: newest.message,
+        policyName: newest.policyName,
+        url: newest.url,
+        requestedSchema: newest.requestedSchema,
+        toolName: newest.toolName,
+        contentTruncated: newest.contentTruncated,
+        askUserQuestion: newest.askUserQuestion,
+        exitPlanMode: newest.exitPlanMode,
+      });
+      if (summary && (summary.risk === "destructive" || summary.truncated === true)) return;
 
       // Intercept before the composer's Enter-to-send handler runs.
       e.preventDefault();

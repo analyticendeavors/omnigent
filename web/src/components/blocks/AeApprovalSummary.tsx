@@ -10,12 +10,14 @@
 import {
   Fragment,
   useId,
+  useRef,
   useState,
   type ReactElement,
   type ReactNode,
   type RefObject,
 } from "react";
 import { CheckIcon, XIcon } from "lucide-react";
+import { useAeCardKeyRegistration } from "@/hooks/useAeCardKeys";
 import { AE_ICON_CHEVRON_RIGHT } from "@/lib/aeAgentsIcons";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -72,6 +74,16 @@ export function AeApprovalSummary({
 }: AeApprovalSummaryProps) {
   const { risk, kind, text, cwd, code, danger, truncated } = summary;
   const [moreOpen, setMoreOpen] = useState(false);
+  // Alert drops a ref, so a hidden marker finds the card. A digit only focuses tile n.
+  const keysMarker = useRef<HTMLSpanElement>(null);
+  useAeCardKeyRegistration({
+    kind: "permission",
+    root: () => keysMarker.current?.closest<HTMLElement>('[role="alert"]') ?? null,
+    escape: () => {
+      onReject();
+      return true;
+    },
+  });
   const moreId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsId = useId();
@@ -262,6 +274,7 @@ export function AeApprovalSummary({
     >
       {/* Alert drops a ref, so a marker inside it stands for the card (useAeRevealTop). */}
       {revealRef && <span ref={revealRef} hidden />}
+      <span ref={keysMarker} hidden />
       <AlertTitle className="flex flex-wrap items-center gap-2 text-ui">
         <span
           aria-hidden

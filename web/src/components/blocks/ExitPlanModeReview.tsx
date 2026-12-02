@@ -23,7 +23,8 @@
 // so the choices stay in view under a long plan.
 
 import { XIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useAeCardKeyRegistration } from "@/hooks/useAeCardKeys";
 import { Button } from "@/components/ui/button";
 import { AeActionTile } from "./AeActionTile";
 import { AeReadFirst } from "./AeReadFirst";
@@ -58,8 +59,20 @@ export function ExitPlanModeReview({
     fn();
   };
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  // A digit only focuses tile n; Esc closes the feedback box (there is no other dismiss).
+  useAeCardKeyRegistration({
+    kind: "plan",
+    root: () => rootRef.current,
+    escape: () => {
+      if (!rejecting) return false;
+      setRejecting(false);
+      return true;
+    },
+  });
+
   return (
-    <div className="flex flex-col gap-2" data-testid="exit-plan-mode-review">
+    <div ref={rootRef} className="flex flex-col gap-2" data-testid="exit-plan-mode-review">
       <AeReadFirst reading={plan} tall label="Plan">
         <FilePathAwareMessageResponse>{plan}</FilePathAwareMessageResponse>
       </AeReadFirst>

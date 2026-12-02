@@ -12,7 +12,8 @@ import {
   InfoIcon,
   MessageCircleQuestionMark,
 } from "lucide-react";
-import { type RefObject, useId, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
+import { useAeCardKeyRegistration } from "@/hooks/useAeCardKeys";
 import { Button } from "@/components/ui/button";
 import {
   AE_ASK_NOTICE,
@@ -116,6 +117,8 @@ export function AeQuestionCard({
   // One tap only: a double tap must not post the verdict twice.
   const [sent, setSent] = useState(false);
   const ids = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  useAeCardKeyRegistration({ kind: "choice", root: () => rootRef.current });
   const pick = (value: string) => () => {
     if (sent) return;
     setSent(true);
@@ -123,6 +126,7 @@ export function AeQuestionCard({
   };
   return (
     <div
+      ref={rootRef}
       data-testid="ae-question-card"
       className={cn(
         "@container/mcard flex min-w-0 flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5 text-card-foreground",
@@ -204,6 +208,8 @@ export function AeQuestionCard({
                 key={choice.value}
                 type="button"
                 aria-label={choice.value}
+                data-ae-choice-index={choice.n}
+                aria-keyshortcuts={choice.n <= 4 ? String(choice.n) : undefined}
                 aria-describedby={choice.means ? meansId : undefined}
                 disabled={sent}
                 onClick={pick(choice.value)}
@@ -338,6 +344,8 @@ export function AeAskCard({
 }) {
   const [sent, setSent] = useState(false);
   const ids = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  useAeCardKeyRegistration({ kind: "choice", root: () => rootRef.current });
   const pick = (value: string) => () => {
     if (sent) return;
     setSent(true);
@@ -346,6 +354,7 @@ export function AeAskCard({
   const footers = [card.skip, card.stop, card.notNow].filter((f) => f !== null);
   return (
     <div
+      ref={rootRef}
       data-testid="ae-ask-card"
       className={cn(
         "@container/mcard flex min-w-0 flex-col gap-2.5 overflow-clip rounded-lg border bg-card px-4 py-3.5 text-card-foreground",
@@ -394,6 +403,8 @@ export function AeAskCard({
                 key={choice.value}
                 type="button"
                 aria-label={choice.value}
+                data-ae-choice-index={i + 1}
+                aria-keyshortcuts={i < 4 ? String(i + 1) : undefined}
                 aria-describedby={line ? lineId : undefined}
                 disabled={sent}
                 onClick={pick(choice.value)}
