@@ -21,6 +21,7 @@ import { PROJECT_LABEL_KEY, type Conversation, useProjects } from "@/hooks/useCo
 import { conversationDisplayLabel, UNTITLED_CONVERSATION_LABEL } from "./sidebarNav";
 import { useSessionAgent } from "@/hooks/useAgents";
 import { useApproveHotkey } from "@/hooks/useApproveHotkey";
+import { useAeCardKeys } from "@/hooks/useAeCardKeys";
 import { useAeModelWatch } from "@/hooks/useAeModelWatch";
 import { useSidebarToggleHotkeys } from "@/hooks/useSidebarToggleHotkeys";
 import { useCommandPaletteHotkey } from "@/hooks/useCommandPaletteHotkey";
@@ -228,6 +229,8 @@ export function AppShell() {
   // Cmd/Ctrl+Enter accepts the pending harness approval prompt. Bound once
   // here so it works on every chat route, regardless of where focus sits.
   useApproveHotkey();
+  // Number keys, Enter and Esc on the pop-up cards.
+  useAeCardKeys();
 
   // Lock the iOS shell to the visual viewport so the soft keyboard can't pan
   // the whole document (which would hide the header and break the layout).

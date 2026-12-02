@@ -37,6 +37,8 @@ import { Button } from "@/components/ui/button";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
 import { aeSplitDescription, aeSplitReading } from "@/lib/aeReadFirst";
 import { useAeArmed } from "@/hooks/useAeArmed";
+import { useAeCardKeyRegistration } from "@/hooks/useAeCardKeys";
+import { clickAeTile } from "@/lib/aeCardKeys";
 import { AeActionTile } from "./AeActionTile";
 import { AeOptionTile, aeTileGridClass } from "./AeOptionTile";
 import { AeReadFirst } from "./AeReadFirst";
@@ -238,6 +240,59 @@ export function AskUserQuestionForm({
     handleSubmit(label);
   };
 
+  // Number keys, Enter and Esc (desktop). Each does what the tap or button it stands for does.
+  const keyState = questions[currentIndex];
+  useAeCardKeyRegistration({
+    kind: "question",
+    root: () => rootRef.current,
+    armed: isArmed,
+    pick: (n) => !sentRef.current && clickAeTile(rootRef.current, n),
+    enter: () => {
+      if (!keyState || sentRef.current) return false;
+      const key = questionKey(keyState);
+      const picked = selections[key];
+      const isOne = questions.length === 1 && !keyState.multiSelect;
+      if (isOne && !customSelected[key] && typeof picked === "string" && picked) {
+        const detailed = keyState.options.some(
+          (opt) => aeSplitDescription(opt.description ?? "").details || opt.preview,
+        );
+        if (!detailed) return false;
+        sendOne(picked);
+        return true;
+      }
+      const answered =
+        answerForQuestion(
+          keyState,
+          picked ?? "",
+          customSelected[key] ?? false,
+          customInputs[key] ?? "",
+        ) !== null;
+      if (currentIndex < questions.length - 1) {
+        if (!answered) return false;
+        setCurrentIndex((i) => i + 1);
+        return true;
+      }
+      if ((!isOne || customSelected[key]) && allAnswered) {
+        handleSubmit();
+        return true;
+      }
+      return false;
+    },
+    escape: () => {
+      const open = rootRef.current?.querySelector<HTMLElement>(
+        '[data-testid="ask-user-question-option-details-toggle"][aria-expanded="true"]',
+      );
+      if (open) {
+        open.click();
+        return true;
+      }
+      if (sentRef.current) return false;
+      sentRef.current = true;
+      onReject();
+      return true;
+    },
+  });
+
   const current = questions[currentIndex];
   if (!current) return null;
   const currentKey = questionKey(current);
@@ -328,6 +383,8 @@ export function AskUserQuestionForm({
                     key={opt.label}
                     type="checkbox"
                     id={inputId}
+                    data-ae-choice-index={at + 1}
+                    keyHint={at < 4 ? at + 1 : undefined}
                     checked={Array.isArray(sel) && sel.includes(opt.label)}
                     onChange={() => handleMultiToggle(currentKey, opt.label)}
                     label={opt.label}
@@ -343,6 +400,7 @@ export function AskUserQuestionForm({
                     label={opt.label}
                     description={summary}
                     index={at + 1}
+                    keyHint={at < 4 ? at + 1 : undefined}
                     ariaLabel={opt.label}
                     tagBelow
                     pressed={sentLabel === opt.label}
@@ -357,6 +415,8 @@ export function AskUserQuestionForm({
                   key={opt.label}
                   type="radio"
                   id={inputId}
+                  data-ae-choice-index={at + 1}
+                  keyHint={at < 4 ? at + 1 : undefined}
                   name={currentKey}
                   checked={selections[currentKey] === opt.label && !customSelected[currentKey]}
                   onChange={() => handleSingleSelect(currentKey, opt.label)}

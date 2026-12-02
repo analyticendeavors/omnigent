@@ -36,7 +36,13 @@ afterEach(() => {
 });
 
 describe("useApproveHotkey", () => {
-  const pending = { type: "elicitation", elicitationId: "e1", status: "pending" };
+  // A real preview: an empty one cannot be read, so the card treats it as cut off.
+  const pending = {
+    type: "elicitation",
+    elicitationId: "e1",
+    status: "pending",
+    contentPreview: 'Write({"file_path":"/tmp/a.txt","content":"x"})',
+  };
 
   const FIELD_SCHEMA = {
     type: "object",
@@ -116,9 +122,9 @@ describe("useApproveHotkey", () => {
 
   it("accepts the most recent pending approval", () => {
     blocks = [
-      { type: "elicitation", elicitationId: "old", status: "pending" },
+      { ...pending, elicitationId: "old" },
       { type: "text" },
-      { type: "elicitation", elicitationId: "new", status: "pending" },
+      { ...pending, elicitationId: "new" },
     ];
     renderHook(() => useApproveHotkey(true));
     press();
@@ -240,5 +246,57 @@ describe("useApproveHotkey", () => {
     } finally {
       ta.remove();
     }
+  });
+});
+
+describe("useApproveHotkey skips destructive and cut-off cards", () => {
+  const base = {
+    type: "elicitation",
+    status: "pending",
+    message: "",
+    phase: "tool_call",
+    policyName: "p",
+    requestedSchema: {},
+  };
+  const destructive = {
+    ...base,
+    elicitationId: "d",
+    contentPreview: 'Bash({"command":"rm -rf build"})',
+  };
+  const cutOff = {
+    ...base,
+    elicitationId: "c",
+    contentPreview: 'Bash({"command":"ls',
+    contentTruncated: true,
+  };
+  const write = {
+    ...base,
+    elicitationId: "w",
+    contentPreview: 'Write({"file_path":"/tmp/a.txt","content":"x"})',
+  };
+
+  it("does nothing with a destructive card newest", () => {
+    blocks = [destructive];
+    renderHook(() => useApproveHotkey(true));
+    press();
+    expect(submitApproval).not.toHaveBeenCalled();
+  });
+  it("does nothing with a cut-off card newest", () => {
+    blocks = [cutOff];
+    renderHook(() => useApproveHotkey(true));
+    press();
+    expect(submitApproval).not.toHaveBeenCalled();
+  });
+  it("still approves a write card", () => {
+    blocks = [write];
+    renderHook(() => useApproveHotkey(true));
+    press();
+    expect(submitApproval).toHaveBeenCalledWith("w", "accept", undefined, { source: "hotkey" });
+  });
+  it("does nothing with a destructive card newest and an older write card pending", () => {
+    blocks = [write, destructive];
+    renderHook(() => useApproveHotkey(true));
+    press();
+    expect(submitApproval).not.toHaveBeenCalled();
   });
 });
