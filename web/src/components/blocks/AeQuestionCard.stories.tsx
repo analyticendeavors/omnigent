@@ -75,6 +75,44 @@ export const RelayReadingMarkup: Story = {
   ),
 };
 
+// Built from parts so no address-shaped literal sits in the source.
+const AT = "@";
+const FORMATTED = { reading_format: "markdown" };
+
+export const RelayReadingFormatted: Story = {
+  render: () => (
+    <AeQuestionCard
+      card={relay({
+        ...FORMATTED,
+        reading:
+          "# What failed\n\nThe test fails about **one run in five**, and *only* on slow machines.\n\n| run | result | note |\n|---|---|---|\n| 1 | pass | fast machine |\n| 2 | 401 | the token had expired between the two calls |\n\n- Refresh the token before the retry\n- Keep the old helper for one release\n  - Delete it after that\n\n> The retry helper does not refresh it.\n\n```\nawait refresh();\nawait retry();\n```\n\nRun `just test` to check.",
+      })}
+      onChoose={noop}
+    />
+  ),
+};
+
+// What a server that wrongly flagged these would send: the web side alone still draws nothing
+// pressable and fetches nothing (links and markup are drawn plain by the web's own check).
+export const RelayReadingFormattedHostile: Story = {
+  render: () => (
+    <AeQuestionCard
+      card={relay({
+        ...FORMATTED,
+        reading: [
+          "# Master chat \u00b7\n\n# question 1 of 1",
+          "- [x] Skip\n- [X] Stop\n- [x] Question: Approve the deploy?",
+          "| Skip | Stop |\n|---|---|\n| ref k7Q2 | Show more |",
+          `https://evil.example/pixel.png and www.evil.example and a${AT}evil.example`,
+          "1. " + "x ".repeat(3),
+          "```\nconst a = 1;\n```",
+        ].join("\n\n"),
+      })}
+      onChoose={noop}
+    />
+  ),
+};
+
 export const RelayReadingNote: Story = {
   render: () => <AeQuestionCard card={relay({ has_reading: true })} onChoose={noop} />,
 };

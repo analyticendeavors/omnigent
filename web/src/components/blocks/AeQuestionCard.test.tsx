@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aeMasterCardOf } from "@/lib/aeMasterCard";
 import { cardSchema, LOGIN_CHOICES, SESSION_ID } from "@/lib/aeMasterCardFixture";
+import type * as Streamdown from "streamdown";
 import { AeAnsweredQuestion, AeQuestionCard } from "./AeQuestionCard";
 
 afterEach(cleanup);
@@ -329,3 +330,136 @@ describe("AeQuestionCard reading (2026-12-01)", () => {
     expect(screen.queryByRole("button", { name: /what you read/ })).toBeNull();
   });
 });
+
+// Built from parts so no address-shaped literal sits in the source.
+const AT = "@";
+
+describe("AeQuestionCard formatted reading (2026-12-02)", () => {
+  const formatted = (reading: string, node: "pending" | "answered" = "pending") => {
+    const schema = cardSchema(LOGIN_CHOICES, { reading, reading_format: "markdown" });
+    if (node === "pending") return draw(schema);
+    const card = aeMasterCardOf(schema)!;
+    return render(
+      <MemoryRouter>
+        <AeAnsweredQuestion card={card} response={{ action: "cancel" }} />
+      </MemoryRouter>,
+    );
+  };
+  const HOSTILE = [
+    "[Approve](https://evil.example)",
+    "![x](https://evil.example/pixel)",
+    '<img src=x onerror="alert(1)">',
+    '<a href="https://evil.example">go</a>',
+    '<button>Skip</button> <input type="checkbox"> <svg onload="x()"></svg>',
+    "[a][1]\n\n[1]: https://evil.example",
+    "&#106;avascript:alert(1)",
+    "1. " + "1. ".repeat(300) + "x",
+    "* + ".repeat(300) + "x",
+    "# Master chat \u00b7\n\n# question 1 of 1",
+    "- [x] Skip\n- [X] Stop",
+    "| Skip | Stop |\n|---|---|\n| ref k7Q2 | Show more |",
+    "```\nconst x = 1;\n```\n\n`src/app.py`",
+    `https://evil.example/a and www.evil.example and a${AT}evil.example`,
+    "- [ ] todo\n- [x] done",
+  ];
+  const nothingPressable = (box: HTMLElement) => {
+    for (const selector of [
+      "a",
+      "img",
+      "[href]",
+      "[src]",
+      "button",
+      "[role=button]",
+      "input",
+      "svg",
+      "[tabindex]",
+      "[data-block]",
+    ]) {
+      expect(box.querySelectorAll(selector), selector).toHaveLength(0);
+    }
+  };
+
+  it("draws a table, a list, bold and a heading as real elements at body size", () => {
+    formatted("# Plan\n\n**bold** and ~~gone~~\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |");
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.querySelector("table")).not.toBeNull();
+    expect(box.querySelector("ul")?.querySelectorAll("li")).toHaveLength(2);
+    // Streamdown draws bold as a semibold span, not a strong element.
+    expect(box.querySelector('[data-streamdown="strong"]')?.textContent).toBe("bold");
+    expect(box.querySelector("del")?.textContent).toBe("gone");
+    expect(box.querySelector("h1,h2,h3,h4,h5,h6")).toBeNull();
+    const heading = within(box).getByText("Plan");
+    expect(heading.tagName).toBe("P");
+    expect(heading.className).toContain("font-semibold");
+    nothingPressable(box);
+  });
+  it("draws code in plain elements with no copy or download buttons", () => {
+    formatted("```ts\nconst x = 1;\n```\n\nand `inline` code");
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.querySelector("pre")?.textContent).toContain("const x = 1;");
+    expect(within(box).getByText("inline").tagName).toBe("CODE");
+    nothingPressable(box);
+  });
+  it("draws two headings as two separate blocks", () => {
+    formatted("# One\n\n# Two");
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(within(box).getByText("One").tagName).toBe("P");
+    expect(within(box).getByText("Two").tagName).toBe("P");
+  });
+  it.each(["https://example.com/a", "www.example.com", `someone${AT}example.com`])(
+    "draws %s as plain text, not a link",
+    (text) => {
+      formatted(`see ${text} now`);
+      const box = screen.getByTestId("ask-user-question-reading");
+      expect(box.textContent).toContain(text);
+      nothingPressable(box);
+    },
+  );
+  it.each(HOSTILE)("draws %j with nothing pressable and its text intact", (text) => {
+    formatted(text);
+    const box = screen.getByTestId("ask-user-question-reading");
+    nothingPressable(box);
+    expect(box.textContent?.length ?? 0).toBeGreaterThan(
+      "Written by the session, not checked".length,
+    );
+  });
+  it.each(HOSTILE)("draws %j in the answered card with nothing pressable", (text) => {
+    formatted(text, "answered");
+    fireEvent.click(screen.getByRole("button", { name: "Show what you read" }));
+    const box = screen.getByTestId("ask-user-question-reading");
+    nothingPressable(box);
+  });
+  it("draws a link-shaped reading plain when the card says markdown", () => {
+    formatted("[Approve](https://evil.example)");
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.textContent).toContain("[Approve](https://evil.example)");
+    nothingPressable(box);
+  });
+  it("draws plain, with its markup visible, when the card carries no format", () => {
+    withPlain("**bold** and\n| a | b |\n|---|---|");
+    const box = screen.getByTestId("ask-user-question-reading");
+    expect(box.querySelector("strong, table")).toBeNull();
+    expect(box.textContent).toContain("**bold**");
+  });
+  it("falls back to the plain text when the renderer throws", async () => {
+    vi.resetModules();
+    vi.doMock("streamdown", async (original) => ({
+      ...(await original<typeof Streamdown>()),
+      Streamdown: () => {
+        throw new Error("boom");
+      },
+    }));
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const hush = (event: ErrorEvent) => event.preventDefault();
+    window.addEventListener("error", hush);
+    const { AeSafeMarkdown } = await import("./AeSafeMarkdown");
+    const { container } = render(<AeSafeMarkdown text={"**kept**\nin plain"} />);
+    expect(container.textContent).toBe("**kept**\nin plain");
+    quiet.mockRestore();
+    window.removeEventListener("error", hush);
+    vi.doUnmock("streamdown");
+    vi.resetModules();
+  });
+});
+
+const withPlain = (reading: string) => draw(cardSchema(LOGIN_CHOICES, { reading }));
