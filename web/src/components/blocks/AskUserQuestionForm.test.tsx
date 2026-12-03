@@ -213,6 +213,20 @@ describe("AskUserQuestionForm button row", () => {
   });
 });
 
+describe("AskUserQuestionForm focus", () => {
+  it("keeps focus on the Next button after it moves to the next question", () => {
+    draw([
+      ...QUESTIONS,
+      { question: "Third?", multiSelect: false, options: [{ label: "X" }, { label: "Y" }] },
+    ]);
+    const next = screen.getByTestId("ask-user-question-next");
+    next.focus();
+    fireEvent.click(next);
+    expect(screen.getByTestId("ask-user-question-section")).toHaveTextContent("Which extras?");
+    expect(document.activeElement).toBe(screen.getByTestId("ask-user-question-next"));
+  });
+});
+
 describe("AskUserQuestionForm explain more", () => {
   it("is hidden unless onExplainMore is passed", () => {
     draw();

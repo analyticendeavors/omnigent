@@ -377,16 +377,15 @@ export function AskUserQuestionForm({
         )}
       </div>
 
-      <fieldset
-        key={currentKey}
-        className="flex flex-col gap-2 mb-2 min-w-0"
-        data-testid="ask-user-question-section"
-      >
-        <legend className="text-foreground text-ui font-medium flex items-center gap-2 mb-2 min-w-0 max-w-full [overflow-wrap:anywhere]">
+      <fieldset className="flex flex-col gap-2 min-w-0" data-testid="ask-user-question-section">
+        <legend
+          key={currentKey}
+          className="text-foreground text-ui font-medium flex items-center gap-2 mb-2 min-w-0 max-w-full [overflow-wrap:anywhere]"
+        >
           {shown.question}
         </legend>
         <div className="flex flex-col gap-2">
-          <div className={aeTileGridClass(current.options.length)}>
+          <div key={currentKey} className={aeTileGridClass(current.options.length)}>
             {current.options.map((opt, at) => {
               const { summary, details } = split[at]!;
               const inputId = `${currentKey}-${opt.label}`;
@@ -446,7 +445,11 @@ export function AskUserQuestionForm({
             })}
           </div>
           {previewsToShow.length > 0 && (
-            <div className="flex flex-col gap-1" data-testid="ask-user-question-previews">
+            <div
+              key={currentKey}
+              className="flex flex-col gap-1"
+              data-testid="ask-user-question-previews"
+            >
               {previewsToShow.map((opt) => (
                 <pre
                   key={opt.label}
@@ -466,6 +469,7 @@ export function AskUserQuestionForm({
             className="flex flex-col gap-2 @2xl/askq:flex-row @2xl/askq:items-center"
           >
             <label
+              key={currentKey}
               htmlFor={customRowId}
               className="flex min-h-11 min-w-0 @2xl/askq:flex-1 cursor-pointer items-start gap-2 rounded-lg border border-dashed px-3 py-2.5 text-ui text-foreground has-checked:border-solid has-checked:border-primary"
             >
