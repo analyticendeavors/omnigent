@@ -92,7 +92,7 @@ function Dots({ segments, size }: { segments: AeProgressState[]; size: RowSize }
       <span
         aria-hidden="true"
         data-testid="ae-progress-dots"
-        className={cn("flex w-35 min-w-0 shrink items-center overflow-hidden", narrow.dots)}
+        className={cn("flex max-w-35 min-w-0 shrink items-center overflow-hidden", narrow.dots)}
       >
         {segments.map((state, index) => (
           // oxlint-disable-next-line react/no-array-index-key -- positional, never reordered in place
@@ -100,7 +100,7 @@ function Dots({ segments, size }: { segments: AeProgressState[]; size: RowSize }
             {index > 0 && (
               <span
                 className={cn(
-                  "h-0.5 min-w-0 flex-1",
+                  "h-0.5 w-4 min-w-0 shrink",
                   state === "done" ? "bg-success" : "bg-border",
                 )}
               />

@@ -107,6 +107,15 @@ describe("progress track", () => {
     expect(screen.getByTestId("ae-progress-dots").className).toContain(rule);
   });
 
+  it("sizes the dots strip to its dots: a max width and short connectors", async () => {
+    setup(AE_PROGRESS_SAMPLE);
+    await track();
+    const strip = screen.getByTestId("ae-progress-dots");
+    expect(strip.className).toContain("max-w-35");
+    expect(strip.className).not.toMatch(/(^| )w-35/);
+    expect(strip.querySelector(".w-4")).not.toBeNull();
+  });
+
   it("draws a bar past twelve steps, with no finish once a wait is reached", async () => {
     const ask = AE_PROGRESS_SAMPLE.asks[0]!;
     const many = Array.from({ length: 13 }, (_, i) => ({ ...ask.checkpoints[0], id: `m${i}` }));

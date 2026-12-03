@@ -445,53 +445,117 @@ export function AskUserQuestionForm({
               );
             })}
           </div>
+          {previewsToShow.length > 0 && (
+            <div className="flex flex-col gap-1" data-testid="ask-user-question-previews">
+              {previewsToShow.map((opt) => (
+                <pre
+                  key={opt.label}
+                  className="overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap"
+                >
+                  {opt.preview}
+                </pre>
+              ))}
+            </div>
+          )}
           {/* Custom-input row — visually "one more option" with a
               matching radio/checkbox prefix, so the user picks
               between predefined options and free-form input the
               same way. */}
-          <label
-            htmlFor={customRowId}
-            className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg border border-dashed px-3 py-2.5 text-ui text-foreground has-checked:border-solid has-checked:border-primary"
+          <div
+            data-testid="ask-user-question-input-row"
+            className="flex flex-col gap-2 @2xl/askq:flex-row @2xl/askq:items-center"
           >
-            <input
-              type={current.multiSelect ? "checkbox" : "radio"}
-              id={customRowId}
-              name={current.multiSelect ? undefined : currentKey}
-              checked={customRowChecked}
-              onChange={() =>
-                current.multiSelect
-                  ? handleCustomToggleMulti(currentKey)
-                  : handleCustomToggleSingle(currentKey)
-              }
-              className="mt-1"
-              data-testid="ask-user-question-custom-toggle"
-            />
-            {/* ``field-sizing-content`` (Tailwind v4 / CSS) auto-grows
-                the textarea to fit its content, so typing past the
-                first line wraps and expands downward instead of
-                scrolling within a fixed single row. */}
-            <textarea
-              rows={1}
-              placeholder="Type something"
-              value={customRowValue}
-              onChange={(e) => handleCustomInput(currentKey, e)}
-              data-testid="ask-user-question-custom-input"
-              className="field-sizing-content flex-1 resize-none bg-transparent text-ui placeholder:text-muted-foreground focus:outline-none"
-            />
-          </label>
-        </div>
-        {previewsToShow.length > 0 && (
-          <div className="flex flex-col gap-1" data-testid="ask-user-question-previews">
-            {previewsToShow.map((opt) => (
-              <pre
-                key={opt.label}
-                className="overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap"
-              >
-                {opt.preview}
-              </pre>
-            ))}
+            <label
+              htmlFor={customRowId}
+              className="flex min-h-11 min-w-0 @2xl/askq:flex-1 cursor-pointer items-start gap-2 rounded-lg border border-dashed px-3 py-2.5 text-ui text-foreground has-checked:border-solid has-checked:border-primary"
+            >
+              <input
+                type={current.multiSelect ? "checkbox" : "radio"}
+                id={customRowId}
+                name={current.multiSelect ? undefined : currentKey}
+                checked={customRowChecked}
+                onChange={() =>
+                  current.multiSelect
+                    ? handleCustomToggleMulti(currentKey)
+                    : handleCustomToggleSingle(currentKey)
+                }
+                className="mt-1"
+                data-testid="ask-user-question-custom-toggle"
+              />
+              {/* ``field-sizing-content`` (Tailwind v4 / CSS) auto-grows
+                  the textarea to fit its content, so typing past the
+                  first line wraps and expands downward instead of
+                  scrolling within a fixed single row. */}
+              <textarea
+                rows={1}
+                placeholder="Type something"
+                value={customRowValue}
+                onChange={(e) => handleCustomInput(currentKey, e)}
+                data-testid="ask-user-question-custom-input"
+                className="field-sizing-content flex-1 resize-none bg-transparent text-ui placeholder:text-muted-foreground focus:outline-none"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-2 @2xl/askq:shrink-0">
+              {!oneQuestion && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCurrentIndex((i) => i - 1)}
+                  disabled={isFirst}
+                  data-testid="ask-user-question-prev"
+                  componentId="question.prev"
+                >
+                  <ChevronLeftIcon className="mr-1 size-3.5" />
+                  Prev
+                </Button>
+              )}
+              {!isLast && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCurrentIndex((i) => i + 1)}
+                  data-testid="ask-user-question-next"
+                  className="grow @md/askq:grow-0"
+                  componentId="question.next"
+                >
+                  Next
+                  <ChevronRightIcon className="ml-1 size-3.5" />
+                </Button>
+              )}
+              {isLast && (!oneQuestion || customRowChecked) && (
+                <Button
+                  size="sm"
+                  onClick={() => handleSubmit()}
+                  disabled={!allAnswered}
+                  data-testid="ask-user-question-submit"
+                  className="grow @md/askq:grow-0"
+                  componentId="question.submit"
+                >
+                  <CheckIcon className="mr-1 size-3.5" />
+                  Submit
+                </Button>
+              )}
+              {onExplainMore ? (
+                // One group, so a narrow card wraps both buttons together and keeps them right.
+                <div className="ml-auto flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={onExplainMore}
+                    disabled={sent}
+                    data-testid="ask-user-question-explain-more"
+                    componentId="question.explain_more"
+                  >
+                    Explain more
+                  </Button>
+                  {cancelButton}
+                </div>
+              ) : (
+                cancelButton
+              )}
+            </div>
           </div>
-        )}
+        </div>
       </fieldset>
 
       {sent && (
@@ -499,65 +563,6 @@ export function AskUserQuestionForm({
           Answer sent: {sentLabel}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {!oneQuestion && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setCurrentIndex((i) => i - 1)}
-            disabled={isFirst}
-            data-testid="ask-user-question-prev"
-            componentId="question.prev"
-          >
-            <ChevronLeftIcon className="mr-1 size-3.5" />
-            Prev
-          </Button>
-        )}
-        {!isLast && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setCurrentIndex((i) => i + 1)}
-            data-testid="ask-user-question-next"
-            className="grow @md/askq:grow-0"
-            componentId="question.next"
-          >
-            Next
-            <ChevronRightIcon className="ml-1 size-3.5" />
-          </Button>
-        )}
-        {isLast && (!oneQuestion || customRowChecked) && (
-          <Button
-            size="sm"
-            onClick={() => handleSubmit()}
-            disabled={!allAnswered}
-            data-testid="ask-user-question-submit"
-            className="grow @md/askq:grow-0"
-            componentId="question.submit"
-          >
-            <CheckIcon className="mr-1 size-3.5" />
-            Submit
-          </Button>
-        )}
-        {onExplainMore ? (
-          // One group, so a narrow card wraps both buttons together and keeps them right.
-          <div className="ml-auto flex gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={onExplainMore}
-              disabled={sent}
-              data-testid="ask-user-question-explain-more"
-              componentId="question.explain_more"
-            >
-              Explain more
-            </Button>
-            {cancelButton}
-          </div>
-        ) : (
-          cancelButton
-        )}
-      </div>
     </div>
   );
 }

@@ -204,6 +204,15 @@ describe("AskUserQuestionForm reading and tiles", () => {
   });
 });
 
+describe("AskUserQuestionForm button row", () => {
+  it("puts the custom input and the Cancel button in one row wrapper", () => {
+    render(<AskUserQuestionForm questions={QUESTIONS} onSubmit={vi.fn()} onReject={vi.fn()} />);
+    const row = screen.getByTestId("ask-user-question-input-row");
+    expect(row).toContainElement(screen.getByTestId("ask-user-question-custom-input"));
+    expect(row).toContainElement(screen.getByRole("button", { name: /cancel/i }));
+  });
+});
+
 describe("AskUserQuestionForm explain more", () => {
   it("is hidden unless onExplainMore is passed", () => {
     draw();
