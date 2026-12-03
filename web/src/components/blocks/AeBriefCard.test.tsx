@@ -3,9 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as AePrs from "@/lib/aePrs";
+
 const mocks = vi.hoisted(() => ({ fetchPr: vi.fn(), merge: vi.fn() }));
 vi.mock("@/lib/aePrs", async (orig) => ({
-  ...(await orig<typeof import("@/lib/aePrs")>()),
+  ...(await orig<typeof AePrs>()),
   fetchAePrCard: mocks.fetchPr,
   mergeAePr: mocks.merge,
 }));
@@ -73,9 +75,9 @@ afterEach(cleanup);
 describe("aeBriefCardOf", () => {
   it("accepts the server's shape and refuses anything off it", () => {
     expect(card().rows.map((r) => r.kind)).toEqual(["merge", "answer"]);
-    const bad = (patch: (c: Record<string, any>) => void) => {
+    const bad = (patch: (c: Record<string, unknown>) => void) => {
       const s = schema();
-      patch(s["x-ae-card"] as Record<string, any>);
+      patch(s["x-ae-card"] as Record<string, unknown>);
       return aeBriefCardOf(s);
     };
     expect(bad((c) => (c.rows[0].pr.url = "https://evil.test/o/r/pull/733"))).toBeNull();

@@ -77,7 +77,9 @@ describe("AeMasterLiveCard", () => {
 
   it("reads nothing outside the master chat", async () => {
     renderCard("z".repeat(32));
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise<void>((r) => {
+      setTimeout(r, 20);
+    });
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(screen.queryByTestId("ae-live-card")).toBeNull();
   });
@@ -106,7 +108,9 @@ describe("AeMasterLiveCard", () => {
       Promise.resolve(new Response(JSON.stringify(card({ v: 2 })))),
     );
     renderCard();
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise<void>((r) => {
+      setTimeout(r, 20);
+    });
     expect(screen.queryByTestId("ae-live-card")).toBeNull();
   });
 });

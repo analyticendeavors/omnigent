@@ -78,7 +78,7 @@ function PrList({ items, more }: { items: AeLivePull[]; more: number }) {
   return (
     <>
       {items.map((p, i) => (
-        <span key={`${p.n}-${i}`}>
+        <span key={`${p.url ?? ""}#${p.n}`}>
           {i > 0 && ", "}
           <PrRef pull={p} />
         </span>
@@ -160,7 +160,7 @@ function Rows({ card }: { card: AeLiveCardData }) {
         <Row dot={card.prs.some((p) => p.ci === "fail") ? "fail" : "pass"} testId="ae-live-prs">
           {"Pull requests: "}
           {card.prs.map((p, i) => (
-            <span key={`${p.n}-${i}`}>
+            <span key={`${p.url ?? ""}#${p.n}`}>
               {i > 0 && ", "}
               <PrRef pull={p} />
               {` ${CI_WORD[p.ci]}`}

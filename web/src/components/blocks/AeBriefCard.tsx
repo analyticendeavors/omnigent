@@ -182,8 +182,8 @@ export function AeBriefCard({
       {card.handled.count > 0 && (
         <Fold testId="ae-brief-handled" summary={`I handled ${card.handled.count}`}>
           <ul className="flex flex-col gap-0.5 px-2.5 pb-2 pl-8 text-xs text-muted-foreground">
-            {card.handled.lines.map((line, i) => (
-              <li key={i} className={WRAP}>
+            {card.handled.lines.map((line) => (
+              <li key={line} className={WRAP}>
                 {line}
               </li>
             ))}
