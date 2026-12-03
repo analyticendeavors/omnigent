@@ -33,9 +33,9 @@
 // passed to ``onSubmit``.
 
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
 import { aeSplitDescription, aeSplitReading } from "@/lib/aeReadFirst";
 import { useAeArmed } from "@/hooks/useAeArmed";
@@ -109,7 +109,7 @@ export function AskUserQuestionForm({
 }: AskUserQuestionFormProps) {
   // Currently-visible question (carousel index).
   const [currentIndex, setCurrentIndex] = useState(0);
-  // The preview fold opens for one question and pick only: a new question or pick folds it.
+  // The preview fold opens for one question and pick only: any pick or question change folds it.
   const [previewOpenFor, setPreviewOpenFor] = useState<string | null>(null);
   useEffect(() => setPreviewOpenFor(null), [currentIndex]);
   // One tap (2026-12-02): the form root, the mis-tap guard and the label already sent. The guard
@@ -157,6 +157,7 @@ export function AskUserQuestionForm({
     // chosen value.
     setSelections((prev) => ({ ...prev, [key]: label }));
     setCustomSelected((prev) => ({ ...prev, [key]: false }));
+    setPreviewOpenFor(null);
   };
 
   const handleCustomToggleSingle = (key: string) => {
@@ -164,6 +165,7 @@ export function AskUserQuestionForm({
     // for the same single-select mutex reason.
     setCustomSelected((prev) => ({ ...prev, [key]: true }));
     setSelections((prev) => ({ ...prev, [key]: "" }));
+    setPreviewOpenFor(null);
   };
 
   const handleMultiToggle = (key: string, label: string) => {
@@ -177,6 +179,7 @@ export function AskUserQuestionForm({
       }
       return { ...prev, [key]: Array.from(set) };
     });
+    setPreviewOpenFor(null);
   };
 
   const handleCustomToggleMulti = (key: string) => {

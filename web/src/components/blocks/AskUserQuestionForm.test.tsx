@@ -612,4 +612,36 @@ describe("AskUserQuestionForm question changes (2026-12-03)", () => {
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     expect(pres()).toHaveLength(0);
   });
+
+  it.each(["Single", "Grid"])("stays folded after a pick of %s and back (2026-12-03)", (other) => {
+    draw(TWO);
+    fireEvent.click(screen.getByRole("radio", { name: /Two-pane/ }));
+    fireEvent.click(toggle());
+    expect(pres()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(other) }));
+    fireEvent.click(screen.getByRole("radio", { name: /Two-pane/ }));
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(pres()).toHaveLength(0);
+  });
+
+  it("stays folded after a multi-select untick and tick again (2026-12-03)", () => {
+    draw([
+      {
+        question: "Which panes?",
+        multiSelect: true,
+        options: [
+          { label: "Left", preview: "[L]" },
+          { label: "Right", preview: "[R]" },
+        ],
+      },
+    ]);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Left/ }));
+    fireEvent.click(toggle());
+    expect(pres()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Left/ }));
+    expect(screen.queryByTestId("ask-user-question-previews")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Left/ }));
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(pres()).toHaveLength(0);
+  });
 });
