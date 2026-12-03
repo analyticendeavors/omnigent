@@ -21,9 +21,10 @@
 //     user types. The radio/checkbox is part of the same group
 //     as the predefined options (single-select mutex; multi-select
 //     independent toggle).
-//   - <pre> blocks showing the ``preview`` of any currently-selected
-//     option that has one (single-select: 0 or 1; multi-select:
-//     one per selected option with a preview).
+//   - a folded "Show preview" toggle once a picked option has a
+//     ``preview``; it opens <pre> blocks for every picked option that
+//     has one (single-select: 0 or 1; multi-select: one per picked
+//     option) and folds again when the question or the pick changes.
 //
 // Submit is gated on EVERY question having an answer (a predefined
 // option selected, or the custom row selected with non-empty text).
@@ -32,6 +33,7 @@
 // passed to ``onSubmit``.
 
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
@@ -107,6 +109,9 @@ export function AskUserQuestionForm({
 }: AskUserQuestionFormProps) {
   // Currently-visible question (carousel index).
   const [currentIndex, setCurrentIndex] = useState(0);
+  // The preview fold opens for one question and pick only: a new question or pick folds it.
+  const [previewOpenFor, setPreviewOpenFor] = useState<string | null>(null);
+  useEffect(() => setPreviewOpenFor(null), [currentIndex]);
   // One tap (2026-12-02): the form root, the mis-tap guard and the label already sent. The guard
   // resets when the form remounts (ApprovalCard: a failed send puts the card back to pending) or
   // when the host that keeps the form mounted (the Codex card) changes `resetSignal`.
@@ -332,12 +337,15 @@ export function AskUserQuestionForm({
   const previewsToShow = current.options.filter(
     (opt) => selectedLabels.includes(opt.label) && opt.preview,
   );
+  const previewFor = `${currentKey}\u0000${selectedLabels.join("\u0000")}`;
+  const previewOpen = previewOpenFor === previewFor;
+  const previewPanelId = `${currentKey}__preview`;
 
   const split = current.options.map((opt) => aeSplitDescription(opt.description ?? ""));
   const hasDetails = split.some((part) => part.details);
   const oneQuestion = questions.length === 1 && !current.multiSelect;
   // Mode A: no choice has details, so a tap sends. Mode B: a picked tile carries a Send button.
-  // A choice with a preview needs a pick too: the preview shows under the tiles once it is picked.
+  // A choice with a preview needs a pick too: its folded preview shows under the tiles once picked.
   const tapSends = oneQuestion && !hasDetails && !current.options.some((opt) => opt.preview);
   const sent = sentLabel !== null;
 
@@ -379,13 +387,13 @@ export function AskUserQuestionForm({
 
       <fieldset className="flex flex-col gap-2 min-w-0" data-testid="ask-user-question-section">
         <legend
-          key={currentKey}
+          key={`${currentKey}:legend`}
           className="text-foreground text-ui font-medium flex items-center gap-2 mb-2 min-w-0 max-w-full [overflow-wrap:anywhere]"
         >
           {shown.question}
         </legend>
         <div className="flex flex-col gap-2">
-          <div key={currentKey} className={aeTileGridClass(current.options.length)}>
+          <div key={`${currentKey}:grid`} className={aeTileGridClass(current.options.length)}>
             {current.options.map((opt, at) => {
               const { summary, details } = split[at]!;
               const inputId = `${currentKey}-${opt.label}`;
@@ -446,18 +454,37 @@ export function AskUserQuestionForm({
           </div>
           {previewsToShow.length > 0 && (
             <div
-              key={currentKey}
-              className="flex flex-col gap-1"
+              key={`${currentKey}:previews`}
+              className="flex flex-col items-start gap-1"
               data-testid="ask-user-question-previews"
             >
-              {previewsToShow.map((opt) => (
-                <pre
-                  key={opt.label}
-                  className="overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap"
-                >
-                  {opt.preview}
-                </pre>
-              ))}
+              <button
+                type="button"
+                onClick={() => setPreviewOpenFor(previewOpen ? null : previewFor)}
+                aria-expanded={previewOpen}
+                aria-controls={previewPanelId}
+                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-sm text-muted-foreground hover:text-foreground"
+                data-testid="ask-user-question-preview-toggle"
+              >
+                <ChevronRightIcon
+                  className={cn(
+                    "size-3.5 shrink-0 transition-transform",
+                    previewOpen && "rotate-90",
+                  )}
+                />
+                {previewOpen ? "Hide preview" : "Show preview"}
+              </button>
+              <div id={previewPanelId} hidden={!previewOpen} className="flex w-full flex-col gap-1">
+                {previewOpen &&
+                  previewsToShow.map((opt) => (
+                    <pre
+                      key={opt.label}
+                      className="overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap"
+                    >
+                      {opt.preview}
+                    </pre>
+                  ))}
+              </div>
             </div>
           )}
           {/* Custom-input row — visually "one more option" with a
@@ -469,7 +496,7 @@ export function AskUserQuestionForm({
             className="flex flex-col gap-2 @2xl/askq:flex-row @2xl/askq:items-center"
           >
             <label
-              key={currentKey}
+              key={`${currentKey}:input`}
               htmlFor={customRowId}
               className="flex min-h-11 min-w-0 @2xl/askq:flex-1 cursor-pointer items-start gap-2 rounded-lg border border-dashed px-3 py-2.5 text-ui text-foreground has-checked:border-solid has-checked:border-primary"
             >

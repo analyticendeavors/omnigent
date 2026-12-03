@@ -530,3 +530,86 @@ describe("AskUserQuestionForm one tap", () => {
     expect(screen.queryByTestId("ask-user-question-send")).toBeNull();
   });
 });
+
+describe("AskUserQuestionForm question changes (2026-12-03)", () => {
+  const TWO: ClaudeQuestion[] = [
+    {
+      question: "Which layout?",
+      multiSelect: false,
+      options: [
+        { label: "Two-pane", description: "Side by side", preview: "[a] | [b]" },
+        { label: "Single", description: "One pane" },
+        { label: "Grid", description: "Four panes", preview: "[a][b]\n[c][d]" },
+      ],
+    },
+    {
+      question: "Which theme?",
+      multiSelect: false,
+      options: [{ label: "Dark", preview: "#000" }, { label: "Light" }],
+    },
+  ];
+  const tiles = () =>
+    screen
+      .getAllByRole<HTMLInputElement>("radio")
+      .filter((r) => r.type === "radio" && !r.id.endsWith("__custom"));
+  const checked = () => screen.getAllByRole<HTMLInputElement>("radio").filter((r) => r.checked);
+  const next = () => fireEvent.click(screen.getByTestId("ask-user-question-next"));
+  const prev = () => fireEvent.click(screen.getByTestId("ask-user-question-prev"));
+  const toggle = () => screen.getByTestId("ask-user-question-preview-toggle");
+  const pres = () => screen.getByTestId("ask-user-question-previews").querySelectorAll("pre");
+
+  it("draws only the current question's tiles, with one checked, after Next and Prev", () => {
+    draw(TWO);
+    const picks = ["Single", "Light", "Two-pane", "Dark", "Grid"];
+    const counts = [3, 2, 3, 2, 3];
+    picks.forEach((label, at) => {
+      if (at > 0) (at % 2 ? next : prev)();
+      expect(tiles()).toHaveLength(counts[at]!);
+      fireEvent.click(screen.getByRole("radio", { name: new RegExp(label) }));
+      expect(tiles()).toHaveLength(counts[at]!);
+      expect(checked()).toHaveLength(1);
+      expect(checked()[0]!.id).toContain(label);
+    });
+    next();
+    expect(tiles()).toHaveLength(2);
+    expect(checked()).toHaveLength(1);
+    expect(checked()[0]!.id).toContain("Dark");
+  });
+
+  it("folds a picked choice's preview behind a toggle, closed at first", () => {
+    draw(TWO);
+    expect(screen.queryByTestId("ask-user-question-previews")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Two-pane/ }));
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().textContent).toBe("Show preview");
+    expect(pres()).toHaveLength(0);
+    const panel = document.getElementById(toggle().getAttribute("aria-controls")!);
+    expect(panel).not.toBeNull();
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(toggle().textContent).toBe("Hide preview");
+    expect(pres()).toHaveLength(1);
+    expect(pres()[0]!.textContent).toBe("[a] | [b]");
+    fireEvent.click(toggle());
+    expect(pres()).toHaveLength(0);
+  });
+
+  it("folds the preview again when the pick or the question changes", () => {
+    draw(TWO);
+    fireEvent.click(screen.getByRole("radio", { name: /Two-pane/ }));
+    fireEvent.click(toggle());
+    expect(pres()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("radio", { name: /Grid/ }));
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(pres()).toHaveLength(0);
+    fireEvent.click(toggle());
+    expect(pres()[0]!.textContent).toBe("[a][b]\n[c][d]");
+    next();
+    fireEvent.click(screen.getByRole("radio", { name: /Dark/ }));
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(pres()).toHaveLength(0);
+    prev();
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(pres()).toHaveLength(0);
+  });
+});
