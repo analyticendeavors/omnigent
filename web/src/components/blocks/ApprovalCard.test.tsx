@@ -1405,12 +1405,17 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
     // Description is concatenated into the label text by the DOM
     // so a literal ``getByLabelText("Two-pane")`` doesn't match;
     // a regex picks out the label by its prefix.
+    // The preview stays folded until "Show preview" is pressed, and a new
+    // pick folds it again.
+    const showPreview = () => fireEvent.click(screen.getByRole("button", { name: "Show preview" }));
     fireEvent.click(screen.getByLabelText(/Two-pane/));
+    showPreview();
     const previews = screen.getByTestId("ask-user-question-previews");
     expect(previews.textContent).toContain("[editor] | [output]");
     expect(previews.textContent).not.toContain("[editor only]");
 
     fireEvent.click(screen.getByLabelText(/Single/));
+    showPreview();
     expect(screen.getByTestId("ask-user-question-previews").textContent).toContain("[editor only]");
   });
 
