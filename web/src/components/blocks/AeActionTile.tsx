@@ -4,7 +4,7 @@
 import { useId } from "react";
 import { useOmnigentAnalytics } from "@/lib/analytics";
 import { aeOptionLabel } from "@/lib/aeReadFirst";
-import { AE_KEY_CHIP, AE_KEY_CHIP_ROW_ONLY, AE_TILE_BASE } from "@/lib/aeTile";
+import { AE_KEY_CHIP, AE_TILE_BASE } from "@/lib/aeTile";
 import { cn } from "@/lib/utils";
 
 interface AeActionTileProps {
@@ -26,7 +26,7 @@ interface AeActionTileProps {
   ariaLabel?: string;
   /** Draw the Recommended tag in a bottom row of the tile (a question form's tiles), not beside the name. */
   tagBelow?: boolean;
-  /** A question form's tile: shows its number key in the bottom row (desktop) and announces it. */
+  /** A question form's tile: shows its number key in the top-right corner (desktop) and announces it. */
   keyHint?: number;
 }
 
@@ -70,6 +70,7 @@ export function AeActionTile({
       data-testid={testId}
       className={cn(
         AE_TILE_BASE,
+        "relative",
         "text-left disabled:cursor-not-allowed disabled:opacity-60",
         pressed && "cursor-not-allowed border-primary bg-primary/5 ring-1 ring-primary",
       )}
@@ -78,6 +79,7 @@ export function AeActionTile({
         className={cn(
           "flex min-w-0 flex-col items-start [overflow-wrap:anywhere]",
           (tagBelow || keyHint) && "flex-1 self-stretch",
+          keyHint && "@md/askq:[@media(pointer:fine)]:pr-7",
         )}
       >
         <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
@@ -93,26 +95,26 @@ export function AeActionTile({
             {description}
           </span>
         )}
-        {(tagBelow ? recommended || keyHint : keyHint) && (
+        {recommended && tagBelow && (
           <span
             className={cn(
-              "mt-auto min-h-8 items-center justify-between gap-2 pt-1 self-stretch",
-              recommended && tagBelow ? "flex" : AE_KEY_CHIP_ROW_ONLY,
+              "mt-auto flex min-h-8 items-center justify-between gap-2 pt-1 self-stretch",
             )}
           >
-            {recommended && tagBelow && (
-              <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
-                Recommended
-              </span>
-            )}
-            {keyHint && (
-              <kbd aria-hidden="true" className={cn(AE_KEY_CHIP, "ml-auto")}>
-                {keyHint}
-              </kbd>
-            )}
+            <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
+              Recommended
+            </span>
           </span>
         )}
       </span>
+      {keyHint && (
+        <kbd
+          aria-hidden="true"
+          className={cn(AE_KEY_CHIP, "pointer-events-none absolute top-2.5 right-3")}
+        >
+          {keyHint}
+        </kbd>
+      )}
     </button>
   );
 }

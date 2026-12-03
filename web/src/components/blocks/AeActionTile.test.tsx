@@ -80,3 +80,19 @@ describe("AeActionTile accessible name", () => {
     expect(screen.getByRole("button", { name: "Plain" })).toBeDefined();
   });
 });
+
+describe("AeActionTile key hint", () => {
+  it("puts a key hint alone in the tile's corner with no bottom row", () => {
+    render(
+      <AeActionTile index={1} label="Plain" description="One line" keyHint={1} onClick={vi.fn()} />,
+    );
+    const tile = screen.getByRole("button");
+    expect(tile.classList.contains("relative")).toBe(true);
+    const chip = tile.querySelector("kbd")!;
+    expect(chip.classList.contains("pointer-events-none")).toBe(true);
+    expect(chip.parentElement).toBe(tile);
+    // Only the text column and the corner chip: no bottom row inside the text column.
+    expect(tile.children).toHaveLength(2);
+    expect(tile.firstElementChild!.children).toHaveLength(2);
+  });
+});

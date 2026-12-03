@@ -14,8 +14,5 @@ export const AE_TILE_CHECKED =
 export const AE_KEY_CHIP =
   "hidden @md/askq:[@media(pointer:fine)]:inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-b-2 bg-background px-1 font-mono text-[11px] leading-none text-muted-foreground";
 
-/** A bottom row that holds only the chip shows on the same screens as the chip. */
-export const AE_KEY_CHIP_ROW_ONLY = "hidden @md/askq:[@media(pointer:fine)]:flex";
-
 /** The same chip on the master chat's cards, whose width container is `mcard`. */
 export const AE_KEY_CHIP_MCARD = AE_KEY_CHIP.replace("@md/askq", "@md/mcard");
