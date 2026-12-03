@@ -6,7 +6,7 @@ import {
   GitPullRequestClosedIcon,
   Loader2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { MessageResponse } from "@/components/ai-elements/message";
 import type { AeLeadNoteItem } from "@/lib/aeLeadNote";
 import { Link, useLocation } from "@/lib/routing";
@@ -35,6 +35,7 @@ function ChildChatLink({ childId, role }: { childId: string; role: string }) {
 
 function ReportRow({ item }: { item: ReportItem }) {
   const [open, setOpen] = useState(false);
+  const bodyId = useId();
   return (
     <div className={ROW_CLASS} data-testid="ae-lead-note-row" data-kind="report">
       <button
@@ -42,6 +43,7 @@ function ReportRow({ item }: { item: ReportItem }) {
         onClick={() => setOpen((v) => !v)}
         className={cn(LINE_CLASS, "rounded hover:text-foreground")}
         aria-expanded={open}
+        aria-controls={bodyId}
       >
         <BotIcon className="size-3.5 shrink-0" />
         <span className="min-w-0 break-words">
@@ -63,6 +65,7 @@ function ReportRow({ item }: { item: ReportItem }) {
       </button>
       {open && (
         <div
+          id={bodyId}
           className="mt-0.5 max-h-64 w-full max-w-full overflow-auto rounded-md bg-muted px-3 py-2 text-left text-sm text-muted-foreground"
           data-testid="ae-lead-note-body"
         >

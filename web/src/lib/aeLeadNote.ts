@@ -26,20 +26,29 @@ const FENCE_CLOSE = "End of child output.";
 const NOTICE =
   "Further reports from this child are suppressed for the next hour; read it with omni_transcript.";
 const TRIMMED = "[trimmed; read the rest with omni_transcript]";
-const EMPTY_BODY = "(empty)";
 const MERGE_RE =
   /^Merge watcher: PR #([1-9][0-9]*) \((.+)\) (merged(?: at \S+)?(?: as [0-9a-f]+)?(?: by \S+)?|was closed without merging(?: at \S+)?)\. (\S+) Continue: (?:delete its branch and worktree, then check the deploy\.|if the work is dropped, delete its branch and worktree; if it moves to another pull request, say which\.)$/;
 const CHECKIN = "Check-in: run your check-in now.";
 const FALLBACK_ROLE = "Helper";
-const ROLE_MAX = 40;
+/** Roles a helper chat's title leads with; any other "word: rest" is part of the title. */
+const KNOWN_ROLES = new Set([
+  "Builder",
+  "Reviewer",
+  "Helper",
+  "Planner",
+  "Security",
+  "Judge",
+  "Lead",
+]);
 
-/** "Builder: speaker notes saved" splits into role and title; no role falls back to Helper. */
+/** "Builder: speaker notes saved" splits into role and title; an unknown role falls back to Helper. */
 export function splitRoleTitle(full: string): { role: string; title: string } {
   const at = full.indexOf(": ");
-  if (at > 0 && at <= ROLE_MAX) {
-    const role = full.slice(0, at).trim();
+  if (at > 0) {
+    // The header strips parentheses, so "Reviewer (Codex)" arrives as "Reviewer Codex ".
+    const role = full.slice(0, at).trim().split(" ")[0]!;
     const title = full.slice(at + 2).trim();
-    if (role && title) return { role, title };
+    if (KNOWN_ROLES.has(role) && title) return { role, title };
   }
   return { role: FALLBACK_ROLE, title: full.trim() || "Untitled" };
 }
@@ -107,12 +116,16 @@ export function parseAeLeadNote(text: string): AeLeadNoteItem[] | null {
       trimmed = true;
       body.pop();
     }
-    const joined = body.join("\n").trim();
+    // Drop blank edge lines only, so an indented first line keeps its indentation.
+    const joined = body
+      .join("\n")
+      .replace(/^(?:[ \t]*\n)+/, "")
+      .trimEnd();
     items.push({
       kind: "report",
       childId,
       shells,
-      body: joined === EMPTY_BODY ? "" : joined,
+      body: joined,
       trimmed,
       ...splitRoleTitle(titleLine.slice("Title: ".length)),
     });

@@ -746,7 +746,9 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
   if (images.length === 0 && fileChips.length === 0 && mentionedChips.length === 0) {
     const parsed = parseSystemMessage(text);
     if (parsed) return <SystemMessageView message={parsed} />;
-    const leadNote = isShellCommand ? null : parseAeLeadNote(text);
+    // Server notes carry no author; the server stamps createdBy on every human-typed message.
+    const leadNote =
+      isShellCommand || bubble.createdBy !== undefined ? null : parseAeLeadNote(text);
     if (leadNote) return <AeLeadNoteView items={leadNote} />;
   }
   // Badge OTHER contributors' messages only (never your own).
