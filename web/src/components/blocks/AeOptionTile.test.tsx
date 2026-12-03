@@ -113,6 +113,7 @@ describe("AeOptionTile details", () => {
 });
 
 const TWO = "@md/askq:grid-cols-2";
+const AUTO_ROWS = "@md/askq:auto-rows-fr @md/askq:has-[[aria-expanded=true]]:auto-rows-auto";
 const THREE = "@xl/askq:grid-cols-3";
 
 describe("aeTileGridClass", () => {
@@ -126,7 +127,7 @@ describe("aeTileGridClass", () => {
     [7, [TWO]],
   ])("lays out %i choices", (count, columns) => {
     expect(aeTileGridClass(count)).toBe(
-      ["grid grid-cols-1 auto-rows-fr gap-2", ...columns].join(" "),
+      ["grid grid-cols-1 gap-2", AUTO_ROWS, ...columns].join(" "),
     );
   });
 });
@@ -252,6 +253,8 @@ describe("AeOptionTile key hint", () => {
     const tile = screen.getByRole("radio").closest("[data-recommended]")!;
     // Only the label and the corner chip are children of the tile: no footer div.
     expect(Array.from(tile.children).map((c) => c.tagName)).toEqual(["LABEL", "KBD"]);
-    expect(aeTileGridClass(4)).toContain("auto-rows-fr");
+    expect(aeTileGridClass(4)).toContain("@md/askq:auto-rows-fr");
+    expect(tile.classList.contains("relative")).toBe(true);
+    expect(tile.querySelector("kbd")!.classList.contains("pointer-events-none")).toBe(true);
   });
 });

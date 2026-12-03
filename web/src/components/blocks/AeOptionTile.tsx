@@ -16,8 +16,10 @@ import { AeOptionDetails } from "./AeOptionDetails";
 /** Columns follow the card's width: 3 or 6 choices go three across when wide; 2, 4 or more two. */
 export function aeTileGridClass(count: number): string {
   return cn(
-    "grid grid-cols-1 auto-rows-fr gap-2",
-    // Every row is as tall as the tallest tile, so all tiles share one height.
+    "grid grid-cols-1 gap-2",
+    // Side by side, every row is as tall as the tallest tile; one column (a phone) and any open
+    // Details panel keep each tile at its own height.
+    "@md/askq:auto-rows-fr @md/askq:has-[[aria-expanded=true]]:auto-rows-auto",
     (count === 2 || count >= 4) && "@md/askq:grid-cols-2",
     (count === 3 || count === 6) && "@xl/askq:grid-cols-3",
   );
@@ -66,7 +68,7 @@ export function AeOptionTile({
     <div
       data-recommended={recommended ? "true" : "false"}
       // Only a checked tile looks selected; a recommended one is told apart by its tag.
-      className={`flex h-full min-h-11 min-w-0 flex-col rounded-lg border bg-muted/40 text-ui text-foreground hover:bg-muted ${AE_TILE_CHECKED}`}
+      className={`relative flex h-full min-h-11 min-w-0 flex-col rounded-lg border bg-muted/40 text-ui text-foreground hover:bg-muted ${AE_TILE_CHECKED}`}
     >
       <label
         htmlFor={input.id}
@@ -102,7 +104,10 @@ export function AeOptionTile({
         </span>
       </label>
       {keyHint && (
-        <kbd aria-hidden="true" className={cn(AE_KEY_CHIP, "absolute top-2.5 right-3")}>
+        <kbd
+          aria-hidden="true"
+          className={cn(AE_KEY_CHIP, "pointer-events-none absolute top-2.5 right-3")}
+        >
           {keyHint}
         </kbd>
       )}
