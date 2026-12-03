@@ -5,7 +5,8 @@ session to relay one message to an orchestrator session. When that prompt names
 a live session (or the lead that took it over), the fire posts the message itself, as the
 owner's next user turn, and creates no session. A row that names a gone session, or none,
 is paused; a failed post is retried at the next fire. Only a prompt that is not a check-in
-runs the ordinary fresh-session fire.
+runs the ordinary fresh-session fire. Before posting, the AE wake gate may answer that nothing
+changed; the fire then ends as handled with no post.
 """
 
 from __future__ import annotations
@@ -56,28 +57,49 @@ def build_session_poster(app: Any, auth_provider: Any | None) -> PostSessionMess
     """A poster that sends a user message through the server's own events route.
 
     Going through the route keeps every rule a typed message has: access check,
-    policies, and queueing behind a turn that is still running.
+    policies, and queueing behind a turn that is still running. The returned poster also
+    carries ``wake``: whether the session needs this check-in at all.
     """
 
-    async def post(user_id: str | None, session_id: str, text: str) -> None:
+    def _client(user_id: str | None) -> httpx.AsyncClient:
         headers: dict[str, str] = {}
         if auth_provider is not None and user_id:
             token = auth_provider.mint_runner_token(user_id, _MINT_TTL_S)
             if token:
                 headers["Authorization"] = f"Bearer {token}"
-        event = {
-            "type": "message",
-            "data": {"role": "user", "content": [{"type": "input_text", "text": text}]},
-        }
-        async with httpx.AsyncClient(
+        return httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://checkin.internal",
             headers=headers,
             timeout=_POST_TIMEOUT_S,
-        ) as client:
+        )
+
+    async def post(user_id: str | None, session_id: str, text: str) -> None:
+        event = {
+            "type": "message",
+            "data": {"role": "user", "content": [{"type": "input_text", "text": text}]},
+        }
+        async with _client(user_id) as client:
             response = await client.post(f"/v1/sessions/{session_id}/events", json=event)
         response.raise_for_status()
 
+    async def wake(user_id: str | None, session_id: str) -> bool:
+        """Ask ``GET /v1/ae/fleet-state/gate``; only a clean ``{"wake": false}`` says no.
+
+        Any error, a non-200 answer or a route that is not there (an install without the AE
+        policies) means yes: a check-in is never lost to a broken gate.
+        """
+        try:
+            async with _client(user_id) as client:
+                response = await client.get(
+                    "/v1/ae/fleet-state/gate", params={"session_id": session_id}
+                )
+            return not (response.status_code == 200 and response.json().get("wake") is False)
+        except Exception:  # noqa: BLE001 - fail open: a broken gate posts the check-in
+            _logger.warning("check-in wake gate failed for %s; posting", session_id, exc_info=True)
+            return True
+
+    post.wake = wake  # type: ignore[attr-defined]
     return post
 
 
@@ -165,6 +187,9 @@ async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
                 "check-in %s: session %s is missing or archived; row paused", task.id, target
             )
             return _skip(f"session {target} is missing or archived; row paused")
+        gate = getattr(poster, "wake", None)
+        if gate is not None and not await gate(task.user_id, target):
+            return POSTED  # nothing changed: no post and no model turn; the fire is handled
         await poster(task.user_id, target, text)
     except Exception:  # noqa: BLE001 - a failed post is retried at the next fire, never fresh
         _logger.warning(

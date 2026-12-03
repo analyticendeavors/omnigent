@@ -252,3 +252,72 @@ async def test_a_failing_pause_is_logged_and_the_fire_still_ends_as_a_skip() -> 
     await build_on_fire(deps, launch_dispatch=None)(0, "task_1")  # type: ignore[arg-type]
     await _drain()
     assert posts == []
+
+
+def _gated(posts: list[Any], answer: Any) -> Any:
+    """A poster whose ``wake`` answers *answer* (or raises it when it is an exception)."""
+    post = _poster(posts)
+
+    async def wake(user_id: str | None, session_id: str) -> bool:
+        if isinstance(answer, Exception):
+            raise answer
+        return bool(answer)
+
+    post.wake = wake
+    return post
+
+
+async def _fire_gated(poster: Any) -> tuple[FakeScheduledTaskStore, list[Any]]:
+    store = FakeScheduledTaskStore(rows={"task_1": _task(prompt=PLAIN, user_id="owner")})
+    launched: list[Any] = []
+
+    async def _launch(c: Any, t: Any) -> None:
+        launched.append(c)
+
+    deps = _deps(store, conversation_store=_Conversations(_FakeConversation(SESSION, "ag_1")))
+    deps.post_session_message = poster
+    await build_on_fire(deps, launch_dispatch=_launch)(0, "task_1")
+    await _drain()
+    return store, launched
+
+
+@pytest.mark.asyncio
+async def test_a_gate_that_says_no_wake_posts_nothing_and_starts_nothing() -> None:
+    posts: list[Any] = []
+    store, launched = await _fire_gated(_gated(posts, False))
+    assert posts == [] and launched == []
+    assert [r["status"] for r in store.runs] == ["succeeded"]
+    assert not _paused(store)
+
+
+@pytest.mark.asyncio
+async def test_a_gate_that_says_wake_posts_as_before() -> None:
+    posts: list[Any] = []
+    await _fire_gated(_gated(posts, True))
+    assert posts == [("owner", SESSION, CHECKIN_TEXT)]
+
+
+@pytest.mark.asyncio
+async def test_poster_wake_fails_open_and_reads_only_a_clean_false() -> None:
+    answers: list[Any] = []
+    app = FastAPI()
+
+    @app.get("/v1/ae/fleet-state/gate")
+    async def gate(session_id: str) -> Any:
+        from fastapi.responses import JSONResponse
+
+        status, body = answers.pop(0)
+        return JSONResponse(body, status_code=status)
+
+    poster = build_session_poster(app, None)
+    cases = [
+        ((200, {"wake": False}), False),
+        ((200, {"wake": True}), True),
+        ((500, {"wake": False}), True),
+        ((200, {"nope": 1}), True),
+    ]
+    for answer, expected in cases:
+        answers.append(answer)
+        assert await poster.wake("owner", SESSION) is expected
+    # A route that is not there (404) posts too.
+    assert await build_session_poster(FastAPI(), None).wake("owner", SESSION) is True
