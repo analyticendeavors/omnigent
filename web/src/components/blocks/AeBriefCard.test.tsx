@@ -78,9 +78,13 @@ afterEach(cleanup);
 describe("aeBriefCardOf", () => {
   it("accepts the server's shape and refuses anything off it", () => {
     expect(card().rows.map((r) => r.kind)).toEqual(["merge", "answer"]);
-    const bad = (patch: (c: Record<string, unknown>) => void) => {
+    interface Loose {
+      rows: { pr: { url: string; repo: string }; session: { id: string }; value: string }[];
+      extra?: number;
+    }
+    const bad = (patch: (c: Loose) => void) => {
       const s = schema();
-      patch(s["x-ae-card"] as Record<string, unknown>);
+      patch(s["x-ae-card"] as unknown as Loose);
       return aeBriefCardOf(s);
     };
     expect(bad((c) => (c.rows[0].pr.url = "https://evil.test/o/r/pull/733"))).toBeNull();

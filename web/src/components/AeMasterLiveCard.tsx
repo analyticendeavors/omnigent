@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 const WRAP = "[overflow-wrap:anywhere]";
 // One line per title on a phone; the full title is in the tooltip.
-const TITLE = "inline-block max-w-[9rem] truncate align-bottom md:max-w-[22rem]";
+const TITLE = "inline-block max-w-[5.5rem] truncate align-bottom md:max-w-[22rem]";
 const LINK = "underline underline-offset-4 decoration-muted-foreground";
 const DOT: Record<string, string> = {
   work: "bg-warning",
@@ -192,7 +192,7 @@ function Rows({ card }: { card: AeLiveCardData }) {
       )}
       {card.sources.length > 0 && (
         <Row dot="fail" testId="ae-live-sources">
-          {`Some reads failed (${card.sources.join("; ")}); counts may be low.`}
+          {`Reads failed, counts low: ${card.sources.join("; ")}`}
         </Row>
       )}
       {card.waiting > 0 && (

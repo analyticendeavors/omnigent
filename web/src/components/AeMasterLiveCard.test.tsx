@@ -159,7 +159,7 @@ describe("AeMasterLiveCard", () => {
       Promise.resolve(new Response(JSON.stringify(card({ sources: ["pull requests: refused (403)"] })))),
     );
     renderCard();
-    expect((await screen.findByTestId("ae-live-sources")).textContent).toContain("counts may be low");
+    expect((await screen.findByTestId("ae-live-sources")).textContent).toContain("counts low");
   });
 
   it("resumes every listed stopped session with one button", async () => {
