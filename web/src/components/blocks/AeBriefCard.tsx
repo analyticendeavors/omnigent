@@ -65,7 +65,12 @@ function Decision({
           Merged
         </span>
       ) : (
-        <Button size="sm" disabled={disabled || merge.phase === "busy"} onClick={() => void doMerge()}>
+        <Button
+          size="sm"
+          aria-label={`Merge ${row.pr?.repo}#${row.pr?.number}`}
+          disabled={disabled || merge.phase === "busy"}
+          onClick={() => void doMerge()}
+        >
           Merge
         </Button>
       );
@@ -105,7 +110,7 @@ function Decision({
                 target="_blank"
                 rel="noopener noreferrer"
                 className={LINK}
-              >{`#${row.pr.number}`}</a>
+              >{`${row.pr.repo}#${row.pr.number}`}</a>
               {" in "}
               {name}
             </>
@@ -139,6 +144,34 @@ function Fold({ testId, summary, children }: { testId: string; summary: string; 
   );
 }
 
+function WatchRows({ watch }: { watch: AeBriefCardData["watch"] }) {
+  const { look, lot, orphans } = watch;
+  if (!look.length && !lot.length && !orphans.n) return null;
+  return (
+    <ul className="flex flex-col gap-0.5 px-2.5 pb-2 pl-8 text-xs text-muted-foreground">
+      {look.map((line) => (
+        <li key={`look-${line}`} className={WRAP}>{`To look at: ${line}`}</li>
+      ))}
+      {lot.map((line) => (
+        <li key={`lot-${line}`} className={WRAP}>{`Parking Lot, due: ${line}`}</li>
+      ))}
+      {orphans.n > 0 && (
+        <li className={WRAP}>
+          {`${orphans.n} pull request${orphans.n === 1 ? "" : "s"} no session owns`}
+          {orphans.prs.map((p) => (
+            <span key={p.url}>
+              {" "}
+              <a href={p.url} target="_blank" rel="noopener noreferrer" className={LINK}>
+                {`${p.repo}#${p.number}`}
+              </a>
+            </span>
+          ))}
+        </li>
+      )}
+    </ul>
+  );
+}
+
 export function AeBriefCard({
   card,
   onChoose,
@@ -167,7 +200,7 @@ export function AeBriefCard({
     >
       <div className="flex min-w-0 items-center gap-2">
         <ListChecksIcon className="size-4 shrink-0 text-yellow-600 dark:text-yellow-400" aria-hidden="true" />
-        <span className="font-semibold">{`Needs you · ${card.total}`}</span>
+        <span className="font-semibold">{`Needs you · ${card.total}${card.sources.length ? "+" : ""}`}</span>
       </div>
       {card.rows.length > 0 && (
         <ul className="flex min-w-0 flex-col gap-1.5">
@@ -175,6 +208,11 @@ export function AeBriefCard({
             <Decision key={row.key} row={row} onAnswer={pick} disabled={sent} />
           ))}
         </ul>
+      )}
+      {card.sources.length > 0 && (
+        <span role="status" className={cn(WRAP, "text-xs text-destructive")}>
+          {`Some reads failed (${card.sources.join("; ")}); counts may be low.`}
+        </span>
       )}
       {card.more > 0 && (
         <span className="text-xs text-muted-foreground">{`${card.more} more, ask me for the rest`}</span>
@@ -190,7 +228,9 @@ export function AeBriefCard({
           </ul>
         </Fold>
       )}
-      <Fold testId="ae-brief-watching" summary={card.watching} />
+      <Fold testId="ae-brief-watching" summary={card.watching}>
+        <WatchRows watch={card.watch} />
+      </Fold>
       <div className="flex justify-end">
         <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={sent} onClick={() => pick(card.done.value)}>
           {card.done.label}

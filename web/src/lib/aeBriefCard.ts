@@ -6,6 +6,7 @@
 // plain card". The card claims no server check: Merge is the owner's click on the pull request
 // merge route, where the server's merge gate decides.
 
+import { AE_MCP_TOOL_NAME } from "@/lib/aeChoiceCard";
 import { parseAePrUrl } from "@/lib/aePrs";
 import {
   AE_CARD_FIELD,
@@ -40,11 +41,50 @@ export interface AeBriefCardData {
   rows: AeBriefRow[];
   handled: { count: number; lines: string[] };
   watching: string;
+  /** The rows behind the Watching counts. */
+  watch: {
+    look: string[];
+    lot: string[];
+    orphans: { n: number; prs: { url: string; repo: string; number: number }[] };
+  };
+  /** Reads that failed: the counts may be low. */
+  sources: string[];
   done: { value: string; label: string };
 }
 
+function parseLines(raw: unknown, max: number): string[] | null {
+  if (!Array.isArray(raw) || raw.length > max) return null;
+  const out: string[] = [];
+  for (const line of raw) {
+    const t = text(line, 100);
+    if (!t) return null;
+    out.push(t);
+  }
+  return out;
+}
+
+function parseWatch(raw: unknown): AeBriefCardData["watch"] | null {
+  const w = exact(raw, ["look", "lot", "orphans"]);
+  const look = w && parseLines(w.look, 3);
+  const lot = w && parseLines(w.lot, 3);
+  const o = w && exact(w.orphans, ["n", "prs"]);
+  const n = o && whole(o.n);
+  if (!look || !lot || !o || n === null || !Array.isArray(o.prs) || o.prs.length > 3) return null;
+  const prs: AeBriefCardData["watch"]["orphans"]["prs"] = [];
+  for (const item of o.prs) {
+    const p = exact(item, ["url", "repo", "number"]);
+    const url = p && text(p.url, 200);
+    const ref = url ? parseAePrUrl(url) : null;
+    if (!p || !url || !ref || ref.repo !== String(p.repo).toLowerCase() || ref.number !== p.number)
+      return null;
+    prs.push({ url, repo: ref.repo, number: ref.number });
+  }
+  if (n < prs.length) return null;
+  return { look, lot, orphans: { n, prs } };
+}
+
 function parseRow(raw: unknown, index: number): AeBriefRow | null {
-  const r = exact(raw, ["key", "n", "kind", "why", "age", "session"], ["pr", "value"]);
+  const r = exact(raw, ["key", "n", "kind", "why", "age", "session"], ["pr", "value", "answer_id"]);
   if (!r) return null;
   const n = whole(r.n);
   const why = text(r.why, 80);
@@ -68,7 +108,9 @@ function parseRow(raw: unknown, index: number): AeBriefRow | null {
   if (r.kind === "answer") {
     value = text(r.value, 40);
     if (value !== `Answer ${n}`) return null;
-  } else if ("value" in r) return null;
+    if ("answer_id" in r && !(typeof r.answer_id === "string" && SESSION_ID.test(r.answer_id)))
+      return null;
+  } else if ("value" in r || "answer_id" in r) return null;
   return { key: `r${n}`, n, kind: r.kind as AeBriefRow["kind"], why, age, session: { id, title }, pr, value };
 }
 
@@ -85,6 +127,8 @@ export function aeBriefCardOf(
     "more",
     "handled",
     "watching",
+    "watch",
+    "sources",
     "done",
   ]);
   if (!card || card.v !== 1 || card.kind !== "brief") return null;
@@ -108,9 +152,11 @@ export function aeBriefCardOf(
     lines.push(t);
   }
   if (lines.length > handledCount) return null;
+  const watch = parseWatch(card.watch);
+  const sources = parseLines(card.sources, 5);
   const watching = text(card.watching, 300);
   const done = parseFooter(card.done);
-  if (!watching || !done) return null;
+  if (!watching || !done || !watch || !sources) return null;
   const answers = rows.filter((r) => r.value !== null).map((r) => r.value);
   const props = requestedSchema.properties;
   const choice = isObj(props) ? props[AE_CARD_FIELD] : null;
@@ -118,7 +164,7 @@ export function aeBriefCardOf(
   const expected = [done.value, ...answers];
   if (!Array.isArray(offered) || offered.length !== expected.length) return null;
   if (!expected.every((value, i) => offered[i] === value)) return null;
-  return { total, more, rows, handled: { count: handledCount, lines }, watching, done };
+  return { total, more, rows, handled: { count: handledCount, lines }, watching, watch, sources, done };
 }
 
 /** The answered card in one line, from what the pop-up recorded. */
@@ -145,8 +191,10 @@ export function useAeBriefCard(
   requestedSchema: Record<string, unknown> | null | undefined,
   conversationId: string | null | undefined,
   mirrored: boolean,
+  toolName?: string | null,
 ): AeBriefCardData | null {
   const masterId = useAeMasterChatIdIfCached();
+  if (toolName && toolName !== AE_MCP_TOOL_NAME) return null; // another server's key is no card
   if (mirrored || !conversationId || conversationId !== masterId) return null;
   return aeBriefCardOf(requestedSchema);
 }

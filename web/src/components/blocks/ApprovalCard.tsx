@@ -400,7 +400,7 @@ export function ApprovalCard({
   const aeFixes = useAeFixCard(requestedSchema, conversationId, requester != null);
   const aeAsk = useAeAskCard(requestedSchema, conversationId, requester != null, toolName);
   const aeQueue = useAeQueueCard(requestedSchema, conversationId, requester != null);
-  const aeBrief = useAeBriefCard(requestedSchema, conversationId, requester != null);
+  const aeBrief = useAeBriefCard(requestedSchema, conversationId, requester != null, toolName);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
   // A pending card taller than the chat view opens at its top (AE).
   const cardRef = useRef<HTMLSpanElement>(null);
