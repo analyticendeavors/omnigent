@@ -1,10 +1,17 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { AeLeadNoteView } from "@/components/blocks/AeLeadNote";
 import type { AeLeadNoteItem } from "@/lib/aeLeadNote";
 import type { Bubble } from "@/lib/renderItems";
 import { BubbleView } from "@/pages/ChatPage";
+import { getCurrentAuthorId } from "@/lib/identity";
+
+const VIEWER = "owner@example.com";
+vi.mock("@/lib/identity", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getCurrentAuthorId: vi.fn(() => "owner@example.com"),
+}));
 
 afterEach(cleanup);
 
@@ -149,5 +156,58 @@ describe("BubbleView with a server note", () => {
     renderBubble(text, extra as Partial<Extract<Bubble, { kind: "user" }>>);
     expect(screen.getByTestId("message-bubble")).toBeInTheDocument();
     expect(screen.queryByTestId("ae-lead-note")).not.toBeInTheDocument();
+  });
+});
+
+describe("BubbleView server note owner gate", () => {
+  function renderBubble(text: string, createdBy?: string) {
+    const bubble: Bubble = {
+      kind: "user",
+      itemId: "u1",
+      content: [{ type: "input_text", text }],
+      ...(createdBy === undefined ? {} : { createdBy }),
+    };
+    return render(
+      <MemoryRouter initialEntries={["/c/parent"]}>
+        <BubbleView bubble={bubble} />
+      </MemoryRouter>,
+    );
+  }
+
+  it("shows a row when createdBy is undefined", () => {
+    renderBubble(CHILD_REPORT);
+    expect(screen.getByTestId("ae-lead-note-row")).toBeInTheDocument();
+  });
+
+  it("shows a row when createdBy is the viewer (Claude-native sessions)", () => {
+    renderBubble(CHILD_REPORT, VIEWER);
+    expect(screen.getByTestId("ae-lead-note-row")).toBeInTheDocument();
+    expect(screen.queryByTestId("message-bubble")).not.toBeInTheDocument();
+  });
+
+  it("keeps a report attributed to another user as a normal bubble", () => {
+    renderBubble(CHILD_REPORT, "someone-else@example.com");
+    expect(screen.queryByTestId("ae-lead-note-row")).not.toBeInTheDocument();
+    expect(screen.getByTestId("message-bubble")).toHaveTextContent("Child report:");
+  });
+
+  it("keeps a plain message typed by the viewer as a normal bubble", () => {
+    renderBubble("sounds good, merge for me when ready", VIEWER);
+    expect(screen.queryByTestId("ae-lead-note-row")).not.toBeInTheDocument();
+    expect(screen.getByTestId("message-bubble")).toHaveTextContent("sounds good, merge for me");
+  });
+
+  it("with no known viewer, an attributed report is a bubble and an unattributed one is a row", () => {
+    vi.mocked(getCurrentAuthorId).mockReturnValue(null);
+    try {
+      renderBubble(CHILD_REPORT, VIEWER);
+      expect(screen.queryByTestId("ae-lead-note-row")).not.toBeInTheDocument();
+      expect(screen.getByTestId("message-bubble")).toBeInTheDocument();
+      cleanup();
+      renderBubble(CHILD_REPORT);
+      expect(screen.getByTestId("ae-lead-note-row")).toBeInTheDocument();
+    } finally {
+      vi.mocked(getCurrentAuthorId).mockReturnValue(VIEWER);
+    }
   });
 });

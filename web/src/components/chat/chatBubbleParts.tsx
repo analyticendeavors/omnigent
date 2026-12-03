@@ -715,6 +715,7 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
   const sessionId = useScopedConversationId();
   // Author labels only matter once the session is shared with someone else.
   const isSessionShared = useContext(SessionSharedContext);
+  const viewerId = getCurrentAuthorId();
   // - input_image: `imagePreview` picks the variant — an uploaded file, an
   //   imported inline data URI, an in-flight upload chip, or a placeholder
   //   for a block carrying neither.
@@ -746,14 +747,18 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
   if (images.length === 0 && fileChips.length === 0 && mentionedChips.length === 0) {
     const parsed = parseSystemMessage(text);
     if (parsed) return <SystemMessageView message={parsed} />;
-    // Server notes carry no author; the server stamps createdBy on every human-typed message.
+    // Server notes carry no author in most sessions, but Claude-native sessions stamp every user
+    // item with the owner. So a note also shows as a row when its author is the viewer; a message
+    // attributed to another participant stays a normal bubble.
     const leadNote =
-      isShellCommand || bubble.createdBy !== undefined ? null : parseAeLeadNote(text);
+      isShellCommand || (bubble.createdBy !== undefined && bubble.createdBy !== viewerId)
+        ? null
+        : parseAeLeadNote(text);
     if (leadNote) return <AeLeadNoteView items={leadNote} />;
   }
   // Badge OTHER contributors' messages only (never your own).
   const author = bubble.createdBy;
-  const showAuthorBadge = shouldShowAuthorBadge(author, getCurrentAuthorId(), isSessionShared);
+  const showAuthorBadge = shouldShowAuthorBadge(author, viewerId, isSessionShared);
 
   return (
     <Message
