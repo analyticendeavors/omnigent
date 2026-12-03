@@ -12,6 +12,7 @@ import { AeRailConnectors } from "./AeRailConnectors";
 import { AeRailSentFiles } from "./AeRailSentFiles";
 import { AeRailOutputs } from "./AeRailOutputs";
 import { AeRailChanges } from "./AeRailChanges";
+import { AeRailMaster } from "./AeRailMaster";
 
 export const AE_RAIL_COMPONENTS: Record<AeRailSectionId, ComponentType<AeRailSectionProps>> = {
   triage: AeRailTriage,
@@ -24,4 +25,5 @@ export const AE_RAIL_COMPONENTS: Record<AeRailSectionId, ComponentType<AeRailSec
   sent: AeRailSentFiles,
   outputs: AeRailOutputs,
   changes: AeRailChanges,
+  master: AeRailMaster,
 };

@@ -19,6 +19,8 @@ import { withBasePath } from "@/lib/basePath";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
 import { LIVE_ITEM_PREFIX } from "@/lib/blocks";
 import { cn } from "@/lib/utils";
+import { isAeAwayNote } from "@/lib/aeAwayNote";
+import { AeAwayNoteCard } from "./AeAwayNoteCard";
 import { SessionRouteLink } from "./AeSessionLink";
 
 const WRAP = "[overflow-wrap:anywhere]";
@@ -184,7 +186,8 @@ function InMaster({
   children: ReactNode;
 }) {
   const note = useAeServerNote(masterId, itemId);
-  return note ? <AeServerNoteCard note={note} /> : children;
+  if (!note) return children;
+  return isAeAwayNote(note) ? <AeAwayNoteCard note={note} /> : <AeServerNoteCard note={note} />;
 }
 
 /** `children` is the message as markdown, drawn unless this message is a listed server note. */

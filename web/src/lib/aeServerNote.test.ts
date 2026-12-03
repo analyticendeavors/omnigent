@@ -112,6 +112,27 @@ describe("fetchAeServerNotes", () => {
     expect(fetchMock).toHaveBeenCalledWith("/v1/ae/master-chat/notes", { method: "GET" });
   });
 
+  it("keeps a checked away card next to the notes", async () => {
+    const away = {
+      v: 1,
+      kind: "away",
+      at: "08:00",
+      total: 1,
+      rows: [{ action: "merge", target: "https://github.com/o/r/pull/1", result: "merged" }],
+      more: 0,
+    };
+    answer(200, {
+      session_id: "m",
+      notes: [
+        { item: "msg_away", card: away },
+        { item: "msg_bad_away", card: { ...away, total: 9 } },
+      ],
+    });
+    const got = await fetchAeServerNotes();
+    expect([...got.notes.keys()]).toEqual(["msg_away"]);
+    expect(got.notes.get("msg_away")).toMatchObject({ kind: "away", total: 1 });
+  });
+
   it("reads a 404 as no notes and throws on any other failure", async () => {
     answer(404, {});
     expect((await fetchAeServerNotes()).notes.size).toBe(0);

@@ -19,6 +19,7 @@ export const AE_RAIL_SECTIONS = [
   "sent",
   "outputs",
   "changes",
+  "master",
 ] as const;
 
 export type AeRailSectionId = (typeof AE_RAIL_SECTIONS)[number];
@@ -34,6 +35,7 @@ export const AE_RAIL_TITLES: Record<AeRailSectionId, string> = {
   sent: "Sent files",
   outputs: "Outputs",
   changes: "Changes",
+  master: "Master chat",
 };
 
 /** Sections folded until the person unfolds them on this device. */

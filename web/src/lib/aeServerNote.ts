@@ -10,6 +10,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { authenticatedFetch } from "@/lib/identity";
+import { type AeAwayNoteData, aeAwayNoteOf } from "@/lib/aeAwayNote";
 
 /** How a server note's text starts. A hint to ask the server, never proof of anything. */
 export const AE_SERVER_NOTE_HINT = "**Server note · ";
@@ -83,7 +84,7 @@ export type AeServerNoteData = AeFamilyNoteData | AeWatchNoteData;
 
 export interface AeServerNotes {
   sessionId: string | null;
-  notes: ReadonlyMap<string, AeServerNoteData>;
+  notes: ReadonlyMap<string, AeServerNoteData | AeAwayNoteData>;
 }
 
 type Obj = Record<string, unknown>;
@@ -187,10 +188,10 @@ export async function fetchAeServerNotes(): Promise<AeServerNotes> {
   if (res.status === 404) return NO_NOTES;
   if (!res.ok) throw new Error(`Reading the server notes failed (${res.status}).`);
   const body = (await res.json()) as { session_id?: unknown; notes?: unknown } | null;
-  const notes = new Map<string, AeServerNoteData>();
+  const notes = new Map<string, AeServerNoteData | AeAwayNoteData>();
   for (const entry of Array.isArray(body?.notes) ? body.notes : []) {
     const listed = exact(entry, ["item", "card"]);
-    const card = listed ? aeServerNoteOf(listed.card) : null;
+    const card = listed ? (aeServerNoteOf(listed.card) ?? aeAwayNoteOf(listed.card)) : null;
     if (card && typeof listed?.item === "string") notes.set(listed.item, card);
   }
   const sessionId = typeof body?.session_id === "string" ? body.session_id : null;
@@ -208,7 +209,10 @@ const NOTES_QUERY = {
  * that lacks the item may be older than the note, so it is asked again at once, then after each
  * of `AE_SERVER_NOTE_RETRY_MS`; after that the message stays text. Needs a query client.
  */
-export function useAeServerNote(sessionId: string, itemId: string): AeServerNoteData | null {
+export function useAeServerNote(
+  sessionId: string,
+  itemId: string,
+): AeServerNoteData | AeAwayNoteData | null {
   const client = useQueryClient();
   const { data } = useQuery({ ...NOTES_QUERY, staleTime: Infinity });
   const note = data?.sessionId === sessionId ? (data.notes.get(itemId) ?? null) : null;

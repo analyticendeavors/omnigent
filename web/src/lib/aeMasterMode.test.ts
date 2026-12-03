@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { AE_RAIL_SECTIONS } from "@/lib/aeSessionRail";
+import { aeAwayEndFrom, aeMasterModeOf, aeRailSectionsFor } from "./aeMasterMode";
+
+describe("aeRailSectionsFor", () => {
+  it("shows only the slim panel beside the master chat", () => {
+    expect(aeRailSectionsFor(AE_RAIL_SECTIONS, true)).toEqual(["master"]);
+  });
+  it("never shows the master panel beside another chat", () => {
+    const shown = aeRailSectionsFor(AE_RAIL_SECTIONS, false);
+    expect(shown).not.toContain("master");
+    expect(shown).toHaveLength(AE_RAIL_SECTIONS.length - 1);
+  });
+});
+
+describe("aeMasterModeOf", () => {
+  const body = {
+    mode: "away",
+    away_until: 1_800_000_000,
+    merges: 1,
+    merge_cap: 5,
+    away_available: true,
+    wakes_today: 3,
+  };
+  it("reads the server's answer", () => {
+    expect(aeMasterModeOf(body)).toEqual({
+      mode: "away",
+      awayUntil: 1_800_000_000,
+      merges: 1,
+      mergeCap: 5,
+      awayAvailable: true,
+      wakesToday: 3,
+    });
+  });
+  it("refuses an unknown mode or an Away without an end", () => {
+    expect(aeMasterModeOf({ ...body, mode: "auto" })).toBeNull();
+    expect(aeMasterModeOf({ ...body, away_until: null })).toBeNull();
+    expect(aeMasterModeOf(null)).toBeNull();
+  });
+  it("reads Away as off unless the server says the check is there", () => {
+    expect(aeMasterModeOf({ ...body, away_available: "yes" })?.awayAvailable).toBe(false);
+  });
+});
+
+describe("aeAwayEndFrom", () => {
+  const now = new Date(2026, 11, 3, 22, 30);
+  it("is today when the time is still ahead, else tomorrow", () => {
+    expect(new Date(aeAwayEndFrom("23:00", now)! * 1000).getDate()).toBe(3);
+    const next = new Date(aeAwayEndFrom("08:00", now)! * 1000);
+    expect([next.getDate(), next.getHours()]).toEqual([4, 8]);
+  });
+  it("refuses a malformed time", () => {
+    expect(aeAwayEndFrom("8am", now)).toBeNull();
+    expect(aeAwayEndFrom("25:00", now)).toBeNull();
+  });
+});

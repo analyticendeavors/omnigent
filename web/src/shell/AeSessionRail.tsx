@@ -54,6 +54,8 @@ import {
   aeRailReservedWidth,
   useAeSessionRailStore,
 } from "@/lib/aeSessionRail";
+import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
+import { aeRailSectionsFor } from "@/lib/aeMasterMode";
 import { cn } from "@/lib/utils";
 
 export { aeRailFloats, aeRailReservedWidth };
@@ -412,7 +414,8 @@ export function AeSessionRailList({
   sessionId: string;
   className?: string;
 }) {
-  const order = useAeSessionRailStore((s) => s.order);
+  const fullOrder = useAeSessionRailStore((s) => s.order);
+  const order = aeRailSectionsFor(fullOrder, useAeMasterChatIdIfCached() === sessionId);
   const moveTo = useAeSessionRailStore((s) => s.moveTo);
   const focus = useAeSessionRailStore((s) => s.focus);
   const listRef = useRef<HTMLDivElement>(null);
@@ -445,7 +448,7 @@ export function AeSessionRailList({
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
-    const index = order.indexOf(over.id as AeRailSectionId);
+    const index = fullOrder.indexOf(over.id as AeRailSectionId);
     if (index >= 0) moveTo(active.id as AeRailSectionId, index);
   };
 

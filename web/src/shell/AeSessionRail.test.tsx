@@ -15,7 +15,15 @@ import {
   workspaceTabOpener,
 } from "./AeSessionRail";
 
-const { isMobileMock } = vi.hoisted(() => ({ isMobileMock: vi.fn(() => false) }));
+const { isMobileMock, masterIdMock } = vi.hoisted(() => ({
+  isMobileMock: vi.fn(() => false),
+  masterIdMock: vi.fn((): string | null => null),
+}));
+
+vi.mock("@/lib/aeMasterCard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/aeMasterCard")>()),
+  useAeMasterChatIdIfCached: () => masterIdMock(),
+}));
 
 vi.mock("@/hooks/useIsMobileViewport", () => ({
   useIsMobileViewport: () => isMobileMock(),
@@ -111,9 +119,22 @@ describe("AeSessionRail", () => {
     render(<AeSessionRail sessionId="s-1" />);
     expect(sectionOrder().slice(0, 3)).toEqual(["usage", "triage", "environment"]);
     expect(screen.getByText("usage body for s-1")).toBeInTheDocument();
+    // Every section but the master chat's own panel.
     expect(screen.getAllByRole("button", { name: /^Drag to reorder/ })).toHaveLength(
-      AE_RAIL_SECTIONS.length,
+      AE_RAIL_SECTIONS.length - 1,
     );
+    expect(sectionOrder()).not.toContain("master");
+  });
+
+  it("shows only the slim panel beside the master chat", () => {
+    masterIdMock.mockReturnValue("s-1");
+    try {
+      render(<AeSessionRail sessionId="s-1" />);
+      expect(sectionOrder()).toEqual(["master"]);
+      expect(screen.getByText("master body for s-1")).toBeInTheDocument();
+    } finally {
+      masterIdMock.mockReturnValue(null);
+    }
   });
 
   it("renders nothing while closed or while the right panel is maximized", () => {
