@@ -353,9 +353,24 @@ export function AeApprovalSummary({
             </code>
           )}
         </AeReadFirst>
-        <p className="text-ui font-medium text-foreground" data-testid="approval-question">
-          {aePermissionQuestion(summary)}
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p
+            className="min-w-0 text-ui font-medium text-foreground"
+            data-testid="approval-question"
+          >
+            {aePermissionQuestion(summary)}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="shrink-0"
+            onClick={onReject}
+            componentId={rejectComponentId}
+          >
+            <XIcon className="mr-1 size-3.5" />
+            Reject
+          </Button>
+        </div>
         <div className="@container/askq min-w-0">
           <div className={aeTileGridClass(actions.length)} data-testid={actionsTestId}>
             {actions.map((action, i) => (
@@ -372,12 +387,6 @@ export function AeApprovalSummary({
               />
             ))}
           </div>
-        </div>
-        <div className="flex justify-end">
-          <Button size="sm" variant="outline" onClick={onReject} componentId={rejectComponentId}>
-            <XIcon className="mr-1 size-3.5" />
-            Reject
-          </Button>
         </div>
       </AlertDescription>
     </Alert>

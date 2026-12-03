@@ -70,7 +70,7 @@ export function AeActionTile({
       data-testid={testId}
       className={cn(
         AE_TILE_BASE,
-        "relative",
+        "relative px-2.5 py-1.5",
         "text-left disabled:cursor-not-allowed disabled:opacity-60",
         pressed && "cursor-not-allowed border-primary bg-primary/5 ring-1 ring-primary",
       )}
@@ -83,7 +83,7 @@ export function AeActionTile({
         )}
       >
         <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
-          <span className="min-w-0 font-medium">{text}</span>
+          <span className="min-w-0 leading-snug font-medium">{text}</span>
           {recommended && !tagBelow && (
             <span className="rounded-full border border-primary px-2 text-[11.5px] leading-[18px] whitespace-nowrap text-primary">
               Recommended
@@ -91,7 +91,7 @@ export function AeActionTile({
           )}
         </span>
         {description && (
-          <span id={descId} className="text-sm text-muted-foreground">
+          <span id={descId} className="text-[13px] leading-snug text-muted-foreground">
             {description}
           </span>
         )}
@@ -110,7 +110,7 @@ export function AeActionTile({
       {keyHint && (
         <kbd
           aria-hidden="true"
-          className={cn(AE_KEY_CHIP, "pointer-events-none absolute top-2.5 right-3")}
+          className={cn(AE_KEY_CHIP, "pointer-events-none absolute top-1.5 right-2.5")}
         >
           {keyHint}
         </kbd>

@@ -27,6 +27,7 @@ export function AeChoiceButtons({
   // One tap only: a double tap must not post the verdict twice.
   const [sent, setSent] = useState(false);
   const descId = useId();
+  const titleId = useId();
   const once = (fn: () => void) => () => {
     if (sent) return;
     setSent(true);
@@ -44,21 +45,41 @@ export function AeChoiceButtons({
       return true;
     },
   });
+  // Dismiss rides the label line when the label shows; a hidden label leaves it its own row.
+  const dismissOnLegend = Boolean(
+    field.needsReject && field.title && !aeChoiceRepeatsMessage(field, message),
+  );
+  const dismiss = (
+    <Button size="sm" variant="ghost" className="shrink-0" disabled={sent} onClick={once(onReject)}>
+      Dismiss
+    </Button>
+  );
   return (
     <fieldset
       ref={rootRef}
       className="flex min-w-0 flex-col gap-2 border-0 p-0 pt-1"
       data-testid="approval-card-choices"
       aria-describedby={field.description ? descId : undefined}
+      aria-labelledby={dismissOnLegend ? titleId : undefined}
     >
       {field.title && (
         <legend
           className={cn(
             "p-0 font-medium text-foreground",
+            dismissOnLegend && "flex w-full items-center justify-between gap-2",
             aeChoiceRepeatsMessage(field, message) && "sr-only",
           )}
         >
-          {field.title}
+          {dismissOnLegend ? (
+            <>
+              <span id={titleId} className="min-w-0">
+                {field.title}
+              </span>
+              {dismiss}
+            </>
+          ) : (
+            field.title
+          )}
         </legend>
       )}
       {field.description && (
@@ -81,13 +102,7 @@ export function AeChoiceButtons({
           ))}
         </div>
       </div>
-      {field.needsReject && (
-        <div className="flex justify-end">
-          <Button size="sm" variant="ghost" disabled={sent} onClick={once(onReject)}>
-            Dismiss
-          </Button>
-        </div>
-      )}
+      {field.needsReject && !dismissOnLegend && <div className="flex justify-end">{dismiss}</div>}
     </fieldset>
   );
 }

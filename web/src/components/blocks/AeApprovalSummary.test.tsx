@@ -258,6 +258,14 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     expect(screen.getByTestId("approval-question").textContent).toBe("Run this command?");
   });
 
+  it("puts Reject on the question's own row", () => {
+    tallLayout();
+    renderCard(attack16());
+    const q = screen.getByTestId("approval-question");
+    const reject = screen.getByRole("button", { name: "Reject" });
+    expect(reject.parentElement).toBe(q.parentElement);
+  });
+
   it("keeps the cut-off tag and the question outside the Read first box", () => {
     tallLayout();
     renderCard(attack16(), { contentTruncated: true });

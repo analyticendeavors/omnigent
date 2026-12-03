@@ -2101,7 +2101,8 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
   it("keeps the legend visible when the message does not end with the title", () => {
     const { props } = choose(["Plain", "Long"], "Format", "Pick the format for the export");
     render(<ApprovalCard {...props} status="pending" response={null} />);
-    expect(screen.getByText("Format", { selector: "legend" }).className).not.toContain("sr-only");
+    const legend = screen.getByText("Format").closest("legend")!;
+    expect(legend.className).not.toContain("sr-only");
   });
 
   it("shows a 100 character label whole and six choices as six buttons", () => {

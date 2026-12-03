@@ -95,4 +95,13 @@ describe("AeActionTile key hint", () => {
     expect(tile.children).toHaveLength(2);
     expect(tile.firstElementChild!.children).toHaveLength(2);
   });
+
+  it("uses the tight padding, not the base tile padding", () => {
+    render(<AeActionTile index={1} label="Ship it" onClick={vi.fn()} />);
+    const cls = screen.getByRole("button").className;
+    expect(cls).toContain("py-1.5");
+    expect(cls).toContain("px-2.5");
+    expect(cls).not.toContain("py-2.5");
+    expect(cls).not.toContain("px-3");
+  });
 });
