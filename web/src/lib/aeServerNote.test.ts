@@ -118,6 +118,7 @@ describe("fetchAeServerNotes", () => {
       kind: "away",
       at: "08:00",
       total: 1,
+      done: 1,
       refused: 0,
       rows: [{ action: "merge", target: "https://github.com/o/r/pull/1", result: "merged" }],
       more: 0,

@@ -8,6 +8,7 @@ const note = aeAwayNoteOf({
   kind: "away",
   at: "08:00",
   total: 2,
+  done: 2,
   refused: 0,
   rows: [
     { action: "merge", target: "https://github.com/o/r/pull/1", result: "merged" },

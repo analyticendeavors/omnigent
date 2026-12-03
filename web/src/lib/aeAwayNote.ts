@@ -22,6 +22,8 @@ export interface AeAwayNoteData {
   at: string;
   /** Every action log row in the window, shown or not. */
   total: number;
+  /** How many of `total` finished (a merge that merged, a Steer action that ran). */
+  done: number;
   /** How many of `total` were refusals. */
   refused: number;
   rows: AeAwayNoteRow[];
@@ -47,11 +49,12 @@ function isCount(value: unknown): value is number {
 
 /** The card's values, or null unless it is exactly what the server writes. */
 export function aeAwayNoteOf(raw: unknown): AeAwayNoteData | null {
-  const c = exact(raw, ["v", "kind", "at", "total", "refused", "rows", "more"]);
+  const c = exact(raw, ["v", "kind", "at", "total", "done", "refused", "rows", "more"]);
   if (!c || c.v !== 1 || c.kind !== "away") return null;
-  const { at, total, refused, more } = c;
+  const { at, total, done, refused, more } = c;
   if (typeof at !== "string" || !CLOCK.test(at) || !isCount(total) || !isCount(more)) return null;
-  if (!isCount(refused) || refused > total) return null;
+  // Rows that are neither done nor refused (a failed merge, a start with no result) count too.
+  if (!isCount(done) || !isCount(refused) || done + refused > total) return null;
   if (!Array.isArray(c.rows) || c.rows.length < 1 || c.rows.length > AE_AWAY_NOTE_MAX_ROWS) {
     return null;
   }
@@ -64,13 +67,13 @@ export function aeAwayNoteOf(raw: unknown): AeAwayNoteData | null {
     }
     rows.push({ action: r.action, target: r.target, result: r.result });
   }
-  return { kind: "away", at, total, refused, rows, more };
+  return { kind: "away", at, total, done, refused, rows, more };
 }
 
 /** "While you were away: 3 done, 1 refused" (no refused part when none were). */
 export function aeAwayNoteTitle(note: AeAwayNoteData): string {
-  const done = note.total - note.refused;
-  return `While you were away: ${done} done${note.refused > 0 ? `, ${note.refused} refused` : ""}`;
+  const refused = note.refused > 0 ? `, ${note.refused} refused` : "";
+  return `While you were away: ${note.done} done${refused}`;
 }
 
 export function isAeAwayNote(note: object): note is AeAwayNoteData {
