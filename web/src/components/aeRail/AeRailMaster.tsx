@@ -151,7 +151,7 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
               onChange={(e) => setEndAt(e.target.value)}
               aria-label="Away ends at"
               title={`Away ends at this time, at most ${AE_AWAY_MAX_HOURS} hours from now.`}
-              className="h-7 w-28"
+              className="h-7 w-32"
             />
             <span>?</span>
           </label>
