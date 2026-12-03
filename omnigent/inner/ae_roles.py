@@ -563,7 +563,9 @@ _SUBAGENT_ROLE = (
 # Feeds the preset run log (the report_review tool is the fork's, packages/ae_omni_policies).
 _REPORT_REVIEW = (
     "After the final review, call report_review with the reviewers run, findings returned "
-    "and findings fixed."
+    "and findings fixed, plus pr (the pull request URL), head_sha (the full 40-character head "
+    "SHA reviewed) and reviewer_sessions (the ids of the reviewer-role child sessions you "
+    "started after the latest push), or merge_pr can never count the review."
 )
 
 

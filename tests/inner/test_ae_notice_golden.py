@@ -103,6 +103,9 @@ ROLE_RULES = (
     "Pass `role` (and nothing else when the preset sets it) on every create_session.",
     "Start every native subagent's description with its role",
     "call report_review with the reviewers run, findings returned and findings fixed",
+    "plus pr (the pull request URL), head_sha (the full 40-character head SHA reviewed)",
+    "reviewer_sessions (the ids of the reviewer-role child sessions you started after the "
+    "latest push), or merge_pr can never count the review.",
     "- Lead: you, on the session model.",
     "- Planner (design, architecture, unknown root cause): opus, high.",
     "- Reviewer (reviews, verifying a finding, fix checks): sonnet, medium.",

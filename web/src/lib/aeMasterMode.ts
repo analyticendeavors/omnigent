@@ -10,7 +10,9 @@ import type { AeRailSectionId } from "@/lib/aeSessionRail";
 export const AE_MASTER_MODES = ["ask", "steer", "away"] as const;
 export type AeMasterMode = (typeof AE_MASTER_MODES)[number];
 
-export const AE_MASTER_MODE_QUERY_KEY = ["ae", "master-chat", "mode"] as const;
+// Not under ["ae", "master-chat"]: the rail list subscribes to that prefix for the master chat
+// id, and a mode query added under it while the panel renders re-rendered the list mid-render.
+export const AE_MASTER_MODE_QUERY_KEY = ["ae", "master-mode"] as const;
 
 /** The server's cap on one Away window, in hours. */
 export const AE_AWAY_MAX_HOURS = 24;
@@ -69,20 +71,51 @@ export function aeMasterModeOf(raw: unknown): AeMasterModeState | null {
   };
 }
 
-async function errorText(res: Response, fallback: string): Promise<string> {
+/** What to say when a mode request fails: reading the mode, or changing it. */
+const FAILED = {
+  read: {
+    network:
+      "Could not reach the server to read the mode. Check the connection; it tries again every minute.",
+    server: "The server failed while reading the mode",
+    fallback: "Reading the mode failed",
+  },
+  change: {
+    network:
+      "Could not reach the server, so the mode did not change. Check the connection and try again.",
+    server: "The server failed while changing the mode, so it did not change",
+    fallback: "Changing the mode failed",
+  },
+} as const;
+type Failing = keyof typeof FAILED;
+
+async function errorText(res: Response, what: Failing): Promise<string> {
+  if (res.status >= 500) {
+    return `${FAILED[what].server} (${res.status}). Try again in a minute; if it keeps failing, check the server log.`;
+  }
   const body = (await res.json().catch(() => null)) as {
     error?: { message?: unknown };
     detail?: unknown;
   } | null;
   const message = body?.error?.message;
-  return typeof message === "string" && message ? message : `${fallback} (${res.status}).`;
+  return typeof message === "string" && message
+    ? message
+    : `${FAILED[what].fallback} (${res.status}). Reload the page and try again.`;
+}
+
+/** The request, with a network failure ("Failed to fetch") turned into a sentence. */
+async function send(what: Failing, init: RequestInit): Promise<Response> {
+  try {
+    return await authenticatedFetch("/v1/ae/master-chat/mode", init);
+  } catch {
+    throw new Error(FAILED[what].network);
+  }
 }
 
 /** `GET /v1/ae/master-chat/mode`. An older server (404) has no modes: null. */
 export async function fetchAeMasterMode(): Promise<AeMasterModeState | null> {
-  const res = await authenticatedFetch("/v1/ae/master-chat/mode", { method: "GET" });
+  const res = await send("read", { method: "GET" });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(await errorText(res, "Reading the mode failed"));
+  if (!res.ok) throw new Error(await errorText(res, "read"));
   const state = aeMasterModeOf(await res.json());
   if (!state) throw new Error("The server's mode answer was not understood.");
   return state;
@@ -93,12 +126,12 @@ export async function setAeMasterMode(
   mode: AeMasterMode,
   awayUntil: number | null,
 ): Promise<AeMasterModeState> {
-  const res = await authenticatedFetch("/v1/ae/master-chat/mode", {
+  const res = await send("change", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(mode === "away" ? { mode, away_until: awayUntil } : { mode }),
   });
-  if (!res.ok) throw new Error(await errorText(res, "Changing the mode failed"));
+  if (!res.ok) throw new Error(await errorText(res, "change"));
   const state = aeMasterModeOf(await res.json());
   if (!state) throw new Error("The server's mode answer was not understood.");
   return state;
@@ -147,6 +180,40 @@ export function aeAwayClock(epochSeconds: number): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/**
+ * The day an end time falls on, from `now`: "" for today, "tomorrow", or the weekday name
+ * (an Away window is at most 24 hours, so it never needs a date).
+ */
+export function aeAwayDay(epochSeconds: number, now: Date): string {
+  const end = new Date(epochSeconds * 1000);
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOf(end) - startOf(now)) / 86_400_000);
+  if (days === 0) return "";
+  if (days === 1) return "tomorrow";
+  return end.toLocaleDateString(undefined, { weekday: "long" });
+}
+
+/** "08:00", or "08:00 tomorrow" when the end is not today. */
+export function aeAwayWhen(epochSeconds: number, now: Date): string {
+  const day = aeAwayDay(epochSeconds, now);
+  const clock = aeAwayClock(epochSeconds);
+  return day ? `${clock} ${day}` : clock;
+}
+
+/**
+ * Live card sources (fleet-state `sources`, "name: reason") whose failure leaves the deploy line
+ * unknown. Without the admin state the server reads neither the hold nor what it keeps waiting.
+ */
+const HOLD_SOURCES = ["admin state:"];
+const MERGED_SOURCES = ["admin state:", "merged pull requests:", "pull requests:"];
+
+/** Which parts of the deploy line a failed read leaves unknown. */
+export function aeDeployUnknown(sources: readonly string[]): { hold: boolean; merged: boolean } {
+  const failed = (prefixes: string[]) =>
+    sources.some((s) => prefixes.some((p) => s.toLowerCase().startsWith(p)));
+  return { hold: failed(HOLD_SOURCES), merged: failed(MERGED_SOURCES) };
 }
 
 /**

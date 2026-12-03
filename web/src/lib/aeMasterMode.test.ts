@@ -1,6 +1,50 @@
+import { partialMatchKey } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
+import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
 import { AE_RAIL_SECTIONS } from "@/lib/aeSessionRail";
-import { aeAwayEndFrom, aeMasterModeOf, aeRailSectionsFor } from "./aeMasterMode";
+import {
+  AE_MASTER_MODE_QUERY_KEY,
+  aeAwayDay,
+  aeAwayEndFrom,
+  aeDeployUnknown,
+  aeMasterModeOf,
+  aeRailSectionsFor,
+} from "./aeMasterMode";
+
+describe("AE_MASTER_MODE_QUERY_KEY", () => {
+  it("is not under the master chat key the rail list subscribes to", () => {
+    expect(partialMatchKey(AE_MASTER_MODE_QUERY_KEY, AE_MASTER_CHAT_QUERY_KEY)).toBe(false);
+  });
+});
+
+describe("aeAwayDay", () => {
+  const now = new Date(2026, 11, 3, 22, 30);
+  const at = (d: Date) => Math.floor(d.getTime() / 1000);
+  it("is empty today, tomorrow the next day, else the weekday", () => {
+    expect(aeAwayDay(at(new Date(2026, 11, 3, 23, 0)), now)).toBe("");
+    expect(aeAwayDay(at(new Date(2026, 11, 4, 8, 0)), now)).toBe("tomorrow");
+    const later = new Date(2026, 11, 5, 8, 0);
+    expect(aeAwayDay(at(later), now)).toBe(
+      later.toLocaleDateString(undefined, { weekday: "long" }),
+    );
+  });
+});
+
+describe("aeDeployUnknown", () => {
+  it("names which deploy parts a failed read leaves unknown", () => {
+    expect(aeDeployUnknown([])).toEqual({ hold: false, merged: false });
+    expect(aeDeployUnknown(["the Parking Lot: down"])).toEqual({ hold: false, merged: false });
+    expect(aeDeployUnknown(["merged pull requests: OSError"])).toEqual({
+      hold: false,
+      merged: true,
+    });
+    expect(aeDeployUnknown(["pull requests: refused (403)"])).toEqual({
+      hold: false,
+      merged: true,
+    });
+    expect(aeDeployUnknown(["admin state: TimeoutError"])).toEqual({ hold: true, merged: true });
+  });
+});
 
 describe("aeRailSectionsFor", () => {
   it("shows only the slim panel beside the master chat", () => {

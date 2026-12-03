@@ -1,10 +1,10 @@
 // Draws the server's "While you were away" card (see lib/aeAwayNote.ts).
 
 import { InfoIcon } from "lucide-react";
-import type { AeAwayNoteData } from "@/lib/aeAwayNote";
+import { AE_AWAY_UNCHECKED_HEAD, type AeAwayNoteData, aeAwayNoteTitle } from "@/lib/aeAwayNote";
 
 export function AeAwayNoteCard({ note }: { note: AeAwayNoteData }) {
-  const title = `While you were away: ${note.total} action${note.total === 1 ? "" : "s"}`;
+  const title = aeAwayNoteTitle(note);
   return (
     <div
       role="group"
@@ -19,9 +19,19 @@ export function AeAwayNoteCard({ note }: { note: AeAwayNoteData }) {
       </div>
       <ul className="flex min-w-0 flex-col gap-1 text-sm">
         {note.rows.map((row, i) => (
-          // oxlint-disable-next-line react/no-array-index-key -- the server's rows are a fixed list and two may match
-          <li key={i} className="[overflow-wrap:anywhere]">
-            <span className="font-medium">{row.action}</span>
+          <li
+            // oxlint-disable-next-line react/no-array-index-key -- the server's rows are a fixed list and two may match
+            key={i}
+            className="[overflow-wrap:anywhere]"
+            data-unchecked-head={row.action === AE_AWAY_UNCHECKED_HEAD || undefined}
+          >
+            {row.action === AE_AWAY_UNCHECKED_HEAD ? (
+              <span className="font-medium text-destructive">
+                Merged, but the merged head was not the one checked
+              </span>
+            ) : (
+              <span className="font-medium">{row.action}</span>
+            )}
             {row.target && <span className="font-mono text-xs">{` ${row.target}`}</span>}
             {row.result && <span className="text-muted-foreground">{` (${row.result})`}</span>}
           </li>

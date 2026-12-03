@@ -122,14 +122,34 @@ describe("AeMasterLiveCard", () => {
     expect(await screen.findByTestId("ae-live-card")).toBeTruthy();
   });
 
-  it("keeps a long title to one line with the full title in a tooltip", async () => {
+  it("wraps a long title on a phone and keeps it to one line on wider screens", async () => {
     const long = "A very long session title that would wrap on a phone screen for sure";
     mocks.fetch.mockImplementation(() =>
       Promise.resolve(new Response(JSON.stringify(card({ stopped: [{ id: A, t: long }] })))),
     );
     renderCard();
     const link = await screen.findByTitle(long);
-    expect(link.className).toContain("truncate");
+    expect(link.textContent).toBe(long);
+    const classes = link.className.split(/\s+/);
+    expect(classes).toContain("md:truncate");
+    expect(classes.some((c) => c === "truncate" || c.startsWith("max-w-"))).toBe(false);
+  });
+
+  it("keeps the failed-read warning first on the collapsed line", async () => {
+    mocks.fetch.mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(card({ waiting: 2, sources: ["pull requests: refused (403)"] })),
+        ),
+      ),
+    );
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: /Now/ }));
+    const fields = Array.from(screen.getByTestId("ae-live-summary").children).map(
+      (c) => c.textContent,
+    );
+    expect(fields[0]).toBe("Counts may be low");
+    expect(fields[1]).toBe("· Working 6 of 4");
   });
 
   it("says how many resumed when some fail, and reads the card again", async () => {
@@ -156,7 +176,9 @@ describe("AeMasterLiveCard", () => {
 
   it("names a failed read instead of showing a healthy empty fleet", async () => {
     mocks.fetch.mockImplementation(() =>
-      Promise.resolve(new Response(JSON.stringify(card({ sources: ["pull requests: refused (403)"] })))),
+      Promise.resolve(
+        new Response(JSON.stringify(card({ sources: ["pull requests: refused (403)"] }))),
+      ),
     );
     renderCard();
     expect((await screen.findByTestId("ae-live-sources")).textContent).toContain("counts low");

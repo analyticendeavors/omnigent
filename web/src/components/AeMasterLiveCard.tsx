@@ -27,8 +27,9 @@ import { useChatStore } from "@/store/chatStore";
 import { cn } from "@/lib/utils";
 
 const WRAP = "[overflow-wrap:anywhere]";
-// One line per title on a phone; the full title is in the tooltip.
-const TITLE = "inline-block max-w-[5.5rem] truncate align-bottom md:max-w-[22rem]";
+// On a phone a title wraps so the whole name shows; wider screens keep one line per title
+// with the full title in the tooltip.
+const TITLE = "md:inline-block md:max-w-[22rem] md:truncate md:align-bottom";
 const LINK = "underline underline-offset-4 decoration-muted-foreground";
 const DOT: Record<string, string> = {
   work: "bg-warning",
@@ -95,7 +96,9 @@ function PrList({ items, more }: { items: AeLivePull[]; more: number }) {
 
 function Rows({ card }: { card: AeLiveCardData }) {
   const queryClient = useQueryClient();
-  const [resuming, setResuming] = useState<{ phase: "idle" | "busy" } | { phase: "failed"; text: string }>({
+  const [resuming, setResuming] = useState<
+    { phase: "idle" | "busy" } | { phase: "failed"; text: string }
+  >({
     phase: "idle",
   });
   const resume = async () => {
@@ -105,7 +108,10 @@ function Rows({ card }: { card: AeLiveCardData }) {
     const failed = results.filter((r) => r.status === "rejected").length;
     setResuming(
       failed
-        ? { phase: "failed", text: `${results.length - failed} of ${results.length} resumed, ${failed} could not be.` }
+        ? {
+            phase: "failed",
+            text: `${results.length - failed} of ${results.length} resumed, ${failed} could not be.`,
+          }
         : { phase: "idle" },
     );
     await queryClient.invalidateQueries({ queryKey: AE_LIVE_QUERY_KEY });
@@ -115,7 +121,8 @@ function Rows({ card }: { card: AeLiveCardData }) {
     <ul className="flex min-w-0 flex-col gap-1.5">
       <Row dot="work" testId="ae-live-working">
         {`Working ${working.n}`}
-        {working.limit > 0 && (working.over ? ` · over the limit of ${working.limit}` : ` of ${working.limit}`)}
+        {working.limit > 0 &&
+          (working.over ? ` · over the limit of ${working.limit}` : ` of ${working.limit}`)}
       </Row>
       {card.stopped.length > 0 && (
         <Row

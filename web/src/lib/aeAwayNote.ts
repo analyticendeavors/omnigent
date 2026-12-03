@@ -14,10 +14,16 @@ export interface AeAwayNoteRow {
   result: string;
 }
 
+/** A merge whose merged head differed from the head the server checked. */
+export const AE_AWAY_UNCHECKED_HEAD = "merged-unchecked-head";
+
 export interface AeAwayNoteData {
   kind: "away";
   at: string;
+  /** Every action log row in the window, shown or not. */
   total: number;
+  /** How many of `total` were refusals. */
+  refused: number;
   rows: AeAwayNoteRow[];
   more: number;
 }
@@ -41,10 +47,11 @@ function isCount(value: unknown): value is number {
 
 /** The card's values, or null unless it is exactly what the server writes. */
 export function aeAwayNoteOf(raw: unknown): AeAwayNoteData | null {
-  const c = exact(raw, ["v", "kind", "at", "total", "rows", "more"]);
+  const c = exact(raw, ["v", "kind", "at", "total", "refused", "rows", "more"]);
   if (!c || c.v !== 1 || c.kind !== "away") return null;
-  const { at, total, more } = c;
+  const { at, total, refused, more } = c;
   if (typeof at !== "string" || !CLOCK.test(at) || !isCount(total) || !isCount(more)) return null;
+  if (!isCount(refused) || refused > total) return null;
   if (!Array.isArray(c.rows) || c.rows.length < 1 || c.rows.length > AE_AWAY_NOTE_MAX_ROWS) {
     return null;
   }
@@ -57,7 +64,13 @@ export function aeAwayNoteOf(raw: unknown): AeAwayNoteData | null {
     }
     rows.push({ action: r.action, target: r.target, result: r.result });
   }
-  return { kind: "away", at, total, rows, more };
+  return { kind: "away", at, total, refused, rows, more };
+}
+
+/** "While you were away: 3 done, 1 refused" (no refused part when none were). */
+export function aeAwayNoteTitle(note: AeAwayNoteData): string {
+  const done = note.total - note.refused;
+  return `While you were away: ${done} done${note.refused > 0 ? `, ${note.refused} refused` : ""}`;
 }
 
 export function isAeAwayNote(note: object): note is AeAwayNoteData {

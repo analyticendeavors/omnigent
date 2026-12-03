@@ -3,7 +3,7 @@
 // master chat and never beside any other chat (aeRailSectionsFor).
 
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { aeLiveClock, useAeLiveCard } from "@/lib/aeMasterLive";
@@ -16,7 +16,10 @@ import {
   AE_MASTER_MODES,
   type AeMasterMode,
   aeAwayClock,
+  aeAwayDay,
   aeAwayEndFrom,
+  aeAwayWhen,
+  aeDeployUnknown,
   useAeMasterMode,
   useSetAeMasterMode,
 } from "@/lib/aeMasterMode";
@@ -72,6 +75,7 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
   const setMode = useSetAeMasterMode();
   const [handingOver, setHandingOver] = useState(false);
   const [endAt, setEndAt] = useState(AWAY_DEFAULT_END);
+  const radios = useRef(new Map<AeMasterMode, HTMLButtonElement | null>());
   const state = query.data;
   if (query.isLoading) return <AeRailMuted>Loading…</AeRailMuted>;
   if (query.error) {
@@ -81,6 +85,8 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
 
   const pick = (mode: AeMasterMode) => {
     if (mode === "away") {
+      // Opening the hand-over never sets Away; it clears an earlier attempt's error.
+      setMode.reset();
       setHandingOver(true);
       return;
     }
@@ -98,8 +104,23 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
   const current = handingOver ? "away" : state.mode;
   const hint =
     state.mode === "away" && state.awayUntil !== null && !handingOver
-      ? `Away until ${aeAwayClock(state.awayUntil)} · ${state.merges} of ${state.mergeCap} merges used. Ends early when you write here.`
+      ? `Away until ${aeAwayWhen(state.awayUntil, new Date())} · ${state.merges} of ${state.mergeCap} merges used. Ends early when you write here.`
       : AE_MASTER_MODE_HINTS[current];
+  const isDisabled = (mode: AeMasterMode) => setMode.isPending || (mode === "away" && awayOff);
+  // WAI-ARIA radio group: one Tab stop on the checked mode; arrow keys move and select.
+  const move = (from: AeMasterMode, step: 1 | -1) => {
+    const n = AE_MASTER_MODES.length;
+    let i = AE_MASTER_MODES.indexOf(from);
+    for (let tries = 0; tries < n - 1; tries++) {
+      i = (i + step + n) % n;
+      const next = AE_MASTER_MODES[i];
+      if (isDisabled(next)) continue;
+      radios.current.get(next)?.focus();
+      if (next !== current) pick(next);
+      return;
+    }
+  };
+  const endPreview = handingOver ? aeAwayEndFrom(endAt, new Date()) : null;
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -110,23 +131,32 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
         data-session={sessionId}
       >
         {AE_MASTER_MODES.map((mode) => {
-          const disabled = setMode.isPending || (mode === "away" && awayOff);
+          const disabled = isDisabled(mode);
           const checked = current === mode;
           return (
             <button
               key={mode}
+              ref={(element) => {
+                radios.current.set(mode, element);
+              }}
               type="button"
               role="radio"
               aria-checked={checked}
+              tabIndex={checked ? 0 : -1}
               disabled={disabled}
               title={mode === "away" && awayOff ? awayOffHint : AE_MASTER_MODE_HINTS[mode]}
               data-ae-mode={mode}
               onClick={() => pick(mode)}
+              onKeyDown={(event) => {
+                const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
+                const backward = event.key === "ArrowLeft" || event.key === "ArrowUp";
+                if (!forward && !backward) return;
+                event.preventDefault();
+                move(mode, forward ? 1 : -1);
+              }}
               className={cn(
-                "min-h-7 truncate rounded-md px-2 text-xs font-medium",
-                checked
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
+                "min-h-7 truncate rounded-md px-2 text-xs font-medium text-foreground",
+                checked ? "bg-background shadow-sm" : "hover:bg-background/60",
                 disabled && "cursor-not-allowed opacity-50",
               )}
             >
@@ -155,6 +185,11 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
             />
             <span>?</span>
           </label>
+          {endPreview !== null && (
+            <AeRailMuted className="py-0" data-testid="ae-rail-master-handover-end">
+              {`Ends ${aeAwayDay(endPreview, new Date()) || "today"} at ${aeAwayClock(endPreview)}.`}
+            </AeRailMuted>
+          )}
           <AeRailMuted className="py-0">
             {`Away ends at a time you set (${AE_AWAY_MAX_HOURS} hours at most), or when you write here.`}
           </AeRailMuted>
@@ -188,13 +223,31 @@ function DeployLine({ sessionId }: { sessionId: string }) {
   if (error) return <span className="text-destructive">Could not read the deploy state.</span>;
   if (!data) return <span className="text-muted-foreground">Reading…</span>;
   const { deploy } = data;
+  // A failed read is never shown as "Not held" or zero waiting.
+  const unknown = aeDeployUnknown(data.sources);
   const waiting = deploy.merged.length + deploy.mergedMore;
-  const head = deploy.held
-    ? `Held${deploy.until ? ` to ${aeLiveClock(deploy.until) ?? deploy.until}` : ""}`
-    : deploy.running
-      ? `${deploy.running} running`
-      : "Not held";
-  return <span>{waiting > 0 ? `${head} · ${waiting} merged waiting` : head}</span>;
+  const head = unknown.hold
+    ? "Hold unknown"
+    : deploy.held
+      ? `Held${deploy.until ? ` to ${aeLiveClock(deploy.until) ?? deploy.until}` : ""}`
+      : deploy.running
+        ? `${deploy.running} running`
+        : "Not held";
+  const tail = unknown.merged
+    ? "merged waiting unknown"
+    : waiting > 0
+      ? `${waiting} merged waiting`
+      : null;
+  const line = tail ? `${head} · ${tail}` : head;
+  if (!unknown.hold && !unknown.merged) return <span>{line}</span>;
+  return (
+    <span data-testid="ae-rail-master-deploy-unknown">
+      {line}
+      <span className="block text-xs text-muted-foreground">
+        {`Read failed: ${data.sources.join("; ")}`}
+      </span>
+    </span>
+  );
 }
 
 function WakeLine({ sessionId, wakesToday }: { sessionId: string; wakesToday: number | null }) {
@@ -216,8 +269,17 @@ function WakeLine({ sessionId, wakesToday }: { sessionId: string; wakesToday: nu
         ? `Next check ${formatNextRun(next, new Date())}`
         : "No check-in scheduled",
   ];
-  if (wakesToday !== null) parts.push(`${wakesToday} today`);
-  return <Parts parts={parts} />;
+  if (wakesToday !== null) {
+    parts.push(`${wakesToday} check-in${wakesToday === 1 ? "" : "s"} today`);
+  }
+  // One part per line: "Next check tomorrow 12:06 AM" is wider than the rail's value column.
+  return (
+    <span className="flex min-w-0 flex-col">
+      {parts.map((part) => (
+        <span key={part}>{part}</span>
+      ))}
+    </span>
+  );
 }
 
 /** Parts joined by " · ", each kept whole on one line. */
@@ -286,8 +348,8 @@ export function AeRailMaster({ sessionId }: AeRailSectionProps) {
           <DeployLine sessionId={sessionId} />
         </Group>
         <Group
-          label="Wake-ups"
-          hint="When the check-in wakes this chat next, and how often it woke today."
+          label="Check-ins"
+          hint="When the next check-in is due, and how many ran today; quiet hours are skipped."
           testId="ae-rail-master-wakes"
         >
           <WakeLine sessionId={sessionId} wakesToday={mode.data ? mode.data.wakesToday : null} />

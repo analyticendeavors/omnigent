@@ -70,7 +70,8 @@ function pulls(raw: unknown): AeLivePull[] {
   const out: AeLivePull[] = [];
   for (const item of raw) {
     if (!isObj(item) || !Number.isInteger(item.n) || (item.n as number) < 1) continue;
-    const ci = item.ci === "pass" || item.ci === "fail" || item.ci === "pending" ? item.ci : "unknown";
+    const ci =
+      item.ci === "pass" || item.ci === "fail" || item.ci === "pending" ? item.ci : "unknown";
     out.push({ url: aeLivePrLink(item.url), n: item.n as number, ci });
   }
   return out;
@@ -177,17 +178,22 @@ export function aeLiveResumeLabel(shown: number, more: number): string {
   return shown === 2 ? "Resume both" : "Resume all";
 }
 
-/** The collapsed line's fields, most important first; the card drops whole fields that do not fit. */
+/**
+ * The collapsed line's fields, most important first; the card drops whole fields that do not
+ * fit. A failed read's warning comes first so no width can drop it and leave counts that look
+ * complete.
+ */
 export function aeLiveSummaryFields(card: AeLiveCardData): string[] {
-  const fields = [
+  const fields: string[] = [];
+  if (card.sources.length > 0) fields.push("Counts may be low");
+  fields.push(
     card.working.limit > 0
       ? `Working ${card.working.n} of ${card.working.limit}`
       : `Working ${card.working.n}`,
-  ];
+  );
   const stopped = card.stopped.length + card.stoppedMore;
   if (stopped > 0) fields.push(`${stopped} stopped`);
   if (card.waiting > 0) fields.push(`${card.waiting} waiting`);
-  if (card.sources.length > 0) fields.push("counts may be low");
   fields.push(card.deploy.held ? "deploy held" : "deploy open");
   const prs = card.prs.length + card.prsMore;
   if (prs > 0) fields.push(`${prs} PR${prs === 1 ? "" : "s"}`);
