@@ -125,7 +125,9 @@ describe("aeTileGridClass", () => {
     [6, [TWO, THREE]],
     [7, [TWO]],
   ])("lays out %i choices", (count, columns) => {
-    expect(aeTileGridClass(count)).toBe(["grid grid-cols-1 gap-2", ...columns].join(" "));
+    expect(aeTileGridClass(count)).toBe(
+      ["grid grid-cols-1 auto-rows-fr gap-2", ...columns].join(" "),
+    );
   });
 });
 
@@ -241,5 +243,15 @@ describe("AeOptionTile Send button", () => {
   it("draws no Send button without onSend, checked or not", () => {
     render(<AeOptionTile type="radio" id="a" label="Rename" checked onChange={vi.fn()} />);
     expect(screen.queryByTestId("ask-user-question-send")).toBeNull();
+  });
+});
+
+describe("AeOptionTile key hint", () => {
+  it("renders no footer row for a key hint alone, and the grid gives every row one height", () => {
+    render(<AeOptionTile type="radio" id="k" label="Plain" description="One line" keyHint={2} />);
+    const tile = screen.getByRole("radio").closest("[data-recommended]")!;
+    // Only the label and the corner chip are children of the tile: no footer div.
+    expect(Array.from(tile.children).map((c) => c.tagName)).toEqual(["LABEL", "KBD"]);
+    expect(aeTileGridClass(4)).toContain("auto-rows-fr");
   });
 });
