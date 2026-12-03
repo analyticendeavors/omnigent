@@ -1,5 +1,5 @@
 // Settings > General > Master chat (omnigent-ae, 2026-11-28): the morning brief time and the
-// urgent notes switch, saved with the user's roles (`master_brief_at` and `master_alerts`, top
+// live card switch, saved with the user's roles (`master_brief_at` and `master_alerts`, top
 // level). Absent reads as 08:00 and on. The morning brief's "Change time" link opens this card
 // through the hash `#master-chat`: the card scrolls into view and the time select takes focus.
 

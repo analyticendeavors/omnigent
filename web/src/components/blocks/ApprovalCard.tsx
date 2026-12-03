@@ -61,6 +61,7 @@ import {
   useAeMasterCard,
   useAeQueueCard,
 } from "@/lib/aeMasterCard";
+import { useAeBriefCard } from "@/lib/aeBriefCard";
 import { parseAeSlotsFull } from "@/lib/aeSlotsFull";
 import {
   type AskUserQuestionPayload,
@@ -90,6 +91,7 @@ import { AeReadFirst } from "./AeReadFirst";
 import { AeAnsweredFinished, AeFinishedListCard } from "./AeFinishedListCard";
 import { AeAnsweredFixes, AeFixListCard } from "./AeFixListCard";
 import { useAeFixCard } from "@/lib/aeFixCard";
+import { AeAnsweredBrief, AeBriefCard } from "./AeBriefCard";
 import { AeAnsweredQueue, AeQueueCard } from "./AeQueueCard";
 import { AeAnsweredAsk, AeAnsweredQuestion, AeAskCard, AeQuestionCard } from "./AeQuestionCard";
 import { AeSlotsFullBody } from "./AeSlotsFullBody";
@@ -398,6 +400,7 @@ export function ApprovalCard({
   const aeFixes = useAeFixCard(requestedSchema, conversationId, requester != null);
   const aeAsk = useAeAskCard(requestedSchema, conversationId, requester != null, toolName);
   const aeQueue = useAeQueueCard(requestedSchema, conversationId, requester != null);
+  const aeBrief = useAeBriefCard(requestedSchema, conversationId, requester != null);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
   // A pending card taller than the chat view opens at its top (AE).
   const cardRef = useRef<HTMLSpanElement>(null);
@@ -593,6 +596,8 @@ export function ApprovalCard({
     if (aeCard)
       return <AeAnsweredQuestion card={aeCard} response={response} className={className} />;
     if (aeAsk) return <AeAnsweredAsk card={aeAsk} response={response} className={className} />;
+    if (aeBrief)
+      return <AeAnsweredBrief card={aeBrief} response={response} className={className} />;
     if (aeQueue)
       return <AeAnsweredQueue card={aeQueue} response={response} className={className} />;
     if (aeFinished)
@@ -896,6 +901,8 @@ export function ApprovalCard({
         revealRef={cardRef}
       />
     );
+  if (aeBrief)
+    return <AeBriefCard card={aeBrief} onChoose={submitSchemaAnswers} className={className} />;
   if (aeQueue)
     return <AeQueueCard card={aeQueue} onChoose={submitSchemaAnswers} className={className} />;
   if (aeFinished)

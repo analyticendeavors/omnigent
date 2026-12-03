@@ -236,8 +236,8 @@ export const AE_SETTING_HINTS = {
     source: "tooltip",
   },
   "master.alerts": {
-    label: "Urgent notes",
-    hint: "The master chat writes when a session failed and stayed stopped 10 minutes, or a deploy will restart working sessions. Default: on.",
+    label: "Live card",
+    hint: "A status card at the top of the master chat shows working, stopped and deploy state, so stopped sessions post no note. Default: on.",
     source: "tooltip",
   },
   "master.cards_per_call": {

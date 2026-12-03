@@ -210,7 +210,7 @@ export interface AeRolesDoc {
   lead_handoff_tokens?: number | null;
   /** The master chat's morning brief: "HH:MM" on a quarter hour, or "off"; absent reads as 08:00. */
   master_brief_at?: string;
-  /** Urgent notes in the master chat; absent reads as on. */
+  /** Live card in the master chat (the old Urgent notes switch); absent reads as on. */
   master_alerts?: boolean;
   /** Cards one go_through call shows: 1 is one per call; absent reads as all of them. */
   master_cards_per_call?: 1 | null;
