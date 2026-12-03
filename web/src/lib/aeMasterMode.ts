@@ -25,7 +25,7 @@ export const AE_MASTER_MODE_LABELS: Record<AeMasterMode, string> = {
 export const AE_MASTER_MODE_HINTS: Record<AeMasterMode, string> = {
   ask: "Reports only. Every merge, resume and nudge waits for your yes.",
   steer:
-    "Resumes stopped work, re-briefs red pull requests and closes finished helpers it started. Merges and deploys wait for you.",
+    "Resumes stopped work, re-briefs red pull requests and sets merged work to reference, only in sessions it started. Merges and deploys wait for you.",
   away: "Everything in Steer, plus merges of green, reviewed pull requests through the merge gate. Away ends at a time you set, or when you write here.",
 };
 

@@ -21,7 +21,7 @@ const { isMobileMock, masterIdMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/aeMasterCard", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/aeMasterCard")>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   useAeMasterChatIdIfCached: () => masterIdMock(),
 }));
 

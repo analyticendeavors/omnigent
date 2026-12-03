@@ -3,7 +3,7 @@
 // master chat and never beside any other chat (aeRailSectionsFor).
 
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { aeLiveClock, useAeLiveCard } from "@/lib/aeMasterLive";
@@ -186,7 +186,7 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
 function DeployLine({ sessionId }: { sessionId: string }) {
   const { data, error } = useAeLiveCard(sessionId);
   if (error) return <span className="text-destructive">Could not read the deploy state.</span>;
-  if (!data) return <span className="text-muted-foreground">Not read yet</span>;
+  if (!data) return <span className="text-muted-foreground">Reading…</span>;
   const { deploy } = data;
   const waiting = deploy.merged.length + deploy.mergedMore;
   const head = deploy.held
@@ -217,7 +217,21 @@ function WakeLine({ sessionId, wakesToday }: { sessionId: string; wakesToday: nu
         : "No check-in scheduled",
   ];
   if (wakesToday !== null) parts.push(`${wakesToday} today`);
-  return <span>{parts.join(" · ")}</span>;
+  return <Parts parts={parts} />;
+}
+
+/** Parts joined by " · ", each kept whole on one line. */
+function Parts({ parts }: { parts: string[] }) {
+  return (
+    <span>
+      {parts.map((part, i) => (
+        <Fragment key={part}>
+          {i > 0 && " · "}
+          <span className="whitespace-nowrap">{part}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
 }
 
 /** Tokens over every model this chat and its helpers used; null when any is unknown. */
@@ -246,7 +260,7 @@ function CostLine({ sessionId }: { sessionId: string }) {
   );
   if (cost != null) parts.push(`$${cost.toFixed(2)}`);
   if (used != null && size) parts.push(`context ${Math.round((used / size) * 100)}% used`);
-  return <span>{parts.join(" · ")}</span>;
+  return <Parts parts={parts} />;
 }
 
 export function AeRailMaster({ sessionId }: AeRailSectionProps) {
