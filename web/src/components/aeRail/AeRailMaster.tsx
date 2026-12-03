@@ -102,10 +102,13 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
   const awayOff = !state.awayAvailable;
   const awayOffHint =
     "Away needs the browser sign-in check, which is not installed here. Use Steer.";
+  // The pill stays on the server's mode; an Away still being confirmed is only outlined.
   const current = handingOver ? "away" : state.mode;
+  const inAway = state.mode === "away";
+  const back = AE_MASTER_MODE_LABELS[state.previous ?? "ask"];
   const hint =
-    state.mode === "away" && state.awayUntil !== null && !handingOver
-      ? `Away until ${aeAwayWhen(state.awayUntil, new Date())} · ${state.merges} of ${state.mergeCap} merges used. Ends early when you write here.`
+    inAway && state.awayUntil !== null && !handingOver
+      ? `Away until ${aeAwayWhen(state.awayUntil, new Date())} · ${state.merges} of ${state.mergeCap} merges used. Ends early when you write here. Then back to ${back}.`
       : AE_MASTER_MODE_HINTS[current];
   const isDisabled = (mode: AeMasterMode) => setMode.isPending || (mode === "away" && awayOff);
   // WAI-ARIA radio group: one Tab stop on the checked mode; arrow keys move and select.
@@ -133,7 +136,8 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
       >
         {AE_MASTER_MODES.map((mode) => {
           const disabled = isDisabled(mode);
-          const checked = current === mode;
+          const pending = handingOver && mode === "away" && !inAway;
+          const checked = state.mode === mode;
           return (
             <button
               key={mode}
@@ -143,10 +147,11 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
               type="button"
               role="radio"
               aria-checked={checked}
-              tabIndex={checked ? 0 : -1}
+              tabIndex={current === mode ? 0 : -1}
               disabled={disabled}
               title={mode === "away" && awayOff ? awayOffHint : AE_MASTER_MODE_HINTS[mode]}
               data-ae-mode={mode}
+              data-ae-pending={pending || undefined}
               onClick={() => pick(mode)}
               onKeyDown={(event) => {
                 const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
@@ -158,6 +163,7 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
               className={cn(
                 "min-h-7 truncate rounded-md px-2 text-xs font-medium text-foreground",
                 checked ? "bg-background shadow-sm" : "hover:bg-background/60",
+                pending && "ring-1 ring-inset ring-foreground/40",
                 disabled && "cursor-not-allowed opacity-50",
               )}
             >
@@ -175,7 +181,7 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
           data-testid="ae-rail-master-handover"
         >
           <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
-            <span>Hand over until</span>
+            <span>{inAway ? "Change the end time to" : "Hand over until"}</span>
             <Input
               type="time"
               value={endAt}
@@ -184,7 +190,6 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
               title={`Away ends at this time, at most ${AE_AWAY_MAX_HOURS} hours from now.`}
               className="h-7 w-32"
             />
-            <span>?</span>
           </label>
           {endPreview !== null && (
             <AeRailMuted className="py-0" data-testid="ae-rail-master-handover-end">
@@ -201,7 +206,7 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
           <p className="text-xs">{AE_AWAY_NEVER}</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={handOver} disabled={setMode.isPending}>
-              Hand over
+              {inAway ? "Change" : "Hand over"}
             </Button>
             <Button
               size="sm"

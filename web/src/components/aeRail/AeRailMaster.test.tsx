@@ -256,6 +256,61 @@ describe("AeRailMaster", () => {
     );
   });
 
+  it("keeps the pill on the current mode while Away waits for its confirm", async () => {
+    current = modeBody({ mode: "steer" });
+    renderPanel();
+    const away = await screen.findByRole("radio", { name: "Away" });
+    fireEvent.click(away);
+    expect(screen.getByRole("radio", { name: "Steer" }).getAttribute("aria-checked")).toBe("true");
+    expect(away.getAttribute("aria-checked")).toBe("false");
+    expect(away.getAttribute("data-ae-pending")).toBe("true");
+    expect(away.className).toMatch(/ring-1/);
+    expect(away.className).not.toMatch(/bg-background shadow-sm/);
+  });
+
+  it("in Away, a second click offers to change the end time", async () => {
+    current = modeBody({ mode: "away", away_until: Date.now() / 1000 + 3600, previous: "ask" });
+    renderPanel();
+    const away = await screen.findByRole("radio", { name: "Away" });
+    await waitFor(() => expect(away.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(away);
+    expect(away.getAttribute("data-ae-pending")).toBeNull();
+    const handover = screen.getByTestId("ae-rail-master-handover");
+    expect(handover.textContent).toContain("Change the end time to");
+    expect(handover.textContent).not.toContain("Hand over until");
+    expect(handover.textContent).not.toMatch(/\?/);
+    expect(screen.getByRole("button", { name: "Change" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Hand over" })).toBeNull();
+  });
+
+  it("before Away, the confirm still says Hand over, with no bare question mark", async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole("radio", { name: "Away" }));
+    const handover = screen.getByTestId("ae-rail-master-handover");
+    expect(handover.textContent).toContain("Hand over until");
+    expect(handover.textContent).not.toMatch(/\?/);
+    expect(screen.getByRole("button", { name: "Hand over" })).toBeTruthy();
+  });
+
+  it("in Away, the hint says which mode it goes back to", async () => {
+    const until = Date.now() / 1000 + 3600;
+    current = modeBody({ mode: "away", away_until: until, previous: "off" });
+    const { unmount } = renderPanel();
+    await waitFor(() =>
+      expect(screen.getByTestId("ae-rail-master-mode-hint").textContent).toMatch(
+        /Then back to Off\.$/,
+      ),
+    );
+    unmount();
+    current = modeBody({ mode: "away", away_until: until, previous: "auto" });
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByTestId("ae-rail-master-mode-hint").textContent).toMatch(
+        /Then back to Ask first\.$/,
+      ),
+    );
+  });
+
   it("names the day when the Away end is not today", async () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("radio", { name: "Away" }));
