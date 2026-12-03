@@ -6,6 +6,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useAeRoles } from "@/hooks/useAeRoles";
 import { parseAePrUrl } from "@/lib/aePrs";
 import { authenticatedFetch } from "@/lib/identity";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
@@ -43,6 +44,8 @@ export interface AeLiveCardData {
   prs: AeLivePull[];
   prsMore: number;
   waiting: number;
+  /** Reads that failed, in the server's words: the counts above may be low. */
+  sources: string[];
 }
 
 type Obj = Record<string, unknown>;
@@ -101,6 +104,10 @@ export function aeLiveCardOf(raw: unknown): AeLiveCardData | null {
     prs: pulls(raw.prs),
     prsMore: count(raw.prs_more),
     waiting: count(raw.waiting),
+    sources: (Array.isArray(raw.sources) ? raw.sources : [])
+      .map((x) => str(x, 100))
+      .filter((x): x is string => x !== null)
+      .slice(0, 5),
   };
 }
 
@@ -119,20 +126,25 @@ export async function fetchAeLiveCard(): Promise<AeLiveCardData | null> {
 }
 
 /**
- * The live card's data while `conversationId` is the owner's cached master chat: read every 60
- * seconds and when the window gains focus. It never polls `/v1/ae/master-chat` itself.
+ * The live card's data while `conversationId` is the owner's cached master chat and the Live
+ * card setting is on: read every 60 seconds and when the window gains focus. Anywhere else the
+ * data is undefined (a cached card never shows in another chat) and the poll is off. It never
+ * polls `/v1/ae/master-chat` itself.
  */
 export function useAeLiveCard(conversationId: string | null | undefined) {
   const masterId = useAeMasterChatIdIfCached();
-  const on = Boolean(conversationId) && conversationId === masterId;
-  return useQuery({
+  const roles = useAeRoles();
+  const switchedOn = roles.data?.master_alerts !== false;
+  const on = Boolean(conversationId) && conversationId === masterId && switchedOn;
+  const query = useQuery({
     queryKey: AE_LIVE_QUERY_KEY,
     queryFn: fetchAeLiveCard,
     enabled: on,
-    refetchInterval: AE_LIVE_REFETCH_MS,
+    refetchInterval: on ? AE_LIVE_REFETCH_MS : false,
     refetchOnWindowFocus: true,
     staleTime: 5_000,
   });
+  return { ...query, data: on ? query.data : undefined };
 }
 
 function readCollapsed(): boolean {
@@ -165,17 +177,24 @@ export function aeLiveResumeLabel(shown: number, more: number): string {
   return shown === 2 ? "Resume both" : "Resume all";
 }
 
-/** The one line shown while the card is collapsed. */
-export function aeLiveSummary(card: AeLiveCardData): string {
-  const parts = [
+/** The collapsed line's fields, most important first; the card drops whole fields that do not fit. */
+export function aeLiveSummaryFields(card: AeLiveCardData): string[] {
+  const fields = [
     card.working.limit > 0
       ? `Working ${card.working.n} of ${card.working.limit}`
       : `Working ${card.working.n}`,
   ];
   const stopped = card.stopped.length + card.stoppedMore;
-  if (stopped > 0) parts.push(`${stopped} stopped`);
-  parts.push(card.deploy.held ? "deploy held" : "deploy open");
+  if (stopped > 0) fields.push(`${stopped} stopped`);
+  if (card.waiting > 0) fields.push(`${card.waiting} waiting`);
+  if (card.sources.length > 0) fields.push("counts may be low");
+  fields.push(card.deploy.held ? "deploy held" : "deploy open");
   const prs = card.prs.length + card.prsMore;
-  if (prs > 0) parts.push(`${prs} PR${prs === 1 ? "" : "s"}`);
-  return parts.join(" · ");
+  if (prs > 0) fields.push(`${prs} PR${prs === 1 ? "" : "s"}`);
+  return fields;
+}
+
+/** The whole collapsed line as one string. */
+export function aeLiveSummary(card: AeLiveCardData): string {
+  return aeLiveSummaryFields(card).join(" · ");
 }

@@ -237,7 +237,7 @@ export const AE_SETTING_HINTS = {
   },
   "master.alerts": {
     label: "Live card",
-    hint: "A status card at the top of the master chat shows working, stopped and deploy state, so stopped sessions post no note. Default: on.",
+    hint: "On: a live status card tops the master chat and stopped sessions post no note. Off: no card and no polling. Default: on.",
     source: "tooltip",
   },
   "master.cards_per_call": {

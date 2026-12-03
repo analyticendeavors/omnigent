@@ -3,7 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), retry: vi.fn(), id: "m".repeat(32) }));
+const mocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  retry: vi.fn(),
+  id: "m".repeat(32),
+  roles: { data: {} as { master_alerts?: boolean } },
+}));
+vi.mock("@/hooks/useAeRoles", () => ({ useAeRoles: () => mocks.roles }));
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
 vi.mock("@/lib/sessionsApi", () => ({ retrySession: mocks.retry }));
 vi.mock("@/store/chatStore", () => ({
@@ -38,23 +44,31 @@ const card = (over: Record<string, unknown> = {}) => ({
   ],
   prs_more: 0,
   waiting: 0,
+  sources: [],
   ...over,
 });
 
-function renderCard(masterId: string | null = mocks.id) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  qc.setQueryData(AE_MASTER_CHAT_QUERY_KEY, { sessionId: masterId, waiting: 0, unseen: false });
-  return render(
+function tree(qc: QueryClient) {
+  return (
     <QueryClientProvider client={qc}>
       <MemoryRouter>
         <AeMasterLiveCard />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function renderCard(masterId: string | null = mocks.id) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(AE_MASTER_CHAT_QUERY_KEY, { sessionId: masterId, waiting: 0, unseen: false });
+  const view = render(tree(qc));
+  return { ...view, rerenderCard: () => view.rerender(tree(qc)) };
 }
 
 beforeEach(() => {
   window.localStorage.clear();
+  mocks.id = "m".repeat(32);
+  mocks.roles.data = {};
   mocks.fetch.mockReset();
   mocks.retry.mockReset();
   mocks.fetch.mockImplementation(() => Promise.resolve(new Response(JSON.stringify(card()))));
@@ -82,6 +96,70 @@ describe("AeMasterLiveCard", () => {
     });
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(screen.queryByTestId("ae-live-card")).toBeNull();
+  });
+
+  it("does not keep showing the cached card in another chat", async () => {
+    const view = renderCard();
+    await screen.findByTestId("ae-live-card");
+    mocks.id = "z".repeat(32);
+    view.rerenderCard();
+    expect(screen.queryByTestId("ae-live-card")).toBeNull();
+  });
+
+  it("the Live card switch hides the card and stops the poll once it is off", async () => {
+    const view = renderCard();
+    await screen.findByTestId("ae-live-card");
+    mocks.roles.data = { master_alerts: false };
+    view.rerenderCard();
+    expect(screen.queryByTestId("ae-live-card")).toBeNull();
+    const calls = mocks.fetch.mock.calls.length;
+    await new Promise<void>((r) => {
+      setTimeout(r, 20);
+    });
+    expect(mocks.fetch.mock.calls.length).toBe(calls);
+    mocks.roles.data = { master_alerts: true };
+    view.rerenderCard();
+    expect(await screen.findByTestId("ae-live-card")).toBeTruthy();
+  });
+
+  it("keeps a long title to one line with the full title in a tooltip", async () => {
+    const long = "A very long session title that would wrap on a phone screen for sure";
+    mocks.fetch.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(card({ stopped: [{ id: A, t: long }] })))),
+    );
+    renderCard();
+    const link = await screen.findByTitle(long);
+    expect(link.className).toContain("truncate");
+  });
+
+  it("says how many resumed when some fail, and reads the card again", async () => {
+    mocks.retry.mockImplementation((id: string) =>
+      id === B ? Promise.reject(new Error("no")) : Promise.resolve({}),
+    );
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: "Resume both" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("1 of 2 resumed");
+    await waitFor(() => expect(fetchedUrls().length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("collapses to whole fields in priority order", async () => {
+    mocks.fetch.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(card({ waiting: 1 })))),
+    );
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: /Now/ }));
+    const fields = Array.from(screen.getByTestId("ae-live-summary").children).map(
+      (c) => c.textContent,
+    );
+    expect(fields.slice(0, 3)).toEqual(["Working 6 of 4", "· 2 stopped", "· 1 waiting"]);
+  });
+
+  it("names a failed read instead of showing a healthy empty fleet", async () => {
+    mocks.fetch.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(card({ sources: ["pull requests: refused (403)"] })))),
+    );
+    renderCard();
+    expect((await screen.findByTestId("ae-live-sources")).textContent).toContain("counts may be low");
   });
 
   it("resumes every listed stopped session with one button", async () => {

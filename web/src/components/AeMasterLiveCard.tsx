@@ -4,14 +4,17 @@
 // /c/<id> path (`@/lib/aeMasterLive`). Resume uses the same runner retry the error card uses.
 
 import { ChevronDownIcon, RadioIcon } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
 import {
+  AE_LIVE_QUERY_KEY,
   aeLiveClock,
   aeLivePrLink,
   aeLiveResumeLabel,
   aeLiveSessionPath,
-  aeLiveSummary,
+  aeLiveSummaryFields,
   type AeLiveCardData,
   type AeLiveCi,
   type AeLivePull,
@@ -24,6 +27,8 @@ import { useChatStore } from "@/store/chatStore";
 import { cn } from "@/lib/utils";
 
 const WRAP = "[overflow-wrap:anywhere]";
+// One line per title on a phone; the full title is in the tooltip.
+const TITLE = "inline-block max-w-[9rem] truncate align-bottom md:max-w-[22rem]";
 const LINK = "underline underline-offset-4 decoration-muted-foreground";
 const DOT: Record<string, string> = {
   work: "bg-warning",
@@ -89,12 +94,21 @@ function PrList({ items, more }: { items: AeLivePull[]; more: number }) {
 }
 
 function Rows({ card }: { card: AeLiveCardData }) {
-  const [resuming, setResuming] = useState<"idle" | "busy" | "failed">("idle");
+  const queryClient = useQueryClient();
+  const [resuming, setResuming] = useState<{ phase: "idle" | "busy" } | { phase: "failed"; text: string }>({
+    phase: "idle",
+  });
   const resume = async () => {
-    if (resuming === "busy") return;
-    setResuming("busy");
+    if (resuming.phase === "busy") return;
+    setResuming({ phase: "busy" });
     const results = await Promise.allSettled(card.stopped.map((s) => retrySession(s.id)));
-    setResuming(results.some((r) => r.status === "rejected") ? "failed" : "idle");
+    const failed = results.filter((r) => r.status === "rejected").length;
+    setResuming(
+      failed
+        ? { phase: "failed", text: `${results.length - failed} of ${results.length} resumed, ${failed} could not be.` }
+        : { phase: "idle" },
+    );
+    await queryClient.invalidateQueries({ queryKey: AE_LIVE_QUERY_KEY });
   };
   const { working, deploy } = card;
   return (
@@ -112,7 +126,7 @@ function Rows({ card }: { card: AeLiveCardData }) {
               size="sm"
               variant="outline"
               className="h-7 shrink-0"
-              disabled={resuming === "busy"}
+              disabled={resuming.phase === "busy"}
               onClick={() => void resume()}
             >
               {aeLiveResumeLabel(card.stopped.length, card.stoppedMore)}
@@ -126,19 +140,26 @@ function Rows({ card }: { card: AeLiveCardData }) {
               <span key={s.id}>
                 {i > 0 && ", "}
                 {path ? (
-                  <Link to={path} componentId="master_live.open_session" className={LINK}>
+                  <Link
+                    to={path}
+                    componentId="master_live.open_session"
+                    title={s.title}
+                    className={cn(LINK, TITLE)}
+                  >
                     {s.title}
                   </Link>
                 ) : (
-                  s.title
+                  <span title={s.title} className={TITLE}>
+                    {s.title}
+                  </span>
                 )}
               </span>
             );
           })}
           {card.stoppedMore > 0 && `, ${card.stoppedMore} more`}
-          {resuming === "failed" && (
+          {resuming.phase === "failed" && (
             <span role="alert" className="block text-xs text-destructive">
-              Could not resume every session.
+              {resuming.text}
             </span>
           )}
         </Row>
@@ -169,6 +190,11 @@ function Rows({ card }: { card: AeLiveCardData }) {
           {card.prsMore > 0 && `, ${card.prsMore} more`}
         </Row>
       )}
+      {card.sources.length > 0 && (
+        <Row dot="fail" testId="ae-live-sources">
+          {`Some reads failed (${card.sources.join("; ")}); counts may be low.`}
+        </Row>
+      )}
       {card.waiting > 0 && (
         <Row dot="work" testId="ae-live-waiting">
           {`${card.waiting} waiting on you`}
@@ -180,8 +206,10 @@ function Rows({ card }: { card: AeLiveCardData }) {
 
 export function AeMasterLiveCard({ className }: { className?: string }) {
   const conversationId = useChatStore((s) => s.conversationId);
-  const { data: card } = useAeLiveCard(conversationId);
+  const { data } = useAeLiveCard(conversationId);
+  const masterId = useAeMasterChatIdIfCached();
   const [collapsed, setCollapsed] = useAeLiveCollapsed();
+  const card = conversationId && conversationId === masterId ? data : undefined;
   if (!card) return null;
   const clock = aeLiveClock(card.asOf);
   return (
@@ -201,8 +229,16 @@ export function AeMasterLiveCard({ className }: { className?: string }) {
           <RadioIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="font-semibold">Now</span>
           {collapsed ? (
-            <span data-testid="ae-live-summary" className={cn(WRAP, "min-w-0 flex-1 truncate text-muted-foreground")}>
-              {aeLiveSummary(card)}
+            <span
+              data-testid="ae-live-summary"
+              className="flex h-5 min-w-0 flex-1 flex-wrap gap-x-1.5 overflow-hidden text-muted-foreground"
+            >
+              {aeLiveSummaryFields(card).map((field, i) => (
+                <span key={field} className="whitespace-nowrap">
+                  {i > 0 && "· "}
+                  {field}
+                </span>
+              ))}
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
