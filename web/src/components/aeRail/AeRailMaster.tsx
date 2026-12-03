@@ -18,6 +18,7 @@ import {
   aeAwayClock,
   aeAwayDay,
   aeAwayEndFrom,
+  aeAwayReturns,
   aeAwayWhen,
   aeDeployUnknown,
   useAeMasterMode,
@@ -127,7 +128,7 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
       <div
         role="radiogroup"
         aria-label="Master chat mode"
-        className="grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5"
+        className="grid grid-cols-4 gap-0.5 rounded-lg bg-muted p-0.5"
         data-session={sessionId}
       >
         {AE_MASTER_MODES.map((mode) => {
@@ -192,6 +193,9 @@ function ModeSwitch({ sessionId }: { sessionId: string }) {
           )}
           <AeRailMuted className="py-0">
             {`Away ends at a time you set (${AE_AWAY_MAX_HOURS} hours at most), or when you write here.`}
+          </AeRailMuted>
+          <AeRailMuted className="py-0" data-testid="ae-rail-master-handover-returns">
+            {aeAwayReturns(state.mode === "away" ? (state.previous ?? "ask") : state.mode)}
           </AeRailMuted>
           <p className="text-xs">{AE_AWAY_MAY}</p>
           <p className="text-xs">{AE_AWAY_NEVER}</p>

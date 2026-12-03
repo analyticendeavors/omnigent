@@ -187,21 +187,73 @@ describe("AeRailMaster", () => {
   it("is one Tab stop, and arrow keys move and select (Away only opens the hand-over)", async () => {
     renderPanel();
     const ask = await screen.findByRole("radio", { name: "Ask first" });
+    const off = screen.getByRole("radio", { name: "Off" });
     const steer = screen.getByRole("radio", { name: "Steer" });
     const away = screen.getByRole("radio", { name: "Away" });
-    expect([ask.tabIndex, steer.tabIndex, away.tabIndex]).toEqual([0, -1, -1]);
+    expect([off.tabIndex, ask.tabIndex, steer.tabIndex, away.tabIndex]).toEqual([-1, 0, -1, -1]);
     fireEvent.keyDown(ask, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(off);
+    await waitFor(() => expect(posts()).toEqual([{ mode: "off" }]));
+    await waitFor(() => expect((off as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.keyDown(off, { key: "ArrowLeft" });
     expect(document.activeElement).toBe(away);
     expect(screen.getByTestId("ae-rail-master-handover")).toBeTruthy();
-    expect(posts()).toEqual([]);
+    expect(posts()).toEqual([{ mode: "off" }]);
     expect(away.tabIndex).toBe(0);
     fireEvent.keyDown(away, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(off);
+    await waitFor(() => expect(posts()).toEqual([{ mode: "off" }, { mode: "off" }]));
+    await waitFor(() => expect((off as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.keyDown(off, { key: "ArrowDown" });
     expect(document.activeElement).toBe(ask);
-    await waitFor(() => expect(posts()).toEqual([{ mode: "ask" }]));
-    await waitFor(() => expect((ask as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.keyDown(ask, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(steer);
-    await waitFor(() => expect(posts()).toEqual([{ mode: "ask" }, { mode: "steer" }]));
+    await waitFor(() =>
+      expect(posts()).toEqual([{ mode: "off" }, { mode: "off" }, { mode: "ask" }]),
+    );
+  });
+
+  it("shows four modes with Off first, and Off's helper text when Off is on", async () => {
+    current = modeBody({ mode: "off" });
+    renderPanel();
+    const off = await screen.findByRole("radio", { name: "Off" });
+    const names = screen.getAllByRole("radio").map((r) => r.textContent);
+    expect(names).toEqual(["Off", "Ask first", "Steer", "Away"]);
+    expect(off.getAttribute("aria-checked")).toBe("true");
+    const hint = screen.getByTestId("ae-rail-master-mode-hint").textContent ?? "";
+    expect(hint).toMatch(/Nothing runs by itself/);
+    expect(hint).toMatch(/no check-ins, brief or notes/);
+    expect(hint).toMatch(/cards at the top still update/);
+    expect(hint).toMatch(/answers only when you write/);
+  });
+
+  it("posts Off on a click", async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole("radio", { name: "Off" }));
+    await waitFor(() => expect(posts()).toEqual([{ mode: "off" }]));
+    await waitFor(() =>
+      expect(screen.getByTestId("ae-rail-master-mode-hint").textContent).toMatch(
+        /Nothing runs by itself/,
+      ),
+    );
+  });
+
+  it("says the hand-over returns to the mode held now", async () => {
+    current = modeBody({ mode: "steer" });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("radio", { name: "Away" }));
+    expect(screen.getByTestId("ae-rail-master-handover-returns").textContent).toBe(
+      "Afterwards it returns to Steer.",
+    );
+  });
+
+  it("in Away, the hand-over names the mode the server will return to", async () => {
+    current = modeBody({ mode: "away", away_until: Date.now() / 1000 + 3600, previous: "off" });
+    renderPanel();
+    const away = await screen.findByRole("radio", { name: "Away" });
+    await waitFor(() => expect(away.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(away);
+    expect(screen.getByTestId("ae-rail-master-handover-returns").textContent).toBe(
+      "Afterwards it returns to Off.",
+    );
   });
 
   it("names the day when the Away end is not today", async () => {

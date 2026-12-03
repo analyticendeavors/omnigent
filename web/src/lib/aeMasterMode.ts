@@ -1,5 +1,5 @@
-// The master chat's mode (omnigent-ae, 2026-12-03): Ask first, Steer or Away with an end
-// time. Only the owner's own click sets it (POST /v1/ae/master-chat/mode, a browser-only
+// The master chat's mode (omnigent-ae, 2026-12-03): Off, Ask first, Steer or Away with an end
+// time; Away returns to the mode held before it. Only the owner's own click sets it (POST /v1/ae/master-chat/mode, a browser-only
 // route); the master chat itself has no tool that sets or extends a mode. The slim side panel
 // (AeRailMaster) reads and sets it here.
 
@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import type { AeRailSectionId } from "@/lib/aeSessionRail";
 
-export const AE_MASTER_MODES = ["ask", "steer", "away"] as const;
+export const AE_MASTER_MODES = ["off", "ask", "steer", "away"] as const;
 export type AeMasterMode = (typeof AE_MASTER_MODES)[number];
 
 // Not under ["ae", "master-chat"]: the rail list subscribes to that prefix for the master chat
@@ -18,6 +18,7 @@ export const AE_MASTER_MODE_QUERY_KEY = ["ae", "master-mode"] as const;
 export const AE_AWAY_MAX_HOURS = 24;
 
 export const AE_MASTER_MODE_LABELS: Record<AeMasterMode, string> = {
+  off: "Off",
   ask: "Ask first",
   steer: "Steer",
   away: "Away",
@@ -25,6 +26,7 @@ export const AE_MASTER_MODE_LABELS: Record<AeMasterMode, string> = {
 
 /** Helper text for each mode, shown as the button's tooltip and under the switch. */
 export const AE_MASTER_MODE_HINTS: Record<AeMasterMode, string> = {
+  off: "Nothing runs by itself: no check-ins, brief or notes. The cards at the top still update. The chat answers only when you write.",
   ask: "Reports only. Every merge, resume and nudge waits for your yes.",
   steer:
     "Resumes stopped work, re-briefs red pull requests and sets merged work to reference, only in sessions it started. Merges and deploys wait for you.",
@@ -36,6 +38,11 @@ export const AE_AWAY_MAY =
   "May: everything in Steer, plus merge pull requests that are green and reviewed (through the merge gate).";
 export const AE_AWAY_NEVER = "Never: force push, delete work, answer a design question for you.";
 
+/** The hand-over line naming the mode Away returns to when it ends. */
+export function aeAwayReturns(mode: AeMasterMode): string {
+  return `Afterwards it returns to ${AE_MASTER_MODE_LABELS[mode]}.`;
+}
+
 export interface AeMasterModeState {
   mode: AeMasterMode;
   /** Epoch seconds, only in Away. */
@@ -45,10 +52,15 @@ export interface AeMasterModeState {
   /** False where the browser sign-in check is not installed: the server refuses Away. */
   awayAvailable: boolean;
   wakesToday: number;
+  /** The mode Away returns to when it ends; only in Away (Ask first when the server names none). */
+  previous: Exclude<AeMasterMode, "away"> | null;
 }
 
 const count = (v: unknown): number =>
   typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0;
+
+const returnMode = (v: unknown): Exclude<AeMasterMode, "away"> =>
+  v === "off" || v === "steer" ? v : "ask";
 
 /** The server's answer, or null when it is not one. */
 export function aeMasterModeOf(raw: unknown): AeMasterModeState | null {
@@ -68,6 +80,7 @@ export function aeMasterModeOf(raw: unknown): AeMasterModeState | null {
     mergeCap: count(body.merge_cap),
     awayAvailable: body.away_available === true,
     wakesToday: count(body.wakes_today),
+    previous: mode === "away" ? returnMode(body.previous) : null,
   };
 }
 

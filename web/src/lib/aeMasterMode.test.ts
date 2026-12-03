@@ -74,7 +74,15 @@ describe("aeMasterModeOf", () => {
       mergeCap: 5,
       awayAvailable: true,
       wakesToday: 3,
+      previous: "ask",
     });
+  });
+  it("reads Off, and the mode an Away window returns to", () => {
+    expect(aeMasterModeOf({ ...body, mode: "off", away_until: null })?.mode).toBe("off");
+    expect(aeMasterModeOf({ ...body, mode: "off", away_until: null })?.previous).toBeNull();
+    expect(aeMasterModeOf({ ...body, previous: "off" })?.previous).toBe("off");
+    expect(aeMasterModeOf({ ...body, previous: "steer" })?.previous).toBe("steer");
+    expect(aeMasterModeOf({ ...body, previous: "away" })?.previous).toBe("ask");
   });
   it("refuses an unknown mode or an Away without an end", () => {
     expect(aeMasterModeOf({ ...body, mode: "auto" })).toBeNull();
