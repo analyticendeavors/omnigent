@@ -46,7 +46,7 @@ export interface FileContentResponse {
  * :param path: Workspace-relative or host-absolute file path.
  * :param query: Extra query parameters, e.g. ``{ download: "true" }``.
  */
-export function workspaceFileUrl(
+function workspaceFileUrl(
   conversationId: string,
   path: string,
   query: Record<string, string> = {},

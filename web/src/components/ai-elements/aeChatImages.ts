@@ -16,6 +16,8 @@
 
 // Attribute carrying the local image path, percent-decoded.
 export const CHAT_IMAGE_PATH_ATTR = "data-omnigent-image";
+// The same attribute as hast names it once raw HTML is parsed.
+const CHAT_IMAGE_PATH_PROPERTY = "dataOmnigentImage";
 
 // A 1x1 transparent GIF. Harden passes data images, so a parked local image
 // keeps its <img> through harden; the renderer never shows this src.
@@ -23,9 +25,14 @@ export const PARKED_IMAGE_SRC =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 const LOCAL_IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp)$/i;
-const DATA_IMAGE_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]*$/i;
-// A scheme (http:, javascript:, ...) or a protocol-relative URL.
-const NON_LOCAL_SRC = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/|\\\\)/;
+// Case-sensitive, as harden's own `data:image/` check is.
+const DATA_IMAGE_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]*$/;
+// Anything a URL parser could read as a scheme, host or query: a colon,
+// whitespace or control characters (parsers drop tabs inside a scheme),
+// backslashes, `?` or `#`. The decoded path may hold plain spaces but no `%`,
+// so a double-encoded name (`%252e`) is refused rather than decoded twice.
+const NON_LOCAL_RAW = /[:?#%\\\s\u0000-\u001f\u007f]/;
+const NON_LOCAL_DECODED = /[:?#%\\\u0000-\u001f\u007f]/;
 
 interface HastElement {
   type: string;
@@ -36,14 +43,14 @@ interface HastElement {
 
 /** The decoded local image path `src` names, or null when it is not one. */
 export function localChatImagePath(src: string): string | null {
-  if (!src || NON_LOCAL_SRC.test(src) || /[?#]/.test(src)) return null;
+  if (!src || NON_LOCAL_RAW.test(src.replace(/%[0-9A-Fa-f]{2}/g, ""))) return null;
   let path: string;
   try {
     path = decodeURIComponent(src);
   } catch {
     return null;
   }
-  if (/[?#\\]/.test(path) || path.startsWith("//")) return null;
+  if (NON_LOCAL_DECODED.test(path) || path.startsWith("//")) return null;
   if (path.split("/").some((segment) => segment === "..")) return null;
   return LOCAL_IMAGE_EXTENSION.test(path) ? path : null;
 }
@@ -64,6 +71,7 @@ export function filterChatImages() {
       const props = { ...node.properties };
       const src = props.src;
       delete props[CHAT_IMAGE_PATH_ATTR];
+      delete props[CHAT_IMAGE_PATH_PROPERTY];
       if (typeof src === "string" && isAllowedDataImage(src)) {
         node.properties = props;
         return;

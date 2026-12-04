@@ -67,12 +67,37 @@ describe("filterChatImages", () => {
     "out/x.png#frag",
     "../outside/x.png",
     "out/%2E%2E/x.png",
+    "out\\x.png",
+    "out%5Cx.png",
+    "DATA:image/png;base64,AAAA",
+    "Data:image/png;base64,AAAA",
+    "data:IMAGE/png;base64,AAAA",
+    "data:image/png;base64,AA AA",
+    "HTTPS://attacker.example/pixel.png",
+    "hTtPs://attacker.example/pixel.png",
+    "out/%252e%252e/x.png",
+    " https://attacker.example/pixel.png",
+    "\thttps://attacker.example/pixel.png",
+    "ht\ttps://attacker.example/pixel.png",
+    "https\t://attacker.example/pixel.png",
+    "%20https://attacker.example/pixel.png",
+    "out/x%3A.png",
   ])("refuses %s and keeps the alt text", (src) => {
     const props = filterSrc(src);
     expect(props.src).toBeUndefined();
     expect(props[CHAT_IMAGE_PATH_ATTR]).toBeUndefined();
     expect(props.alt).toBe("sheet");
   });
+
+  it.each(["https://attacker.example/x.png", "data:image/png;base64,AAAA"])(
+    "never turns a planted hast marker into a workspace image (%s)",
+    (src) => {
+      const props = filterSrc(src, { dataOmnigentImage: "/home/u/ws/x.png" });
+      expect(props.dataOmnigentImage).toBeUndefined();
+      expect(props[CHAT_IMAGE_PATH_ATTR]).toBeUndefined();
+      expect(props.src === undefined || props.src === src).toBe(true);
+    },
+  );
 
   it("drops a marker the markdown author supplied", () => {
     const props = filterSrc("https://attacker.example/x.png", {
