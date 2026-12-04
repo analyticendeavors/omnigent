@@ -168,7 +168,11 @@ export function AeReadFirst({
             ) : plain ? (
               <div className="break-words whitespace-pre-wrap">{reading}</div>
             ) : (
-              <FilePathAwareMessageResponse controls={flows ? NO_TABLE_TOOLBAR : undefined}>
+              // A question card's reading fetches no image, local or embedded.
+              <FilePathAwareMessageResponse
+                controls={flows ? NO_TABLE_TOOLBAR : undefined}
+                images={false}
+              >
                 {reading}
               </FilePathAwareMessageResponse>
             ))}

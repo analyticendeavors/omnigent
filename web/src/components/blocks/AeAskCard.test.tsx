@@ -123,7 +123,7 @@ describe("AeAskCard reading (2026-12-01)", () => {
     expect(box.querySelector("[onerror]")).toBeNull();
   });
 
-  it.each(["https://e.example/p.png", "data:image/png;base64,AA", "/v1/x"])(
+  it.each(["https://e.example/p.png", "data:image/png;base64,AA", "/v1/x", "out/sheet.png"])(
     "fetches no image from %s",
     (src) => {
       withReading(`![x](${src})`);

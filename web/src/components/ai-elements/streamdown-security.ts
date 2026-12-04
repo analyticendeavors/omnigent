@@ -34,6 +34,22 @@ export const STREAMDOWN_PLUGINS = {
 };
 export const SECURE_STREAMDOWN_REHYPE_PLUGINS = createStreamdownRehypePlugins(false);
 export const FILE_LINK_STREAMDOWN_REHYPE_PLUGINS = createStreamdownRehypePlugins(true);
+// File links without inline images, for readings in question cards.
+export const FILE_LINK_NO_IMAGE_STREAMDOWN_REHYPE_PLUGINS = createStreamdownRehypePlugins(
+  true,
+  false,
+);
+
+/** The rehype plugins for a message: file links and inline images each opt in. */
+export function messageRehypePlugins(
+  markFileLinks: boolean,
+  images: boolean,
+): StreamdownRehypePlugins {
+  if (!markFileLinks) return SECURE_STREAMDOWN_REHYPE_PLUGINS;
+  return images
+    ? FILE_LINK_STREAMDOWN_REHYPE_PLUGINS
+    : FILE_LINK_NO_IMAGE_STREAMDOWN_REHYPE_PLUGINS;
+}
 
 // Attribute carrying the workspace path a file link names, percent-decoded
 // from its (unhardened) href so it matches the real filename on disk.
@@ -229,7 +245,10 @@ function isHardenOptions(value: unknown): value is StreamdownHardenOptions {
   );
 }
 
-function createStreamdownRehypePlugins(markFileLinks: boolean): StreamdownRehypePlugins {
+function createStreamdownRehypePlugins(
+  markFileLinks: boolean,
+  chatImages = markFileLinks,
+): StreamdownRehypePlugins {
   const plugins: StreamdownRehypePlugins = [];
   let sawSanitize = false;
 
@@ -242,7 +261,7 @@ function createStreamdownRehypePlugins(markFileLinks: boolean): StreamdownRehype
 
     // Chat lets data image srcs through sanitize; `filterChatImages` then keeps
     // only raster ones and local image paths, and harden blocks the rest.
-    if (key === "sanitize" && markFileLinks && Array.isArray(plugin)) {
+    if (key === "sanitize" && chatImages && Array.isArray(plugin)) {
       plugins.push([plugin[0], withDataImageSrc(plugin[1])] as StreamdownPluginTuple);
       continue;
     }
@@ -256,8 +275,9 @@ function createStreamdownRehypePlugins(markFileLinks: boolean): StreamdownRehype
     // which drops the marker attribute as unknown. Sanitize has also already
     // stripped any dangerous href, leaving nothing to hand over for such a link.
     if (markFileLinks) {
-      plugins.push(markWorkspaceFileLinks, filterChatImages);
+      plugins.push(markWorkspaceFileLinks);
     }
+    if (chatImages) plugins.push(filterChatImages);
 
     if (!isStreamdownHardenPlugin(plugin)) {
       throw new Error("Streamdown harden plugin must be a [plugin, options] tuple");
@@ -265,7 +285,7 @@ function createStreamdownRehypePlugins(markFileLinks: boolean): StreamdownRehype
 
     plugins.push([
       plugin[0],
-      { ...plugin[1], allowedImagePrefixes: [], ...(markFileLinks && { allowDataImages: true }) },
+      { ...plugin[1], allowedImagePrefixes: [], ...(chatImages && { allowDataImages: true }) },
     ] satisfies StreamdownPluginTuple);
   }
 
