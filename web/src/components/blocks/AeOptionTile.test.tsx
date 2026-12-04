@@ -118,22 +118,21 @@ describe("AeOptionTile details", () => {
 });
 
 const TWO = "@md/askq:grid-cols-2";
-const AUTO_ROWS = "@md/askq:auto-rows-fr @md/askq:has-[[aria-expanded=true]]:auto-rows-auto";
+const ROWS_MD = "@md/askq:auto-rows-fr @md/askq:has-[[aria-expanded=true]]:auto-rows-auto";
+const ROWS_XL = "@xl/askq:auto-rows-fr @xl/askq:has-[[aria-expanded=true]]:auto-rows-auto";
 const THREE = "@xl/askq:grid-cols-3";
 
 describe("aeTileGridClass", () => {
   it.each([
-    [1, []],
-    [2, [TWO]],
-    [3, [THREE]],
-    [4, [TWO]],
-    [5, [TWO]],
-    [6, [TWO, THREE]],
-    [7, [TWO]],
-  ])("lays out %i choices", (count, columns) => {
-    expect(aeTileGridClass(count)).toBe(
-      ["grid grid-cols-1 gap-2", AUTO_ROWS, ...columns].join(" "),
-    );
+    [1, [], []],
+    [2, [ROWS_MD], [TWO]],
+    [3, [ROWS_XL], [THREE]],
+    [4, [ROWS_MD], [TWO]],
+    [5, [ROWS_MD], [TWO]],
+    [6, [ROWS_MD], [TWO, THREE]],
+    [7, [ROWS_MD], [TWO]],
+  ])("lays out %i choices", (count, rows, columns) => {
+    expect(aeTileGridClass(count)).toBe(["grid grid-cols-1 gap-2", ...rows, ...columns].join(" "));
   });
 });
 
@@ -143,29 +142,62 @@ describe("aeTileGridClass heights", () => {
   });
 });
 
-describe("AeOptionTile bottom row", () => {
-  const rowOf = (el: HTMLElement) => el.parentElement!;
-  it("puts the Recommended tag and the Details button in one row after the summary", () => {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <AeOptionTile
-          type="radio"
-          id="a"
-          label="Rename (Recommended)"
-          description="Do it."
-          details="More."
-        />
-      </QueryClientProvider>,
-    );
-    const button = screen.getByTestId("ask-user-question-option-details-toggle");
-    const tag = screen.getByText("Recommended");
-    expect(rowOf(button)).toBe(rowOf(tag));
-    expect(button.className).not.toContain("absolute");
-    const summary = screen.getByText("Do it.");
-    expect(summary.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The tag is read once, in the name, not again in the description.
+describe("AeOptionTile top area", () => {
+  const wrap = (ui: React.ReactElement) =>
+    render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+
+  it("has no stretch class: a stacked tile is only as tall as its text", () => {
+    wrap(<AeOptionTile type="radio" id="a" label="Rename" description="Do it." />);
+    const tile = screen.getByRole("radio").closest("[data-recommended]")!;
+    expect(tile.classList.contains("h-full")).toBe(false);
+    expect(tile.className).not.toMatch(/\bh-full\b|\bself-stretch\b/);
+    // One column never gets equal row heights.
+    expect(aeTileGridClass(1)).not.toContain("auto-rows-fr");
+    expect(aeTileGridClass(3)).not.toContain("@md/askq:auto-rows-fr");
+  });
+
+  it("puts the Recommended pill on the title line, after the label", () => {
+    wrap(<AeOptionTile type="radio" id="a" label="Rename (Recommended)" description="Do it." />);
+    const title = screen.getByTestId("ask-user-question-option-title");
+    const pill = screen.getByText("Recommended");
+    expect(pill.parentElement).toBe(title);
+    expect(screen.getByText("Rename").parentElement).toBe(title);
+    expect(
+      screen.getByText("Rename").compareDocumentPosition(pill) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(title.contains(screen.getByText("Do it."))).toBe(false);
     expect(screen.getByRole("radio")).toHaveAccessibleName("Rename Recommended Do it.");
     expect(screen.getByRole("radio")).toHaveAccessibleDescription("Do it.");
+  });
+
+  it("renders the Details toggle in the top area, outside the label, and never picks on it", () => {
+    const onChange = vi.fn();
+    wrap(
+      <AeOptionTile
+        type="radio"
+        id="a"
+        label="Rename (Recommended)"
+        description="Do it."
+        details="More."
+        keyHint={1}
+        onChange={onChange}
+      />,
+    );
+    const button = screen.getByTestId("ask-user-question-option-details-toggle");
+    const tile = screen.getByRole("radio").closest("[data-recommended]")!;
+    expect(button.parentElement).toBe(tile);
+    expect(button.closest("label")).toBeNull();
+    expect(button.className).toContain("absolute");
+    expect(button.className).toContain("min-h-11");
+    expect(button.className).toContain("focus-visible:ring-2");
+    expect(button.className).not.toMatch(/(^|\s)focus:/);
+    // Nothing in the tile after the label but the key chip and the toggle: no row of its own.
+    expect(Array.from(tile.children).map((c) => c.tagName)).toEqual(["LABEL", "KBD", "BUTTON"]);
+    fireEvent.click(button);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole<HTMLInputElement>("radio").checked).toBe(false);
+    fireEvent.click(screen.getByText("Do it."));
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the exact accessible name of a choice with and without a tag or summary", () => {
@@ -177,42 +209,45 @@ describe("AeOptionTile bottom row", () => {
     expect(screen.getByRole("radio")).toHaveAccessibleName("Rename");
   });
 
-  it("picks the choice on a click on the tag or the empty part of the row, never on Details", () => {
-    const onChange = vi.fn();
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <AeOptionTile
-          type="radio"
-          id="a"
-          label="Rename (Recommended)"
-          details="More."
-          onChange={onChange}
-        />
-      </QueryClientProvider>,
-    );
-    const button = screen.getByTestId("ask-user-question-option-details-toggle");
-    fireEvent.click(button);
-    expect(onChange).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("Recommended"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole<HTMLInputElement>("radio").checked).toBe(true);
-    cleanup();
-    onChange.mockClear();
-    render(<AeOptionTile type="radio" id="b" label="Hold" details="More." onChange={onChange} />);
-    fireEvent.click(screen.getByTestId("ask-user-question-option-details-toggle").parentElement!);
-    expect(onChange).toHaveBeenCalledTimes(1);
-  });
-
-  it("draws a bottom row with the tag only for a tag and no details", () => {
-    render(<AeOptionTile type="radio" id="a" label="Rename (Recommended)" />);
-    expect(screen.getByText("Recommended").parentElement!.querySelector("button")).toBeNull();
-  });
-
-  it("draws no bottom row for a tile with neither a tag nor details", () => {
+  it("draws no extra row for a tile with neither a tag nor details", () => {
     const { container } = render(
       <AeOptionTile type="radio" id="a" label="Rename" description="Do it." />,
     );
     expect(container.querySelector("label")!.nextElementSibling).toBeNull();
+  });
+});
+
+describe("AeOptionTile long summary", () => {
+  const LONG = "word ".repeat(80).trim();
+  const size = (scroll: number, client: number) => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(scroll);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(client);
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("clamps to two lines and offers Details when the text is cut", () => {
+    size(80, 40);
+    render(<AeOptionTile type="radio" id="a" label="Rename" description={LONG} />);
+    const summary = screen.getByText(LONG);
+    expect(summary.className).toContain("line-clamp-2");
+    const toggle = screen.getByTestId("ask-user-question-option-details-toggle");
+    // The 44px box (top-0, min-h-11) ends at the summary top, not over its first line.
+    expect(toggle.className).toContain("top-0");
+    expect(toggle.className).toContain("min-h-11");
+    expect(toggle.getAttribute("aria-controls")).toBe(summary.id);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(summary.className).not.toContain("line-clamp-2");
+    expect(screen.getByRole<HTMLInputElement>("radio").checked).toBe(false);
+    // Still offered while open, so it can be closed again.
+    fireEvent.click(toggle);
+    expect(summary.className).toContain("line-clamp-2");
+  });
+
+  it("offers no Details when the text fits", () => {
+    size(40, 40);
+    render(<AeOptionTile type="radio" id="a" label="Rename" description="Short one." />);
+    expect(screen.queryByTestId("ask-user-question-option-details-toggle")).toBeNull();
   });
 });
 
@@ -253,7 +288,7 @@ describe("AeOptionTile Send button", () => {
 });
 
 describe("AeOptionTile key hint", () => {
-  it("renders no footer row for a key hint alone, and the grid gives every row one height", () => {
+  it("renders no footer row for a key hint alone, and the grid gives side-by-side rows one height", () => {
     render(<AeOptionTile type="radio" id="k" label="Plain" description="One line" keyHint={2} />);
     const tile = screen.getByRole("radio").closest("[data-recommended]")!;
     // Only the label and the corner chip are children of the tile: no footer div.

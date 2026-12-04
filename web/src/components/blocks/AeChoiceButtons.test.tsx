@@ -25,7 +25,9 @@ describe("AeChoiceButtons on a phone", () => {
     expect(tile.className).toContain("min-w-0");
     expect(tile.className).not.toContain("whitespace-nowrap");
     expect(tile.textContent).toContain(long);
-    expect(tile.parentElement?.parentElement?.className).toContain("min-w-0");
+    // The tile sits in its own min-w-0 wrapper (beside the Details toggle), then the column.
+    expect(tile.parentElement?.className).toContain("min-w-0");
+    expect(tile.parentElement?.parentElement?.parentElement?.className).toContain("min-w-0");
   });
 
   it("sends exactly the tile's value, once, and draws no Dismiss when a choice declines", () => {

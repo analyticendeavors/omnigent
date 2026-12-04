@@ -426,7 +426,6 @@ export function AskUserQuestionForm({
                     index={at + 1}
                     keyHint={at < 4 ? at + 1 : undefined}
                     ariaLabel={opt.label}
-                    tagBelow
                     pressed={sentLabel === opt.label}
                     disabled={sent && sentLabel !== opt.label}
                     onClick={() => sendOne(opt.label)}

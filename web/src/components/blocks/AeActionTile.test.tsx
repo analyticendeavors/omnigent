@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AeActionTile } from "./AeActionTile";
 
 describe("AeActionTile", () => {
@@ -20,20 +20,17 @@ describe("AeActionTile", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it("with tagBelow puts the tag under the summary and keeps the name", () => {
+  it("puts the Recommended pill on the title line after the name, with no footer row", () => {
     render(
-      <AeActionTile
-        index={1}
-        label="Ship it (Recommended)"
-        description="Now."
-        tagBelow
-        onClick={vi.fn()}
-      />,
+      <AeActionTile index={1} label="Ship it (Recommended)" description="Now." onClick={vi.fn()} />,
     );
-    const summary = screen.getByText("Now.");
+    const name = screen.getByText("Ship it");
     const tag = screen.getByText("Recommended");
-    expect(summary.compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText("Ship it").textContent).toBe("Ship it");
+    const titleLine = name.parentElement!;
+    expect(titleLine.contains(tag)).toBe(true);
+    expect(name.compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Now.").parentElement!.children).toHaveLength(2);
+    expect(titleLine.parentElement!.children).toHaveLength(2);
   });
 
   it("draws a plain label whole, with its description announced", () => {
@@ -103,5 +100,79 @@ describe("AeActionTile key hint", () => {
     expect(cls).toContain("px-2.5");
     expect(cls).not.toContain("py-2.5");
     expect(cls).not.toContain("px-3");
+  });
+});
+
+describe("AeActionTile long description", () => {
+  const LONG = "word ".repeat(80).trim();
+  const size = (scroll: number, client: number) => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(scroll);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(client);
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("clamps to two lines and offers Details, a sibling of the send button, when cut", () => {
+    size(120, 40);
+    const onClick = vi.fn();
+    render(
+      <AeActionTile
+        index={1}
+        label="Ship it"
+        ariaLabel="Ship it"
+        description={LONG}
+        onClick={onClick}
+      />,
+    );
+    const desc = screen.getByText(LONG);
+    expect(desc.className).toContain("line-clamp-2");
+    const toggle = screen.getByTestId("ask-user-question-option-details-toggle");
+    const send = screen.getByRole("button", { name: "Ship it" });
+    expect(send.contains(toggle)).toBe(false);
+    expect(toggle.getAttribute("aria-controls")).toBe(desc.id);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    // The 44px toggle box (top-0, min-h-11) ends at or above the summary, which starts below a 38px title row plus padding.
+    expect(toggle.className).toContain("top-0");
+    expect(toggle.className).toContain("min-h-11");
+    fireEvent.click(toggle);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(desc.className).not.toContain("line-clamp-2");
+    fireEvent.click(toggle);
+    expect(desc.className).toContain("line-clamp-2");
+    expect(onClick).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("offers no Details when the text fits", () => {
+    size(40, 40);
+    render(<AeActionTile index={1} label="Ship it" description="Short." onClick={vi.fn()} />);
+    expect(screen.queryByTestId("ask-user-question-option-details-toggle")).toBeNull();
+  });
+});
+
+describe("AeActionTile fonts", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("measures again once document.fonts.ready resolves, not after unmount", async () => {
+    let ready!: () => void;
+    const fonts = { ready: new Promise<void>((r) => {
+        ready = r;
+      }) };
+    Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+    let scroll = 40;
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => scroll);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+    const { unmount } = render(
+      <AeActionTile index={1} label="Ship it" description="Text." onClick={vi.fn()} />,
+    );
+    expect(screen.queryByTestId("ask-user-question-option-details-toggle")).toBeNull();
+    scroll = 120;
+    ready();
+    await waitFor(() =>
+      expect(screen.getByTestId("ask-user-question-option-details-toggle")).toBeDefined(),
+    );
+    unmount();
+    Reflect.deleteProperty(document, "fonts");
   });
 });

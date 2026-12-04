@@ -393,3 +393,39 @@ export const TilesLongName = tileQuestion("tileslong", [
   { label: "Hold", description: `Leave it open.${MORE}` },
   { label: "Stop", description: `Stop here.${MORE}` },
 ]);
+
+// Tiles at their own height: a long multi-line choice with the tag, two short ones, and a long
+// summary with no line break (clamped to two lines, Details only when cut).
+const wide = (story: Story): Story => ({ ...story, parameters: { layout: "fullscreen" } });
+export const TilesOwnHeight = wide(
+  tileQuestion("tilesown", [
+    {
+      label: "Open the PR (Recommended)",
+      description: `Opens it ready, attaches it and starts the watchers.\n\nMerge still waits on your word. The reviews are done, the branch is pushed and rebased on main, and the checks have passed on the last push.`,
+    },
+    { label: "Open as draft", description: "Opens it as a draft." },
+    { label: "Hold", description: "Open no PR yet." },
+  ]),
+);
+export const TilesLongUnbroken = wide(
+  tileQuestion("tileslongun", [
+    {
+      label: "Ship it",
+      description:
+        "Ship the change to every user now, with the rollout watched for an hour by the deploy watcher and rolled back by hand if any check on the dashboard turns red during that hour, then close the ticket.",
+    },
+    { label: "Hold", description: `Leave it.${MORE}` },
+    { label: "Stop", description: "Stop here." },
+  ]),
+);
+
+// Tap-to-send tiles (no choice has details) with long summaries that have no line break.
+const LONGPARA =
+  "Ship the change to every user now, with the rollout watched for an hour by the deploy watcher and rolled back by hand if any check on the dashboard turns red during that hour, then close the ticket and tell the team in the channel.";
+export const TilesActionLong = wide(
+  tileQuestion("tilesactlong", [
+    { label: "Ship it now (Recommended)", description: LONGPARA },
+    { label: "Ship it to a tenth first", description: LONGPARA },
+    { label: "Hold", description: "Leave it." },
+  ]),
+);
