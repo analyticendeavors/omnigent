@@ -5,6 +5,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { resetChatImageCache } from "@/lib/aeChatImageCache";
 import { FileViewerContext } from "@/shell/FileViewerContext";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
 
@@ -12,7 +14,43 @@ const fetchMock = vi.fn();
 const createObjectURL = vi.fn((_blob: Blob) => "blob:http://localhost/img-1");
 const revokeObjectURL = vi.fn();
 
+// An observer the test drives: `autoVisible` reports every target as near the
+// viewport on observe; otherwise `reveal()` does it later.
+let autoVisible = true;
+const observers: ControlledObserver[] = [];
+class ControlledObserver {
+  readonly callback: IntersectionObserverCallback;
+  readonly options: IntersectionObserverInit | undefined;
+  targets: Element[] = [];
+  constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+    this.callback = callback;
+    this.options = options;
+    observers.push(this);
+  }
+  observe(target: Element) {
+    this.targets.push(target);
+    if (autoVisible) this.reveal();
+  }
+  reveal() {
+    const records = this.targets.map(
+      (target) => ({ isIntersecting: true, target }) as IntersectionObserverEntry,
+    );
+    this.callback(records, this as unknown as IntersectionObserver);
+  }
+  unobserve() {}
+  disconnect() {
+    this.targets = [];
+  }
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
+
 beforeEach(() => {
+  autoVisible = true;
+  observers.length = 0;
+  resetChatImageCache();
+  vi.stubGlobal("IntersectionObserver", ControlledObserver);
   fetchMock.mockReset();
   createObjectURL.mockClear();
   revokeObjectURL.mockClear();
@@ -127,6 +165,52 @@ describe("inline chat images", () => {
     expect(await screen.findByText("contact sheet")).toBeTruthy();
     expect(container.querySelector("img")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing until the placeholder comes near the viewport", async () => {
+    autoVisible = false;
+    fetchMock.mockResolvedValue(fileResponse(PNG_FILE));
+    renderMarkdown("![contact sheet](out/sheet.png)");
+
+    await waitFor(() => expect(observers).toHaveLength(1));
+    expect(observers[0].options?.rootMargin).toBe("400px");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText("contact sheet")).toBeTruthy();
+
+    act(() => observers[0].reveal());
+    expect(await screen.findByRole("img", { name: "contact sheet" })).toBeTruthy();
+    expect(fetchedUrls()).toEqual([`${FS_ROUTE}/out/sheet.png`]);
+  });
+
+  it("reads the same image once when it is shown twice", async () => {
+    fetchMock.mockResolvedValue(fileResponse(PNG_FILE));
+    renderMarkdown("![one](out/sheet.png) ![two](/home/u/ws/out/sheet.png)");
+
+    await waitFor(() => expect(screen.getAllByRole("img")).toHaveLength(2));
+    expect(fetchedUrls()).toEqual([`${FS_ROUTE}/out/sheet.png`]);
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a shared blob until its last image unmounts and the cache evicts it", async () => {
+    fetchMock.mockResolvedValue(fileResponse(PNG_FILE));
+    renderMarkdown("![one](out/sheet.png)");
+    await screen.findByRole("img", { name: "one" });
+    cleanup();
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    renderMarkdown("![again](out/sheet.png)");
+    await screen.findByRole("img", { name: "again" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resetChatImageCache();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/img-1");
+  });
+
+  it("reads at once where there is no IntersectionObserver", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    fetchMock.mockResolvedValue(fileResponse(PNG_FILE));
+    renderMarkdown("![contact sheet](out/sheet.png)");
+
+    expect(await screen.findByRole("img", { name: "contact sheet" })).toBeTruthy();
   });
 
   it("renders a raster data URL inline", async () => {
