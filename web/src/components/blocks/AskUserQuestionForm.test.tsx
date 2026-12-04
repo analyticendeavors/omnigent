@@ -274,13 +274,19 @@ describe("AskUserQuestionForm details inside choices", () => {
     expect(panels()).toHaveLength(0);
   });
 
-  it("opens a picked choice's details in a single-select question, and Details never picks", () => {
+  it("opens details only from the Details button in a single-select question, and Details never picks", () => {
     draw(WITH_DETAILS(false));
     fireEvent.click(screen.getByRole("button", { name: "Details for Rename" }));
     expect(panels()).toHaveLength(1);
     expect(screen.getByRole<HTMLInputElement>("radio", { name: /Rename/ }).checked).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Details for Rename" }));
+    expect(panels()).toHaveLength(0);
     fireEvent.click(screen.getByRole("radio", { name: /Rename/ }));
+    expect(panels()).toHaveLength(0);
+    const toggle = screen.getByRole("button", { name: "Details for Rename" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(panels()).toHaveLength(1);
   });
 
@@ -295,7 +301,7 @@ describe("AskUserQuestionForm details inside choices", () => {
 
   it("starts the tiles shut again after Next and Prev", () => {
     draw(WITH_DETAILS(false));
-    fireEvent.click(screen.getByRole("radio", { name: /Rename/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Details for Rename" }));
     expect(panels()).toHaveLength(1);
     fireEvent.click(screen.getByTestId("ask-user-question-next"));
     fireEvent.click(screen.getByTestId("ask-user-question-prev"));
@@ -415,13 +421,13 @@ describe("AskUserQuestionForm one tap", () => {
     expect(onSubmit).toHaveBeenCalledWith({ fix: "Something else" });
   });
 
-  it("mode B: the first tap picks and opens details without sending; Send is in the picked tile only", () => {
+  it("mode B: the first tap picks without opening details or sending; Send is in the picked tile only", () => {
     const onSubmit = draw(DETAILED);
     armed();
     expect(screen.queryByTestId("ask-user-question-send")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: /Rename/ }));
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.getAllByTestId("ask-user-question-option-details")).toHaveLength(1);
+    expect(screen.queryAllByTestId("ask-user-question-option-details")).toHaveLength(0);
     const sends = screen.getAllByTestId("ask-user-question-send");
     expect(sends).toHaveLength(1);
     expect(screen.getByRole("radio", { name: /Rename/ }).closest("[data-recommended]")).toBe(

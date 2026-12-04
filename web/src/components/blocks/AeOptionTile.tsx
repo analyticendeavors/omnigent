@@ -32,8 +32,6 @@ interface AeOptionTileProps extends InputHTMLAttributes<HTMLInputElement> {
   description?: string;
   /** Markdown under the "Details" button; no button without it. */
   details?: string;
-  /** Picking the choice opens its details (a single-select question). */
-  openOnPick?: boolean;
   /** A "Send this answer" button inside the tile while it is checked (a one-question form). */
   onSend?: () => void;
   /** The answer already went: the Send button looks off and keeps focus (aria-disabled). */
@@ -46,7 +44,6 @@ export function AeOptionTile({
   label,
   description,
   details,
-  openOnPick = false,
   onSend,
   sendDisabled,
   keyHint,
@@ -81,10 +78,6 @@ export function AeOptionTile({
           aria-labelledby={labelledBy}
           aria-describedby={description ? summaryId : undefined}
           aria-keyshortcuts={keyHint ? String(keyHint) : undefined}
-          onChange={(event) => {
-            input.onChange?.(event);
-            if (openOnPick && details && event.target.checked) setOpen(true);
-          }}
           className="mt-1 size-[13px] shrink-0"
         />
         <span

@@ -505,21 +505,26 @@ describe("relay, ask and choice cards wait for the mis-tap guard", () => {
 });
 
 describe("AskUserQuestionForm keys", () => {
-  it("details mode: a digit picks and opens details, Enter sends once, Esc closes details first", () => {
+  it("details mode: a digit picks without opening details, Esc closes opened details first", () => {
     const onSubmit = vi.fn();
     const onReject = vi.fn();
     render(
-      <Keys>
-        {main(
-          "q",
-          <AskUserQuestionForm questions={DETAILED} onSubmit={onSubmit} onReject={onReject} />,
-        )}
-      </Keys>,
+      <QueryClientProvider client={new QueryClient()}>
+        <Keys>
+          {main(
+            "q",
+            <AskUserQuestionForm questions={DETAILED} onSubmit={onSubmit} onReject={onReject} />,
+          )}
+        </Keys>
+      </QueryClientProvider>,
     );
     armUp();
     press("1");
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByTestId("ask-user-question-send")).toBeDefined();
+    expect(screen.queryByTestId("ask-user-question-option-details")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Details for/ }));
+    expect(screen.queryByTestId("ask-user-question-option-details")).not.toBeNull();
     press("Escape");
     expect(onReject).not.toHaveBeenCalled();
     press("Escape");

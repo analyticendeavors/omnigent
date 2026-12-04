@@ -447,7 +447,6 @@ export function AskUserQuestionForm({
                   label={opt.label}
                   description={summary}
                   details={details}
-                  openOnPick
                   disabled={sent}
                   onSend={oneQuestion ? () => sendOne(opt.label) : undefined}
                   sendDisabled={sent}

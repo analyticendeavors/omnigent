@@ -92,9 +92,14 @@ describe("AeOptionTile details", () => {
     expect(screen.getByRole("radio").hasAttribute("aria-describedby")).toBe(false);
   });
 
-  it("opens the details when the choice is picked, only when asked to", () => {
-    tile({ openOnPick: true });
+  it("leaves the details shut on a pick, and opens them only from the Details button", () => {
+    tile();
     fireEvent.click(screen.getByRole("radio"));
+    const toggle = screen.getByRole("button", { name: /details/i });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("ask-user-question-option-details")).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(screen.queryByTestId("ask-user-question-option-details")).not.toBeNull();
   });
 
@@ -105,7 +110,7 @@ describe("AeOptionTile details", () => {
   });
 
   it("keeps details the person opened when the choice is picked", () => {
-    tile({ openOnPick: true });
+    tile();
     fireEvent.click(screen.getByRole("button"));
     fireEvent.click(screen.getByRole("radio"));
     expect(screen.queryByTestId("ask-user-question-option-details")).not.toBeNull();
