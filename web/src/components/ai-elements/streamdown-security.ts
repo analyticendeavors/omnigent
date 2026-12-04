@@ -3,6 +3,7 @@ import { createMathPlugin } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import { defaultRehypePlugins, type LinkSafetyConfig, type StreamdownProps } from "streamdown";
 import { isSessionPath } from "@/lib/aeSessionLinks";
+import { filterChatImages, withDataImageSrc } from "./aeChatImages";
 import { lazyCodePlugin } from "./lazyCodePlugin";
 
 type StreamdownRehypePlugins = NonNullable<StreamdownProps["rehypePlugins"]>;
@@ -239,6 +240,13 @@ function createStreamdownRehypePlugins(markFileLinks: boolean): StreamdownRehype
       if (markFileLinks) plugins.push(rewriteFileUriLinks);
     }
 
+    // Chat lets data image srcs through sanitize; `filterChatImages` then keeps
+    // only raster ones and local image paths, and harden blocks the rest.
+    if (key === "sanitize" && markFileLinks && Array.isArray(plugin)) {
+      plugins.push([plugin[0], withDataImageSrc(plugin[1])] as StreamdownPluginTuple);
+      continue;
+    }
+
     if (key !== "harden") {
       plugins.push(plugin);
       continue;
@@ -248,7 +256,7 @@ function createStreamdownRehypePlugins(markFileLinks: boolean): StreamdownRehype
     // which drops the marker attribute as unknown. Sanitize has also already
     // stripped any dangerous href, leaving nothing to hand over for such a link.
     if (markFileLinks) {
-      plugins.push(markWorkspaceFileLinks);
+      plugins.push(markWorkspaceFileLinks, filterChatImages);
     }
 
     if (!isStreamdownHardenPlugin(plugin)) {
@@ -257,7 +265,7 @@ function createStreamdownRehypePlugins(markFileLinks: boolean): StreamdownRehype
 
     plugins.push([
       plugin[0],
-      { ...plugin[1], allowedImagePrefixes: [] },
+      { ...plugin[1], allowedImagePrefixes: [], ...(markFileLinks && { allowDataImages: true }) },
     ] satisfies StreamdownPluginTuple);
   }
 

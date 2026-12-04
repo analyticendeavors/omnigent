@@ -22,7 +22,9 @@ import {
   splitWorkspaceFileCitation,
   WORKSPACE_FILE_LINK_ATTR,
 } from "@/components/ai-elements/streamdown-security";
+import { CHAT_IMAGE_PATH_ATTR } from "@/components/ai-elements/aeChatImages";
 import { ZoomableImage } from "@/components/ImageLightbox";
+import { AeChatWorkspaceImage } from "@/components/blocks/AeChatWorkspaceImage";
 import { AePrLinkHoverCard } from "@/components/AePrLinkHoverCard";
 import { useThrottledValue } from "@/hooks/useThrottledValue";
 import { withBasePath } from "@/lib/basePath";
@@ -458,8 +460,20 @@ function ZoomableMarkdownImage({
   node: _node,
   ...props
 }: WithHastNode<React.ComponentProps<"img">>) {
+  // A local image path parked by `filterChatImages` loads from the workspace.
+  const localPath = (props as Record<string, unknown>)[CHAT_IMAGE_PATH_ATTR];
+  if (typeof localPath === "string") {
+    return <AeChatWorkspaceImage path={localPath} alt={alt} title={props.title} />;
+  }
   const resolvedSrc = typeof src === "string" ? src : undefined;
-  return <ZoomableImage {...props} src={resolvedSrc} alt={alt ?? ""} />;
+  return (
+    <ZoomableImage
+      {...props}
+      className={cn("h-auto max-w-full", props.className)}
+      src={resolvedSrc}
+      alt={alt ?? ""}
+    />
+  );
 }
 
 // Stable module-level override map so MessageResponse's shallow prop compare
