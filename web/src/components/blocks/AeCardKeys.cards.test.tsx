@@ -86,7 +86,12 @@ const write = () =>
     requestedSchema: {},
   })!;
 
-function permission(summary = destructive(), approve = vi.fn(), reject = vi.fn()) {
+function permission(
+  summary = destructive(),
+  approve = vi.fn(),
+  reject = vi.fn(),
+  oneAction = false,
+) {
   return {
     approve,
     reject,
@@ -97,7 +102,17 @@ function permission(summary = destructive(), approve = vi.fn(), reject = vi.fn()
         onReject={reject}
         actions={[
           { key: "a", label: "Approve once", description: "", componentId: "x", onClick: approve },
-          { key: "r", label: "Not now", description: "", componentId: "y", onClick: reject },
+          ...(oneAction
+            ? []
+            : [
+                {
+                  key: "r",
+                  label: "Not now",
+                  description: "",
+                  componentId: "y",
+                  onClick: reject,
+                },
+              ]),
         ]}
       />
     ),
@@ -175,6 +190,16 @@ describe("a digit never approves a permission card (real AeApprovalSummary)", ()
     inside.focus();
     press("Escape", inside);
     expect(p.reject).toHaveBeenCalledTimes(1);
+  });
+  it("Esc with focus inside a one-action (one row) card rejects", () => {
+    const p = permission(destructive(), vi.fn(), vi.fn(), true);
+    render(<Keys>{main("p", p.node)}</Keys>);
+    expect(screen.getByTestId("approval-one-row")).toBeDefined();
+    const inside = screen.getByRole("button", { name: /Approve once/ });
+    inside.focus();
+    press("Escape", inside);
+    expect(p.reject).toHaveBeenCalledTimes(1);
+    expect(p.approve).not.toHaveBeenCalled();
   });
   it("older question card plus newer permission card: a page digit never focuses a permission tile", () => {
     const p = permission();

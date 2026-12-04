@@ -263,7 +263,9 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     renderCard(attack16());
     const q = screen.getByTestId("approval-question");
     const reject = screen.getByRole("button", { name: "Reject" });
-    expect(reject.parentElement).toBe(q.parentElement);
+    // A one-choice card is one row: the question and both buttons share it.
+    const row = screen.getByTestId("approval-one-row");
+    expect(row.contains(q) && row.contains(reject)).toBe(true);
   });
 
   it("keeps the cut-off tag and the question outside the Read first box", () => {
@@ -416,8 +418,14 @@ describe("AeApprovalSummary through ApprovalCard", () => {
       rememberScope: { tool: "WebFetch", host: "a.com (recommended)" },
     });
     const tile = screen.getByTestId("approval-card-remember");
-    expect(tile.getAttribute("data-recommended")).toBe("false");
-    expect(tile.textContent).toContain("a.com (recommended)");
+    expect(tile.textContent).toBe("Don't ask again");
+    expect(tile.getAttribute("title")).toContain("a.com (recommended)");
+    expect(tile.getAttribute("title")).toContain("Approve & don't ask again for");
+    expect(tile.getAttribute("title")).toContain("Won't ask again for a.com (recommended)");
+    const descId = tile.getAttribute("aria-describedby") as string;
+    const desc = document.getElementById(descId)?.textContent ?? "";
+    expect(desc).toContain("Approve & don't ask again for");
+    expect(desc).toContain("Won't ask again for a.com (recommended)");
     expect(screen.queryByText("Recommended")).toBeNull();
     expect(tile).toHaveAccessibleDescription(/Won't ask again for a\.com \(recommended\)/);
   });
@@ -432,5 +440,188 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     });
     expect(screen.queryByTestId("approval-command-peek")).toBeNull();
     expect(screen.getByText("Approval required")).toBeDefined();
+  });
+});
+
+describe("AeApprovalSummary one-choice and multi-choice rows", () => {
+  const writeSummary: ApprovalSummary = {
+    text: "Write a file",
+    source: "derived",
+    risk: "write",
+    kind: "command",
+    code: "touch a",
+  };
+  const spec = (key: string, label: string, onClick = vi.fn()) => ({
+    key,
+    label,
+    description: `${label} desc.`,
+    componentId: `c.${key}`,
+    testId: `t-${key}`,
+    onClick,
+  });
+
+  it("draws one action as one row with Approve and Reject buttons", () => {
+    const approve = vi.fn();
+    const reject = vi.fn();
+    render(
+      <AeApprovalSummary
+        summary={writeSummary}
+        onApprove={vi.fn()}
+        onReject={reject}
+        actions={[{ ...spec("a", "Approve", approve), description: "Runs this command once." }]}
+        actionsTestId="acts"
+      />,
+    );
+    const row = screen.getByTestId("approval-one-row");
+    expect(row.contains(screen.getByTestId("approval-question"))).toBe(true);
+    expect(screen.getByTestId("approval-one-row-description").textContent).toBe(
+      "Runs this command once.",
+    );
+    expect(
+      screen.getByTestId("acts").contains(screen.getByRole("button", { name: "Approve" })),
+    ).toBe(true);
+    // No tile is drawn.
+    expect(document.querySelectorAll("[data-ae-choice-index]").length).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(approve).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    expect(reject).toHaveBeenCalledTimes(1);
+  });
+
+  it("describes Approve by the description, and Reject comes before Approve", () => {
+    render(
+      <AeApprovalSummary
+        summary={writeSummary}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        actions={[{ ...spec("a", "Approve"), description: "Runs this command once." }]}
+      />,
+    );
+    const approve = screen.getByRole("button", { name: "Approve" });
+    const reject = screen.getByRole("button", { name: "Reject" });
+    const id = approve.getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id as string)?.textContent).toBe("Runs this command once.");
+    expect(reject.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("draws no description span and no aria-describedby without a description", () => {
+    render(
+      <AeApprovalSummary
+        summary={writeSummary}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        actions={[{ ...spec("a", "Approve"), description: "" }]}
+      />,
+    );
+    expect(screen.queryByTestId("approval-one-row-description")).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve" }).hasAttribute("aria-describedby")).toBe(
+      false,
+    );
+  });
+
+  it("draws two actions as Reject, This session, Approve, each with its own handler", () => {
+    const approve = vi.fn();
+    const session = vi.fn();
+    const reject = vi.fn();
+    render(
+      <AeApprovalSummary
+        summary={writeSummary}
+        onApprove={vi.fn()}
+        onReject={reject}
+        actions={[
+          { ...spec("approve", "Approve", approve), shortLabel: "Approve" },
+          {
+            ...spec("session", "Approve for this session", session),
+            shortLabel: "This session",
+            description: "Stops asking for this tool until the session ends.",
+          },
+        ]}
+        actionsTestId="acts"
+      />,
+    );
+    expect(document.querySelectorAll("[data-ae-choice-index]").length).toBe(0);
+    expect(screen.queryByTestId("approval-one-row-description")).toBeNull();
+    const buttons = Array.from(screen.getByTestId("acts").querySelectorAll("button"));
+    expect(buttons.map((b) => b.textContent)).toEqual(["Reject", "This session", "Approve"]);
+    // The short label shows; the full label and description are the tooltip and description.
+    const sessionBtn = screen.getByRole("button", { name: "This session" });
+    expect(sessionBtn.getAttribute("title")).toBe(
+      "Approve for this session. Stops asking for this tool until the session ends.",
+    );
+    expect(sessionBtn).toHaveAccessibleDescription(/Approve for this session\. Stops asking/);
+    for (const b of buttons) fireEvent.click(b);
+    expect([reject, session, approve].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
+  });
+
+  describe("the phone grid span", () => {
+    const drawn = (keys: string[]) => {
+      render(
+        <AeApprovalSummary
+          summary={writeSummary}
+          onApprove={vi.fn()}
+          onReject={vi.fn()}
+          actions={keys.map((k) => ({ ...spec(k, k), shortLabel: k }))}
+          actionsTestId="acts"
+        />,
+      );
+      return Array.from(screen.getByTestId("acts").querySelectorAll("button"));
+    };
+    const spans = (b: HTMLElement) => b.className.includes("col-span-2");
+
+    it("does not span Approve with Reject plus Approve (2 buttons)", () => {
+      const buttons = drawn(["approve"]);
+      expect(buttons.some(spans)).toBe(false);
+    });
+
+    it("spans Approve with 3 buttons", () => {
+      const buttons = drawn(["approve", "session"]);
+      expect(buttons.filter(spans)).toEqual([buttons[buttons.length - 1]]);
+      expect(buttons[buttons.length - 1]!.textContent).toBe("approve");
+    });
+
+    it("does not span with 4 buttons even with description spans in the row", () => {
+      const buttons = drawn(["approve", "session", "always"]);
+      expect(buttons).toHaveLength(4);
+      expect(buttons.some(spans)).toBe(false);
+    });
+  });
+
+  it("draws no primary button when no action has an approve key", () => {
+    render(
+      <AeApprovalSummary
+        summary={writeSummary}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        actions={[spec("first", "First"), spec("second", "Second")]}
+        actionsTestId="acts"
+      />,
+    );
+    const buttons = Array.from(screen.getByTestId("acts").querySelectorAll("button"));
+    expect(buttons.map((b) => b.textContent)).toEqual(["Reject", "First", "Second"]);
+    for (const b of buttons) expect(b.className).not.toContain("bg-primary");
+  });
+
+  it("draws a Codex card's session and always as Reject, Always allow, This session, Approve", () => {
+    render(
+      <AeApprovalSummary
+        summary={writeSummary}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        actions={[
+          { ...spec("approve", "Approve"), shortLabel: "Approve" },
+          { ...spec("session", "Approve for this session"), shortLabel: "This session" },
+          { ...spec("always", "Always allow"), shortLabel: "Always allow" },
+        ]}
+        actionsTestId="acts"
+      />,
+    );
+    const buttons = Array.from(screen.getByTestId("acts").querySelectorAll("button"));
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      "Reject",
+      "Always allow",
+      "This session",
+      "Approve",
+    ]);
   });
 });

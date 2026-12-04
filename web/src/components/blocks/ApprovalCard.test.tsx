@@ -212,7 +212,7 @@ describe("ApprovalCard — binary approve/reject", () => {
       />,
     );
 
-    const rememberButton = screen.getByRole("button", { name: /approve and remember/i });
+    const rememberButton = screen.getByRole("button", { name: /^remember$/i });
 
     fireEvent.click(rememberButton);
 
@@ -305,7 +305,7 @@ describe("ApprovalCard — approve & switch to auto mode", () => {
 
   it.each([undefined, false])("does not offer auto mode when the hint is %s", (allowAutoMode) => {
     render(<ApprovalCard {...props} allowAutoMode={allowAutoMode} />);
-    expect(screen.queryByRole("button", { name: /switch to auto mode/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^auto mode$/i })).toBeNull();
   });
 
   it("preserves the server capability through parsing, reduction, and rendering", () => {
@@ -340,7 +340,7 @@ describe("ApprovalCard — approve & switch to auto mode", () => {
     useChatStore.setState({ submitApproval: submitSpy });
 
     render(<ElicitationCard item={item} />);
-    fireEvent.click(screen.getByRole("button", { name: /approve & switch to auto mode/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^auto mode$/i }));
 
     expect(submitSpy).toHaveBeenCalledExactlyOnceWith(
       props.elicitationId,
@@ -360,7 +360,7 @@ describe("ApprovalCard — approve & switch to auto mode", () => {
     expect(onSubmit).toHaveBeenLastCalledWith(props.elicitationId, "accept");
     fireEvent.click(screen.getByRole("button", { name: /^reject$/i }));
     expect(onSubmit).toHaveBeenLastCalledWith(props.elicitationId, "decline");
-    fireEvent.click(screen.getByRole("button", { name: /switch to auto mode/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^auto mode$/i }));
     expect(onSubmit).toHaveBeenLastCalledWith(props.elicitationId, "accept", {
       allow_auto_mode: true,
     });
@@ -369,18 +369,18 @@ describe("ApprovalCard — approve & switch to auto mode", () => {
   it.each([
     {
       allowAllEdits: true,
-      button: /accept & allow all edits/i,
+      button: /^all edits$/i,
       content: { allow_all_edits: true },
     },
     {
       rememberScope: { tool: "Bash" },
-      button: /don't ask again for Bash/i,
+      button: /^don't ask again$/i,
       content: { remember: true },
     },
   ])("retains the narrower $button action alongside auto mode", (scope) => {
     const onSubmit = vi.fn();
     render(<ApprovalCard {...props} {...scope} allowAutoMode onSubmit={onSubmit} />);
-    expect(screen.getByRole("button", { name: /switch to auto mode/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^auto mode$/i })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: scope.button }));
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith(props.elicitationId, "accept", scope.content);
   });
@@ -398,7 +398,7 @@ describe("ApprovalCard — approve & switch to auto mode", () => {
       />,
     );
     expect(screen.getByText(label)).toBeDefined();
-    expect(screen.queryByRole("button", { name: /switch to auto mode/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^auto mode$/i })).toBeNull();
   });
 });
 
@@ -425,7 +425,7 @@ describe("ApprovalCard — accept & allow all edits", () => {
         allowAllEdits={true}
       />,
     );
-    expect(screen.getByRole("button", { name: /accept & allow all edits/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^all edits$/i })).toBeDefined();
     // Approve and Reject still flank it.
     expect(screen.getByRole("button", { name: /^approve$/i })).toBeDefined();
     expect(screen.getByRole("button", { name: /reject/i })).toBeDefined();
@@ -445,7 +445,7 @@ describe("ApprovalCard — accept & allow all edits", () => {
         response={null}
       />,
     );
-    expect(screen.queryByRole("button", { name: /accept & allow all edits/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^all edits$/i })).toBeNull();
   });
 
   it("submits {action: 'accept', content: {allow_all_edits: true}} on click", () => {
@@ -472,7 +472,7 @@ describe("ApprovalCard — accept & allow all edits", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /accept & allow all edits/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^all edits$/i }));
 
     expect(submitSpy).toHaveBeenCalledWith(
       "elic_edit_click",
@@ -529,12 +529,10 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
         rememberScope={{ tool: "WebFetch", host: "github.com" }}
       />,
     );
-    const rememberButton = screen.getByRole("button", {
-      name: /don't ask again for github\.com/i,
-    });
+    const rememberButton = screen.getByTestId("approval-card-remember");
     expect(rememberButton).toBeDefined();
     // The tooltip spells out the (session-scoped) domain grant.
-    expect(rememberButton.textContent).toContain(
+    expect(rememberButton.getAttribute("title")).toContain(
       "Won't ask again for github.com for the rest of this session",
     );
     expect(screen.getByRole("button", { name: /^approve$/i })).toBeDefined();
@@ -572,10 +570,11 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
         rememberScope={{ tool: "Bash" }}
       />,
     );
-    const rememberButton = screen.getByRole("button", { name: /don't ask again for Bash/i });
-    expect(rememberButton).toBeDefined();
-    // Tool-wide grant is broader than a domain — the tooltip says "any".
-    expect(rememberButton.textContent).toContain(
+    const rememberButton = screen.getByTestId("approval-card-remember");
+    expect(rememberButton.textContent).toBe("Don't ask again");
+    // The tooltip names the tool; a tool-wide grant is broader than a domain, so it says "any".
+    expect(rememberButton.getAttribute("title")).toContain("don't ask again for Bash");
+    expect(rememberButton.getAttribute("title")).toContain(
       "Won't ask again for any Bash call for the rest of this session",
     );
   });
@@ -594,10 +593,10 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
         rememberScope={{ tool: "mcp__ae__omni_set_status" }}
       />,
     );
-    // jsdom cannot measure width, so this pins the classes that do the wrapping.
+    // The button shows the short label, so a long tool name only reaches the tooltip.
     const tile = screen.getByTestId("approval-card-remember");
-    expect(tile).toHaveClass("min-w-0");
-    expect(tile.querySelector("[class*='overflow-wrap:anywhere']")).not.toBeNull();
+    expect(tile.textContent).toBe("Don't ask again");
+    expect(tile.getAttribute("title")).toContain("mcp__ae__omni_set_status");
   });
 
   it("submits {action: 'accept', content: {remember: true}} on click", () => {
@@ -672,7 +671,7 @@ describe("ApprovalCard — Codex MCP persistence choices", () => {
       />,
     );
 
-    const sessionButton = screen.getByRole("button", { name: /approve for this session/i });
+    const sessionButton = screen.getByRole("button", { name: /^this session$/i });
     const alwaysButton = screen.getByRole("button", { name: /always allow/i });
     expect(sessionButton).toBeDefined();
     expect(alwaysButton).toBeDefined();

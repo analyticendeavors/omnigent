@@ -6,6 +6,9 @@
 // 2026-12-02: the code starts folded on every card, destructive and cut-off ones included, behind
 // a Show toggle; the first-line peek stays visible. 2026-12-01: write and destructive cards take the read-first frame: tags,
 // then one capped Read first box, the question, tiles that fill the width and one quiet Reject.
+// 2026-12-03: every card draws its choices as one row instead: the question (with the one choice's
+// description under it when there is exactly one), then Reject, the other choices as short outline
+// buttons, and Approve last as the primary button. Full labels ride in the tooltip and description.
 
 import {
   Fragment,
@@ -27,14 +30,13 @@ import { scrub } from "@/lib/aeApprovalSummaryTools";
 import { useAeAiSummary } from "@/hooks/useAeAiSummary";
 import { aePermissionQuestion, type AePermissionTileSpec } from "@/lib/aePermissionActions";
 import { cn } from "@/lib/utils";
-import { AeActionTile } from "./AeActionTile";
 import { AeApprovalPreview } from "./AeApprovalPreview";
 import { AeClampedMessage } from "./AeClampedMessage";
-import { aeTileGridClass } from "./AeOptionTile";
 import { AeReadFirst } from "./AeReadFirst";
 import { ElicitationMessage } from "./ElicitationMessage";
 
 const PEEK_CHARS = 80;
+const APPROVE_KEYS = new Set(["approve", "approve_once", "codex_approve"]);
 
 interface AeApprovalSummaryProps {
   summary: ApprovalSummary;
@@ -87,6 +89,7 @@ export function AeApprovalSummary({
   const moreId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsId = useId();
+  const oneDescId = useId();
   // Haiku's plain-English rewrite of a line no agent wrote. It leads; the derived line stays
   // visible under it, so a line steered by crafted arguments is never the only description.
   const aiText = useAeAiSummary(summary);
@@ -262,6 +265,15 @@ export function AeApprovalSummary({
   }
 
   const destructive = risk === "destructive";
+  const single = actions.length === 1 ? actions[0] : null;
+  // Approve sits last, the strongest remember choice farthest from it: Reject, others (reversed), Approve.
+  // With no approve key, no choice is primary: every choice stays an outline button in its order.
+  const approveAction = actions.find((a) => APPROVE_KEYS.has(a.key));
+  const rest = actions.filter((a) => a !== approveAction);
+  const others = approveAction ? rest.reverse() : rest;
+  // Reject plus the choices. On a phone the row is a 2-column grid; an odd count lets the last button span.
+  const buttonCount = 1 + actions.length;
+  const lastSpans = buttonCount % 2 === 1;
   return (
     <Alert
       data-testid="approval-card"
@@ -353,39 +365,79 @@ export function AeApprovalSummary({
             </code>
           )}
         </AeReadFirst>
-        <div className="flex items-center justify-between gap-2">
-          <p
-            className="min-w-0 text-ui font-medium text-foreground"
-            data-testid="approval-question"
-          >
-            {aePermissionQuestion(summary)}
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            className="shrink-0"
-            onClick={onReject}
-            componentId={rejectComponentId}
-          >
-            <XIcon className="mr-1 size-3.5" />
-            Reject
-          </Button>
-        </div>
-        <div className="@container/askq min-w-0">
-          <div className={aeTileGridClass(actions.length)} data-testid={actionsTestId}>
-            {actions.map((action, i) => (
-              <AeActionTile
-                key={action.key}
-                index={i + 1}
-                label={action.label}
-                title={action.label}
-                description={action.description}
-                componentId={action.componentId}
-                testId={action.testId}
-                plainLabel
-                onClick={action.onClick}
-              />
-            ))}
+        <div className="@container/oneq min-w-0" data-testid="approval-one-row-wrap">
+          <div className="flex flex-wrap items-center gap-2" data-testid="approval-one-row">
+            <div className="flex min-w-0 flex-1 basis-40 flex-col">
+              <span
+                className="block min-w-0 text-ui font-medium text-foreground"
+                data-testid="approval-question"
+              >
+                {aePermissionQuestion(summary)}
+              </span>
+              {single?.description && (
+                <span
+                  id={`${oneDescId}-${single.key}`}
+                  className="text-sm text-muted-foreground"
+                  data-testid="approval-one-row-description"
+                >
+                  {single.description}
+                </span>
+              )}
+            </div>
+            <div
+              className="flex min-w-0 max-w-full flex-wrap justify-end gap-2 @max-[30rem]/oneq:grid @max-[30rem]/oneq:w-full @max-[30rem]/oneq:grid-cols-2 @max-[30rem]/oneq:[&>button]:w-full"
+              data-testid={actionsTestId}
+            >
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onReject}
+                componentId={rejectComponentId}
+              >
+                <XIcon className="mr-1 size-3.5" />
+                Reject
+              </Button>
+              {[...others, ...(approveAction ? [approveAction] : [])].map((action) => {
+                const isApprove = action === approveAction;
+                const isLast = isApprove || (!approveAction && action === others[others.length - 1]);
+                const shown = action.shortLabel ?? action.label;
+                const full = action.description
+                  ? `${action.label}. ${action.description}`
+                  : action.label;
+                const hasTip = shown !== action.label || (action.description && !single);
+                const descId = `${oneDescId}-${action.key}`;
+                return (
+                  <Fragment key={action.key}>
+                    {hasTip && !single && (
+                      <span id={descId} className="sr-only">
+                        {full}
+                      </span>
+                    )}
+                    <Button
+                      size="sm"
+                      variant={isApprove ? "default" : "outline"}
+                      className={isLast && lastSpans ? "@max-[30rem]/oneq:col-span-2" : undefined}
+                      onClick={action.onClick}
+                      componentId={action.componentId}
+                      title={hasTip ? full : undefined}
+                      aria-describedby={
+                        single
+                          ? action.description
+                            ? descId
+                            : undefined
+                          : hasTip
+                            ? descId
+                            : undefined
+                      }
+                      data-testid={action.testId}
+                    >
+                      {isApprove && <CheckIcon className="mr-1 size-3.5" />}
+                      {shown}
+                    </Button>
+                  </Fragment>
+                );
+              })}
+            </div>
           </div>
         </div>
       </AlertDescription>

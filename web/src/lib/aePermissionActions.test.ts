@@ -21,6 +21,7 @@ describe("aePermissionActions", () => {
       {
         key: "approve",
         label: "Approve",
+        shortLabel: "Approve",
         description: "Runs this command once.",
         componentId: "approval.approve",
       },
@@ -53,6 +54,23 @@ describe("aePermissionActions", () => {
     const remember = out.tiles[5];
     expect(remember?.testId).toBe("approval-card-remember");
     expect(remember?.description).toContain("any Bash call");
+  });
+  it("gives every tile a short label for the one-row buttons", () => {
+    const out = aePermissionActions({
+      ...base,
+      codexPersistModes: ["session", "always"],
+      allowAutoMode: true,
+      allowAllEdits: true,
+      rememberTarget: "Bash",
+    });
+    expect(out.tiles.map((t) => t.shortLabel)).toEqual([
+      "Approve",
+      "This session",
+      "Always allow",
+      "Auto mode",
+      "All edits",
+      "Don't ask again",
+    ]);
   });
   it("drops every extra on a destructive or cut card", () => {
     const out = aePermissionActions({

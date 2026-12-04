@@ -41,11 +41,11 @@ beforeEach(() => {
 describe("what a permission card sends", () => {
   it.each([
     ["Approve", "accept", undefined, CARD],
-    ["Approve for this session", "accept", undefined, { persist: "session", source: "card" }],
+    ["This session", "accept", undefined, { persist: "session", source: "card" }],
     ["Always allow", "accept", undefined, { persist: "always", source: "card" }],
-    ["Approve & switch to auto mode", "accept", { allow_auto_mode: true }, CARD],
-    ["Accept & allow all edits", "accept", { allow_all_edits: true }, CARD],
-    ["Approve & don't ask again for Bash", "accept", { remember: true }, CARD],
+    ["Auto mode", "accept", { allow_auto_mode: true }, CARD],
+    ["All edits", "accept", { allow_all_edits: true }, CARD],
+    ["Don't ask again", "accept", { remember: true }, CARD],
     ["Reject", "decline", undefined, CARD],
   ])("write card: %s", (name, action, content, meta) => {
     renderCard(bash({ command: "pnpm install" }), WRITE_EXTRAS);
@@ -93,7 +93,7 @@ describe("what a permission card sends", () => {
     };
     it.each([
       ["Approve", "accept", undefined],
-      ["Approve and remember", "accept", { execpolicy_amendment: ["pytest"] }],
+      ["Remember", "accept", { execpolicy_amendment: ["pytest"] }],
       ["Reject", "decline", undefined],
     ])("%s", (name, action, content) => {
       renderCard("", codex);

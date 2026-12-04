@@ -63,6 +63,16 @@ export const AutoModePermission: Story = {
   },
 };
 
+export const CodexPersistChoices: Story = {
+  args: {
+    message: "Codex wants to call a tool.",
+    phase: "pre_tool_use",
+    policyName: "codex_native_permission",
+    contentPreview: 'Bash({"command":"pnpm test"})',
+    codexPersistModes: ["session", "always"],
+  },
+};
+
 export const RememberWebDomain: Story = {
   args: {
     message: "Claude wants to fetch the Storybook documentation.",
