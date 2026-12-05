@@ -132,13 +132,18 @@ describe("aeTileGridClass", () => {
     [6, [ROWS_MD], [TWO, THREE]],
     [7, [ROWS_MD], [TWO]],
   ])("lays out %i choices", (count, rows, columns) => {
-    expect(aeTileGridClass(count)).toBe(["grid grid-cols-1 gap-2", ...rows, ...columns].join(" "));
+    expect(aeTileGridClass(count)).toBe(
+      ["grid grid-cols-1 gap-2 has-[[aria-expanded=true]]:items-start", ...rows, ...columns].join(
+        " ",
+      ),
+    );
   });
 });
 
 describe("aeTileGridClass heights", () => {
-  it("never aligns tiles to the start, so the tiles of a row end at one height", () => {
-    expect(aeTileGridClass(2)).not.toContain("items-start");
+  it("aligns tiles to the start only while one is open, so closed rows end at one height", () => {
+    expect(aeTileGridClass(2).split(" ")).not.toContain("items-start");
+    expect(aeTileGridClass(2).split(" ")).toContain("has-[[aria-expanded=true]]:items-start");
   });
 });
 
@@ -170,7 +175,7 @@ describe("AeOptionTile top area", () => {
     expect(screen.getByRole("radio")).toHaveAccessibleDescription("Do it.");
   });
 
-  it("renders the Details toggle in the top area, outside the label, and never picks on it", () => {
+  it("renders the toggle as a corner chevron, outside the label, and never picks on it", () => {
     const onChange = vi.fn();
     wrap(
       <AeOptionTile
@@ -185,14 +190,29 @@ describe("AeOptionTile top area", () => {
     );
     const button = screen.getByTestId("ask-user-question-option-details-toggle");
     const tile = screen.getByRole("radio").closest("[data-recommended]")!;
-    expect(button.parentElement).toBe(tile);
+    const label = screen.getByRole("radio").closest("label")!;
+    expect(button.parentElement).toBe(label.parentElement);
     expect(button.closest("label")).toBeNull();
     expect(button.className).toContain("absolute");
+    expect(button.className).toContain("bottom-0");
     expect(button.className).toContain("min-h-11");
+    // No word on it: a chevron, and an ellipsis because the summary shows none of its own.
+    expect(button.textContent).toBe("…");
+    // A one-line summary still holds the 44px corner below the title (34px plus 10px padding).
+    expect(screen.getByText("Do it.").className).toContain("min-h-[34px]");
+    expect(button.querySelector("svg")).not.toBeNull();
+    // The title keeps the full width: no room held for a toggle or a chip.
+    expect(screen.getByTestId("ask-user-question-option-title").className).not.toMatch(/pr-/);
     expect(button.className).toContain("focus-visible:ring-2");
     expect(button.className).not.toMatch(/(^|\s)focus:/);
-    // Nothing in the tile after the label but the key chip and the toggle: no row of its own.
-    expect(Array.from(tile.children).map((c) => c.tagName)).toEqual(["LABEL", "KBD", "BUTTON"]);
+    // No number chip, and nothing beside the label but the toggle: no row of its own.
+    expect(tile.querySelector("kbd")).toBeNull();
+    expect(Array.from(label.parentElement!.children).map((c) => c.tagName)).toEqual([
+      "LABEL",
+      "BUTTON",
+    ]);
+    fireEvent.click(button);
+    expect(button.textContent).toBe("");
     fireEvent.click(button);
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole<HTMLInputElement>("radio").checked).toBe(false);
@@ -214,6 +234,7 @@ describe("AeOptionTile top area", () => {
       <AeOptionTile type="radio" id="a" label="Rename" description="Do it." />,
     );
     expect(container.querySelector("label")!.nextElementSibling).toBeNull();
+    expect(container.querySelector("label")!.parentElement!.nextElementSibling).toBeNull();
   });
 });
 
@@ -231,9 +252,11 @@ describe("AeOptionTile long summary", () => {
     const summary = screen.getByText(LONG);
     expect(summary.className).toContain("line-clamp-2");
     const toggle = screen.getByTestId("ask-user-question-option-details-toggle");
-    // The 44px box (top-0, min-h-11) ends at the summary top, not over its first line.
-    expect(toggle.className).toContain("top-0");
+    // The 44px box sits in the bottom-right corner, beside the clamped text's own ellipsis.
+    expect(toggle.className).toContain("bottom-0");
     expect(toggle.className).toContain("min-h-11");
+    expect(toggle.textContent).toBe("");
+    expect(summary.className).toContain("pr-8");
     expect(toggle.getAttribute("aria-controls")).toBe(summary.id);
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -288,13 +311,11 @@ describe("AeOptionTile Send button", () => {
 });
 
 describe("AeOptionTile key hint", () => {
-  it("renders no footer row for a key hint alone, and the grid gives side-by-side rows one height", () => {
+  it("draws no chip for a key hint but announces the key, and the grid gives side-by-side rows one height", () => {
     render(<AeOptionTile type="radio" id="k" label="Plain" description="One line" keyHint={2} />);
     const tile = screen.getByRole("radio").closest("[data-recommended]")!;
-    // Only the label and the corner chip are children of the tile: no footer div.
-    expect(Array.from(tile.children).map((c) => c.tagName)).toEqual(["LABEL", "KBD"]);
+    expect(tile.querySelector("kbd")).toBeNull();
+    expect(screen.getByRole("radio").getAttribute("aria-keyshortcuts")).toBe("2");
     expect(aeTileGridClass(4)).toContain("@md/askq:auto-rows-fr");
-    expect(tile.classList.contains("relative")).toBe(true);
-    expect(tile.querySelector("kbd")!.classList.contains("pointer-events-none")).toBe(true);
   });
 });

@@ -512,7 +512,7 @@ describe("relay, ask and choice cards wait for the mis-tap guard", () => {
     press("2", inside);
     expect(a.onChoose).toHaveBeenCalledWith({ q: "b" });
   });
-  it("the ask card and the choice buttons show a hidden number chip and announce the key", () => {
+  it("the ask card shows a hidden number chip, and the choice buttons announce the key without one", () => {
     const a = ask();
     const c = choice();
     render(
@@ -522,7 +522,8 @@ describe("relay, ask and choice cards wait for the mis-tap guard", () => {
       </Keys>,
     );
     const chips = document.querySelectorAll("kbd[aria-hidden='true']");
-    expect(chips.length).toBeGreaterThanOrEqual(3);
+    expect(chips.length).toBe(2);
+    expect(document.querySelector("[data-ae-question='c'] kbd")).toBeNull();
     expect(screen.getByRole("button", { name: "Alpha" }).getAttribute("aria-keyshortcuts")).toBe(
       "1",
     );

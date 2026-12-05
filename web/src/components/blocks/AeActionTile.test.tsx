@@ -79,17 +79,15 @@ describe("AeActionTile accessible name", () => {
 });
 
 describe("AeActionTile key hint", () => {
-  it("puts a key hint alone in the tile's corner with no bottom row", () => {
+  it("draws no chip for a key hint but announces the key", () => {
     render(
       <AeActionTile index={1} label="Plain" description="One line" keyHint={1} onClick={vi.fn()} />,
     );
     const tile = screen.getByRole("button");
-    expect(tile.classList.contains("relative")).toBe(true);
-    const chip = tile.querySelector("kbd")!;
-    expect(chip.classList.contains("pointer-events-none")).toBe(true);
-    expect(chip.parentElement).toBe(tile);
-    // Only the text column and the corner chip: no bottom row inside the text column.
-    expect(tile.children).toHaveLength(2);
+    expect(tile.querySelector("kbd")).toBeNull();
+    expect(tile.getAttribute("aria-keyshortcuts")).toBe("1");
+    // Only the text column: no bottom row inside it.
+    expect(tile.children).toHaveLength(1);
     expect(tile.firstElementChild!.children).toHaveLength(2);
   });
 
@@ -130,8 +128,10 @@ describe("AeActionTile long description", () => {
     expect(send.contains(toggle)).toBe(false);
     expect(toggle.getAttribute("aria-controls")).toBe(desc.id);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    // The 44px toggle box (top-0, min-h-11) ends at or above the summary, which starts below a 38px title row plus padding.
-    expect(toggle.className).toContain("top-0");
+    // A bare chevron in the bottom-right corner, beside the clamped text's own ellipsis.
+    expect(toggle.className).toContain("bottom-0");
+    expect(toggle.textContent).toBe("");
+    expect(desc.className).toContain("min-h-[38px]");
     expect(toggle.className).toContain("min-h-11");
     fireEvent.click(toggle);
     expect(onClick).not.toHaveBeenCalled();
@@ -156,9 +156,11 @@ describe("AeActionTile fonts", () => {
 
   it("measures again once document.fonts.ready resolves, not after unmount", async () => {
     let ready!: () => void;
-    const fonts = { ready: new Promise<void>((r) => {
+    const fonts = {
+      ready: new Promise<void>((r) => {
         ready = r;
-      }) };
+      }),
+    };
     Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
     let scroll = 40;
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => scroll);
