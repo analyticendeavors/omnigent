@@ -518,7 +518,7 @@ describe("AeApprovalSummary one-choice and multi-choice rows", () => {
     );
   });
 
-  it("draws two actions as Reject, This session, Approve, each with its own handler", () => {
+  it("draws two actions as Reject, This session, Approve, each with its own handler", async () => {
     const approve = vi.fn();
     const session = vi.fn();
     const reject = vi.fn();
@@ -528,7 +528,7 @@ describe("AeApprovalSummary one-choice and multi-choice rows", () => {
         onApprove={vi.fn()}
         onReject={reject}
         actions={[
-          { ...spec("approve", "Approve", approve), shortLabel: "Approve" },
+          { ...spec("approve", "Approve", approve), shortLabel: "Approve", description: "" },
           {
             ...spec("session", "Approve for this session", session),
             shortLabel: "This session",
@@ -545,10 +545,15 @@ describe("AeApprovalSummary one-choice and multi-choice rows", () => {
     // The short label shows; the full label and description are the tooltip and description.
     const sessionBtn = screen.getByRole("button", { name: "This session" });
     expect(sessionBtn).not.toHaveAttribute("title");
-    // A tile whose short label is its whole label gets no tip and no check.
-    const rejectBtn = screen.getByRole("button", { name: "Reject" });
-    fireEvent.focus(rejectBtn);
+    // Approve's short label is its whole label and it has no description, so it opens no tip.
+    fireEvent.focus(screen.getByRole("button", { name: "Approve" }));
     expect(screen.queryByTestId("approval-tile-tip")).toBeNull();
+    // A non-remember tile with a description opens the narrow tip.
+    fireEvent.focus(sessionBtn);
+    expect(await screen.findByTestId("approval-tile-tip")).toHaveTextContent(
+      "Approve for this session",
+    );
+    // Only approving tiles carry the check; "This session" is not one of them here.
     expect(sessionBtn.querySelector("svg")).toBeNull();
     expect(sessionBtn).toHaveAccessibleDescription(/Approve for this session\. Stops asking/);
     for (const b of buttons) fireEvent.click(b);
