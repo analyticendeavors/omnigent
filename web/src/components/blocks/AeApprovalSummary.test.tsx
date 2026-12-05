@@ -545,6 +545,11 @@ describe("AeApprovalSummary one-choice and multi-choice rows", () => {
     // The short label shows; the full label and description are the tooltip and description.
     const sessionBtn = screen.getByRole("button", { name: "This session" });
     expect(sessionBtn).not.toHaveAttribute("title");
+    // A tile whose short label is its whole label gets no tip and no check.
+    const rejectBtn = screen.getByRole("button", { name: "Reject" });
+    fireEvent.focus(rejectBtn);
+    expect(screen.queryByTestId("approval-tile-tip")).toBeNull();
+    expect(sessionBtn.querySelector("svg")).toBeNull();
     expect(sessionBtn).toHaveAccessibleDescription(/Approve for this session\. Stops asking/);
     for (const b of buttons) fireEvent.click(b);
     expect([reject, session, approve].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);

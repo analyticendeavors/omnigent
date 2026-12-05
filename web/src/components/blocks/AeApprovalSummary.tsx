@@ -389,59 +389,68 @@ export function AeApprovalSummary({
               className="flex min-w-0 max-w-full flex-wrap justify-end gap-2 @max-[30rem]/oneq:grid @max-[30rem]/oneq:w-full @max-[30rem]/oneq:grid-cols-2 @max-[30rem]/oneq:[&>button]:w-full"
               data-testid={actionsTestId}
             >
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={onReject}
-                componentId={rejectComponentId}
-              >
-                <XIcon className="mr-1 size-3.5" />
-                Reject
-              </Button>
-              {[...others, ...(approveAction ? [approveAction] : [])].map((action) => {
-                const isApprove = action === approveAction;
-                const isLast =
-                  isApprove || (!approveAction && action === others[others.length - 1]);
-                const shown = action.shortLabel ?? action.label;
-                const full = action.description
-                  ? `${action.label}. ${action.description}`
-                  : action.label;
-                // Every approving tile wears the check, so "Don't ask again" reads as an approve too.
-                const approves = isApprove || action.key === "remember";
-                const hasTip = shown !== action.label || (action.description && !single);
-                const descId = `${oneDescId}-${action.key}`;
-                return (
-                  <Fragment key={action.key}>
-                    {hasTip && !single && (
-                      <span id={descId} className="sr-only">
-                        {full}
-                      </span>
-                    )}
-                    <TileTip show={!!hasTip} label={action.label} description={action.description}>
-                      <Button
-                        size="sm"
-                        variant={isApprove ? "default" : "outline"}
-                        className={isLast && lastSpans ? "@max-[30rem]/oneq:col-span-2" : undefined}
-                        onClick={action.onClick}
-                        componentId={action.componentId}
-                        aria-describedby={
-                          single
-                            ? action.description
-                              ? descId
-                              : undefined
-                            : hasTip
-                              ? descId
-                              : undefined
-                        }
-                        data-testid={action.testId}
+              {/* One provider for the row, so moving between tiles skips the open delay. */}
+              <TooltipProvider>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={onReject}
+                  componentId={rejectComponentId}
+                >
+                  <XIcon className="mr-1 size-3.5" />
+                  Reject
+                </Button>
+                {[...others, ...(approveAction ? [approveAction] : [])].map((action) => {
+                  const isApprove = action === approveAction;
+                  const isLast =
+                    isApprove || (!approveAction && action === others[others.length - 1]);
+                  const shown = action.shortLabel ?? action.label;
+                  const full = action.description
+                    ? `${action.label}. ${action.description}`
+                    : action.label;
+                  // Every approving tile wears the check, so "Don't ask again" reads as an approve too.
+                  const approves = isApprove || action.key === "remember";
+                  const hasTip = shown !== action.label || (action.description && !single);
+                  const descId = `${oneDescId}-${action.key}`;
+                  return (
+                    <Fragment key={action.key}>
+                      {hasTip && !single && (
+                        <span id={descId} className="sr-only">
+                          {full}
+                        </span>
+                      )}
+                      <TileTip
+                        show={!!hasTip}
+                        label={action.label}
+                        description={action.description}
                       >
-                        {approves && <CheckIcon className="mr-1 size-3.5" />}
-                        {shown}
-                      </Button>
-                    </TileTip>
-                  </Fragment>
-                );
-              })}
+                        <Button
+                          size="sm"
+                          variant={isApprove ? "default" : "outline"}
+                          className={
+                            isLast && lastSpans ? "@max-[30rem]/oneq:col-span-2" : undefined
+                          }
+                          onClick={action.onClick}
+                          componentId={action.componentId}
+                          aria-describedby={
+                            single
+                              ? action.description
+                                ? descId
+                                : undefined
+                              : hasTip
+                                ? descId
+                                : undefined
+                          }
+                          data-testid={action.testId}
+                        >
+                          {approves && <CheckIcon className="mr-1 size-3.5" />}
+                          {shown}
+                        </Button>
+                      </TileTip>
+                    </Fragment>
+                  );
+                })}
+              </TooltipProvider>
             </div>
           </div>
         </div>
@@ -453,6 +462,7 @@ export function AeApprovalSummary({
 /**
  * A tile's hover tip: a narrow card with the full label over its description, in place of the
  * native title tooltip, which draws one long line. Screen readers keep the sr-only description.
+ * The row's TooltipProvider sits around every tile.
  */
 function TileTip({
   show,
@@ -467,19 +477,17 @@ function TileTip({
 }) {
   if (!show) return children;
   return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>{children}</TooltipTrigger>
-        <TooltipContent
-          side="top"
-          className="max-w-64 flex-col items-start gap-1 text-left [overflow-wrap:anywhere]"
-          data-testid="approval-tile-tip"
-        >
-          <span className="font-medium">{label}</span>
-          {description && <span className="text-muted-foreground">{description}</span>}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent
+        side="top"
+        className="max-w-64 flex-col items-start gap-1 text-left [overflow-wrap:anywhere]"
+        data-testid="approval-tile-tip"
+      >
+        <span className="font-medium">{label}</span>
+        {description && <span className="text-muted-foreground">{description}</span>}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
