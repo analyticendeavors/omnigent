@@ -25,6 +25,7 @@ import { AE_ICON_CHEVRON_RIGHT } from "@/lib/aeAgentsIcons";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ApprovalSummary } from "@/lib/aeApprovalSummary";
 import { scrub } from "@/lib/aeApprovalSummaryTools";
 import { useAeAiSummary } from "@/hooks/useAeAiSummary";
@@ -399,11 +400,14 @@ export function AeApprovalSummary({
               </Button>
               {[...others, ...(approveAction ? [approveAction] : [])].map((action) => {
                 const isApprove = action === approveAction;
-                const isLast = isApprove || (!approveAction && action === others[others.length - 1]);
+                const isLast =
+                  isApprove || (!approveAction && action === others[others.length - 1]);
                 const shown = action.shortLabel ?? action.label;
                 const full = action.description
                   ? `${action.label}. ${action.description}`
                   : action.label;
+                // Every approving tile wears the check, so "Don't ask again" reads as an approve too.
+                const approves = isApprove || action.key === "remember";
                 const hasTip = shown !== action.label || (action.description && !single);
                 const descId = `${oneDescId}-${action.key}`;
                 return (
@@ -413,27 +417,28 @@ export function AeApprovalSummary({
                         {full}
                       </span>
                     )}
-                    <Button
-                      size="sm"
-                      variant={isApprove ? "default" : "outline"}
-                      className={isLast && lastSpans ? "@max-[30rem]/oneq:col-span-2" : undefined}
-                      onClick={action.onClick}
-                      componentId={action.componentId}
-                      title={hasTip ? full : undefined}
-                      aria-describedby={
-                        single
-                          ? action.description
-                            ? descId
-                            : undefined
-                          : hasTip
-                            ? descId
-                            : undefined
-                      }
-                      data-testid={action.testId}
-                    >
-                      {isApprove && <CheckIcon className="mr-1 size-3.5" />}
-                      {shown}
-                    </Button>
+                    <TileTip show={!!hasTip} label={action.label} description={action.description}>
+                      <Button
+                        size="sm"
+                        variant={isApprove ? "default" : "outline"}
+                        className={isLast && lastSpans ? "@max-[30rem]/oneq:col-span-2" : undefined}
+                        onClick={action.onClick}
+                        componentId={action.componentId}
+                        aria-describedby={
+                          single
+                            ? action.description
+                              ? descId
+                              : undefined
+                            : hasTip
+                              ? descId
+                              : undefined
+                        }
+                        data-testid={action.testId}
+                      >
+                        {approves && <CheckIcon className="mr-1 size-3.5" />}
+                        {shown}
+                      </Button>
+                    </TileTip>
                   </Fragment>
                 );
               })}
@@ -442,6 +447,39 @@ export function AeApprovalSummary({
         </div>
       </AlertDescription>
     </Alert>
+  );
+}
+
+/**
+ * A tile's hover tip: a narrow card with the full label over its description, in place of the
+ * native title tooltip, which draws one long line. Screen readers keep the sr-only description.
+ */
+function TileTip({
+  show,
+  label,
+  description,
+  children,
+}: {
+  show: boolean;
+  label: string;
+  description?: string;
+  children: ReactElement;
+}) {
+  if (!show) return children;
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>{children}</TooltipTrigger>
+        <TooltipContent
+          side="top"
+          className="max-w-64 flex-col items-start gap-1 text-left [overflow-wrap:anywhere]"
+          data-testid="approval-tile-tip"
+        >
+          <span className="font-medium">{label}</span>
+          {description && <span className="text-muted-foreground">{description}</span>}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 

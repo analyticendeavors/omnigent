@@ -419,9 +419,7 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     });
     const tile = screen.getByTestId("approval-card-remember");
     expect(tile.textContent).toBe("Don't ask again");
-    expect(tile.getAttribute("title")).toContain("a.com (recommended)");
-    expect(tile.getAttribute("title")).toContain("Approve & don't ask again for");
-    expect(tile.getAttribute("title")).toContain("Won't ask again for a.com (recommended)");
+    expect(tile).not.toHaveAttribute("title");
     const descId = tile.getAttribute("aria-describedby") as string;
     const desc = document.getElementById(descId)?.textContent ?? "";
     expect(desc).toContain("Approve & don't ask again for");
@@ -546,9 +544,7 @@ describe("AeApprovalSummary one-choice and multi-choice rows", () => {
     expect(buttons.map((b) => b.textContent)).toEqual(["Reject", "This session", "Approve"]);
     // The short label shows; the full label and description are the tooltip and description.
     const sessionBtn = screen.getByRole("button", { name: "This session" });
-    expect(sessionBtn.getAttribute("title")).toBe(
-      "Approve for this session. Stops asking for this tool until the session ends.",
-    );
+    expect(sessionBtn).not.toHaveAttribute("title");
     expect(sessionBtn).toHaveAccessibleDescription(/Approve for this session\. Stops asking/);
     for (const b of buttons) fireEvent.click(b);
     expect([reject, session, approve].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);

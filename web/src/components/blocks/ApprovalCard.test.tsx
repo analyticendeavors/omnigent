@@ -532,8 +532,8 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
     const rememberButton = screen.getByTestId("approval-card-remember");
     expect(rememberButton).toBeDefined();
     // The tooltip spells out the (session-scoped) domain grant.
-    expect(rememberButton.getAttribute("title")).toContain(
-      "Won't ask again for github.com for the rest of this session",
+    expect(rememberButton).toHaveAccessibleDescription(
+      /Won't ask again for github\.com for the rest of this session/,
     );
     expect(screen.getByRole("button", { name: /^approve$/i })).toBeDefined();
     expect(screen.getByRole("button", { name: /reject/i })).toBeDefined();
@@ -573,9 +573,9 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
     const rememberButton = screen.getByTestId("approval-card-remember");
     expect(rememberButton.textContent).toBe("Don't ask again");
     // The tooltip names the tool; a tool-wide grant is broader than a domain, so it says "any".
-    expect(rememberButton.getAttribute("title")).toContain("don't ask again for Bash");
-    expect(rememberButton.getAttribute("title")).toContain(
-      "Won't ask again for any Bash call for the rest of this session",
+    expect(rememberButton).toHaveAccessibleDescription(/don't ask again for Bash/);
+    expect(rememberButton).toHaveAccessibleDescription(
+      /Won't ask again for any Bash call for the rest of this session/,
     );
   });
 
@@ -596,7 +596,34 @@ describe("ApprovalCard — approve & don't ask again (persistent allow rule)", (
     // The button shows the short label, so a long tool name only reaches the tooltip.
     const tile = screen.getByTestId("approval-card-remember");
     expect(tile.textContent).toBe("Don't ask again");
-    expect(tile.getAttribute("title")).toContain("mcp__ae__omni_set_status");
+    expect(tile).toHaveAccessibleDescription(/mcp__ae__omni_set_status/);
+    expect(tile).not.toHaveAttribute("title");
+    // The check marks it as an approve, like the Approve tile beside it.
+    expect(tile.querySelector("svg")).not.toBeNull();
+  });
+
+  it("shows the remember tile's tip as a narrow card: full label over its description", async () => {
+    render(
+      <ApprovalCard
+        elicitationId="elic_tip"
+        message="Claude wants to call **Bash**"
+        phase="pre_tool_use"
+        policyName="claude_native_permission"
+        contentPreview="Bash({})"
+        requestedSchema={{}}
+        status="pending"
+        response={null}
+        rememberScope={{ tool: "mcp__ae__omni_set_status" }}
+      />,
+    );
+    fireEvent.focus(screen.getByTestId("approval-card-remember"));
+    const tip = await screen.findByTestId("approval-tile-tip");
+    expect(tip).toHaveClass("max-w-64", "flex-col");
+    const lines = Array.from(tip.querySelectorAll(":scope > span")).map((n) => n.textContent);
+    expect(lines.slice(0, 2)).toEqual([
+      "Approve & don't ask again for mcp__ae__omni_set_status",
+      "Won't ask again for any mcp__ae__omni_set_status call for the rest of this session",
+    ]);
   });
 
   it("submits {action: 'accept', content: {remember: true}} on click", () => {
