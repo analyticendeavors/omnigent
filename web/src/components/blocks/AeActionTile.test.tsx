@@ -52,6 +52,20 @@ describe("AeActionTile", () => {
     expect(tile).toHaveAccessibleName("Approve & don't ask again for a.com (recommended)");
   });
 
+  it("centres a label-only tile's text in its 44px minimum, and keeps a described tile top-aligned (2026-12-06)", () => {
+    const { unmount } = render(<AeActionTile index={1} label="Send it" onClick={vi.fn()} />);
+    const bare = screen.getByRole("button").className.split(" ");
+    expect(bare).toContain("items-center");
+    expect(bare).not.toContain("items-start");
+    unmount();
+    render(
+      <AeActionTile index={1} label="Send it" description="Posts the note." onClick={vi.fn()} />,
+    );
+    const described = screen.getByRole("button").className.split(" ");
+    expect(described).toContain("items-start");
+    expect(described).not.toContain("items-center");
+  });
+
   it("does not click while disabled", () => {
     const onClick = vi.fn();
     render(<AeActionTile index={1} label="A" disabled onClick={onClick} />);

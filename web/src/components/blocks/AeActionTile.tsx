@@ -78,6 +78,8 @@ export function AeActionTile({
         className={cn(
           AE_TILE_BASE,
           "relative flex-1 px-2.5 py-1.5",
+          // A label alone sits centred in the tile's 44px minimum, not pinned to its top edge.
+          !description && "items-center",
           "text-left disabled:cursor-not-allowed disabled:opacity-60",
           pressed && "cursor-not-allowed border-primary bg-primary/5 ring-1 ring-primary",
         )}
