@@ -88,6 +88,7 @@ import type { AeReceiptTone } from "@/lib/aePrReceipt";
 import { aeCiText } from "@/lib/aePrs";
 import { aeSwitchSummary } from "@/lib/aeClaudeAccount";
 import { aeSwitchOrAsk } from "@/lib/aeSwitchFamily";
+import { aeJumpToCard } from "@/lib/aeJumpToCard";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import type { AeTablerIconNode } from "@/lib/aeTablerIconData";
 import { Link, useNavigate } from "@/lib/routing";
@@ -133,12 +134,13 @@ export interface AeLimitActions {
   switching?: boolean;
 }
 
-/** Scroll the feed to the pending question's card. */
+/** Scroll the feed to the pending question's card, and hold it there while rows settle. */
 function jumpTo(anchor: string) {
-  const card = [...document.querySelectorAll("[data-ae-question]")].find(
-    (el) => el.getAttribute("data-ae-question") === anchor,
+  aeJumpToCard(() =>
+    [...document.querySelectorAll("[data-ae-question]")].find(
+      (el) => el.getAttribute("data-ae-question") === anchor,
+    ),
   );
-  card?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 function ItemIcon({ item }: { item: AeDockItem }) {
