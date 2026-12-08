@@ -9,6 +9,7 @@ import {
   aeDeployUnknown,
   aeMasterModeOf,
   aeRailSectionsFor,
+  errorText,
 } from "./aeMasterMode";
 
 describe("AE_MASTER_MODE_QUERY_KEY", () => {
@@ -104,5 +105,23 @@ describe("aeAwayEndFrom", () => {
   it("refuses a malformed time", () => {
     expect(aeAwayEndFrom("8am", now)).toBeNull();
     expect(aeAwayEndFrom("25:00", now)).toBeNull();
+  });
+});
+
+describe("errorText", () => {
+  const reply = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  it("shows the reason a guard sends as detail", async () => {
+    const res = reply(403, { detail: "This change needs a browser sign-in on this device." });
+    expect(await errorText(res, "change")).toBe("This change needs a browser sign-in on this device.");
+  });
+  it("prefers error.message and keeps the reload fallback without a reason", async () => {
+    expect(await errorText(reply(422, { error: { message: "Nothing changed." } }), "change")).toBe(
+      "Nothing changed.",
+    );
+    expect(await errorText(reply(403, {}), "change")).toBe(
+      "Changing the mode failed (403). Reload the page and try again.",
+    );
   });
 });

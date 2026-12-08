@@ -101,7 +101,7 @@ const FAILED = {
 } as const;
 type Failing = keyof typeof FAILED;
 
-async function errorText(res: Response, what: Failing): Promise<string> {
+export async function errorText(res: Response, what: Failing): Promise<string> {
   if (res.status >= 500) {
     return `${FAILED[what].server} (${res.status}). Try again in a minute; if it keeps failing, check the server log.`;
   }
@@ -109,7 +109,8 @@ async function errorText(res: Response, what: Failing): Promise<string> {
     error?: { message?: unknown };
     detail?: unknown;
   } | null;
-  const message = body?.error?.message;
+  // A route guard raises HTTPException, whose body is {"detail": "<reason>"}; show it, not the fallback.
+  const message = body?.error?.message ?? body?.detail;
   return typeof message === "string" && message
     ? message
     : `${FAILED[what].fallback} (${res.status}). Reload the page and try again.`;
