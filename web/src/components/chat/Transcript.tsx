@@ -342,7 +342,7 @@ function TranscriptImpl({
       {/* Task tracker pinned above the thread. Sibling of the viewport (not an
       overlay) so it shrinks the scroll area rather than covering messages.
       Self-hides with no tasks. */}
-      <AeMasterLiveCard className="mt-14 md:mt-12" />
+      <AeMasterLiveCard className="chat-plan-accordion mt-14 md:mt-12" />
       <ChatPlanAccordion className="mt-14 md:mt-12" />
       {showArcaBanner && <ArcaShutdownBanner warning={arcaWarning} hasTasks={display.hasTasks} />}
       {/* Wrapper div gives us a ref to scope the SelectionPopup to the
