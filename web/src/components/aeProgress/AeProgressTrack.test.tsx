@@ -15,6 +15,7 @@ import {
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_PLAN_NOW_MS,
   AE_PROGRESS_PLAN_SAMPLE,
+  AE_PROGRESS_PLAN_UNMEASURED_SAMPLE,
   AE_PROGRESS_SAMPLE,
   AE_PROGRESS_SAMPLE_NOW_MS,
   AE_PROGRESS_SEEN_SAMPLE,
@@ -92,11 +93,11 @@ describe("progress track", () => {
     const row = await track();
     expect(screen.getByTestId("ae-progress-left")).toHaveTextContent("15 left");
     const pill = screen.getByTestId("ae-progress-on-you");
-    expect(pill).toHaveTextContent("4 on you");
+    expect(pill).toHaveTextContent("2 on you");
     expect(pill).toHaveClass("border-warning", ...AMBER);
     expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^machine ~1:10/);
     expect(screen.getByTestId("ae-progress-bar").children).toHaveLength(25);
-    expect(row).toHaveAccessibleName(/^Progress: 15 left, 4 on you, machine work done about /);
+    expect(row).toHaveAccessibleName(/^Progress: 15 left, 2 on you, machine work done about /);
   });
 
   it("gives way by the row's own width: the finish, the bar, the pill", async () => {
@@ -314,9 +315,9 @@ describe("progress sheet from a newer server", () => {
     const sheet = await openSheet();
     expect(within(sheet).getByRole("heading", { level: 3, name: "15 left" })).toBeInTheDocument();
     expect(within(sheet).getByText("10 done today")).toHaveClass("text-success");
-    expect(sheet).toHaveTextContent("5 running · 4 on you · 6 waiting to start");
+    expect(sheet).toHaveTextContent("5 running · 2 on you · 8 waiting to start");
     expect(within(sheet).getByText("5 running")).toHaveClass("text-brand-accent");
-    expect(within(sheet).getByText("4 on you")).toHaveClass(...AMBER);
+    expect(within(sheet).getByText("2 on you")).toHaveClass(...AMBER);
   });
 
   it("tells the machine finish, the waits and what each answer starts", async () => {
@@ -324,10 +325,29 @@ describe("progress sheet from a newer server", () => {
     await openSheet();
     const block = screen.getByTestId("ae-progress-machine");
     expect(block).toHaveTextContent(/Machine work done\s*about 1:10/);
-    expect(block).toHaveTextContent("Then 4 wait on you; each answer starts its next step");
+    expect(block).toHaveTextContent("Then 2 wait on you; each answer starts its next step");
+    expect(block).not.toHaveTextContent("with no time yet");
     expect(block).toHaveTextContent("~45 min more");
     expect(await within(block).findByText("+38 min (2 asks)")).toHaveClass(...AMBER);
     expect(block).toHaveTextContent(/Moved since 9:51/);
+  });
+
+  it("keeps the measured machine finish and counts the steps with no time yet", async () => {
+    setup(AE_PROGRESS_PLAN_UNMEASURED_SAMPLE);
+    await openSheet();
+    const block = screen.getByTestId("ae-progress-machine");
+    expect(block).toHaveTextContent(/Machine work done\s*about 1:10/);
+    expect(within(block).getByText("+1 step with no time yet")).toHaveClass(
+      "text-muted-foreground",
+    );
+  });
+
+  it("says unknown with the count when no measured machine work is left", async () => {
+    setup({ ...AE_PROGRESS_PLAN_SAMPLE, machine_finish_at: null, machine_unknown: 2 });
+    await openSheet();
+    const block = screen.getByTestId("ae-progress-machine");
+    expect(block).toHaveTextContent(/Machine work done\s*unknown/);
+    expect(block).toHaveTextContent("+2 steps with no time yet");
   });
 
   it("drops the answer clause when no answer starts measured work", async () => {
@@ -342,7 +362,7 @@ describe("progress sheet from a newer server", () => {
     setup({ ...plan, asks });
     await openSheet();
     const block = screen.getByTestId("ae-progress-machine");
-    expect(block).toHaveTextContent("Then 4 wait on you");
+    expect(block).toHaveTextContent("Then 2 wait on you");
     expect(block).not.toHaveTextContent("each answer");
     expect(block).not.toHaveTextContent("Moved since");
   });
@@ -351,10 +371,10 @@ describe("progress sheet from a newer server", () => {
     setup(AE_PROGRESS_PLAN_SAMPLE);
     await openSheet();
     const strip = within(screen.getByTestId("ae-progress-your-move"));
-    expect(strip.getByRole("heading")).toHaveTextContent("Your move · 2 now, 2 later");
+    expect(strip.getByRole("heading")).toHaveTextContent(/^Your move · 2$/);
     const moves = strip.getAllByRole("listitem");
     expect(moves.map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^Vote: Follow, On-sale, Accesssince 8:59/),
+      expect.stringMatching(/^Vote on Follow, On-sale, Accesssince 8:59/),
       expect.stringMatching(/^Send the Find the Others replysince 9:41/),
     ]);
   });
@@ -443,7 +463,7 @@ describe("progress sheet from a newer server", () => {
       rowOf("Regulars PR 346 CI, merge, deploy").getByRole("link", { name: "PR #346" }),
     ).toHaveAttribute("href", "https://github.com/example/drizzle/pull/346");
     unfold("Polish audit, top nav");
-    const vote = rowOf("Owner vote on polish changes");
+    const vote = rowOf("Vote on the polish changes");
     expect(vote.getByText("YOU")).toBeInTheDocument();
     expect(vote.getByRole("img", { name: "Next" })).toHaveClass("border-dashed", "border-warning");
   });

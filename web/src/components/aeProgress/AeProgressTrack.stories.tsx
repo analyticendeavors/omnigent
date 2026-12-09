@@ -15,6 +15,7 @@ import {
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_PLAN_NOW_MS,
   AE_PROGRESS_PLAN_SAMPLE,
+  AE_PROGRESS_PLAN_UNMEASURED_SAMPLE,
   AE_PROGRESS_SAMPLE,
   AE_PROGRESS_SAMPLE_NOW_MS,
   AE_PROGRESS_TOMORROW_SAMPLE,
@@ -212,6 +213,9 @@ const PLAN = { answer: AE_PROGRESS_PLAN_SAMPLE, nowMs: AE_PROGRESS_PLAN_NOW_MS }
 export const Plan: Story = { args: { ...PLAN, prs: [card(57)] } };
 export const PlanOpen: Story = {
   args: { ...PLAN, seen: AE_PROGRESS_SEEN_SAMPLE, open: "timeline" },
+};
+export const PlanUnmeasuredOpen: Story = {
+  args: { ...PLAN, answer: AE_PROGRESS_PLAN_UNMEASURED_SAMPLE, open: "timeline" },
 };
 export const PlanFirstLookOpen: Story = {
   args: { ...PLAN, seen: { seen_at: null, since: null }, open: "timeline" },

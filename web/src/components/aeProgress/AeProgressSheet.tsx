@@ -17,6 +17,7 @@ import {
   aeFinishedAsks,
   aeFinishText,
   aeMachineFinishText,
+  aeMachineUnknownText,
   aeMovedSince,
   aeMovedText,
   aeOnYou,
@@ -353,7 +354,13 @@ function MachineFinish({
 }) {
   const plan = view.plan!;
   const finish = aeMachineFinishText(view, undefined, nowMs);
-  const unknown = finish === "unknown" ? aeUnknownFinishText(view, nowMs) : null;
+  // A newer server counts the unmeasured steps; an older one names the first.
+  const unknown =
+    plan.machineUnknown !== null
+      ? aeMachineUnknownText(plan)
+      : finish === "unknown"
+        ? aeUnknownFinishText(view, nowMs)
+        : null;
   const starts = aeAnswerStarts(view, nowMs);
   const moved = aeMovedSince(seen, undefined, nowMs);
   if (finish === null && plan.onYou === 0 && moved === null) return null;
@@ -407,7 +414,7 @@ function YourMove({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
       className="mt-2.5 mb-1 rounded-xl border border-warning/40 bg-warning/[0.08] px-[11px] py-[7px]"
     >
       <h3 className={cn(LABEL, "mb-0.5 font-normal", AE_PROGRESS_WARN_TEXT)}>
-        {aeYourMoveTitle(plan, Math.max(plan.onYouNow, moves.length))}
+        {aeYourMoveTitle(Math.max(plan.onYou, moves.length))}
       </h3>
       <ul>
         {moves.map((step, index) => (

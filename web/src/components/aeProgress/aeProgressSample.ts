@@ -201,7 +201,8 @@ export const AE_PROGRESS_NEEDS_YOU_SAMPLE = withWait(null, { state: "needs_you" 
 
 // ---------------------------------------------------------------------------
 // A long evening's chat, from a newer server: 11 asks (3 of them finished and
-// gone from the live record), 21 live steps, 4 waits on the user (2 reachable).
+// gone from the live record), 21 live steps, 4 waits on the user: 2 reachable
+// (on you), 2 still behind open work (counted as waiting).
 // Every name is made up. The clock is 10:01 PM on 2026-12-08, viewer's zone.
 
 const pm = (hour: number, minute: number, day = 8) =>
@@ -221,9 +222,10 @@ const done = (id: string, ask: string, name: string, endedAt: number) =>
 
 export const AE_PROGRESS_PLAN_SAMPLE = {
   has_record: true,
-  counts: { done: 6, running: 5, total: 21, left: 15, on_you: 4, on_you_now: 2, waiting: 6 },
+  counts: { done: 6, running: 5, total: 21, left: 15, on_you: 2, on_you_now: 2, waiting: 8 },
   finish_at: pm(1, 55, 9),
   machine_finish_at: pm(1, 10, 9),
+  machine_unknown: 0,
   finish_unknown: false,
   unknown_step: null,
   waits_on_user: true,
@@ -301,7 +303,7 @@ export const AE_PROGRESS_PLAN_SAMPLE = {
       waits_on_you: true,
       checkpoints: [
         done("s10", "r4", "Follow, On-sale, Access vote page", pm(20, 59)),
-        plan("s11", "r4", "Vote: Follow, On-sale, Access", "needs_you", {
+        plan("s11", "r4", "Vote on Follow, On-sale, Access", "needs_you", {
           owner: "user",
           owner_label: "You",
           kind: "wait",
@@ -335,7 +337,7 @@ export const AE_PROGRESS_PLAN_SAMPLE = {
           started_at: pm(21, 39),
           remaining_min: 15,
         }),
-        plan("s15", "r5", "Owner vote on polish changes", "next", {
+        plan("s15", "r5", "Vote on the polish changes", "next", {
           owner: "user",
           owner_label: "You",
           kind: "wait",
@@ -381,7 +383,7 @@ export const AE_PROGRESS_PLAN_SAMPLE = {
           started_at: pm(21, 55),
           remaining_min: 24,
         }),
-        plan("s19", "r7", "Owner vote on sponsor credit", "next", {
+        plan("s19", "r7", "Vote on sponsor credit", "next", {
           owner: "user",
           owner_label: "You",
           kind: "wait",
@@ -493,6 +495,12 @@ export const AE_PROGRESS_SEEN_SAMPLE = {
     ],
     moved_min: 38,
   },
+};
+
+/** The plan sample with one reachable machine step that has no measured time yet. */
+export const AE_PROGRESS_PLAN_UNMEASURED_SAMPLE = {
+  ...AE_PROGRESS_PLAN_SAMPLE,
+  machine_unknown: 1,
 };
 
 /** The plan sample with a 60-step first ask, for the mini bar's width bound. */

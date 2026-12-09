@@ -69,11 +69,13 @@ export interface AeProgressFinished {
 /** The open steps by bucket, which sum to `left`, and the machine finish. Newer servers only. */
 export interface AeProgressPlan {
   left: number;
+  /** The user's steps they can act on now; one still behind open work counts as waiting. */
   onYou: number;
-  onYouNow: number;
   waiting: number;
-  /** When every open machine step not behind a wait on the user is done. */
+  /** When the measured open machine work not behind a wait on the user is done. */
   machineFinishAt: number | null;
+  /** Reachable machine steps with no measured time, which the finish leaves out; null when old. */
+  machineUnknown: number | null;
 }
 
 export interface AeProgressUnplaced {
@@ -144,13 +146,16 @@ function parseCheckpoint(raw: Json): AeProgressCheckpoint {
 function parsePlan(counts: Json, raw: Json): AeProgressPlan | null {
   const left = num(counts.left);
   if (left === null) return null;
-  const onYou = num(counts.on_you) ?? 0;
+  const sent = num(counts.on_you) ?? 0;
+  const machineUnknown = num(raw.machine_unknown);
+  // An older server also counted the user's later steps in on_you; on_you_now is the reachable part.
+  const onYou = machineUnknown === null ? Math.min(sent, num(counts.on_you_now) ?? 0) : sent;
   return {
     left,
     onYou,
-    onYouNow: Math.min(onYou, num(counts.on_you_now) ?? 0),
-    waiting: num(counts.waiting) ?? 0,
+    waiting: (num(counts.waiting) ?? 0) + sent - onYou,
     machineFinishAt: num(raw.machine_finish_at),
+    machineUnknown,
   };
 }
 
@@ -505,13 +510,10 @@ export function aeYourMoves(view: AeProgressView): AeProgressCheckpoint[] {
     .sort((a, b) => (a.waitingSince ?? Infinity) - (b.waitingSince ?? Infinity));
 }
 
-/** "Your move · 2 now, 2 later". */
-export function aeYourMoveTitle(plan: AeProgressPlan, now: number): string {
-  const later = plan.onYou - now;
-  return `Your move · ${now} now${later > 0 ? `, ${later} later` : ""}`;
-}
+/** "Your move · 2". */
+export const aeYourMoveTitle = (count: number) => `Your move · ${count}`;
 
-/** The machine finish; "unknown" when a reachable step has no measured time. */
+/** The machine finish; "unknown" when only steps with no measured time are left. */
 export function aeMachineFinishText(
   view: AeProgressView,
   locale?: string,
@@ -519,7 +521,15 @@ export function aeMachineFinishText(
 ): string | null {
   const at = view.plan?.machineFinishAt ?? null;
   if (at !== null) return aeAboutClock(at, locale, nowMs);
+  const unmeasured = view.plan?.machineUnknown ?? null;
+  if (unmeasured !== null) return unmeasured > 0 ? "unknown" : null;
   return view.finishUnknown ? "unknown" : null;
+}
+
+/** "+2 steps with no time yet": the reachable machine steps the finish leaves out. */
+export function aeMachineUnknownText(plan: AeProgressPlan): string | null {
+  const count = plan.machineUnknown ?? 0;
+  return count > 0 ? `+${count} ${count === 1 ? "step" : "steps"} with no time yet` : null;
 }
 
 /** "~45 min more": the most any one answer starts now; null when none starts anything measured. */

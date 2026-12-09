@@ -20,6 +20,7 @@ import {
   aeLeft,
   aeLeftText,
   aeMachineFinishText,
+  aeMachineUnknownText,
   aeMovedSince,
   aeMovedText,
   aeOwnerRole,
@@ -246,12 +247,20 @@ describe("the plan from a newer server", () => {
   it("reads the buckets, the machine finish and the finished list", () => {
     expect(view.plan).toEqual({
       left: 15,
-      onYou: 4,
-      onYouNow: 2,
-      waiting: 6,
+      onYou: 2,
+      waiting: 8,
       machineFinishAt: AE_PROGRESS_PLAN_SAMPLE.machine_finish_at,
+      machineUnknown: 0,
     });
-    expect(aeBucketCounts(view.plan!)).toEqual({ running: 5, onYou: 4, waiting: 6 });
+    expect(aeBucketCounts(view.plan!)).toEqual({ running: 5, onYou: 2, waiting: 8 });
+    // An older server counted later waits in on_you: only on_you_now is on the user.
+    const counts = { ...AE_PROGRESS_PLAN_SAMPLE.counts, on_you: 4, waiting: 6 };
+    const old = { ...AE_PROGRESS_PLAN_SAMPLE, machine_unknown: undefined, counts };
+    expect(parseAeProgress(old)!.plan).toMatchObject({
+      onYou: 2,
+      waiting: 8,
+      machineUnknown: null,
+    });
     expect(aeLeftText(15)).toBe("15 left");
     expect(aeLeftText(0)).toBe("All done");
     expect(view.finished).toHaveLength(5);
@@ -302,16 +311,16 @@ describe("the plan from a newer server", () => {
     expect(segments).toHaveLength(25);
     expect(segments.filter((s) => s === "done")).toHaveLength(10);
     expect(segments.slice(10, 15)).toEqual(Array(5).fill("running"));
-    expect(segments.slice(15, 19)).toEqual(Array(4).fill("you"));
+    expect(segments.slice(15, 17)).toEqual(Array(2).fill("you"));
+    expect(segments.slice(17)).toEqual(Array(8).fill("waiting"));
   });
 
   it("lists the reachable waits on the user, longest waiting first", () => {
     expect(aeYourMoves(view).map((s) => s.name)).toEqual([
-      "Vote: Follow, On-sale, Access",
+      "Vote on Follow, On-sale, Access",
       "Send the Find the Others reply",
     ]);
-    expect(aeYourMoveTitle(view.plan!, 2)).toBe("Your move · 2 now, 2 later");
-    expect(aeYourMoveTitle({ ...view.plan!, onYou: 2 }, 2)).toBe("Your move · 2 now");
+    expect(aeYourMoveTitle(2)).toBe("Your move · 2");
   });
 
   it("tells the machine finish and what each answer starts", () => {
@@ -323,14 +332,31 @@ describe("the plan from a newer server", () => {
     expect(aeAnswerStarts(flat, EVENING)).toBeNull();
     const unmeasured = {
       ...view,
-      plan: { ...view.plan!, machineFinishAt: null },
+      plan: { ...view.plan!, machineFinishAt: null, machineUnknown: 1 },
       finishUnknown: true,
     };
     expect(aeMachineFinishText(unmeasured)).toBe("unknown");
     expect(aeTrackFinish(unmeasured)).toBe("finish unknown");
+    // A newer server with nothing unmeasured and no finish has none to tell.
+    const nothing = { ...unmeasured, plan: { ...unmeasured.plan, machineUnknown: 0 } };
+    expect(aeMachineFinishText(nothing)).toBeNull();
+    // An older server sends no count: finish_unknown decides, as before.
+    const older = { ...unmeasured, plan: { ...unmeasured.plan, machineUnknown: null } };
+    expect(aeMachineFinishText(older)).toBe("unknown");
     expect(plain(aeTrackLabel(view, "en-US", EVENING))).toBe(
-      "Progress: 15 left, 4 on you, machine work done about 1:10 AM Wed. Open the timeline",
+      "Progress: 15 left, 2 on you, machine work done about 1:10 AM Wed. Open the timeline",
     );
+  });
+
+  it("counts the machine steps with no time yet beside the finish", () => {
+    expect(aeMachineUnknownText(view.plan!)).toBeNull();
+    expect(aeMachineUnknownText({ ...view.plan!, machineUnknown: 1 })).toBe(
+      "+1 step with no time yet",
+    );
+    expect(aeMachineUnknownText({ ...view.plan!, machineUnknown: 3 })).toBe(
+      "+3 steps with no time yet",
+    );
+    expect(aeMachineUnknownText({ ...view.plan!, machineUnknown: null })).toBeNull();
   });
 
   it("writes one line per ask", () => {
