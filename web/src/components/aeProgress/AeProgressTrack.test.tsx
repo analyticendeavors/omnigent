@@ -100,15 +100,17 @@ describe("progress track", () => {
     expect(row).toHaveAccessibleName(/^Progress: 15 left, 2 on you, machine work done about /);
   });
 
-  it("gives way by the row's own width: the finish, the bar, the pill", async () => {
+  it("gives way by the row's own width: the finish, the bar, then the pill", async () => {
     vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_PLAN_NOW_MS);
     setup(AE_PROGRESS_PLAN_SAMPLE);
     await track();
     expect(screen.getByTestId("ae-progress-finish").className).toContain("@max-[400px]:hidden");
     const bar = screen.getByTestId("ae-progress-bar").className;
     expect(bar).toContain("@max-[250px]:w-16");
-    expect(bar).toContain("@max-[110px]:hidden");
-    expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[150px]:hidden");
+    // Beside a pill the bar goes first, so what waits on the user stays in view.
+    expect(bar).toContain("@max-[200px]:hidden");
+    expect(bar).not.toContain("@max-[110px]:hidden");
+    expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[128px]:hidden");
   });
 
   it("hides the pill when nothing is on the user", async () => {
@@ -116,6 +118,10 @@ describe("progress track", () => {
     setup({ ...plan, counts: { ...plan.counts, on_you: 0, on_you_now: 0, waiting: 10 } });
     await track();
     expect(screen.queryByTestId("ae-progress-on-you")).toBeNull();
+    // With no pill to make room for, the bar keeps its place down to 110 px.
+    const bar = screen.getByTestId("ae-progress-bar").className;
+    expect(bar).toContain("@max-[110px]:hidden");
+    expect(bar).not.toContain("@max-[200px]:hidden");
   });
 
   it("keeps the clock time while the wait on the user is ahead", async () => {

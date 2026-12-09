@@ -16,10 +16,13 @@ import { AeProgressBar } from "./AeProgressMarks";
 
 // Each tier is the row's own content at its widest: the bar, "15 left", the
 // "4 on you" pill and "machine ~12:30 PM Tue", plus the gaps. The finish goes
-// first, then the bar narrows, then the pill, then the bar.
+// first, then the bar narrows. With a pill, the bar goes next and the pill last:
+// what waits on the user outranks the bar (measured 2026-12-09 on a phone, where
+// the row had 144 px: "15 left" 39 px, "1 on you" 73 px, gaps 8 px).
 const FINISH_GONE = "@max-[400px]:hidden";
 const BAR_NARROW = "@max-[250px]:w-16";
-const PILL_GONE = "@max-[150px]:hidden";
+const BAR_GONE_BESIDE_PILL = "@max-[200px]:hidden";
+const PILL_GONE = "@max-[128px]:hidden";
 const BAR_GONE = "@max-[110px]:hidden";
 
 function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
@@ -32,7 +35,11 @@ function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
         <AeProgressBar
           segments={segments}
           thin
-          className={cn("w-30 min-w-0 shrink gap-px overflow-hidden", BAR_NARROW, BAR_GONE)}
+          className={cn(
+            "w-30 min-w-0 shrink gap-px overflow-hidden",
+            BAR_NARROW,
+            onYou > 0 ? BAR_GONE_BESIDE_PILL : BAR_GONE,
+          )}
         />
       )}
       <span data-testid="ae-progress-left" className="shrink-0 font-semibold text-foreground">
