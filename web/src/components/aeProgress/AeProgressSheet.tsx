@@ -233,7 +233,7 @@ function StepRow({
 function SinceBand({ seen }: { seen: AeProgressSeen | null }) {
   const lines = aeSinceLines(seen?.since ?? null);
   if (lines.length === 0) return null;
-  const when = seen?.seenAt ?? null;
+  const when = seen?.since?.from ?? null;
   return (
     <section
       aria-label="Since you looked"

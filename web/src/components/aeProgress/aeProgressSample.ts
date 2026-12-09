@@ -471,8 +471,9 @@ export const AE_PROGRESS_PLAN_SAMPLE = {
 
 /** What `POST .../progress/seen` answers on the second look of the evening. */
 export const AE_PROGRESS_SEEN_SAMPLE = {
-  seen_at: pm(21, 51),
+  seen_at: AE_PROGRESS_PLAN_NOW_MS / 1000,
   since: {
+    from: pm(21, 51),
     done: [
       {
         name: "Regulars fix round 3 merged with main",

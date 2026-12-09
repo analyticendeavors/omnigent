@@ -334,6 +334,9 @@ describe("since the user looked", () => {
 
   it("reads the seen answer, and a first look", () => {
     expect(seen.since).toMatchObject({ doneCount: 2, movedMin: 38 });
+    // seen_at is this look; the previous one comes as since.from.
+    expect(seen.seenAt).toBe(EVENING / 1000);
+    expect(seen.since?.from).toBe(AE_PROGRESS_SEEN_SAMPLE.since.from);
     expect(parseAeProgressSeen({ seen_at: null, since: null })).toEqual({
       seenAt: null,
       since: null,
@@ -364,6 +367,8 @@ describe("since the user looked", () => {
   it("tells how far the machine finish moved", () => {
     expect(plain(aeMovedSince(seen, "en-US", EVENING)?.label)).toBe("Moved since 9:51 PM");
     expect(aeMovedSince(seen)?.by).toBe("+38 min (2 asks)");
+    const noFrom = { ...seen, since: { ...seen.since!, from: null } };
+    expect(aeMovedSince(noFrom)?.label).toBe("Moved since you looked");
     expect(aeMovedSince({ ...seen, since: { ...seen.since!, movedMin: 0 } })).toBeNull();
     expect(aeMovedSince(null)).toBeNull();
   });

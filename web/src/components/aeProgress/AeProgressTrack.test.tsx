@@ -389,6 +389,15 @@ describe("progress sheet from a newer server", () => {
     await waitFor(() => expect(seenCalls()).toHaveLength(2));
   });
 
+  it("heads the band without a clock when the server sends no previous look", async () => {
+    const { from: _from, ...since } = AE_PROGRESS_SEEN_SAMPLE.since;
+    setup(AE_PROGRESS_PLAN_SAMPLE, { ...AE_PROGRESS_SEEN_SAMPLE, since });
+    await openSheet();
+    const band = await screen.findByTestId("ae-progress-since");
+    expect(band).toHaveTextContent(/^Since you last looked/);
+    expect(screen.getByTestId("ae-progress-machine")).toHaveTextContent("Moved since you looked");
+  });
+
   it("draws no band on a first look, or when the route is missing", async () => {
     setup(AE_PROGRESS_PLAN_SAMPLE, { seen_at: null, since: null });
     await openSheet();

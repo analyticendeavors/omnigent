@@ -595,6 +595,8 @@ export function aeAskFinish(
 // Since the user last looked: the answer of `POST .../progress/seen`.
 
 export interface AeProgressSince {
+  /** The previous look, when the server sends it as `since.from`. */
+  from: number | null;
   done: { name: string; askTitle: string; endedAt: number | null }[];
   doneCount: number;
   asksAdded: { title: string; at: number | null }[];
@@ -602,7 +604,7 @@ export interface AeProgressSince {
 }
 
 export interface AeProgressSeen {
-  /** The previous look the answer was built from. */
+  /** This look: the server's new stamp. */
   seenAt: number | null;
   /** Null on a first look. */
   since: AeProgressSince | null;
@@ -619,6 +621,7 @@ export function parseAeProgressSeen(raw: unknown): AeProgressSeen | null {
   return {
     seenAt: num(raw.seen_at),
     since: since && {
+      from: num(since.from),
       done,
       doneCount: Math.max(done.length, num(since.done_count) ?? 0),
       asksAdded: objects(since.asks_added).map((ask) => ({
@@ -683,9 +686,9 @@ export function aeMovedSince(
   const asks = seen.since.asksAdded.length;
   return {
     label:
-      seen.seenAt === null
+      seen.since.from === null
         ? "Moved since you looked"
-        : `Moved since ${aeClock(seen.seenAt, locale, nowMs)}`,
+        : `Moved since ${aeClock(seen.since.from, locale, nowMs)}`,
     by: `+${moved} min${asks > 0 ? ` (${asks} ${asks === 1 ? "ask" : "asks"})` : ""}`,
   };
 }
