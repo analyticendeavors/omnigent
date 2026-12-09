@@ -483,12 +483,12 @@ export function aeProgressSegments(view: AeProgressView, nowMs: number): AeProgr
 export const aeLeft = (view: AeProgressView) =>
   view.plan?.left ?? aeProgressSteps(view).filter(isOpen).length;
 
-/** "5 running", "4 on you", "6 waiting to start": the header's second line. */
 /** "15 left", or "All done" once nothing is left. */
 export function aeLeftText(left: number): string {
   return left === 0 ? "All done" : `${left} left`;
 }
 
+/** "5 running", "4 on you", "6 waiting to start": the header's second line. */
 export function aeBucketCounts(plan: AeProgressPlan) {
   return {
     running: Math.max(0, plan.left - plan.onYou - plan.waiting),
