@@ -160,6 +160,9 @@ export interface AeDockQuestionSource {
   codexCommand?: { command: string } | null;
 }
 
+/** The line for a pending question that carries no words of its own. */
+export const AE_DOCK_NO_QUESTION_TEXT = "A question is waiting";
+
 /** One line for a pending question: the first AskUserQuestion, the command, or the prompt. */
 export function aeDockQuestionText(source: AeDockQuestionSource): string {
   const questions = source.askUserQuestion?.questions;
@@ -171,7 +174,7 @@ export function aeDockQuestionText(source: AeDockQuestionSource): string {
   }
   if (source.codexCommand?.command) return `Run ${source.codexCommand.command}?`;
   const message = (source.message ?? "").trim().split("\n")[0];
-  return message || "A question is waiting";
+  return message || AE_DOCK_NO_QUESTION_TEXT;
 }
 
 export function aeDockQuestions(sources: readonly AeDockQuestionSource[]): AeDockQuestion[] {

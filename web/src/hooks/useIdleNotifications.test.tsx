@@ -45,7 +45,15 @@ vi.mock("@/lib/lastAssistantText", () => ({
   fetchLastAssistantText: vi.fn().mockResolvedValue(undefined),
 }));
 
+// AE: a chat that stops with an open question card says the question. Resolves
+// "no card" by default so the generic and preview bodies above stay in force.
+vi.mock("@/lib/aeWaitingCards", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  aeWaitingCardFor: vi.fn().mockResolvedValue(null),
+}));
+
 import type { Conversation } from "@/hooks/useConversations";
+import { aeWaitingCardFor } from "@/lib/aeWaitingCards";
 import {
   getNotificationPermission,
   requestNotificationPermission,
@@ -154,6 +162,8 @@ beforeEach(() => {
   onNativeActivatedMock.mockReturnValue(() => {});
   fetchPreviewMock.mockReset();
   fetchPreviewMock.mockResolvedValue(undefined);
+  vi.mocked(aeWaitingCardFor).mockReset();
+  vi.mocked(aeWaitingCardFor).mockResolvedValue(null);
   getPermMock.mockReturnValue("granted");
   isNativeMock.mockReturnValue(false);
   // Default: window NOT focused, so attention events surface (the common
@@ -302,6 +312,57 @@ describe("useIdleNotifications turn-end transitions", () => {
 
     await settle();
     expect(showMock).toHaveBeenCalledOnce();
+  });
+});
+
+describe("useIdleNotifications question cards (AE)", () => {
+  const card = {
+    id: "card_1",
+    kind: "decide",
+    text: `Ship the same beak fix on Happy, Penny and Riff, or redo some? ${"More words ".repeat(12)}`,
+    choices: ["Ship all"],
+    pictures: [],
+    session_id: "a",
+    session_title: "a",
+    asked_at: 1,
+    url: "/c/a?message=resp_9",
+  };
+
+  it("says the open question when a chat stops, and the click opens the asking message", async () => {
+    vi.mocked(aeWaitingCardFor).mockResolvedValue(card);
+    fetchPreviewMock.mockResolvedValue("Filed a card and stopped.");
+    setConversations([conv("a", "running")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await settle();
+    await flushPreview();
+
+    expect(aeWaitingCardFor).toHaveBeenCalledWith(client, "a");
+    expect(showMock).toHaveBeenCalledOnce();
+    const shown = showMock.mock.calls[0][0];
+    expect(shown.body).toMatch(/^Ship the same beak fix on Happy, Penny and Riff, or redo some\?/);
+    expect(shown.body).toHaveLength(120);
+    expect(shown.body?.endsWith("…")).toBe(true);
+    expect(shown.navigatePath).toBe("/c/a?message=resp_9");
+    shown.onClick?.();
+    expect(navigateMock).toHaveBeenCalledWith("/c/a?message=resp_9");
+  });
+
+  it("stays quiet while a chat that filed a card keeps running", async () => {
+    vi.mocked(aeWaitingCardFor).mockResolvedValue(card);
+    setConversations([conv("a", "running")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
+    // A step ends, the card is filed, and the chat goes back to work.
+    setConversations([conv("a", "idle")]);
+    rerender();
+    setConversations([conv("a", "running")]);
+    rerender();
+    await settle();
+    await flushPreview();
+
+    expect(showMock).not.toHaveBeenCalled();
+    expect(aeWaitingCardFor).not.toHaveBeenCalled();
   });
 });
 

@@ -36,9 +36,10 @@ import { useLoadedConversations } from "@/hooks/useSidebarData";
 // manages permission, so that gate doesn't apply.
 
 import { useEffect, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { cachedApprovalSummaryText } from "@/lib/aeApprovalToast";
 import { useAeBadgeCount } from "@/lib/aeBadgeScope";
+import { aeNotifyText, aeWaitingCardFor } from "@/lib/aeWaitingCards";
 import { useNavigate } from "@/lib/routing";
 import type { Conversation } from "@/hooks/useConversations";
 import {
@@ -383,8 +384,9 @@ export function useIdleNotifications(activeConversationId?: string): void {
             // Mark it beeped so a later finish stays silent until the user has
             // viewed this session.
             notifiedSessions.current.add(id);
-            // Agent's final words as the body when fetchable, else IDLE_BODY.
-            notifyWithPreview(conversation, navigateRef.current);
+            // An open question card's words when the chat has one (AE), else the
+            // agent's final words when fetchable, else IDLE_BODY.
+            notifyWithPreview(conversation, navigateRef.current, queryClient);
           }, IDLE_SETTLE_MS),
         );
       }
@@ -451,13 +453,13 @@ function badgeActivationFor(
   };
 }
 
-/** Show one notification for a session transition; click opens the chat. */
+/** Show one notification for a session transition; click opens the chat (or `path`). */
 function notify(
   conversation: Conversation,
   body: string,
   navigate: ReturnType<typeof useNavigate>,
+  path = `/c/${conversation.id}`,
 ): void {
-  const path = `/c/${conversation.id}`;
   showNotification({
     title: conversationDisplayLabel(conversation),
     body,
@@ -482,8 +484,15 @@ function notify(
 function notifyWithPreview(
   conversation: Conversation,
   navigate: ReturnType<typeof useNavigate>,
+  queryClient: QueryClient,
 ): void {
-  void fetchLastAssistantText(conversation.id).then((preview) => {
-    notify(conversation, preview ?? IDLE_BODY, navigate);
+  // AE: a chat that stopped with an open question card says the question, and the
+  // click opens the asking message (the card's `?message=` link).
+  void Promise.all([
+    aeWaitingCardFor(queryClient, conversation.id),
+    fetchLastAssistantText(conversation.id),
+  ]).then(([card, preview]) => {
+    if (card) notify(conversation, aeNotifyText(card.text), navigate, card.url);
+    else notify(conversation, preview ?? IDLE_BODY, navigate);
   });
 }

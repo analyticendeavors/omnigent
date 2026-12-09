@@ -43,6 +43,28 @@ describe("cachedApprovalSummaryText", () => {
     expect(cachedApprovalSummaryText(qc, row)).toBe("Merge pull request via github (id: 7)");
   });
 
+  it("uses a question's own words, not the generic body (2026-12-09)", () => {
+    const qc = new QueryClient();
+    const question = (message: string) => ({
+      elicitation_id: "e4",
+      params: {
+        message,
+        phase: "request",
+        policy_name: "ask_user",
+        content_preview: "",
+        requestedSchema: { properties: { choice: { type: "string" } } },
+        mode: "form",
+      },
+    });
+    qc.setQueryData(["inbox-elicitations", "c1", 1, 5], {
+      pendingElicitations: [question("Ship the beak fix on all three crows?\nDetails follow.")],
+    });
+    expect(cachedApprovalSummaryText(qc, row)).toBe("Ship the beak fix on all three crows?");
+    // A question with no words of its own keeps the generic body.
+    qc.setQueryData(["inbox-elicitations", "c1", 1, 5], { pendingElicitations: [question("")] });
+    expect(cachedApprovalSummaryText(qc, row)).toBeNull();
+  });
+
   it("returns null when the cached snapshot is for another row state or absent", () => {
     const qc = new QueryClient();
     expect(cachedApprovalSummaryText(qc, row)).toBeNull();
