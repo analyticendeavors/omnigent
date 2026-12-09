@@ -1151,8 +1151,12 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             )}
             {timelineOpen && (
               <div>
-                <h2 className={cn(TRAY_HEADING, "pt-1")}>Timeline</h2>
-                <AeProgressSheet view={progress!} nowMs={nowMs} />
+                <AeProgressSheet
+                  view={progress!}
+                  nowMs={nowMs}
+                  sessionId={sessionId}
+                  heading={<h2 className={cn(TRAY_HEADING, "pt-1")}>Timeline</h2>}
+                />
               </div>
             )}
           </div>

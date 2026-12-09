@@ -1,27 +1,42 @@
 import { describe, expect, it } from "vitest";
 import {
   AE_PROGRESS_NO_RECORD_SAMPLE,
+  AE_PROGRESS_PLAN_NOW_MS as EVENING,
+  AE_PROGRESS_PLAN_SAMPLE,
   AE_PROGRESS_SAMPLE,
   AE_PROGRESS_SAMPLE_NOW_MS as NOW,
+  AE_PROGRESS_SEEN_SAMPLE,
   AE_PROGRESS_UNKNOWN_SAMPLE,
 } from "@/components/aeProgress/aeProgressSample";
 import {
   aeAboutClock,
-  aeAskCounts,
-  aeAskHeading,
+  aeAnswerStarts,
+  aeAskFinish,
+  aeAskLine,
+  aeBucketCounts,
+  aeDoneToday,
+  aeFinishedAsks,
   aeFinishText,
+  aeLeft,
+  aeMachineFinishText,
+  aeMovedSince,
   aeMovedText,
+  aeOwnerRole,
   aeProgressOwner,
   aeProgressSegments,
   aeProgressShows,
   aeProgressSteps,
   aeStartsAfter,
+  aeSinceLines,
   aeStepTime,
+  aeTrackFinish,
   aeTrackLabel,
-  aeTrackSummary,
   aeUnknownFinishText,
   aeUnplacedText,
+  aeYourMoves,
+  aeYourMoveTitle,
   parseAeProgress,
+  parseAeProgressSeen,
 } from "./aeProgress";
 
 const full = parseAeProgress(AE_PROGRESS_SAMPLE)!;
@@ -32,7 +47,7 @@ const byId = (id: string, view = full) => aeProgressSteps(view).find((s) => s.id
 const epoch = (hour: number, minute: number) =>
   new Date(2026, 10, 30, hour, minute).getTime() / 1000;
 /** Newer ICU puts a narrow no-break space before AM/PM. */
-const plain = (value: string | null) => value?.replace(/ /g, " ");
+const plain = (value: string | null | undefined) => value?.replace(/ /g, " ");
 
 describe("parseAeProgress", () => {
   it("reads a full view", () => {
@@ -108,7 +123,7 @@ describe("progress words", () => {
     expect(aeStepTime(byId("c4", unknown), NOW)).toBe("unknown");
     expect(aeStepTime(byId("c6", unknown), NOW)).toBe("4 min in");
     expect(aeStepTime(byId("c5", unknown), NOW)).toBe("yours");
-    expect(aeTrackLabel(unknown)).toBe("Progress: 2 of 7 done, finish unknown. Open the timeline");
+    expect(aeTrackLabel(unknown)).toBe("Progress: 5 left, finish unknown. Open the timeline");
   });
 
   it("reads a figure under a minute as 1, and only a missing one as unknown", () => {
@@ -143,7 +158,7 @@ describe("progress words", () => {
     const finish = aeFinishText(view, "en-US", NOW);
     expect(finish === null ? null : plain(finish)).toBe(told);
     expect(plain(aeTrackLabel(view, "en-US", NOW))).toBe(
-      `Progress: ${["2 of 7 done", told].filter(Boolean).join(", ")}. Open the timeline`,
+      `Progress: ${["5 left", told].filter(Boolean).join(", ")}. Open the timeline`,
     );
   });
 
@@ -158,16 +173,16 @@ describe("progress words", () => {
     expect(aeStepTime({ ...row, remainingMin: 5 }, NOW)).toBe("~5 min");
   });
 
-  it("summarises the track", () => {
-    expect(aeTrackSummary(full)).toEqual({ now: "Button and menu built", more: 1 });
+  it("labels the track from an older server's view", () => {
+    expect(aeLeft(full)).toBe(5);
     expect(plain(aeTrackLabel(full, "en-US", NOW))).toBe(
-      "Progress: 2 of 7 done, about 2:30 PM. Open the timeline",
+      "Progress: 5 left, about 2:30 PM. Open the timeline",
     );
   });
 
   it("names the close while the tray is open", () => {
     expect(aeTrackLabel(unknown, undefined, NOW, true)).toBe(
-      "Progress: 2 of 7 done, finish unknown. Close the timeline",
+      "Progress: 5 left, finish unknown. Close the timeline",
     );
   });
 
@@ -181,29 +196,26 @@ describe("progress words", () => {
     expect(aeMovedText(bare)).toBeNull();
   });
 
-  it("lists one segment per counted step, in ask order", () => {
-    expect(aeProgressSegments(full)).toEqual([
+  it("sorts an older server's segments: done, running, on you, waiting", () => {
+    expect(aeProgressSegments(full, NOW)).toEqual([
       "done",
       "done",
       "running",
-      "next",
-      "needs_you",
       "running",
-      "next",
+      "you",
+      "waiting",
+      "waiting",
     ]);
     const ask = full.asks[0]!;
     const dropped = {
       ...ask,
       checkpoints: [...ask.checkpoints, { ...byId("c1"), state: "dropped" as const }],
     };
-    expect(aeProgressSegments({ ...full, asks: [dropped] })).toHaveLength(5);
-    expect(aeAskCounts(dropped)).toBe("2 / 5");
+    expect(aeProgressSegments({ ...full, asks: [dropped] }, NOW)).toHaveLength(5);
+    expect(aeAskLine(dropped, steps)).toMatchObject({ done: 2, total: 5, open: true });
   });
 
-  it("heads asks, unplaced messages and waiting steps", () => {
-    expect(plain(aeAskHeading(0, epoch(13, 5), "en-US", NOW))).toBe("Ask 1 · 1:05 PM");
-    expect(plain(aeAskHeading(1, epoch(13, 40), "en-US", NOW))).toBe("Ask 2 · added 1:40 PM");
-    expect(aeAskHeading(2, null)).toBe("Ask 3");
+  it("heads unplaced messages and waiting steps", () => {
     expect(plain(aeUnplacedText(epoch(13, 40), "en-US", NOW))).toBe(
       "New message at 1:40 PM, not placed yet",
     );
@@ -222,5 +234,137 @@ describe("progress words", () => {
     expect(aeProgressOwner("pr:javascript:alert(1)#1")).toEqual({ kind: "other" });
     expect(aeProgressOwner("session:../x")).toEqual({ kind: "other" });
     expect(aeProgressOwner("lead")).toEqual({ kind: "other" });
+  });
+});
+
+describe("the plan from a newer server", () => {
+  const view = parseAeProgress(AE_PROGRESS_PLAN_SAMPLE)!;
+  const live = aeProgressSteps(view);
+  const ask = (id: string) => view.asks.find((one) => one.id === id)!;
+
+  it("reads the buckets, the machine finish and the finished list", () => {
+    expect(view.plan).toEqual({
+      left: 15,
+      onYou: 4,
+      onYouNow: 2,
+      waiting: 6,
+      machineFinishAt: AE_PROGRESS_PLAN_SAMPLE.machine_finish_at,
+    });
+    expect(aeBucketCounts(view.plan!)).toEqual({ running: 5, onYou: 4, waiting: 6 });
+    expect(view.finished).toHaveLength(5);
+    expect(ask("r4")).toMatchObject({ waitsOnYou: true, finishAt: null });
+    expect(live.find((s) => s.id === "s11")).toMatchObject({
+      unlocksAt: expect.any(Number),
+      waitingSince: expect.any(Number),
+    });
+    // An older server's view has no plan, so the card draws its older header.
+    expect(full.plan).toBeNull();
+    expect(full.finished).toEqual([]);
+  });
+
+  it("counts done today from live steps and the finished list, once per id", () => {
+    const done = aeDoneToday(view, EVENING);
+    // Six live, four archived today; the one from yesterday is left out.
+    expect(done).toHaveLength(10);
+    expect(done[0]!.name).toBe("Regulars fix round 3 and merge main");
+    expect(aeFinishedAsks(view, done)).toBe(3);
+    const again = { ...view, finished: [...view.finished, { ...view.finished[0]!, id: "s4" }] };
+    expect(aeDoneToday(again, EVENING)).toHaveLength(10);
+  });
+
+  it("sorts the bar: done today, running, on you, waiting", () => {
+    const segments = aeProgressSegments(view, EVENING);
+    expect(segments).toHaveLength(25);
+    expect(segments.filter((s) => s === "done")).toHaveLength(10);
+    expect(segments.slice(10, 15)).toEqual(Array(5).fill("running"));
+    expect(segments.slice(15, 19)).toEqual(Array(4).fill("you"));
+  });
+
+  it("lists the reachable waits on the user, longest waiting first", () => {
+    expect(aeYourMoves(view).map((s) => s.name)).toEqual([
+      "Vote: Follow, On-sale, Access",
+      "Send the Find the Others reply",
+    ]);
+    expect(aeYourMoveTitle(view.plan!, 2)).toBe("Your move · 2 now, 2 later");
+    expect(aeYourMoveTitle({ ...view.plan!, onYou: 2 }, 2)).toBe("Your move · 2 now");
+  });
+
+  it("tells the machine finish and what each answer starts", () => {
+    expect(plain(aeMachineFinishText(view, "en-US", EVENING))).toBe("about 1:10 AM Wed");
+    expect(plain(aeTrackFinish(view, "en-US", EVENING))).toBe("machine ~1:10 AM Wed");
+    expect(aeAnswerStarts(view, EVENING)).toBe("~45 min more");
+    const none = live.map((s) => ({ ...s, unlocksAt: s.unlocksAt === null ? null : 0 }));
+    const flat = { ...view, asks: [{ ...view.asks[0]!, checkpoints: none }] };
+    expect(aeAnswerStarts(flat, EVENING)).toBeNull();
+    const unmeasured = {
+      ...view,
+      plan: { ...view.plan!, machineFinishAt: null },
+      finishUnknown: true,
+    };
+    expect(aeMachineFinishText(unmeasured)).toBe("unknown");
+    expect(aeTrackFinish(unmeasured)).toBe("finish unknown");
+    expect(plain(aeTrackLabel(view, "en-US", EVENING))).toBe(
+      "Progress: 15 left, 4 on you, machine work done about 1:10 AM Wed. Open the timeline",
+    );
+  });
+
+  it("writes one line per ask", () => {
+    const regulars = aeAskLine(ask("r2"), live);
+    expect(regulars).toMatchObject({ done: 4, total: 6, running: true });
+    expect(regulars.doing).toBe("Reviewer on Regulars fix check 3");
+    expect(regulars.segments).toEqual(["done", "done", "done", "done", "running", "waiting"]);
+    expect(aeAskLine(ask("r1"), live).doing).toBe("PR #344 checks");
+    const vote = aeAskLine(ask("r4"), live);
+    expect(vote.doing).toBe("waits on you");
+    expect(aeAskFinish(ask("r4"), vote)).toEqual({ text: "on you", yours: true });
+    expect(plain(aeAskFinish(ask("r2"), regulars, "en-US", EVENING)?.text)).toBe("~11:30 PM");
+    expect(aeAskLine(ask("r8"), live).doing).toBe("next: Timeline server build");
+  });
+
+  it("names an agent's role, or Helper", () => {
+    expect(aeOwnerRole("agent:Reviewer: fix check 3")).toBe("Reviewer");
+    expect(aeOwnerRole("agent:date format")).toBe("Helper");
+    expect(aeOwnerRole("agent:fix the thing: now")).toBe("Helper");
+    expect(aeOwnerRole("lead")).toBe("Helper");
+  });
+});
+
+describe("since the user looked", () => {
+  const seen = parseAeProgressSeen(AE_PROGRESS_SEEN_SAMPLE)!;
+
+  it("reads the seen answer, and a first look", () => {
+    expect(seen.since).toMatchObject({ doneCount: 2, movedMin: 38 });
+    expect(parseAeProgressSeen({ seen_at: null, since: null })).toEqual({
+      seenAt: null,
+      since: null,
+    });
+    expect(parseAeProgressSeen("nope")).toBeNull();
+  });
+
+  it("writes four band lines at most", () => {
+    expect(aeSinceLines(seen.since).map((line) => line.text)).toEqual([
+      "Regulars fix round 3 merged with main",
+      "Progress timeline chat opened",
+      "2 asks: Sponsor credit vote pages, timeline redesign",
+      "Finish moved +38 min",
+    ]);
+    const many = { ...seen.since!, doneCount: 7 };
+    expect(aeSinceLines(many).map((line) => line.text)).toEqual([
+      "Regulars fix round 3 merged with main",
+      "+6 more done",
+      "2 asks: Sponsor credit vote pages, timeline redesign",
+      "Finish moved +38 min",
+    ]);
+    const quiet = { ...many, asksAdded: [], movedMin: 0 };
+    expect(aeSinceLines(quiet).map((line) => line.kind)).toEqual(["done", "done", "more"]);
+    expect(aeSinceLines({ ...quiet, done: [], doneCount: 0 })).toEqual([]);
+    expect(aeSinceLines(null)).toEqual([]);
+  });
+
+  it("tells how far the machine finish moved", () => {
+    expect(plain(aeMovedSince(seen, "en-US", EVENING)?.label)).toBe("Moved since 9:51 PM");
+    expect(aeMovedSince(seen)?.by).toBe("+38 min (2 asks)");
+    expect(aeMovedSince({ ...seen, since: { ...seen.since!, movedMin: 0 } })).toBeNull();
+    expect(aeMovedSince(null)).toBeNull();
   });
 });

@@ -36,6 +36,10 @@ export interface AeProgressCheckpoint extends AeProgressRow {
   remainingMin: number | null;
   over: boolean;
   after: string[];
+  /** A wait on the user: the machine finish of the work behind it if answered now; 0 when none. */
+  unlocksAt: number | null;
+  /** A wait on the user: when it became reachable. */
+  waitingSince: number | null;
 }
 
 export interface AeProgressAsk {
@@ -43,7 +47,33 @@ export interface AeProgressAsk {
   title: string;
   at: number | null;
   addedMin: number | null;
+  /** When this ask's machine steps are done; null when unknown or none are left. */
+  finishAt: number | null;
+  /** An open step of the user's in this ask is reachable now. */
+  waitsOnYou: boolean;
   checkpoints: AeProgressCheckpoint[];
+}
+
+/** A step that finished in the last 48 h and left the live record. */
+export interface AeProgressFinished {
+  id: string;
+  ask: string;
+  askTitle: string;
+  name: string;
+  owner: string;
+  ownerLabel: string | null;
+  kind: string;
+  endedAt: number | null;
+}
+
+/** The open steps by bucket, which sum to `left`, and the machine finish. Newer servers only. */
+export interface AeProgressPlan {
+  left: number;
+  onYou: number;
+  onYouNow: number;
+  waiting: number;
+  /** When every open machine step not behind a wait on the user is done. */
+  machineFinishAt: number | null;
 }
 
 export interface AeProgressUnplaced {
@@ -66,6 +96,9 @@ export interface AeProgressView {
   rows: AeProgressRow[];
   hidden: number;
   unplaced: AeProgressUnplaced[];
+  /** Null from a server that sends no `counts.left`: the card then draws its older header. */
+  plan: AeProgressPlan | null;
+  finished: AeProgressFinished[];
 }
 
 type Json = Record<string, unknown>;
@@ -103,6 +136,21 @@ function parseCheckpoint(raw: Json): AeProgressCheckpoint {
     remainingMin: num(raw.remaining_min),
     over: raw.over === true,
     after: Array.isArray(raw.after) ? raw.after.filter((v) => typeof v === "string") : [],
+    unlocksAt: num(raw.unlocks_at),
+    waitingSince: num(raw.waiting_since),
+  };
+}
+
+function parsePlan(counts: Json, raw: Json): AeProgressPlan | null {
+  const left = num(counts.left);
+  if (left === null) return null;
+  const onYou = num(counts.on_you) ?? 0;
+  return {
+    left,
+    onYou,
+    onYouNow: Math.min(onYou, num(counts.on_you_now) ?? 0),
+    waiting: num(counts.waiting) ?? 0,
+    machineFinishAt: num(raw.machine_finish_at),
   };
 }
 
@@ -116,6 +164,8 @@ export function parseAeProgress(raw: unknown): AeProgressView | null {
     title: text(ask.title),
     at: num(ask.at),
     addedMin: num(ask.added_min),
+    finishAt: num(ask.finish_at),
+    waitsOnYou: ask.waits_on_you === true,
     checkpoints: objects(ask.checkpoints).map(parseCheckpoint),
   }));
   const rows = objects(raw.rows).map(parseRow);
@@ -148,6 +198,17 @@ export function parseAeProgress(raw: unknown): AeProgressView | null {
       text: text(message.text),
       stale: message.stale === true,
     })),
+    plan: parsePlan(counts, raw),
+    finished: objects(raw.finished).map((step) => ({
+      id: text(step.id),
+      ask: text(step.ask),
+      askTitle: text(step.ask_title),
+      name: text(step.name),
+      owner: text(step.owner),
+      ownerLabel: text(step.owner_label) || null,
+      kind: text(step.kind),
+      endedAt: num(step.ended_at),
+    })),
   };
 }
 
@@ -157,18 +218,6 @@ export const aeProgressShows = (view: AeProgressView | null | undefined): view i
 
 export function aeProgressSteps(view: AeProgressView): AeProgressCheckpoint[] {
   return view.asks.flatMap((ask) => ask.checkpoints);
-}
-
-/** One state per counted step, in ask order: the track's dots and the sheet's bar. */
-export function aeProgressSegments(view: AeProgressView): AeProgressState[] {
-  return aeProgressSteps(view)
-    .filter(isCounted)
-    .map((step) => step.state);
-}
-
-export function aeAskCounts(ask: AeProgressAsk): string {
-  const counted = ask.checkpoints.filter(isCounted);
-  return `${counted.filter((s) => s.state === "done").length} / ${counted.length}`;
 }
 
 function clockFormat(locale?: string): Intl.DateTimeFormat {
@@ -288,12 +337,16 @@ export function aeProgressOwner(owner: string): AeProgressOwner {
 
 export const aeCountText = (view: AeProgressView) => `${view.counts.done} of ${view.counts.total}`;
 
-/** The middle of the track: the running step, and how many more run beside it. */
-export function aeTrackSummary(view: AeProgressView): { now: string | null; more: number } {
-  const steps: AeProgressRow[] = aeProgressSteps(view);
-  const running = steps.filter((step) => step.state === "running");
-  const more = Math.max(view.counts.running, running.length) - 1;
-  return { now: running[0]?.name ?? null, more: running[0] ? more : 0 };
+/** The track's finish: the machine finish on a newer server, else the one finish. */
+export function aeTrackFinish(
+  view: AeProgressView,
+  locale?: string,
+  nowMs?: number,
+): string | null {
+  if (!view.plan) return aeFinishText(view, locale, nowMs);
+  const at = view.plan.machineFinishAt;
+  if (at !== null) return `machine ~${aeClock(at, locale, nowMs)}`;
+  return view.finishUnknown && view.plan.left > 0 ? "finish unknown" : null;
 }
 
 export function aeTrackLabel(
@@ -302,9 +355,15 @@ export function aeTrackLabel(
   nowMs?: number,
   open = false,
 ): string {
-  const count = `${aeCountText(view)} done`;
-  const finish = aeFinishText(view, locale, nowMs);
-  return `Progress: ${[count, finish].filter(Boolean).join(", ")}. ${open ? "Close" : "Open"} the timeline`;
+  const onYou = view.plan?.onYou ?? 0;
+  const at = view.plan?.machineFinishAt ?? null;
+  const finish = view.plan
+    ? at === null
+      ? aeTrackFinish(view, locale, nowMs)
+      : `machine work done ${aeAboutClock(at, locale, nowMs)}`
+    : aeFinishText(view, locale, nowMs);
+  const parts = [`${aeLeft(view)} left`, onYou > 0 ? `${onYou} on you` : null, finish];
+  return `Progress: ${parts.filter(Boolean).join(", ")}. ${open ? "Close" : "Open"} the timeline`;
 }
 
 export function aeMovedText(view: AeProgressView, locale?: string, nowMs?: number): string | null {
@@ -317,19 +376,316 @@ export function aeMovedText(view: AeProgressView, locale?: string, nowMs?: numbe
   return `Finish moved from ${from} to ${to}${why}`;
 }
 
-/** "Ask 1 · 1:05 PM"; every later one reads "Ask 2 · added 1:40 PM". */
-export function aeAskHeading(
-  index: number,
-  at: number | null,
-  locale?: string,
-  nowMs?: number,
-): string {
-  const name = `Ask ${index + 1}`;
-  if (at === null) return name;
-  return `${name} · ${index > 0 ? "added " : ""}${aeClock(at, locale, nowMs)}`;
-}
-
 export function aeUnplacedText(at: number | null, locale?: string, nowMs?: number): string {
   const when = at === null ? "" : ` at ${aeClock(at, locale, nowMs)}`;
   return `New message${when}, not placed yet`;
+}
+
+// ---------------------------------------------------------------------------
+// The plan: buckets, the machine finish, the user's moves and what finished.
+
+/** A bar segment, sorted: done, running, on the user, waiting to start. */
+export type AeProgressSegment = "done" | "running" | "you" | "waiting";
+
+const SEGMENT_ORDER: AeProgressSegment[] = ["done", "running", "you", "waiting"];
+
+/** A step the user ends: theirs, marked as theirs, or a wait on a pull request's merge. */
+export const aeOnYou = (step: AeProgressRow) =>
+  step.owner === "user" ||
+  step.state === "needs_you" ||
+  (step.kind === "wait" && step.owner.startsWith("pr:"));
+
+const isOpen = (step: AeProgressRow) => isCounted(step) && step.state !== "done";
+
+function bucket(step: AeProgressRow): AeProgressSegment {
+  if (step.state === "done") return "done";
+  if (aeOnYou(step)) return "you";
+  return step.state === "running" ? "running" : "waiting";
+}
+
+const repeat = (segment: AeProgressSegment, times: number): AeProgressSegment[] =>
+  Array.from({ length: Math.max(0, times) }, () => segment);
+
+const sortSegments = (segments: AeProgressSegment[]) =>
+  SEGMENT_ORDER.flatMap((one) => segments.filter((other) => other === one));
+
+/**
+ * Every step a step waits on is settled: done, dropped, parked, or gone from
+ * the live record (the server keeps finished ones apart).
+ */
+export function aeReachable(step: AeProgressCheckpoint, steps: AeProgressCheckpoint[]): boolean {
+  return step.after.every((id) => {
+    const other = steps.find((one) => one.id === id);
+    return !other || !isOpen(other);
+  });
+}
+
+const sameDay = (epochS: number, nowMs: number) =>
+  new Date(epochS * 1000).toDateString() === new Date(nowMs).toDateString();
+
+export interface AeDoneStep {
+  id: string;
+  ask: string;
+  askTitle: string;
+  name: string;
+  endedAt: number | null;
+}
+
+/**
+ * The steps done today in the viewer's zone, newest first: live done steps
+ * (one with no end time counts) and the server's finished list, once per id.
+ */
+export function aeDoneToday(view: AeProgressView, nowMs: number): AeDoneStep[] {
+  const live: AeDoneStep[] = view.asks.flatMap((ask) =>
+    ask.checkpoints
+      .filter((step) => step.state === "done")
+      .map((step) => ({
+        id: step.id,
+        ask: ask.id,
+        askTitle: ask.title,
+        name: step.name,
+        endedAt: step.endedAt,
+      })),
+  );
+  const ids = new Set(live.map((step) => step.id).filter(Boolean));
+  const archived = view.finished.filter((step) => !step.id || !ids.has(step.id));
+  return [...live, ...archived]
+    .filter((step) => step.endedAt === null || sameDay(step.endedAt, nowMs))
+    .sort((a, b) => (b.endedAt ?? Infinity) - (a.endedAt ?? Infinity));
+}
+
+/** Asks with every counted step done, live or only in the finished list. */
+export function aeFinishedAsks(view: AeProgressView, done: AeDoneStep[]): number {
+  const live = new Set(view.asks.map((ask) => ask.id));
+  const whole = view.asks.filter(
+    (ask) => ask.checkpoints.some(isCounted) && !ask.checkpoints.some(isOpen),
+  ).length;
+  const gone = new Set(done.map((step) => step.ask).filter((ask) => ask && !live.has(ask)));
+  return whole + gone.size;
+}
+
+/** The track's and the sheet's bar: done today, then the open steps by bucket. */
+export function aeProgressSegments(view: AeProgressView, nowMs: number): AeProgressSegment[] {
+  const { plan } = view;
+  if (!plan) return sortSegments(aeProgressSteps(view).filter(isCounted).map(bucket));
+  const running = plan.left - plan.onYou - plan.waiting;
+  return [
+    ...repeat("done", aeDoneToday(view, nowMs).length),
+    ...repeat("running", running),
+    ...repeat("you", plan.onYou),
+    ...repeat("waiting", plan.waiting),
+  ];
+}
+
+/** Open steps, from the server's count when it sends one. */
+export const aeLeft = (view: AeProgressView) =>
+  view.plan?.left ?? aeProgressSteps(view).filter(isOpen).length;
+
+/** "5 running", "4 on you", "6 waiting to start": the header's second line. */
+export function aeBucketCounts(plan: AeProgressPlan) {
+  return {
+    running: Math.max(0, plan.left - plan.onYou - plan.waiting),
+    onYou: plan.onYou,
+    waiting: plan.waiting,
+  };
+}
+
+/** The open waits on the user that can be answered now, longest waiting first. */
+export function aeYourMoves(view: AeProgressView): AeProgressCheckpoint[] {
+  const steps = aeProgressSteps(view);
+  return steps
+    .filter((step) => isOpen(step) && aeOnYou(step) && aeReachable(step, steps))
+    .sort((a, b) => (a.waitingSince ?? Infinity) - (b.waitingSince ?? Infinity));
+}
+
+/** "Your move · 2 now, 2 later". */
+export function aeYourMoveTitle(plan: AeProgressPlan, now: number): string {
+  const later = plan.onYou - now;
+  return `Your move · ${now} now${later > 0 ? `, ${later} later` : ""}`;
+}
+
+/** The machine finish; "unknown" when a reachable step has no measured time. */
+export function aeMachineFinishText(
+  view: AeProgressView,
+  locale?: string,
+  nowMs?: number,
+): string | null {
+  const at = view.plan?.machineFinishAt ?? null;
+  if (at !== null) return aeAboutClock(at, locale, nowMs);
+  return view.finishUnknown ? "unknown" : null;
+}
+
+/** "~45 min more": the most any one answer starts now; null when none starts anything measured. */
+export function aeAnswerStarts(view: AeProgressView, nowMs: number): string | null {
+  const most = Math.max(
+    0,
+    ...aeProgressSteps(view)
+      .filter((step) => isOpen(step) && aeOnYou(step) && (step.unlocksAt ?? 0) > 0)
+      .map((step) => (step.unlocksAt! * 1000 - nowMs) / 60_000),
+  );
+  return most > 0 ? `~${Math.max(1, Math.round(most))} min more` : null;
+}
+
+/** An agent's role, the word before the first colon of its description; else "Helper". */
+export function aeOwnerRole(owner: string): string {
+  const description = owner.startsWith("agent:") ? owner.slice("agent:".length) : "";
+  const colon = description.indexOf(":");
+  const role = colon > 0 ? description.slice(0, colon).trim() : "";
+  return role && !/\s/.test(role) ? role : "Helper";
+}
+
+export interface AeAskLine {
+  open: boolean;
+  done: number;
+  total: number;
+  segments: AeProgressSegment[];
+  /** What runs: "Reviewer on fix check 3", "PR #344 checks", "waits on you". */
+  doing: string;
+  running: boolean;
+}
+
+function whoRuns(step: AeProgressCheckpoint): string {
+  const owner = aeProgressOwner(step.owner);
+  if (owner.kind === "pr") return `PR #${owner.number} checks`;
+  if (owner.kind === "agent") return `${aeOwnerRole(step.owner)} on ${step.name}`;
+  if (owner.kind === "session") return `${step.ownerLabel ?? "Child chat"} on ${step.name}`;
+  return step.name;
+}
+
+/** One ask's line: its count, its mini bar and what runs in it. */
+export function aeAskLine(ask: AeProgressAsk, steps: AeProgressCheckpoint[]): AeAskLine {
+  const counted = ask.checkpoints.filter(isCounted);
+  const open = counted.filter(isOpen);
+  const running = open.filter((step) => step.state === "running" && !aeOnYou(step));
+  const waits = ask.waitsOnYou || open.some((s) => aeOnYou(s) && aeReachable(s, steps));
+  const first = running[0];
+  const doing = first
+    ? `${whoRuns(first)}${running.length > 1 ? ` +${running.length - 1}` : ""}`
+    : waits
+      ? "waits on you"
+      : open[0]
+        ? `next: ${open[0].name}`
+        : "";
+  return {
+    open: open.length > 0,
+    done: counted.length - open.length,
+    total: counted.length,
+    segments: sortSegments(counted.map(bucket)),
+    doing,
+    running: !!first,
+  };
+}
+
+/** The ask row's right side: "on you" when the user can act now, else its machine finish. */
+export function aeAskFinish(
+  ask: AeProgressAsk,
+  line: AeAskLine,
+  locale?: string,
+  nowMs?: number,
+): { text: string; yours: boolean } | null {
+  if (ask.waitsOnYou || (line.doing === "waits on you" && !line.running)) {
+    return { text: "on you", yours: true };
+  }
+  return ask.finishAt === null
+    ? null
+    : { text: `~${aeClock(ask.finishAt, locale, nowMs)}`, yours: false };
+}
+
+// ---------------------------------------------------------------------------
+// Since the user last looked: the answer of `POST .../progress/seen`.
+
+export interface AeProgressSince {
+  done: { name: string; askTitle: string; endedAt: number | null }[];
+  doneCount: number;
+  asksAdded: { title: string; at: number | null }[];
+  movedMin: number;
+}
+
+export interface AeProgressSeen {
+  /** The previous look the answer was built from. */
+  seenAt: number | null;
+  /** Null on a first look. */
+  since: AeProgressSince | null;
+}
+
+export function parseAeProgressSeen(raw: unknown): AeProgressSeen | null {
+  if (!isObject(raw)) return null;
+  const since = isObject(raw.since) ? raw.since : null;
+  const done = objects(since?.done).map((step) => ({
+    name: text(step.name),
+    askTitle: text(step.ask_title),
+    endedAt: num(step.ended_at),
+  }));
+  return {
+    seenAt: num(raw.seen_at),
+    since: since && {
+      done,
+      doneCount: Math.max(done.length, num(since.done_count) ?? 0),
+      asksAdded: objects(since.asks_added).map((ask) => ({
+        title: text(ask.title),
+        at: num(ask.at),
+      })),
+      movedMin: Math.max(0, num(since.moved_min) ?? 0),
+    },
+  };
+}
+
+export type AeSinceLine =
+  | { kind: "done"; text: string }
+  | { kind: "more"; text: string }
+  | { kind: "asks"; text: string }
+  | { kind: "moved"; text: string };
+
+/** The band's lines, four at most: done steps (two at most, then "+N more"), asks added, finish moved. */
+export function aeSinceLines(since: AeProgressSince | null): AeSinceLine[] {
+  if (!since) return [];
+  const tail: AeSinceLine[] = [];
+  const added = since.asksAdded.length;
+  if (added > 0) {
+    const titles = since.asksAdded
+      .map((ask) => ask.title)
+      .filter(Boolean)
+      .join(", ");
+    tail.push({
+      kind: "asks",
+      text: `${added} ${added === 1 ? "ask" : "asks"}${titles ? `: ${titles}` : ""}`,
+    });
+  }
+  const moved = Math.round(since.movedMin);
+  if (moved > 0) tail.push({ kind: "moved", text: `Finish moved +${moved} min` });
+  const room = 4 - tail.length;
+  const named = since.done.filter((step) => step.name);
+  const extra = since.doneCount > Math.min(2, room, named.length);
+  const shown = named.slice(0, extra ? Math.min(2, room - 1) : Math.min(2, room));
+  const more = since.doneCount - shown.length;
+  return [
+    ...shown.map((step): AeSinceLine => ({ kind: "done", text: step.name })),
+    ...(more > 0
+      ? [
+          {
+            kind: "more",
+            text: `+${more} more ${shown.length > 0 ? "done" : "steps done"}`,
+          } as const,
+        ]
+      : []),
+    ...tail,
+  ];
+}
+
+/** "Moved since 9:51 PM" and "+38 min (2 asks)"; null when the finish did not move. */
+export function aeMovedSince(
+  seen: AeProgressSeen | null,
+  locale?: string,
+  nowMs?: number,
+): { label: string; by: string } | null {
+  const moved = Math.round(seen?.since?.movedMin ?? 0);
+  if (!seen?.since || moved <= 0) return null;
+  const asks = seen.since.asksAdded.length;
+  return {
+    label:
+      seen.seenAt === null
+        ? "Moved since you looked"
+        : `Moved since ${aeClock(seen.seenAt, locale, nowMs)}`,
+    by: `+${moved} min${asks > 0 ? ` (${asks} ${asks === 1 ? "ask" : "asks"})` : ""}`,
+  };
 }

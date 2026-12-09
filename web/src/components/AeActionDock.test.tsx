@@ -1478,7 +1478,7 @@ describe("the dock with the chat's progress", () => {
     const button = await screen.findByTestId("ae-progress-track");
     expect(button.parentElement).toBe(screen.getByTestId("ae-action-dock"));
     expect(button).toHaveClass("order-first", "flex-1", "min-w-0");
-    expect(button).toHaveAccessibleName(/^Progress: 2 of 7 done, .*\. Open the timeline$/);
+    expect(button).toHaveAccessibleName(/^Progress: 5 left, .*\. Open the timeline$/);
     expect(screen.getByTestId("ae-timeline-caret")).toBeTruthy();
     expect(screen.queryByTestId("ae-dock-caret")).toBeNull();
     expect(screen.queryByTestId("ae-dock-row")).toBeNull();

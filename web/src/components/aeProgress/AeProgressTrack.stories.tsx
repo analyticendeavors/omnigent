@@ -12,10 +12,13 @@ import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
+  AE_PROGRESS_PLAN_NOW_MS,
+  AE_PROGRESS_PLAN_SAMPLE,
   AE_PROGRESS_SAMPLE,
   AE_PROGRESS_SAMPLE_NOW_MS,
   AE_PROGRESS_TOMORROW_SAMPLE,
   AE_PROGRESS_TWELVE_SAMPLE,
+  AE_PROGRESS_SEEN_SAMPLE,
   AE_PROGRESS_UNKNOWN_SAMPLE,
   AE_PROGRESS_WAIT_AHEAD_SAMPLE,
 } from "./aeProgressSample";
@@ -64,15 +67,22 @@ interface FrameProps {
   /** The pull requests the chat has opened; each is an item in the dock. */
   prs: AePrCard[];
   open: keyof typeof OPENER | false;
+  /** What the seen route answers when the timeline opens; none is a 404. */
+  seen?: object;
+  /** The story's clock. */
+  nowMs?: number;
 }
 
 /** The workspace bar as the chat mounts it, answered from samples at its 1:55 PM. */
-function Frame({ answer, prs, open }: FrameProps) {
+function Frame({ answer, prs, open, seen, nowMs = AE_PROGRESS_SAMPLE_NOW_MS }: FrameProps) {
   const [real] = useState(() => {
     const saved = { fetch: window.fetch, now: Date.now };
-    Date.now = () => AE_PROGRESS_SAMPLE_NOW_MS;
+    Date.now = () => nowMs;
     window.fetch = async (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith("/progress/seen")) {
+        return seen ? Response.json(seen) : new Response("{}", { status: 404 });
+      }
       if (url.includes("/progress")) {
         return Response.json(url.includes("conv_builder") ? AE_PROGRESS_CHILD_SAMPLE : answer);
       }
@@ -179,7 +189,9 @@ export const RecordThreeItemsOpen: Story = {
   args: { prs: [card(57), card(58), draft(59)], open: "list" },
 };
 export const Unknown: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE } };
-export const UnknownOpen: Story = { args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE, open: "timeline" } };
+export const UnknownOpen: Story = {
+  args: { answer: AE_PROGRESS_UNKNOWN_SAMPLE, open: "timeline" },
+};
 export const TwelveSteps: Story = { args: { answer: AE_PROGRESS_TWELVE_SAMPLE } };
 export const TwelveStepsNoFinish: Story = {
   args: { answer: { ...AE_PROGRESS_TWELVE_SAMPLE, finish_at: null }, prs: [card(57)] },
@@ -190,4 +202,16 @@ export const Tomorrow: Story = {
 export const WaitAheadOpen: Story = {
   args: { answer: AE_PROGRESS_WAIT_AHEAD_SAMPLE, open: "timeline" },
 };
-export const NeedsYouOpen: Story = { args: { answer: AE_PROGRESS_NEEDS_YOU_SAMPLE, open: "timeline" } };
+export const NeedsYouOpen: Story = {
+  args: { answer: AE_PROGRESS_NEEDS_YOU_SAMPLE, open: "timeline" },
+};
+
+/** A long evening's chat from a newer server, with what finished since the last look. */
+const PLAN = { answer: AE_PROGRESS_PLAN_SAMPLE, nowMs: AE_PROGRESS_PLAN_NOW_MS };
+export const Plan: Story = { args: { ...PLAN, prs: [card(57)] } };
+export const PlanOpen: Story = {
+  args: { ...PLAN, seen: AE_PROGRESS_SEEN_SAMPLE, open: "timeline" },
+};
+export const PlanFirstLookOpen: Story = {
+  args: { ...PLAN, seen: { seen_at: null, since: null }, open: "timeline" },
+};

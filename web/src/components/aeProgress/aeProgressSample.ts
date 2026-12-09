@@ -198,3 +198,298 @@ export const AE_PROGRESS_WAIT_AHEAD_SAMPLE = withWait(at(14, 30), { state: "next
 
 /** The work has reached that wait. */
 export const AE_PROGRESS_NEEDS_YOU_SAMPLE = withWait(null, { state: "needs_you" });
+
+// ---------------------------------------------------------------------------
+// A long evening's chat, from a newer server: 11 asks (3 of them finished and
+// gone from the live record), 21 live steps, 4 waits on the user (2 reachable).
+// Every name is made up. The clock is 10:01 PM on 2026-12-08, viewer's zone.
+
+const pm = (hour: number, minute: number, day = 8) =>
+  new Date(2026, 11, day, hour, minute).getTime() / 1000;
+
+export const AE_PROGRESS_PLAN_NOW_MS = pm(22, 1) * 1000;
+
+const REPO = "pr:example/drizzle";
+const plan = (id: string, ask: string, name: string, state: string, more: object = {}) =>
+  step(id, ask, name, state, { unlocks_at: null, waiting_since: null, ...more });
+const done = (id: string, ask: string, name: string, endedAt: number) =>
+  plan(id, ask, name, "done", {
+    owner: "agent:Builder: " + name,
+    owner_label: "Builder: " + name,
+    ended_at: endedAt,
+  });
+
+export const AE_PROGRESS_PLAN_SAMPLE = {
+  has_record: true,
+  counts: { done: 6, running: 5, total: 21, left: 15, on_you: 4, on_you_now: 2, waiting: 6 },
+  finish_at: pm(1, 55, 9),
+  machine_finish_at: pm(1, 10, 9),
+  finish_unknown: false,
+  unknown_step: null,
+  waits_on_user: true,
+  moved: null,
+  asks: [
+    {
+      id: "r2",
+      title: "Regulars 1A",
+      message_id: null,
+      at: pm(10, 26),
+      added_min: null,
+      finish_at: pm(23, 30),
+      waits_on_you: false,
+      checkpoints: [
+        done("s1", "r2", "Regulars data model", pm(14, 12)),
+        done("s2", "r2", "Regulars page build", pm(16, 40)),
+        done("s3", "r2", "Regulars fix round 2", pm(19, 5)),
+        done("s4", "r2", "Regulars fix round 3 and merge main", pm(21, 57)),
+        plan("s5", "r2", "Regulars fix check 3", "running", {
+          owner: "agent:Reviewer: fix check 3",
+          owner_label: "Reviewer: fix check 3",
+          kind: "review",
+          started_at: pm(21, 57),
+        }),
+        plan("s6", "r2", "Regulars PR 346 CI, merge, deploy", "next", {
+          owner: `${REPO}#346`,
+          owner_label: "PR example/drizzle#346",
+          remaining_min: 40,
+          after: ["s5"],
+        }),
+      ],
+    },
+    {
+      id: "r1",
+      title: "Drizzle overnight build and merges",
+      message_id: null,
+      at: pm(9, 23),
+      added_min: null,
+      finish_at: pm(22, 43),
+      waits_on_you: false,
+      checkpoints: [
+        done("s7", "r1", "Overnight build", pm(20, 31)),
+        plan("s8", "r1", "Cleanup PR 344 CI, merge, deploy", "running", {
+          owner: `${REPO}#344`,
+          owner_label: "PR example/drizzle#344",
+          started_at: pm(21, 30),
+          remaining_min: 38,
+        }),
+      ],
+    },
+    {
+      id: "r3",
+      title: "Calendar event pictures",
+      message_id: null,
+      at: pm(15, 2),
+      added_min: 30,
+      finish_at: pm(22, 20),
+      waits_on_you: false,
+      checkpoints: [
+        plan("s9", "r3", "Calendar pictures PR 345 CI", "running", {
+          owner: `${REPO}#345`,
+          owner_label: "PR example/drizzle#345",
+          started_at: pm(21, 50),
+          remaining_min: 19,
+        }),
+      ],
+    },
+    {
+      id: "r4",
+      title: "Big group; Follow, On-sale, Access",
+      message_id: null,
+      at: pm(17, 44),
+      added_min: 60,
+      finish_at: null,
+      waits_on_you: true,
+      checkpoints: [
+        done("s10", "r4", "Follow, On-sale, Access vote page", pm(20, 59)),
+        plan("s11", "r4", "Vote: Follow, On-sale, Access", "needs_you", {
+          owner: "user",
+          owner_label: "You",
+          kind: "wait",
+          after: ["s10"],
+          waiting_since: pm(20, 59),
+          unlocks_at: pm(22, 46),
+        }),
+        plan("s12", "r4", "Build the picked option", "next", {
+          owner: "agent:Builder: picked option",
+          remaining_min: 35,
+          after: ["s11"],
+        }),
+        plan("s13", "r4", "Review the picked option", "next", {
+          owner: "agent:Reviewer: picked option",
+          remaining_min: 10,
+          after: ["s12"],
+        }),
+      ],
+    },
+    {
+      id: "r5",
+      title: "Polish audit, top nav",
+      message_id: null,
+      at: pm(12, 4),
+      added_min: 25,
+      finish_at: pm(23, 10),
+      waits_on_you: false,
+      checkpoints: [
+        plan("s14", "r5", "Polish audit on the live site and vote page", "running", {
+          owner: "agent:Auditor: live site and vote page",
+          started_at: pm(21, 39),
+          remaining_min: 15,
+        }),
+        plan("s15", "r5", "Owner vote on polish changes", "next", {
+          owner: "user",
+          owner_label: "You",
+          kind: "wait",
+          after: ["s14"],
+          unlocks_at: pm(22, 40),
+        }),
+        plan("s16", "r5", "Polish fixes", "next", {
+          owner: "agent:Builder: polish fixes",
+          remaining_min: 30,
+          after: ["s15"],
+        }),
+      ],
+    },
+    {
+      id: "r6",
+      title: "Find the Others reply",
+      message_id: null,
+      at: pm(21, 41),
+      added_min: 0,
+      finish_at: null,
+      waits_on_you: true,
+      checkpoints: [
+        plan("s17", "r6", "Send the Find the Others reply", "next", {
+          owner: "user",
+          owner_label: "You",
+          kind: "wait",
+          waiting_since: pm(21, 41),
+          unlocks_at: 0,
+        }),
+      ],
+    },
+    {
+      id: "r7",
+      title: "Sponsor credit vote pages",
+      message_id: null,
+      at: pm(21, 53),
+      added_min: 20,
+      finish_at: pm(22, 25),
+      waits_on_you: false,
+      checkpoints: [
+        plan("s18", "r7", "Sponsor credit vote pages", "running", {
+          owner: "agent:Builder: sponsor credit vote pages",
+          started_at: pm(21, 55),
+          remaining_min: 24,
+        }),
+        plan("s19", "r7", "Owner vote on sponsor credit", "next", {
+          owner: "user",
+          owner_label: "You",
+          kind: "wait",
+          after: ["s18"],
+          unlocks_at: 0,
+        }),
+      ],
+    },
+    {
+      id: "r8",
+      title: "Timeline redesign",
+      message_id: null,
+      at: pm(21, 58),
+      added_min: 18,
+      finish_at: pm(1, 10, 9),
+      waits_on_you: false,
+      checkpoints: [
+        plan("s20", "r8", "Timeline server build", "next", {
+          owner: "agent:Builder: timeline server",
+          remaining_min: 90,
+          after: ["s5"],
+        }),
+        plan("s21", "r8", "Timeline web build", "next", {
+          owner: "agent:Builder: timeline web",
+          remaining_min: 95,
+          after: ["s20"],
+        }),
+      ],
+    },
+  ],
+  rows: [],
+  hidden: 0,
+  unplaced: [],
+  finished: [
+    {
+      id: "f1",
+      ask: "r9",
+      ask_title: "Progress timeline chat",
+      name: "Progress timeline chat opened",
+      owner: "lead",
+      owner_label: "Lead",
+      kind: "build",
+      ended_at: pm(21, 52),
+    },
+    {
+      id: "f2",
+      ask: "r10",
+      ask_title: "Wall overnight checks",
+      name: "Wall checks green",
+      owner: "lead",
+      owner_label: "Lead",
+      kind: "build",
+      ended_at: pm(19, 40),
+    },
+    {
+      id: "f3",
+      ask: "r10",
+      ask_title: "Wall overnight checks",
+      name: "Wall deploy",
+      owner: "lead",
+      owner_label: "Lead",
+      kind: "build",
+      ended_at: pm(18, 2),
+    },
+    {
+      id: "f4",
+      ask: "r11",
+      ask_title: "Venue sources sweep",
+      name: "Venue sources sweep",
+      owner: "agent:Helper sweep",
+      owner_label: "Helper sweep",
+      kind: "build",
+      ended_at: pm(15, 15),
+    },
+    {
+      id: "f0",
+      ask: "r12",
+      ask_title: "Yesterday's ask",
+      name: "Done yesterday",
+      owner: "lead",
+      owner_label: "Lead",
+      kind: "build",
+      ended_at: pm(23, 0, 7),
+    },
+  ],
+};
+
+/** What `POST .../progress/seen` answers on the second look of the evening. */
+export const AE_PROGRESS_SEEN_SAMPLE = {
+  seen_at: pm(21, 51),
+  since: {
+    done: [
+      {
+        name: "Regulars fix round 3 merged with main",
+        ask_title: "Regulars 1A",
+        ended_at: pm(21, 57),
+      },
+      {
+        name: "Progress timeline chat opened",
+        ask_title: "Progress timeline chat",
+        ended_at: pm(21, 52),
+      },
+    ],
+    done_count: 2,
+    asks_added: [
+      { title: "Sponsor credit vote pages", at: pm(21, 53) },
+      { title: "timeline redesign", at: pm(21, 58) },
+    ],
+    moved_min: 38,
+  },
+};

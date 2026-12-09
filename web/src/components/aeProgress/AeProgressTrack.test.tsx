@@ -12,17 +12,23 @@ import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
+  AE_PROGRESS_PLAN_NOW_MS,
+  AE_PROGRESS_PLAN_SAMPLE,
   AE_PROGRESS_SAMPLE,
   AE_PROGRESS_SAMPLE_NOW_MS,
+  AE_PROGRESS_SEEN_SAMPLE,
   AE_PROGRESS_UNKNOWN_SAMPLE,
   AE_PROGRESS_WAIT_AHEAD_SAMPLE,
 } from "./aeProgressSample";
 
 const fetched = vi.mocked(authenticatedFetch);
 
-function setup(answer: object | null) {
+function setup(answer: object | null, seen: object | null = null) {
   fetched.mockImplementation(async (input) => {
     if (String(input).includes("conv_builder")) return Response.json(AE_PROGRESS_CHILD_SAMPLE);
+    if (String(input).endsWith("/progress/seen")) {
+      return seen ? Response.json(seen) : new Response("{}", { status: 404 });
+    }
     return answer ? Response.json(answer) : new Response("{}", { status: 404 });
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -41,6 +47,15 @@ async function openSheet() {
   return screen.findByRole("region", { name: "Progress timeline" });
 }
 const rowOf = (name: string) => within(screen.getByText(name).closest("li")!);
+/** Unfolds an ask's row, unless it opened on its own. */
+function unfold(title: string) {
+  const row = screen
+    .getAllByTestId("ae-progress-ask")
+    .find((one) => one.textContent?.startsWith(title))!;
+  const button = within(row).getAllByRole("button")[0]!;
+  if (button.getAttribute("aria-expanded") !== "true") fireEvent.click(button);
+}
+const AMBER = ["text-amber-700", "dark:text-amber-400"] as const;
 
 beforeEach(() => {
   fetched.mockReset();
@@ -53,78 +68,52 @@ afterEach(() => {
 });
 
 describe("progress track", () => {
-  it("shows the dots, the count, the running step and the finish", async () => {
+  it("shows the sorted bar, what is left and the finish", async () => {
     setup(AE_PROGRESS_SAMPLE);
     const row = await track();
-    expect(row).toHaveTextContent("2 of 7");
-    expect(row).toHaveTextContent("Now: Button and menu built");
-    // The raw text, as a screen reader or a copy gets it.
-    expect(row.textContent).toMatch(/2 of 7 · Now: Button and menu built · \+1 more about /);
+    expect(screen.getByTestId("ae-progress-left")).toHaveTextContent("5 left");
+    expect(row).not.toHaveTextContent("Now:");
+    // An older server sends no buckets: no pill, and the one finish.
+    expect(screen.queryByTestId("ae-progress-on-you")).toBeNull();
     expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^about /);
-    expect(
-      screen.getByTestId("ae-progress-dots").querySelectorAll("[data-state-mark]"),
-    ).toHaveLength(7);
-    expect(row).toHaveAccessibleName(/^Progress: 2 of 7 done, about .*\. Open the timeline$/);
+    const segments = [...screen.getByTestId("ae-progress-bar").children].map((one) =>
+      one.getAttribute("data-segment"),
+    );
+    expect(segments).toEqual(["done", "done", "running", "running", "you", "waiting", "waiting"]);
+    expect(row).toHaveAccessibleName(/^Progress: 5 left, about .*\. Open the timeline$/);
     expect(row).toHaveAttribute("type", "button");
     expect(row).toHaveAttribute("aria-expanded", "false");
   });
 
-  it.each([
-    [12, "ae-progress-dots", "ae-progress-bar"],
-    [13, "ae-progress-bar", "ae-progress-dots"],
-  ])("draws %i counted steps as %s", async (count, drawn, absent) => {
-    const ask = AE_PROGRESS_SAMPLE.asks[0]!;
-    const checkpoints = Array.from({ length: count }, (_, i) => ({
-      ...ask.checkpoints[0]!,
-      id: `m${i}`,
-    }));
-    setup({
-      ...AE_PROGRESS_SAMPLE,
-      counts: { done: count, running: 0, total: count },
-      asks: [{ ...ask, checkpoints }],
-    });
-    await track();
-    expect(screen.getByTestId(drawn)).toBeInTheDocument();
-    expect(screen.queryByTestId(absent)).toBeNull();
+  it("shows the on-you pill and the machine finish from a newer server", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_PLAN_NOW_MS);
+    setup(AE_PROGRESS_PLAN_SAMPLE);
+    const row = await track();
+    expect(screen.getByTestId("ae-progress-left")).toHaveTextContent("15 left");
+    const pill = screen.getByTestId("ae-progress-on-you");
+    expect(pill).toHaveTextContent("4 on you");
+    expect(pill).toHaveClass("border-warning", ...AMBER);
+    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^machine ~1:10/);
+    expect(screen.getByTestId("ae-progress-bar").children).toHaveLength(25);
+    expect(row).toHaveAccessibleName(/^Progress: 15 left, 4 on you, machine work done about /);
   });
 
-  it.each([
-    ["no finish", null, "@max-[186px]:hidden"],
-    ["a finish", AE_PROGRESS_SAMPLE.finish_at, "@max-[294px]:hidden"],
-  ])("hides twelve dots by the row's own width with %s", async (_label, finishAt, rule) => {
-    const ask = AE_PROGRESS_SAMPLE.asks[0]!;
-    const checkpoints = Array.from({ length: 12 }, (_, i) => ({
-      ...ask.checkpoints[0]!,
-      id: `m${i}`,
-    }));
-    setup({
-      ...AE_PROGRESS_SAMPLE,
-      finish_at: finishAt,
-      counts: { done: 10, running: 0, total: 12 },
-      asks: [{ ...ask, checkpoints }],
-    });
+  it("gives way by the row's own width: the finish, the bar, the pill", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_PLAN_NOW_MS);
+    setup(AE_PROGRESS_PLAN_SAMPLE);
     await track();
-    expect(screen.getByTestId("ae-progress-dots").className).toContain(rule);
+    expect(screen.getByTestId("ae-progress-finish").className).toContain("@max-[400px]:hidden");
+    const bar = screen.getByTestId("ae-progress-bar").className;
+    expect(bar).toContain("@max-[250px]:w-16");
+    expect(bar).toContain("@max-[110px]:hidden");
+    expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[150px]:hidden");
   });
 
-  it("sizes the dots strip to its dots: a max width and short connectors", async () => {
-    setup(AE_PROGRESS_SAMPLE);
+  it("hides the pill when nothing is on the user", async () => {
+    const plan = AE_PROGRESS_PLAN_SAMPLE;
+    setup({ ...plan, counts: { ...plan.counts, on_you: 0, on_you_now: 0, waiting: 10 } });
     await track();
-    const strip = screen.getByTestId("ae-progress-dots");
-    expect(strip.className).toContain("max-w-35");
-    expect(strip.className).not.toMatch(/(^| )w-35/);
-    expect(strip.querySelector(".w-4")).not.toBeNull();
-  });
-
-  it("draws a bar past twelve steps, with no finish once a wait is reached", async () => {
-    const ask = AE_PROGRESS_SAMPLE.asks[0]!;
-    const many = Array.from({ length: 13 }, (_, i) => ({ ...ask.checkpoints[0], id: `m${i}` }));
-    const asks = [{ ...ask, checkpoints: many }];
-    setup({ ...AE_PROGRESS_SAMPLE, waits_on_user: true, finish_at: null, asks });
-    await track();
-    expect(screen.queryByTestId("ae-progress-dots")).toBeNull();
-    expect(screen.getByTestId("ae-progress-bar").children).toHaveLength(13);
-    expect(screen.queryByTestId("ae-progress-finish")).toBeNull();
+    expect(screen.queryByTestId("ae-progress-on-you")).toBeNull();
   });
 
   it("keeps the clock time while the wait on the user is ahead", async () => {
@@ -132,7 +121,6 @@ describe("progress track", () => {
     const row = await track();
     const finish = screen.getByTestId("ae-progress-finish");
     expect(finish).toHaveTextContent(/^about /);
-    expect(finish).toHaveClass("font-semibold");
     expect(finish).not.toHaveClass("text-amber-700");
     expect(row).toHaveAccessibleName(/, about .*\. Open the timeline$/);
     const sheet = await openSheet();
@@ -142,54 +130,45 @@ describe("progress track", () => {
     expect(rowOf("Your Merge click").getByText("yours")).toBeInTheDocument();
   });
 
-  it("draws no time cell on a done step with no end time", async () => {
-    const [ask, ...rest] = AE_PROGRESS_SAMPLE.asks;
-    const [first, ...others] = ask!.checkpoints;
-    setup({
-      ...AE_PROGRESS_SAMPLE,
-      asks: [{ ...ask!, checkpoints: [{ ...first!, ended_at: null }, ...others] }, ...rest],
-    });
-    await openSheet();
-    const row = screen.getByText(first!.name).closest("li")!;
-    expect(within(row).getByRole("img", { name: "Done" })).toBeInTheDocument();
-    expect(within(row).queryByTestId("ae-progress-time")).toBeNull();
-    expect(screen.getByText(first!.name).parentElement).toHaveClass("col-span-2");
-  });
-
   it("never says it needs the user once the wait is reached", async () => {
     setup(AE_PROGRESS_NEEDS_YOU_SAMPLE);
     const row = await track();
-    const amber = ["text-amber-700", "dark:text-amber-400"] as const;
     expect(screen.queryByTestId("ae-progress-finish")).toBeNull();
-    expect(row).toHaveAccessibleName("Progress: 2 of 7 done. Open the timeline");
+    expect(row).toHaveAccessibleName("Progress: 5 left. Open the timeline");
     expect(row.textContent).not.toMatch(/needs you/i);
     const sheet = await openSheet();
     expect(sheet.textContent).not.toMatch(/needs you|clock stops here/i);
     expect(within(sheet).getByRole("heading", { level: 3 }).nextElementSibling).toBeNull();
     const yours = rowOf("Your Merge click").getByText("yours");
     expect(yours).toHaveClass("text-muted-foreground/70");
-    expect(yours).not.toHaveClass(...amber);
-    expect(within(sheet).getByText("+10 min")).toHaveClass(...amber);
-    expect(within(sheet).getByText(/^Finish moved from/)).toHaveClass(...amber);
+    expect(yours).not.toHaveClass(...AMBER);
+    expect(within(sheet).getByText(/^Finish moved from/)).toHaveClass(...AMBER);
     const stale = within(sheet).getByText(/^New message at/, {
       selector: "[class~='text-amber-700']",
     });
-    expect(stale).toHaveClass(...amber);
+    expect(stale).toHaveClass(...AMBER);
   });
 
-  it("draws the user's own step exactly like a next step", () => {
+  it("dashes the user's own open step in amber, and sorts the bar's segments as given", () => {
     const { container } = render(
       <>
         <AeProgressMark state="next" />
-        <AeProgressMark state="needs_you" />
-        <AeProgressBar segments={["next", "needs_you"]} />
+        <AeProgressMark state="next" you />
+        <AeProgressMark state="done" you />
+        <AeProgressBar segments={["done", "running", "you", "waiting"]} />
       </>,
     );
-    const [next, yours] = container.querySelectorAll("[data-state-mark]");
-    expect(yours!.className).toBe(next!.className);
-    expect(yours!.innerHTML).toBe(next!.innerHTML);
-    const [nextBar, yourBar] = container.querySelectorAll("[data-segment]");
-    expect(yourBar!.className).toBe(nextBar!.className);
+    const [next, yours, done] = container.querySelectorAll("[data-state-mark]");
+    expect(next).not.toHaveClass("border-dashed");
+    expect(yours).toHaveClass("border-dashed", "border-warning");
+    expect(done).not.toHaveClass("border-dashed");
+    const bar = [...container.querySelectorAll("[data-segment]")];
+    expect(bar.map((one) => one.className.match(/bg-[\w-]+/)?.[0])).toEqual([
+      "bg-success",
+      "bg-brand-accent",
+      "bg-warning",
+      "bg-muted-foreground",
+    ]);
   });
 
   it("says the finish is unknown, on the track and in the sheet", async () => {
@@ -203,6 +182,7 @@ describe("progress track", () => {
       "Finish unknown: no measured time yet for Three reviews and fixes",
     );
     expect(rowOf("Three reviews and fixes").getByText("unknown")).toBeInTheDocument();
+    unfold("Date format setting for the CSV");
     expect(rowOf("Date format setting").getAllByText(/min in$/)).not.toHaveLength(0);
   });
 
@@ -220,20 +200,22 @@ describe("progress track", () => {
   });
 });
 
-describe("progress sheet", () => {
-  it("groups the steps by ask, with each added time and the moved line", async () => {
+describe("progress sheet from an older server", () => {
+  it("keeps the older header and the moved line, with a row per open ask", async () => {
     setup(AE_PROGRESS_SAMPLE);
     const sheet = await openSheet();
     expect(sheet).toHaveTextContent("2 of 7 done · 2 running");
     expect(sheet).toHaveTextContent(/Finish moved from .* to .*: 2 asks added/);
-    const groups = within(sheet).getAllByRole("heading", { level: 4 });
-    expect(groups).toHaveLength(3);
-    expect(groups[0]).toHaveTextContent(/Ask 1 · /);
-    expect(groups[0]).toHaveTextContent("2 / 5");
-    expect(groups[0]).not.toHaveTextContent("min");
-    expect(groups[1]).toHaveTextContent(/Ask 2 · added .*\+10 min/);
-    expect(groups[2]).toHaveTextContent("+5 min");
-    expect(within(sheet).getByRole("img", { name: "Your step" })).toBeInTheDocument();
+    expect(screen.queryByTestId("ae-progress-since")).toBeNull();
+    expect(screen.queryByTestId("ae-progress-machine")).toBeNull();
+    expect(screen.queryByTestId("ae-progress-your-move")).toBeNull();
+    // No seen call to an older server: its view has no plan.
+    expect(fetched.mock.calls.some(([url]) => String(url).endsWith("/seen"))).toBe(false);
+    const asks = within(sheet).getAllByTestId("ae-progress-ask");
+    expect(asks).toHaveLength(3);
+    expect(asks[0]).toHaveTextContent("2 of 5 · Builder chat on Button and menu built");
+    expect(within(sheet).getByRole("img", { name: "Your step" })).toHaveAttribute("data-you");
+    expect(rowOf("Your Merge click").getByText("YOU")).toHaveClass(...AMBER);
   });
 
   it("writes each owner's small line", async () => {
@@ -246,7 +228,9 @@ describe("progress sheet", () => {
       "href",
       "/c/conv_builder",
     );
+    unfold("Date format setting for the CSV");
     expect(rowOf("Date format setting").getByText("Helper")).toBeInTheDocument();
+    unfold("Screenshot for the release notes");
     expect(
       rowOf("Screenshot of the new menu").getByText("starts when Button and menu built is done"),
     ).toBeInTheDocument();
@@ -287,7 +271,7 @@ describe("progress sheet", () => {
       unplaced: AE_PROGRESS_SAMPLE.unplaced.map((message) => ({ ...message, id: "" })),
     });
     const sheet = await openSheet();
-    expect(within(sheet).getAllByRole("heading", { level: 4 })).toHaveLength(2);
+    expect(within(sheet).getAllByTestId("ae-progress-ask")).toHaveLength(2);
     expect(noId.checkpoints.length).toBeGreaterThan(1);
     expect(AE_PROGRESS_SAMPLE.unplaced.length).toBeGreaterThan(1);
     expect(errors.mock.calls.filter((call) => /\bkey\b/.test(call.join(" ")))).toEqual([]);
@@ -316,5 +300,148 @@ describe("progress sheet", () => {
     expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
     expect(button).toHaveFocus();
     expect(button).not.toHaveAttribute("aria-controls");
+  });
+});
+
+describe("progress sheet from a newer server", () => {
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_PLAN_NOW_MS);
+  });
+
+  it("heads with what is left, done today and the buckets", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE);
+    const sheet = await openSheet();
+    expect(within(sheet).getByRole("heading", { level: 3, name: "15 left" })).toBeInTheDocument();
+    expect(within(sheet).getByText("10 done today")).toHaveClass("text-success");
+    expect(sheet).toHaveTextContent("5 running · 4 on you · 6 waiting to start");
+    expect(within(sheet).getByText("5 running")).toHaveClass("text-brand-accent");
+    expect(within(sheet).getByText("4 on you")).toHaveClass(...AMBER);
+  });
+
+  it("tells the machine finish, the waits and what each answer starts", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE, AE_PROGRESS_SEEN_SAMPLE);
+    await openSheet();
+    const block = screen.getByTestId("ae-progress-machine");
+    expect(block).toHaveTextContent(/Machine work done\s*about 1:10/);
+    expect(block).toHaveTextContent("Then 4 wait on you; each answer starts its next step");
+    expect(block).toHaveTextContent("~45 min more");
+    expect(await within(block).findByText("+38 min (2 asks)")).toHaveClass(...AMBER);
+    expect(block).toHaveTextContent(/Moved since 9:51/);
+  });
+
+  it("drops the answer clause when no answer starts measured work", async () => {
+    const plan = AE_PROGRESS_PLAN_SAMPLE;
+    const asks = plan.asks.map((ask) => ({
+      ...ask,
+      checkpoints: ask.checkpoints.map((c) => ({
+        ...c,
+        unlocks_at: "unlocks_at" in c && c.unlocks_at === null ? null : 0,
+      })),
+    }));
+    setup({ ...plan, asks });
+    await openSheet();
+    const block = screen.getByTestId("ae-progress-machine");
+    expect(block).toHaveTextContent("Then 4 wait on you");
+    expect(block).not.toHaveTextContent("each answer");
+    expect(block).not.toHaveTextContent("Moved since");
+  });
+
+  it("pins the user's reachable moves with their since times", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE);
+    await openSheet();
+    const strip = within(screen.getByTestId("ae-progress-your-move"));
+    expect(strip.getByRole("heading")).toHaveTextContent("Your move · 2 now, 2 later");
+    const moves = strip.getAllByRole("listitem");
+    expect(moves.map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/^Vote: Follow, On-sale, Accesssince 8:59/),
+      expect.stringMatching(/^Send the Find the Others replysince 9:41/),
+    ]);
+  });
+
+  it("draws the since band from the seen answer, once per opening", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE, AE_PROGRESS_SEEN_SAMPLE);
+    const sheet = await openSheet();
+    const band = await within(sheet).findByTestId("ae-progress-since");
+    expect(band).toHaveTextContent(/Since you looked at 9:51/);
+    expect(
+      within(band)
+        .getAllByRole("listitem")
+        .map((one) => one.textContent),
+    ).toEqual([
+      "✓Regulars fix round 3 merged with main",
+      "✓Progress timeline chat opened",
+      "+2 asks: Sponsor credit vote pages, timeline redesign",
+      "Finish moved +38 min",
+    ]);
+    // The band sits above the tray's heading.
+    const heading = within(sheet).getByRole("heading", { level: 2, name: "Timeline" });
+    expect(band.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const seenCalls = () =>
+      fetched.mock.calls.filter(
+        ([url, init]) => String(url).endsWith("/progress/seen") && init?.method === "POST",
+      );
+    expect(seenCalls()).toHaveLength(1);
+    expect(String(seenCalls()[0]![0])).toBe("/v1/ae/sessions/conv_progress_track/progress/seen");
+    // A poll while open keeps the band; closing and opening again asks again.
+    fireEvent.click(screen.getByTestId("ae-progress-track"));
+    expect(screen.queryByTestId("ae-progress-since")).toBeNull();
+    await openSheet();
+    await waitFor(() => expect(seenCalls()).toHaveLength(2));
+  });
+
+  it("draws no band on a first look, or when the route is missing", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE, { seen_at: null, since: null });
+    await openSheet();
+    await waitFor(() =>
+      expect(fetched.mock.calls.some(([url]) => String(url).endsWith("/seen"))).toBe(true),
+    );
+    expect(screen.queryByTestId("ae-progress-since")).toBeNull();
+    expect(screen.getByTestId("ae-progress-sheet")).toHaveTextContent("15 left");
+  });
+
+  it("writes one line per open ask; past six, five show and the rest fold", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE);
+    const sheet = await openSheet();
+    const asks = within(sheet).getAllByTestId("ae-progress-ask");
+    expect(asks).toHaveLength(5);
+    expect(asks[0]).toHaveTextContent(
+      /^Regulars 1A~11:30.*4 of 6 · Reviewer on Regulars fix check 3/,
+    );
+    expect(asks[1]).toHaveTextContent("1 of 2 · PR #344 checks");
+    expect(asks[3]).toHaveTextContent(/^Big group; Follow, On-sale, Accesson you/);
+    expect(within(asks[3]!).getByText("on you")).toHaveClass(...AMBER);
+    const fold = screen.getByTestId("ae-progress-fold");
+    expect(fold).toHaveTextContent("+3 more open asks · ✓ 3 finished today");
+    fireEvent.click(fold);
+    expect(within(sheet).getAllByTestId("ae-progress-ask")).toHaveLength(8);
+    const done = within(sheet).getByRole("list", { name: "Finished today" });
+    expect(within(done).getAllByRole("listitem")).toHaveLength(10);
+    expect(done).not.toHaveTextContent("Done yesterday");
+  });
+
+  it("opens the ask with a running step on its own, with its open steps and roles", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE);
+    const sheet = await openSheet();
+    const [regulars] = within(sheet).getAllByTestId("ae-progress-ask");
+    expect(within(regulars!).getAllByRole("button")[0]).toHaveAttribute("aria-expanded", "true");
+    // Done steps fold into "Finished today"; the open ones show.
+    expect(within(regulars!).queryByText("Regulars data model")).toBeNull();
+    expect(rowOf("Regulars fix check 3").getByText("Reviewer")).toBeInTheDocument();
+    expect(
+      rowOf("Regulars PR 346 CI, merge, deploy").getByRole("link", { name: "PR #346" }),
+    ).toHaveAttribute("href", "https://github.com/example/drizzle/pull/346");
+    unfold("Polish audit, top nav");
+    const vote = rowOf("Owner vote on polish changes");
+    expect(vote.getByText("YOU")).toBeInTheDocument();
+    expect(vote.getByRole("img", { name: "Next" })).toHaveClass("border-dashed", "border-warning");
+  });
+
+  it("folds finished work alone when every open ask fits", async () => {
+    const plan = AE_PROGRESS_PLAN_SAMPLE;
+    setup({ ...plan, asks: plan.asks.slice(0, 5) });
+    await openSheet();
+    expect(screen.getByTestId("ae-progress-fold")).toHaveTextContent(
+      "✓ Finished today · 10 steps, 3 asks",
+    );
   });
 });
