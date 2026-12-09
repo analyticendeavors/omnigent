@@ -26,6 +26,7 @@ import {
   aeProgressOwner,
   aeProgressSegments,
   aeProgressSteps,
+  aeReachable,
   aeSinceLines,
   aeStartsAfter,
   aeStepTime,
@@ -52,9 +53,14 @@ const LABEL = "text-[11.5px] tracking-wider text-muted-foreground uppercase";
 const ASKS_SHOWN = 6;
 
 /** The small line under a row, by who runs it. Null when there is nothing to say. */
-function ownerLine(step: AeProgressRow, startsAfter: string | null): ReactNode | null {
+function ownerLine(
+  step: AeProgressRow,
+  startsAfter: string | null,
+  later = false,
+): ReactNode | null {
   const owner = aeProgressOwner(step.owner);
   const parts: ReactNode[] = [];
+  if (later) parts.push("you, later");
   if (owner.kind === "session") {
     parts.push(
       <span key="who" className="min-w-0 truncate">
@@ -161,17 +167,20 @@ function StepRow({
   step,
   time,
   line,
+  later = false,
 }: {
   step: AeProgressRow;
   time: string;
   line: ReactNode | null;
+  /** The user's step, not reachable yet: drawn as a plain next step. */
+  later?: boolean;
 }) {
   const [unfolded, setUnfolded] = useState(false);
   const childId = useId();
   const owner = aeProgressOwner(step.owner);
   const Chevron = unfolded ? ChevronDownIcon : ChevronRightIcon;
   const muted = step.state === "done" || step.state === "dropped" || step.state === "parked";
-  const yours = aeOnYou(step) && !muted;
+  const yours = aeOnYou(step) && !muted && !later;
   return (
     <li className="grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-2 py-1">
       <AeProgressMark state={step.state} you={yours} />
@@ -363,7 +372,7 @@ function MachineFinish({
         : null;
   const starts = aeAnswerStarts(view, nowMs);
   const moved = aeMovedSince(seen, undefined, nowMs);
-  if (finish === null && plan.onYou === 0 && moved === null) return null;
+  if (finish === null && plan.onYouAfter === 0 && moved === null) return null;
   return (
     <section
       aria-label="Machine finish"
@@ -383,10 +392,10 @@ function MachineFinish({
       {unknown !== null && unknown !== "Finish unknown" && (
         <p className="text-[12.5px] text-muted-foreground">{unknown}</p>
       )}
-      {plan.onYou > 0 && (
+      {plan.onYouAfter > 0 && (
         <div className={cn(LINE, "text-[12.5px] text-muted-foreground")}>
           <span className="min-w-0">
-            Then <span className={AE_PROGRESS_WARN_TEXT}>{plan.onYou} wait on you</span>
+            Then <span className={AE_PROGRESS_WARN_TEXT}>{plan.onYouAfter} wait on you</span>
             {starts !== null && "; each answer starts its next step"}
           </span>
           {starts !== null && <span className="whitespace-nowrap">{starts}</span>}
@@ -500,14 +509,18 @@ function AskRow({
         <ul id={stepsId} className="pt-1 pl-0.5">
           {ask.checkpoints
             .filter((step) => step.state !== "done")
-            .map((step, position) => (
-              <StepRow
-                key={step.id || `step-${position}`}
-                step={step}
-                time={aeStepTime(step, nowMs)}
-                line={ownerLine(step, aeStartsAfter(step, steps))}
-              />
-            ))}
+            .map((step, position) => {
+              const later = aeOnYou(step) && !aeReachable(step, steps);
+              return (
+                <StepRow
+                  key={step.id || `step-${position}`}
+                  step={step}
+                  time={aeStepTime(step, nowMs)}
+                  line={ownerLine(step, aeStartsAfter(step, steps), later)}
+                  later={later}
+                />
+              );
+            })}
         </ul>
       )}
     </li>

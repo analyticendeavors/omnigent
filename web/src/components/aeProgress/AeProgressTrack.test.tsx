@@ -325,7 +325,7 @@ describe("progress sheet from a newer server", () => {
     await openSheet();
     const block = screen.getByTestId("ae-progress-machine");
     expect(block).toHaveTextContent(/Machine work done\s*about 1:10/);
-    expect(block).toHaveTextContent("Then 2 wait on you; each answer starts its next step");
+    expect(block).toHaveTextContent("Then 4 wait on you; each answer starts its next step");
     expect(block).not.toHaveTextContent("with no time yet");
     expect(block).toHaveTextContent("~45 min more");
     expect(await within(block).findByText("+38 min (2 asks)")).toHaveClass(...AMBER);
@@ -340,6 +340,21 @@ describe("progress sheet from a newer server", () => {
     expect(within(block).getByText("+1 step with no time yet")).toHaveClass(
       "text-muted-foreground",
     );
+  });
+
+  it("forecasts the waits on the user the machine work reaches, even when none is on them now", async () => {
+    const plan = AE_PROGRESS_PLAN_SAMPLE;
+    setup({ ...plan, counts: { ...plan.counts, on_you: 0, on_you_now: 0, waiting: 10 } });
+    await openSheet();
+    expect(screen.getByTestId("ae-progress-machine")).toHaveTextContent("Then 4 wait on you");
+    expect(screen.queryByTestId("ae-progress-on-you")).toBeNull();
+  });
+
+  it("marks the slim bar's machine finish when steps have no time yet", async () => {
+    setup(AE_PROGRESS_PLAN_UNMEASURED_SAMPLE);
+    const row = await track();
+    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^machine ~1:10 AM Wed\+$/);
+    expect(row).toHaveAccessibleName(/about 1:10 AM Wed, plus 1 step with no time yet\. Open/);
   });
 
   it("says unknown with the count when no measured machine work is left", async () => {
@@ -362,7 +377,7 @@ describe("progress sheet from a newer server", () => {
     setup({ ...plan, asks });
     await openSheet();
     const block = screen.getByTestId("ae-progress-machine");
-    expect(block).toHaveTextContent("Then 2 wait on you");
+    expect(block).toHaveTextContent("Then 4 wait on you");
     expect(block).not.toHaveTextContent("each answer");
     expect(block).not.toHaveTextContent("Moved since");
   });
@@ -463,9 +478,19 @@ describe("progress sheet from a newer server", () => {
       rowOf("Regulars PR 346 CI, merge, deploy").getByRole("link", { name: "PR #346" }),
     ).toHaveAttribute("href", "https://github.com/example/drizzle/pull/346");
     unfold("Polish audit, top nav");
-    const vote = rowOf("Vote on the polish changes");
-    expect(vote.getByText("YOU")).toBeInTheDocument();
-    expect(vote.getByRole("img", { name: "Next" })).toHaveClass("border-dashed", "border-warning");
+    // Behind the running audit: a plain next step with a muted note, not the amber look.
+    const later = rowOf("Vote on the polish changes");
+    expect(later.queryByText("YOU")).toBeNull();
+    expect(later.getByText("you, later")).toBeInTheDocument();
+    expect(later.getByRole("img", { name: "Next" })).not.toHaveClass("border-warning");
+    unfold("Big group; Follow, On-sale, Access");
+    const group = screen
+      .getAllByTestId("ae-progress-ask")
+      .find((one) => one.textContent?.startsWith("Big group"))!;
+    // The same name is in the Your move strip, so look inside the ask.
+    const now = within(within(group).getByText("Vote on Follow, On-sale, Access").closest("li")!);
+    expect(now.getByText("YOU")).toBeInTheDocument();
+    expect(now.queryByText("you, later")).toBeNull();
   });
 
   it("bounds a long ask's mini bar so its count keeps room", async () => {

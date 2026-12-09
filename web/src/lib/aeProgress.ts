@@ -76,6 +76,8 @@ export interface AeProgressPlan {
   machineFinishAt: number | null;
   /** Reachable machine steps with no measured time, which the finish leaves out; null when old. */
   machineUnknown: number | null;
+  /** The user's steps the machine work reaches, now or later: the forecast after its finish. */
+  onYouAfter: number;
 }
 
 export interface AeProgressUnplaced {
@@ -156,6 +158,8 @@ function parsePlan(counts: Json, raw: Json): AeProgressPlan | null {
     waiting: (num(counts.waiting) ?? 0) + sent - onYou,
     machineFinishAt: num(raw.machine_finish_at),
     machineUnknown,
+    // An older server's on_you counted every open user step, the nearest forecast it sends.
+    onYouAfter: num(raw.on_you_after) ?? sent,
   };
 }
 
@@ -350,7 +354,9 @@ export function aeTrackFinish(
 ): string | null {
   if (!view.plan) return aeFinishText(view, locale, nowMs);
   const at = view.plan.machineFinishAt;
-  if (at !== null) return `machine ~${aeClock(at, locale, nowMs)}`;
+  // "+": steps with no measured time come on top of the measured finish.
+  const more = (view.plan.machineUnknown ?? 0) > 0 ? "+" : "";
+  if (at !== null) return `machine ~${aeClock(at, locale, nowMs)}${more}`;
   return view.finishUnknown && view.plan.left > 0 ? "finish unknown" : null;
 }
 
@@ -367,7 +373,9 @@ export function aeTrackLabel(
       ? aeTrackFinish(view, locale, nowMs)
       : `machine work done ${aeAboutClock(at, locale, nowMs)}`
     : aeFinishText(view, locale, nowMs);
-  const parts = [aeLeftText(aeLeft(view)), onYou > 0 ? `${onYou} on you` : null, finish];
+  const unmeasured = at !== null && view.plan ? aeMachineUnknownText(view.plan) : null;
+  const plus = unmeasured && `plus ${unmeasured.slice(1)}`;
+  const parts = [aeLeftText(aeLeft(view)), onYou > 0 ? `${onYou} on you` : null, finish, plus];
   return `Progress: ${parts.filter(Boolean).join(", ")}. ${open ? "Close" : "Open"} the timeline`;
 }
 
@@ -587,7 +595,12 @@ export function aeAskLine(ask: AeProgressAsk, steps: AeProgressCheckpoint[]): Ae
     open: open.length > 0,
     done: counted.length - open.length,
     total: counted.length,
-    segments: sortSegments(counted.map(bucket)),
+    // Only a user step that can be acted on now is amber; a later one waits like any other.
+    segments: sortSegments(
+      counted.map((s) =>
+        isOpen(s) && aeOnYou(s) && !aeReachable(s, steps) ? "waiting" : bucket(s),
+      ),
+    ),
     doing,
     running: !!first,
   };

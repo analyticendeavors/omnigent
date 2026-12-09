@@ -226,6 +226,7 @@ export const AE_PROGRESS_PLAN_SAMPLE = {
   finish_at: pm(1, 55, 9),
   machine_finish_at: pm(1, 10, 9),
   machine_unknown: 0,
+  on_you_after: 4,
   finish_unknown: false,
   unknown_step: null,
   waits_on_user: true,

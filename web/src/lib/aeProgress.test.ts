@@ -251,15 +251,22 @@ describe("the plan from a newer server", () => {
       waiting: 8,
       machineFinishAt: AE_PROGRESS_PLAN_SAMPLE.machine_finish_at,
       machineUnknown: 0,
+      onYouAfter: 4,
     });
     expect(aeBucketCounts(view.plan!)).toEqual({ running: 5, onYou: 2, waiting: 8 });
     // An older server counted later waits in on_you: only on_you_now is on the user.
     const counts = { ...AE_PROGRESS_PLAN_SAMPLE.counts, on_you: 4, waiting: 6 };
-    const old = { ...AE_PROGRESS_PLAN_SAMPLE, machine_unknown: undefined, counts };
+    const old = {
+      ...AE_PROGRESS_PLAN_SAMPLE,
+      machine_unknown: undefined,
+      on_you_after: undefined,
+      counts,
+    };
     expect(parseAeProgress(old)!.plan).toMatchObject({
       onYou: 2,
       waiting: 8,
       machineUnknown: null,
+      onYouAfter: 4,
     });
     expect(aeLeftText(15)).toBe("15 left");
     expect(aeLeftText(0)).toBe("All done");
@@ -337,6 +344,11 @@ describe("the plan from a newer server", () => {
     };
     expect(aeMachineFinishText(unmeasured)).toBe("unknown");
     expect(aeTrackFinish(unmeasured)).toBe("finish unknown");
+    const more = { ...view, plan: { ...view.plan!, machineUnknown: 2 } };
+    expect(plain(aeTrackFinish(more, "en-US", EVENING))).toBe("machine ~1:10 AM Wed+");
+    expect(plain(aeTrackLabel(more, "en-US", EVENING))).toBe(
+      "Progress: 15 left, 2 on you, machine work done about 1:10 AM Wed, plus 2 steps with no time yet. Open the timeline",
+    );
     // A newer server with nothing unmeasured and no finish has none to tell.
     const nothing = { ...unmeasured, plan: { ...unmeasured.plan, machineUnknown: 0 } };
     expect(aeMachineFinishText(nothing)).toBeNull();
@@ -370,6 +382,9 @@ describe("the plan from a newer server", () => {
     expect(aeAskFinish(ask("r4"), vote)).toEqual({ text: "on you", yours: true });
     expect(plain(aeAskFinish(ask("r2"), regulars, "en-US", EVENING)?.text)).toBe("~11:30 PM");
     expect(aeAskLine(ask("r8"), live).doing).toBe("next: Timeline server build");
+    // A reachable vote is amber; one behind the running audit waits like any other step.
+    expect(vote.segments).toEqual(["done", "you", "waiting", "waiting"]);
+    expect(aeAskLine(ask("r5"), live).segments).toEqual(["running", "waiting", "waiting"]);
   });
 
   it("names an agent's role, or Helper", () => {
