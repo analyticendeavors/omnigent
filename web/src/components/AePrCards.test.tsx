@@ -333,6 +333,11 @@ describe("AePrCards", () => {
       expect(why.textContent).toBe(`Recommended · ${PROMOTE}`);
       expect(why.className).toContain("text-muted-foreground");
       expect(group.firstElementChild).toBe(why);
+      // Two methods keep the reason on its own line above the row at every width.
+      const row = within(group).getByTestId("ae-pr-confirm-row");
+      expect(group.className).toBe("flex flex-col gap-2 border-t border-border pt-2");
+      expect(why.className).not.toContain("aepr:flex-1");
+      expect(row.className).toBe("flex flex-wrap items-center gap-2");
     });
 
     it("still merges with the other method when it is picked", async () => {
@@ -405,6 +410,18 @@ describe("AePrCards", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Merge" }));
       expect(screen.getByTestId("ae-pr-recommended-why").textContent).toBe(ONLY);
       expect(screen.getByRole("button", { name: "Merge into main" })).toBeTruthy();
+      // No toggle: from 30rem the reason and the two buttons share one row, reason first.
+      const group = screen.getByRole("group", { name: "Confirm merge" });
+      const why = within(group).getByTestId("ae-pr-recommended-why");
+      const row = within(group).getByTestId("ae-pr-confirm-row");
+      expect(group.className).toContain("flex-col");
+      expect(group.className).toContain("@[30rem]/aepr:flex-row");
+      expect(group.className).toContain("@[30rem]/aepr:items-center");
+      expect(why.className).toContain("@[30rem]/aepr:flex-1");
+      expect(why.className).toContain("@[30rem]/aepr:min-w-0");
+      expect(row.className).toContain("@[30rem]/aepr:flex-none");
+      expect([...group.children].slice(0, 2)).toEqual([why, row]);
+      expect(within(row).queryByRole("radiogroup")).toBeNull();
     });
   });
 

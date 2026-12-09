@@ -372,15 +372,23 @@ export function ConfirmMerge({
   const merging = useIsMutating({ mutationKey: ["ae-pr-merge", card.repo, card.number] }) > 0;
   const label = aeMergeLabel(method, card.base_ref);
   const choice = methods.length > 1 && Boolean(recommended && methods.includes(recommended));
+  // One method, no toggle: from 30rem the reason and the two buttons share one row.
+  const oneRow = methods.length === 1 && Boolean(why);
   return (
     <div
       role="group"
       aria-label="Confirm merge"
-      className="flex flex-col gap-2 border-t border-border pt-2"
+      className={cn(
+        "flex flex-col gap-2 border-t border-border pt-2",
+        oneRow && "@[30rem]/aepr:flex-row @[30rem]/aepr:flex-wrap @[30rem]/aepr:items-center",
+      )}
     >
       {why && (
         <p
-          className="text-sm text-muted-foreground wrap-anywhere"
+          className={cn(
+            "text-sm text-muted-foreground wrap-anywhere",
+            oneRow && "@[30rem]/aepr:min-w-0 @[30rem]/aepr:flex-1",
+          )}
           data-testid="ae-pr-recommended-why"
         >
           {/* With one method there is nothing to recommend, only the reason. */}
@@ -396,7 +404,10 @@ export function ConfirmMerge({
       {/* One row: the toggle on the left, Cancel and the confirm button at the
           right end. Under 30rem the toggle takes its own row and the two
           buttons share the next (2026-09-26). */}
-      <div className="flex flex-wrap items-center gap-2" data-testid="ae-pr-confirm-row">
+      <div
+        className={cn("flex flex-wrap items-center gap-2", oneRow && "@[30rem]/aepr:flex-none")}
+        data-testid="ae-pr-confirm-row"
+      >
         {methods.length > 1 && (
           // A segmented control, not buttons: one track, the chosen method filled
           // and ticked, so it cannot be mistaken for Confirm or Cancel.
@@ -462,7 +473,10 @@ export function ConfirmMerge({
         </div>
       </div>
       {merge.isError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          className={cn("text-sm text-destructive", oneRow && "@[30rem]/aepr:basis-full")}
+        >
           Not merged: {merge.error.message}
         </p>
       )}
