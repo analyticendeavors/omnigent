@@ -338,7 +338,7 @@ describe("useIdleNotifications question cards (AE)", () => {
     await settle();
     await flushPreview();
 
-    expect(aeWaitingCardFor).toHaveBeenCalledWith(client, "a");
+    expect(aeWaitingCardFor).toHaveBeenCalledWith(client, "a", expect.any(Number));
     expect(showMock).toHaveBeenCalledOnce();
     const shown = showMock.mock.calls[0][0];
     expect(shown.body).toMatch(/^Ship the same beak fix on Happy, Penny and Riff, or redo some\?/);
@@ -347,6 +347,82 @@ describe("useIdleNotifications question cards (AE)", () => {
     expect(shown.navigatePath).toBe("/c/a?message=resp_9");
     shown.onClick?.();
     expect(navigateMock).toHaveBeenCalledWith("/c/a?message=resp_9");
+  });
+
+  it("asks only for a card filed since the chat last started running (review round 1)", async () => {
+    // The lib drops a card asked before `since`; an old card here gives the normal body.
+    vi.mocked(aeWaitingCardFor).mockImplementation(async (_qc, _id, since) =>
+      card.asked_at * 1000 >= (since ?? Infinity) ? card : null,
+    );
+    fetchPreviewMock.mockResolvedValue("Done with the redraws.");
+    setConversations([conv("a", "idle")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
+    const before = Date.now();
+    setConversations([conv("a", "running")]);
+    rerender();
+    const after = Date.now();
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await settle();
+    await flushPreview();
+
+    const since = vi.mocked(aeWaitingCardFor).mock.calls[0]![2]!;
+    expect(since).toBeGreaterThanOrEqual(before);
+    expect(since).toBeLessThanOrEqual(after);
+    expect(showMock.mock.calls[0][0].body).toBe("Done with the redraws.");
+    expect(showMock.mock.calls[0][0].navigatePath).toBe("/c/a");
+  });
+
+  it("drops a turn-end whose fetches resolve after the chat resumed (review round 1)", async () => {
+    let resolvePreview!: (text: string) => void;
+    fetchPreviewMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePreview = resolve;
+      }),
+    );
+    setConversations([conv("a", "running")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await settle();
+    // The settle window passed; the fetch is still out when the chat goes back to work.
+    setConversations([conv("a", "running")]);
+    rerender();
+    await act(async () => resolvePreview("Partial words"));
+    await flushPreview();
+    expect(showMock).not.toHaveBeenCalled();
+
+    // The next real finish still notifies: the dropped one left no "already beeped" mark.
+    fetchPreviewMock.mockResolvedValue("All done.");
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await settle();
+    await flushPreview();
+    expect(showMock).toHaveBeenCalledOnce();
+  });
+
+  it("drops a turn-end whose fetches resolve after the user opened the chat (review round 1)", async () => {
+    let resolvePreview!: (text: string) => void;
+    fetchPreviewMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePreview = resolve;
+      }),
+    );
+    setConversations([conv("a", "running")]);
+    let active: string | undefined;
+    const { rerender } = renderHook(() => useIdleNotifications(active));
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await settle();
+    // The user opens the chat, window focused, while the fetch is out.
+    active = "a";
+    rerender();
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => resolvePreview("Partial words"));
+    await flushPreview();
+    expect(showMock).not.toHaveBeenCalled();
   });
 
   it("stays quiet while a chat that filed a card keeps running", async () => {

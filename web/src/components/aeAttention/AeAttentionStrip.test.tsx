@@ -49,6 +49,9 @@ const SAMPLE = [
 
 let list: { items: object[]; degraded: string[] };
 let answerStatus = 200;
+let answerMessage = "that question was already answered or closed";
+// A gate the answer route waits on, for an answer still in flight.
+let answerGate: Promise<void> | null = null;
 const answers: { url: string; body: string }[] = [];
 
 function respond(body: unknown, status = 200) {
@@ -58,6 +61,8 @@ function respond(body: unknown, status = 200) {
 beforeEach(() => {
   list = { items: SAMPLE, degraded: [] };
   answerStatus = 200;
+  answerMessage = "that question was already answered or closed";
+  answerGate = null;
   answers.length = 0;
   navigateMock.mockReset();
   fetchMock.mockReset();
@@ -67,8 +72,9 @@ beforeEach(() => {
     }
     if (url.endsWith("/answer")) {
       answers.push({ url, body: String(init?.body) });
+      if (answerGate) await answerGate;
       return respond(
-        answerStatus === 200 ? { ok: true } : { error: { message: "no" } },
+        answerStatus === 200 ? { ok: true } : { error: { message: answerMessage } },
         answerStatus,
       );
     }
@@ -77,8 +83,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+let client: QueryClient;
 function renderStrip() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -107,9 +114,10 @@ describe("AeAttentionStrip", () => {
     renderStrip();
     const strip = await screen.findByTestId("ae-wait-strip");
     expect(strip).toHaveTextContent("4 wait on you");
-    // The oldest question first, then the newer one, then the step; one more is "+1".
+    // The oldest question first, then the newer one, then the step, each cut to about 28
+    // characters; one more is "+1".
     expect(screen.getByTestId("ae-wait-names")).toHaveTextContent(
-      "Ship the same beak fix on Happy, Penny and Riff, or redo some? · Pick on the design vote · Mark ideas 7 to 17 in the prototype · +1",
+      "Ship the same beak fix on Ha… · Pick on the design vote · Mark ideas 7 to 17 in the pr… · +1",
     );
     const toggle = screen.getByTestId("ae-wait-toggle");
     expect(toggle).toHaveTextContent("Open");
@@ -177,9 +185,9 @@ describe("AeAttentionStrip", () => {
 
   it("posts the reply box on Enter without submitting the form around it", async () => {
     const submit = vi.fn((event: Event) => event.preventDefault());
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const formClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider client={formClient}>
         <MemoryRouter>
           <form onSubmit={(e) => submit(e.nativeEvent)}>
             <AeAttentionStrip />
@@ -249,5 +257,124 @@ describe("AeAttentionStrip", () => {
     fireEvent.keyDown(reply, { key: "Escape" });
     expect(screen.queryByRole("region", { name: "Waiting on you" })).toBeNull();
     expect(screen.getByTestId("ae-wait-toggle")).toHaveFocus();
+  });
+
+  // Review round 1 (2026-12-09).
+  async function refetchWith(items: object[]) {
+    list = { items, degraded: [] };
+    await act(() => client.invalidateQueries({ queryKey: ["ae", "cards-waiting"] }));
+  }
+
+  it("keeps the open card and its typed reply when a poll brings a higher-ranked card", async () => {
+    renderStrip();
+    const panel = await openPanel();
+    fireEvent.change(within(panel).getByTestId("ae-wait-reply"), {
+      target: { value: "Redo Riff" },
+    });
+    await refetchWith([
+      item({ id: "card_older", text: "An older question", asked_at: 1 }),
+      ...SAMPLE,
+    ]);
+    await waitFor(() => expect(within(panel).getAllByTestId("ae-wait-row")).toHaveLength(4));
+    const card = within(panel).getByTestId("ae-wait-card");
+    expect(card).toHaveAttribute("data-item", "card_1");
+    expect(within(card).getByTestId("ae-wait-reply")).toHaveValue("Redo Riff");
+  });
+
+  it("keeps a card answered elsewhere read-only under a typed reply", async () => {
+    renderStrip();
+    const panel = await openPanel();
+    fireEvent.change(within(panel).getByTestId("ae-wait-reply"), {
+      target: { value: "Redo Riff" },
+    });
+    await refetchWith(SAMPLE.filter((i) => i.id !== "card_1"));
+    await waitFor(() => expect(within(panel).getByText("Answered elsewhere")).toBeInTheDocument());
+    const card = within(panel).getByTestId("ae-wait-card");
+    expect(card).toHaveAttribute("data-item", "card_1");
+    expect(within(card).getByTestId("ae-wait-reply")).toHaveValue("Redo Riff");
+    expect(within(card).getByTestId("ae-wait-reply")).toBeDisabled();
+    expect(within(card).getByRole("button", { name: "Ship all" })).toBeDisabled();
+  });
+
+  it("moves to the next card when the open one is answered elsewhere with nothing typed", async () => {
+    renderStrip();
+    const panel = await openPanel();
+    await refetchWith(SAMPLE.filter((i) => i.id !== "card_1"));
+    await waitFor(() =>
+      expect(within(panel).getByTestId("ae-wait-card")).toHaveAttribute("data-item", "card_late"),
+    );
+  });
+
+  it("shows the server's words, keeps the reply, and refetches when a parked chat refuses", async () => {
+    answerStatus = 409;
+    answerMessage =
+      "Drizzle List is parked, so it takes no new messages from you; nothing was posted. Tell the user, who can reopen it from its own page.";
+    renderStrip();
+    const panel = await openPanel();
+    const reply = within(panel).getByTestId("ae-wait-reply");
+    fireEvent.change(reply, { target: { value: "Redo Riff" } });
+    const before = waitingReads().length;
+    fireEvent.keyDown(reply, { key: "Enter" });
+    expect(
+      await within(panel).findByText(
+        "Drizzle List is parked, so it takes no new messages from you; nothing was posted.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText("Already answered")).toBeNull();
+    expect(within(panel).getByTestId("ae-wait-reply")).toHaveValue("Redo Riff");
+    await waitFor(() => expect(waitingReads().length).toBeGreaterThan(before));
+  });
+
+  it("lets a long choice wrap inside the card on a phone", async () => {
+    list = {
+      items: [item({ choices: ["x".repeat(40), "y".repeat(40), "z".repeat(40), "w".repeat(40)] })],
+      degraded: [],
+    };
+    renderStrip();
+    const panel = await openPanel();
+    for (const choice of within(panel).getAllByTestId("ae-wait-choice")) {
+      expect(choice).toHaveClass("max-w-full", "whitespace-normal", "h-auto", "min-h-[26px]");
+      expect(choice).not.toHaveClass("whitespace-nowrap");
+    }
+  });
+
+  it("posts one answer per card while one is in flight, across close, reopen and row switches", async () => {
+    let release!: () => void;
+    answerGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    renderStrip();
+    let panel = await openPanel();
+    fireEvent.click(within(panel).getByRole("button", { name: "Ship all" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    // Close and reopen: a fresh card mount must not post again.
+    fireEvent.click(screen.getByTestId("ae-wait-toggle"));
+    panel = await openPanel();
+    fireEvent.click(within(panel).getByRole("button", { name: "Ship all" }));
+    // Switch to another card and back.
+    const late = within(panel)
+      .getAllByTestId("ae-wait-row")
+      .find((row) => row.dataset.item === "card_late")!;
+    fireEvent.click(within(late).getByRole("button", { name: "Answer" }));
+    const back = within(panel)
+      .getAllByTestId("ae-wait-row")
+      .find((row) => row.dataset.item === "card_1")!;
+    fireEvent.click(within(back).getByRole("button", { name: "Answer" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Ship all" }));
+    await act(async () => release());
+    expect(answers).toHaveLength(1);
+  });
+
+  it("puts the panel after the toggle in tab order", async () => {
+    renderStrip();
+    const panel = await openPanel();
+    const toggle = screen.getByTestId("ae-wait-toggle");
+    expect(toggle.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("bounds the reply box at the server's answer limit", async () => {
+    renderStrip();
+    const panel = await openPanel();
+    expect(within(panel).getByTestId("ae-wait-reply")).toHaveAttribute("maxLength", "2000");
   });
 });

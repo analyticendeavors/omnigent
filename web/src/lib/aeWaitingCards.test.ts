@@ -6,6 +6,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 
 import {
   type AeWaitingItem,
+  answerAeCard,
   aeNotifyText,
   aeStripNames,
   aeWaitingCardFor,
@@ -105,6 +106,56 @@ describe("aeWaitingCards", () => {
     const client = new QueryClient();
     expect((await aeWaitingCardFor(client, "s1"))?.id).toBe("card_a");
     expect(await aeWaitingCardFor(client, "s9")).toBeNull();
+  });
+
+  it("finds only a card asked since the chat started running (review round 1)", async () => {
+    const items = [
+      item({ id: "card_old", session_id: "s1", asked_at: 100 }),
+      item({ id: "card_new", session_id: "s1", asked_at: 500 }),
+    ];
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ items, counts: {}, total: 2, degraded: [] }),
+    });
+    const client = new QueryClient();
+    expect((await aeWaitingCardFor(client, "s1", 400_000))?.id).toBe("card_new");
+    expect(await aeWaitingCardFor(client, "s1", 600_000)).toBeNull();
+  });
+
+  it("says Already answered only for a settled card; other 409s keep the server's words", async () => {
+    const refuse = (message: string) =>
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({ error: { code: "conflict", message } }),
+      });
+    refuse("that question was already answered or closed");
+    await expect(answerAeCard("card_1", "x")).rejects.toMatchObject({
+      status: 409,
+      message: "Already answered",
+      answered: true,
+    });
+    refuse(
+      "Wall deploy is archived, so it takes no new messages from you; nothing was posted. Tell the user, who can reopen it from its own page.",
+    );
+    await expect(answerAeCard("card_1", "x")).rejects.toMatchObject({
+      status: 409,
+      message: "Wall deploy is archived, so it takes no new messages from you; nothing was posted.",
+      answered: false,
+    });
+  });
+
+  it("cuts each strip name to about 28 characters (review round 1)", () => {
+    const items = [
+      item({ id: "a", text: "Ship the same beak fix on Happy, Penny and Riff, or redo some?" }),
+      item({ id: "b", text: "Regulars vote" }),
+      item({ id: "c", text: "Pick on the design vote please" }),
+      item({ id: "d", text: "d" }),
+    ];
+    expect(aeStripNames(items)).toBe(
+      "Ship the same beak fix on Ha… · Regulars vote · Pick on the design vote plea… · +1",
+    );
   });
 
   it("answers none when the list cannot be read", async () => {

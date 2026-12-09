@@ -40,7 +40,9 @@ import {
   aeWaitingTitle,
   aeWaitingWhen,
   aeOpenWaitingItem,
-  answerAeCard,
+  AE_CARD_ANSWER_MAX,
+  aeCardAnswerPending,
+  answerAeCardOnce,
   useAeOpenWaitingItem,
   useAeWaitingList,
 } from "@/lib/aeWaitingCards";
@@ -50,6 +52,9 @@ import { cn } from "@/lib/utils";
 const AMBER_TEXT = "text-amber-700 dark:text-amber-400";
 const LINK =
   "shrink-0 cursor-pointer whitespace-nowrap text-[12.5px] text-blue-600 hover:underline dark:text-blue-400";
+// A choice wraps inside the card rather than running past a phone's edge.
+const CHOICE =
+  "inline-flex h-auto min-h-[26px] max-w-full cursor-pointer items-center rounded-lg border border-border bg-foreground/5 px-2.5 py-0.5 text-left text-[12.5px] font-semibold whitespace-normal wrap-anywhere text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50";
 const BTN =
   "inline-flex h-[26px] shrink-0 cursor-pointer items-center rounded-lg border border-border bg-foreground/5 px-2.5 text-[12.5px] font-semibold whitespace-nowrap text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50";
 
@@ -75,7 +80,6 @@ function KindTag({ kind }: { kind: string }) {
   );
 }
 
-/** Mount only under a query client (isolated composer tests render without one). */
 // A composer mounted without a query client or a router (a bare test harness) shows no strip.
 export function AeAttentionStrip() {
   const inRouter = useInRouterContext();
@@ -86,8 +90,12 @@ function Strip() {
   const { data } = useAeWaitingList();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  // The item opened in full; null opens the oldest question.
+  // The card opened in full, pinned on open so a poll never swaps it under the reader.
   const [selected, setSelected] = useState<string | null>(null);
+  // Typed replies by card id, kept across remounts, polls, closing and reopening.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // The last card shown live: kept read-only when answered elsewhere under a typed reply.
+  const lastShown = useRef<AeWaitingItem | null>(null);
   // A row asked for from the timeline that is not a card: scrolled to and marked.
   const [marked, setMarked] = useState<string | null>(null);
   const panelId = useId();
@@ -123,15 +131,33 @@ function Strip() {
       ?.scrollIntoView?.({ block: "nearest" });
   }, [open, marked]);
 
+  const cards = items.filter(aeWaitingIsCard);
+  const live = cards.find((c) => c.id === selected) ?? null;
+  const stale = lastShown.current;
+  // The pinned card left the list (answered elsewhere): stay on it while a reply is typed,
+  // else move to the next card.
+  const gone =
+    !live && selected !== null && stale?.id === selected && Boolean(drafts[selected]?.trim());
+  const full = live ?? (gone ? stale : (cards[0] ?? null));
+  const rest = items.filter((item) => item.id !== full?.id);
+  useEffect(() => {
+    if (live) lastShown.current = live;
+    // Pin the card the panel moved to, so the next poll keeps it.
+    if (open && full && !gone && full.id !== selected) setSelected(full.id);
+  }, [live, open, full, gone, selected]);
+
   const empty = total === 0 || items.length === 0;
   // An emptied list must not reopen the panel by itself when items come back.
   useEffect(() => {
     if (empty) setOpen(false);
   }, [empty]);
   if (empty) return null;
-  const cards = items.filter(aeWaitingIsCard);
-  const full = cards.find((c) => c.id === selected) ?? cards[0] ?? null;
-  const rest = items.filter((item) => item !== full);
+  const setDraft = (id: string, text: string) =>
+    setDrafts((was) => {
+      if (text) return { ...was, [id]: text };
+      const { [id]: _dropped, ...others } = was;
+      return others;
+    });
   const jump = (url: string) => {
     setOpen(false);
     navigate(url);
@@ -146,6 +172,36 @@ function Strip() {
   return (
     // The strip sits inside the composer's form: every button is type="button".
     <div ref={wrapRef} className="relative mb-2" onKeyDown={onKeyDown} data-testid="ae-wait">
+      <div
+        className="flex items-center gap-2.5 rounded-xl border border-amber-500/55 bg-amber-500/[0.08] px-3 py-[7px] text-[13px]"
+        data-testid="ae-wait-strip"
+      >
+        <span className={cn("shrink-0 font-semibold whitespace-nowrap", AMBER_TEXT)}>
+          {total} wait on you
+        </span>
+        <span className="min-w-0 flex-1 truncate text-foreground/85" data-testid="ae-wait-names">
+          {aeStripNames(items, total)}
+        </span>
+        <button
+          ref={toggleRef}
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          className={cn(BTN, "border-amber-500 bg-amber-500/10 hover:bg-amber-500/20", AMBER_TEXT)}
+          onClick={() => {
+            if (!open) {
+              setSelected(cards[0]?.id ?? null);
+              setMarked(null);
+              aeOpenWaitingItem(null);
+            }
+            setOpen(!open);
+          }}
+          data-testid="ae-wait-toggle"
+        >
+          {open ? "Close" : "Open"}
+        </button>
+      </div>
+      {/* After the strip in the DOM so Tab from the toggle enters it; drawn above it. */}
       {open && (
         <section
           id={panelId}
@@ -154,7 +210,16 @@ function Strip() {
           className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-[60dvh] overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-border bg-popover px-3 pt-2.5 pb-2 text-popover-foreground shadow-[0_-10px_40px_rgb(0_0_0/0.55)]"
           data-testid="ae-wait-panel"
         >
-          {full && <FullCard key={full.id} item={full} onJump={() => jump(full.url)} />}
+          {full && (
+            <FullCard
+              key={full.id}
+              item={full}
+              gone={gone}
+              reply={drafts[full.id] ?? ""}
+              onReply={(text) => setDraft(full.id, text)}
+              onJump={() => jump(full.url)}
+            />
+          )}
           {rest.length > 0 && (
             <>
               <h3
@@ -191,49 +256,39 @@ function Strip() {
           )}
         </section>
       )}
-      <div
-        className="flex items-center gap-2.5 rounded-xl border border-amber-500/55 bg-amber-500/[0.08] px-3 py-[7px] text-[13px]"
-        data-testid="ae-wait-strip"
-      >
-        <span className={cn("shrink-0 font-semibold whitespace-nowrap", AMBER_TEXT)}>
-          {total} wait on you
-        </span>
-        <span className="min-w-0 flex-1 truncate text-foreground/85" data-testid="ae-wait-names">
-          {aeStripNames(items, total)}
-        </span>
-        <button
-          ref={toggleRef}
-          type="button"
-          aria-expanded={open}
-          aria-controls={open ? panelId : undefined}
-          className={cn(BTN, "border-amber-500 bg-amber-500/10 hover:bg-amber-500/20", AMBER_TEXT)}
-          onClick={() => {
-            if (!open) {
-              setSelected(null);
-              setMarked(null);
-              aeOpenWaitingItem(null);
-            }
-            setOpen(!open);
-          }}
-          data-testid="ae-wait-toggle"
-        >
-          {open ? "Close" : "Open"}
-        </button>
-      </div>
     </div>
   );
 }
 
 /** The question in full: kind, chat, time, words, pictures, choices, reply box and Jump. */
-function FullCard({ item, onJump }: { item: AeWaitingItem; onJump: () => void }) {
+function FullCard({
+  item,
+  gone,
+  reply,
+  onReply,
+  onJump,
+}: {
+  item: AeWaitingItem;
+  /** Answered elsewhere: shown read-only under the reply typed for it. */
+  gone: boolean;
+  reply: string;
+  onReply: (text: string) => void;
+  onJump: () => void;
+}) {
   const queryClient = useQueryClient();
-  const [reply, setReply] = useState("");
   const [note, setNote] = useState<string | null>(null);
+  // Skipped posts resolve as "skipped" so they neither clear the reply nor show an error.
   const answer = useMutation({
     mutationKey: ["ae-card-answer", item.id],
-    mutationFn: (text: string) => answerAeCard(item.id, text),
-    onSuccess: () => {
-      setReply("");
+    mutationFn: async (text: string) => {
+      const post = answerAeCardOnce(item.id, text);
+      if (!post) return "skipped" as const;
+      await post;
+      return "posted" as const;
+    },
+    onSuccess: (result) => {
+      if (result !== "posted") return;
+      onReply("");
       void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
     },
     onError: (error) => {
@@ -247,21 +302,16 @@ function FullCard({ item, onJump }: { item: AeWaitingItem; onJump: () => void })
       }
     },
   });
-  // A second tap in the same frame sees no pending state yet: one post per card at a time.
-  const posting = useRef(false);
+  // An answer to this card still out from an earlier mount (closed and reopened, or another
+  // card opened in between) keeps this one busy too.
+  const elsewhere = useIsMutating({ mutationKey: ["ae-card-answer", item.id] }) > 0;
   const send = (text: string) => {
     const clean = text.trim();
-    if (!clean || posting.current || answer.isSuccess) return;
-    posting.current = true;
+    if (!clean || gone || aeCardAnswerPending(item.id) || answer.data === "posted") return;
     setNote(null);
-    answer.mutate(clean, {
-      onSettled: (_data, error) => {
-        // Only a failure that leaves the question open lets it be sent again.
-        if (error) posting.current = false;
-      },
-    });
+    answer.mutate(clean);
   };
-  const busy = answer.isPending || answer.isSuccess;
+  const busy = gone || elsewhere || answer.isPending || answer.data === "posted";
   const when = aeWaitingWhen(item.asked_at);
   return (
     <article
@@ -282,8 +332,8 @@ function FullCard({ item, onJump }: { item: AeWaitingItem; onJump: () => void })
       </p>
       {item.pictures.length > 0 && (
         <div className="mt-0.5 mb-2 flex flex-wrap gap-1.5">
-          {item.pictures.map((picture) => (
-            <Picture key={picture.path} picture={picture} />
+          {pictureKeys(item.pictures).map(([key, picture]) => (
+            <Picture key={key} picture={picture} />
           ))}
         </div>
       )}
@@ -294,7 +344,7 @@ function FullCard({ item, onJump }: { item: AeWaitingItem; onJump: () => void })
             type="button"
             disabled={busy}
             className={cn(
-              BTN,
+              CHOICE,
               index === 0 &&
                 "border-primary bg-primary text-primary-foreground hover:bg-primary/85",
             )}
@@ -308,11 +358,12 @@ function FullCard({ item, onJump }: { item: AeWaitingItem; onJump: () => void })
           type="text"
           value={reply}
           disabled={busy}
+          maxLength={AE_CARD_ANSWER_MAX}
           enterKeyHint="send"
           aria-label={`Answer: ${item.text}`}
           placeholder={item.choices.length > 0 ? "Or say what to redo…" : "Type your answer…"}
           className="h-[30px] min-w-[120px] flex-1 rounded-[10px] border border-input bg-transparent px-2.5 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-          onChange={(event) => setReply(event.target.value)}
+          onChange={(event) => onReply(event.target.value)}
           onKeyDown={(event) => {
             // Enter would submit the composer's form around the strip.
             if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
@@ -325,17 +376,27 @@ function FullCard({ item, onJump }: { item: AeWaitingItem; onJump: () => void })
           Jump ›
         </button>
       </div>
-      {(note || answer.isPending) && (
+      {(gone || note || busy) && (
         <p
           role="status"
-          className={cn("mt-1.5 text-xs", note ? AMBER_TEXT : "text-muted-foreground")}
+          className={cn("mt-1.5 text-xs", gone || note ? AMBER_TEXT : "text-muted-foreground")}
           data-testid="ae-wait-note"
         >
-          {note ?? "Sending…"}
+          {gone ? "Answered elsewhere" : (note ?? (answer.data === "posted" ? "Sent" : "Sending…"))}
         </p>
       )}
     </article>
   );
+}
+
+/** A key per picture that stays unique when a card names the same file twice. */
+function pictureKeys(pictures: readonly AeWaitingPicture[]): [string, AeWaitingPicture][] {
+  const seen = new Map<string, number>();
+  return pictures.map((picture) => {
+    const n = seen.get(picture.path) ?? 0;
+    seen.set(picture.path, n + 1);
+    return [`${n}:${picture.path}`, picture];
+  });
 }
 
 function Picture({ picture }: { picture: AeWaitingPicture }) {

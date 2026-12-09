@@ -47,6 +47,13 @@ export const AE_WAITING_POLL_MS = 30_000;
 export const AE_WAITING_NOTIFY_CHARS = 120;
 /** Names shown on the closed strip before "+K". */
 export const AE_STRIP_NAMES = 3;
+/** Longest name in the closed strip, so several items fit on one line. */
+export const AE_STRIP_NAME_CHARS = 28;
+/**
+ * Longest answer the server takes: `cards.ANSWER_MAX` in ae_omni_policies, checked by
+ * `answer_card` (the `CardAnswer.answer` field's own bound, 20000, is looser).
+ */
+export const AE_CARD_ANSWER_MAX = 2000;
 /** Largest picture drawn in a card, the chat's inline image bound. */
 const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
 
@@ -88,9 +95,15 @@ export function aeWaitingOrder(items: readonly AeWaitingItem[]): AeWaitingItem[]
 
 /** The closed strip's line: the first names, then "+K" for the rest. */
 export function aeStripNames(items: readonly AeWaitingItem[], total = items.length): string {
-  const names = items.slice(0, AE_STRIP_NAMES).map((item) => aeWaitingTitle(item));
+  const names = items.slice(0, AE_STRIP_NAMES).map((item) => aeStripName(aeWaitingTitle(item)));
   const more = total - names.length;
   return [...names, ...(more > 0 ? [`+${more}`] : [])].join(" · ");
+}
+
+function aeStripName(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= AE_STRIP_NAME_CHARS) return clean;
+  return `${clean.slice(0, AE_STRIP_NAME_CHARS).trimEnd()}…`;
 }
 
 /** `owner/repo` and the number of a merge item (`merge:owner/repo#12`), else null. */
@@ -188,12 +201,20 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
 /** Why an answer did not post: 409 is "already answered", 404 "gone". */
 export class AeCardAnswerError extends Error {
   readonly status: number;
+  /** True only when the card itself was already answered or closed. */
+  readonly answered: boolean;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, answered = false) {
     super(message);
     this.status = status;
+    this.answered = answered;
   }
 }
+
+// `answer_card` answers 409 for a settled card with these words, and for an archived or parked
+// chat with its own sentence (nothing posted), whose agent-facing tail is dropped here.
+const SETTLED_409 = "already answered or closed";
+const AGENT_TAIL = / Tell the user\b.*$/s;
 
 export async function answerAeCard(cardId: string, answer: string): Promise<void> {
   const res = await authenticatedFetch(`/v1/ae/cards/${encodeURIComponent(cardId)}/answer`, {
@@ -204,14 +225,33 @@ export async function answerAeCard(cardId: string, answer: string): Promise<void
   if (res.ok) return;
   const body = (await readJson(res)) as { error?: { message?: string }; detail?: unknown } | null;
   const said = body?.error?.message ?? (typeof body?.detail === "string" ? body.detail : null);
+  if (res.status === 409 && (!said || said.includes(SETTLED_409))) {
+    throw new AeCardAnswerError(409, "Already answered", true);
+  }
   throw new AeCardAnswerError(
     res.status,
-    res.status === 409
-      ? "Already answered"
-      : res.status === 404
-        ? "This question is gone"
-        : (said ?? `Could not post the answer (${res.status}); try again.`),
+    res.status === 404
+      ? "This question is gone"
+      : (said?.replace(AGENT_TAIL, "") ?? `Could not post the answer (${res.status}); try again.`),
   );
+}
+
+// Answers in flight, by card id: one post per card however often its card view remounts.
+const answering = new Set<string>();
+
+/** True while an answer to this card is out. */
+export function aeCardAnswerPending(cardId: string): boolean {
+  return answering.has(cardId);
+}
+
+/**
+ * Post an answer unless one to the same card is already out; null when skipped. The guard is
+ * module wide, so closing and reopening the panel or switching cards cannot post twice.
+ */
+export function answerAeCardOnce(cardId: string, answer: string): Promise<void> | null {
+  if (answering.has(cardId)) return null;
+  answering.add(cardId);
+  return answerAeCard(cardId, answer).finally(() => answering.delete(cardId));
 }
 
 /** The list, refreshed on the dock's cadence while the tab is visible. */
@@ -230,12 +270,14 @@ export function useAeWaitingList(enabled = true) {
 
 /**
  * The open question card of a chat whose turn just ended, for its notification: the first in
- * the panel's order. Reads the list once (a cached read from the last 10 s is reused); any
- * failure is "none", so the notification falls back to its usual text.
+ * the panel's order, asked at or after `sinceMs` (when the chat last started running), so an
+ * old card does not take over every later turn-end. Reads the list once (a cached read from the
+ * last 10 s is reused); any failure is "none", so the notification falls back to its usual text.
  */
 export async function aeWaitingCardFor(
   queryClient: QueryClient,
   sessionId: string,
+  sinceMs = -Infinity,
 ): Promise<AeWaitingItem | null> {
   try {
     const list = await queryClient.fetchQuery({
@@ -245,7 +287,8 @@ export async function aeWaitingCardFor(
     });
     return (
       aeWaitingOrder(list.items).find(
-        (item) => aeWaitingIsCard(item) && item.session_id === sessionId,
+        (item) =>
+          aeWaitingIsCard(item) && item.session_id === sessionId && item.asked_at * 1000 >= sinceMs,
       ) ?? null
     );
   } catch {

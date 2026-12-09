@@ -153,6 +153,9 @@ export function useIdleNotifications(activeConversationId?: string): void {
   // `idle` edge schedules one; the session resuming (`running` again) clears it
   // before it fires, so only a settled idle — the real end — notifies.
   const idleNotifyTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  // AE: when each chat was last seen to start running, so a turn-end only says a card
+  // filed during that run.
+  const runningSince = useRef<Map<string, number>>(new Map());
   // Sessions we've already beeped a turn-end for and the user hasn't viewed
   // since. A session that finishes again while its notification is still
   // outstanding must NOT beep again — "sound only when a new banner appears,
@@ -315,6 +318,14 @@ export function useIdleNotifications(activeConversationId?: string): void {
 
     const idle = detectIdleTransitions(prevStatus.current, conversations);
     const newElicitations = detectNewElicitations(prevElicitations.current, conversations);
+    for (const conversation of conversations) {
+      if (
+        conversation.status === "running" &&
+        prevStatus.current.get(conversation.id) !== "running"
+      ) {
+        runningSince.current.set(conversation.id, Date.now());
+      }
+    }
     prevStatus.current = buildStatusMap(conversations);
     prevElicitations.current = buildElicitationMap(conversations);
 
@@ -386,7 +397,21 @@ export function useIdleNotifications(activeConversationId?: string): void {
             notifiedSessions.current.add(id);
             // An open question card's words when the chat has one (AE), else the
             // agent's final words when fetchable, else IDLE_BODY.
-            notifyWithPreview(conversation, navigateRef.current, queryClient);
+            notifyWithPreview(
+              conversation,
+              navigateRef.current,
+              queryClient,
+              runningSince.current.get(id) ?? Date.now(),
+              () => {
+                // The fetches take time: drop the cue if the chat resumed or is being
+                // viewed now, and clear its mark so the next finish may notify.
+                const due =
+                  prevStatus.current.get(id) !== "running" &&
+                  !(windowFocusedRef.current && id === activeIdRef.current);
+                if (!due) notifiedSessions.current.delete(id);
+                return due;
+              },
+            );
           }, IDLE_SETTLE_MS),
         );
       }
@@ -485,13 +510,16 @@ function notifyWithPreview(
   conversation: Conversation,
   navigate: ReturnType<typeof useNavigate>,
   queryClient: QueryClient,
+  runningSinceMs: number,
+  stillDue: () => boolean,
 ): void {
-  // AE: a chat that stopped with an open question card says the question, and the
-  // click opens the asking message (the card's `?message=` link).
+  // AE: a chat that stopped with a question card filed during this run says the question,
+  // and the click opens the asking message (the card's `?message=` link).
   void Promise.all([
-    aeWaitingCardFor(queryClient, conversation.id),
+    aeWaitingCardFor(queryClient, conversation.id, runningSinceMs),
     fetchLastAssistantText(conversation.id),
   ]).then(([card, preview]) => {
+    if (!stillDue()) return;
     if (card) notify(conversation, aeNotifyText(card.text), navigate, card.url);
     else notify(conversation, preview ?? IDLE_BODY, navigate);
   });
