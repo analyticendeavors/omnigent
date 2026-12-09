@@ -494,3 +494,24 @@ export const AE_PROGRESS_SEEN_SAMPLE = {
     moved_min: 38,
   },
 };
+
+/** The plan sample with a 60-step first ask, for the mini bar's width bound. */
+export const AE_PROGRESS_LONG_ASK_SAMPLE = {
+  ...AE_PROGRESS_PLAN_SAMPLE,
+  asks: [
+    {
+      ...AE_PROGRESS_PLAN_SAMPLE.asks[0]!,
+      title: "Sixty-step migration",
+      checkpoints: Array.from({ length: 60 }, (_, i) =>
+        i < 30
+          ? done(`l${i}`, "r2", `Migrate table ${i + 1}`, pm(20, i))
+          : plan(`l${i}`, "r2", `Migrate table ${i + 1}`, i === 30 ? "running" : "next", {
+              owner: "agent:Builder: migration",
+              owner_label: "Builder: migration",
+              started_at: i === 30 ? pm(21, 30) : null,
+            }),
+      ),
+    },
+    ...AE_PROGRESS_PLAN_SAMPLE.asks.slice(1),
+  ],
+};

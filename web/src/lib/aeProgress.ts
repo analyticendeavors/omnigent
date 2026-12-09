@@ -362,7 +362,7 @@ export function aeTrackLabel(
       ? aeTrackFinish(view, locale, nowMs)
       : `machine work done ${aeAboutClock(at, locale, nowMs)}`
     : aeFinishText(view, locale, nowMs);
-  const parts = [`${aeLeft(view)} left`, onYou > 0 ? `${onYou} on you` : null, finish];
+  const parts = [aeLeftText(aeLeft(view)), onYou > 0 ? `${onYou} on you` : null, finish];
   return `Progress: ${parts.filter(Boolean).join(", ")}. ${open ? "Close" : "Open"} the timeline`;
 }
 
@@ -457,8 +457,10 @@ export function aeDoneToday(view: AeProgressView, nowMs: number): AeDoneStep[] {
 /** Asks with every counted step done, live or only in the finished list. */
 export function aeFinishedAsks(view: AeProgressView, done: AeDoneStep[]): number {
   const live = new Set(view.asks.map((ask) => ask.id));
+  const today = new Set(done.map((step) => step.ask));
+  // A live ask with nothing open counts only when one of its steps finished today.
   const whole = view.asks.filter(
-    (ask) => ask.checkpoints.some(isCounted) && !ask.checkpoints.some(isOpen),
+    (ask) => ask.checkpoints.some(isCounted) && !ask.checkpoints.some(isOpen) && today.has(ask.id),
   ).length;
   const gone = new Set(done.map((step) => step.ask).filter((ask) => ask && !live.has(ask)));
   return whole + gone.size;
@@ -482,6 +484,11 @@ export const aeLeft = (view: AeProgressView) =>
   view.plan?.left ?? aeProgressSteps(view).filter(isOpen).length;
 
 /** "5 running", "4 on you", "6 waiting to start": the header's second line. */
+/** "15 left", or "All done" once nothing is left. */
+export function aeLeftText(left: number): string {
+  return left === 0 ? "All done" : `${left} left`;
+}
+
 export function aeBucketCounts(plan: AeProgressPlan) {
   return {
     running: Math.max(0, plan.left - plan.onYou - plan.waiting),

@@ -10,6 +10,7 @@ import type { AePrCard } from "@/lib/aePrs";
 import { useChatStore } from "@/store/chatStore";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
+  AE_PROGRESS_LONG_ASK_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_PLAN_NOW_MS,
@@ -214,4 +215,7 @@ export const PlanOpen: Story = {
 };
 export const PlanFirstLookOpen: Story = {
   args: { ...PLAN, seen: { seen_at: null, since: null }, open: "timeline" },
+};
+export const PlanLongAskOpen: Story = {
+  args: { ...PLAN, answer: AE_PROGRESS_LONG_ASK_SAMPLE, open: "timeline" },
 };

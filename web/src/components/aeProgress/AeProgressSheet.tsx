@@ -9,6 +9,7 @@ import {
   aeAnswerStarts,
   aeAskFinish,
   aeAskLine,
+  aeLeftText,
   aeBucketCounts,
   aeClock,
   aeCountText,
@@ -230,7 +231,7 @@ function StepRow({
 }
 
 /** The blue band on top: what happened since the user last opened this timeline. */
-function SinceBand({ seen }: { seen: AeProgressSeen | null }) {
+function SinceBand({ seen, nowMs }: { seen: AeProgressSeen | null; nowMs: number }) {
   const lines = aeSinceLines(seen?.since ?? null);
   if (lines.length === 0) return null;
   const when = seen?.since?.from ?? null;
@@ -240,9 +241,11 @@ function SinceBand({ seen }: { seen: AeProgressSeen | null }) {
       data-testid="ae-progress-since"
       className="mt-1 mb-2.5 rounded-xl border border-info/35 bg-info/10 px-[11px] py-2 text-[13px]"
     >
-      <h3 className={cn(LABEL, "mb-0.5 font-normal text-info")}>
-        {when === null ? "Since you last looked" : `Since you looked at ${aeClock(when)}`}
-      </h3>
+      <p className={cn(LABEL, "mb-0.5 font-normal text-info")}>
+        {when === null
+          ? "Since you last looked"
+          : `Since you looked at ${aeClock(when, undefined, nowMs)}`}
+      </p>
       <ul>
         {lines.map((line, index) => (
           <li
@@ -290,7 +293,9 @@ function PlanHeader({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   return (
     <>
       <div className="mt-1.5 flex items-baseline justify-between gap-2.5">
-        <h3 className="text-[22px] leading-tight font-bold tracking-tight">{plan.left} left</h3>
+        <h3 className="text-[22px] leading-tight font-bold tracking-tight">
+          {aeLeftText(plan.left)}
+        </h3>
         {done > 0 && (
           <span className="text-xs whitespace-nowrap text-success">{done} done today</span>
         )}
@@ -473,7 +478,10 @@ function AskRow({
           <AeProgressBar
             segments={line.segments}
             testId="ae-progress-ask-bar"
-            className="w-auto shrink-0 [&>span]:h-[5px] [&>span]:w-[9px] [&>span]:flex-none [&>span]:rounded-xs"
+            className={cn(
+              "max-w-[min(30%,120px)] shrink-0 [&>span]:h-[5px] [&>span]:w-[9px] [&>span]:flex-initial [&>span]:rounded-xs",
+              line.segments.length > 20 && "gap-px",
+            )}
           />
           <span className="min-w-0 truncate">
             {`${line.done} of ${line.total}`}
@@ -499,9 +507,9 @@ function AskRow({
   );
 }
 
-function FinishedList({ done, nowMs }: { done: AeDoneStep[]; nowMs: number }) {
+function FinishedList({ id, done, nowMs }: { id: string; done: AeDoneStep[]; nowMs: number }) {
   return (
-    <ul aria-label="Finished today" className="pb-1">
+    <ul id={id} aria-label="Finished today" className="pb-1">
       {done.map((step, index) => (
         <li
           key={step.id || `done-${index}`}
@@ -528,6 +536,7 @@ function FinishedList({ done, nowMs }: { done: AeDoneStep[]; nowMs: number }) {
 /** The open asks, a row each; past six, five show and the rest fold with what finished today. */
 function Asks({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   const [unfolded, setUnfolded] = useState(false);
+  const listId = useId();
   const steps = aeProgressSteps(view);
   const open = view.asks.filter((ask) => aeAskLine(ask, steps).open);
   const shown = open.length > ASKS_SHOWN && !unfolded ? open.slice(0, ASKS_SHOWN - 1) : open;
@@ -560,15 +569,18 @@ function Asks({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
         <button
           type="button"
           aria-expanded={unfolded}
+          aria-controls={unfolded && done.length > 0 ? listId : undefined}
           data-testid="ae-progress-fold"
           onClick={() => setUnfolded((was) => !was)}
           className="flex w-full items-center justify-between gap-2 rounded border-t border-border/60 pt-[7px] pb-0.5 text-left text-[13px] text-foreground/70 focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="min-w-0 truncate">{unfolded ? "Finished today" : summary}</span>
+          <span className="min-w-0 truncate">
+            {unfolded ? (done.length > 0 ? "Finished today" : "Fewer asks") : summary}
+          </span>
           <span className="shrink-0 text-muted-foreground">{unfolded ? "hide ‹" : "show ›"}</span>
         </button>
       )}
-      {unfolded && <FinishedList done={done} nowMs={nowMs} />}
+      {unfolded && done.length > 0 && <FinishedList id={listId} done={done} nowMs={nowMs} />}
     </>
   );
 }
@@ -631,7 +643,7 @@ export function AeProgressSheet({
       data-testid="ae-progress-sheet"
       className="pb-2 text-sm"
     >
-      {view.plan && <SinceBand seen={seen} />}
+      {view.plan && <SinceBand seen={seen} nowMs={nowMs} />}
       {heading}
       {view.plan ? (
         <>

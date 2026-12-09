@@ -5,6 +5,7 @@ import { forwardRef, useEffect, useState } from "react";
 import {
   AE_PROGRESS_WARN_TEXT,
   aeLeft,
+  aeLeftText,
   aeProgressSegments,
   aeTrackFinish,
   aeTrackLabel,
@@ -35,7 +36,7 @@ function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
         />
       )}
       <span data-testid="ae-progress-left" className="shrink-0 font-semibold text-foreground">
-        {aeLeft(view)} left
+        {aeLeftText(aeLeft(view))}
       </span>
       {onYou > 0 && (
         <span

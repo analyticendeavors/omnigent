@@ -18,6 +18,7 @@ import {
   aeFinishedAsks,
   aeFinishText,
   aeLeft,
+  aeLeftText,
   aeMachineFinishText,
   aeMovedSince,
   aeMovedText,
@@ -251,6 +252,8 @@ describe("the plan from a newer server", () => {
       machineFinishAt: AE_PROGRESS_PLAN_SAMPLE.machine_finish_at,
     });
     expect(aeBucketCounts(view.plan!)).toEqual({ running: 5, onYou: 4, waiting: 6 });
+    expect(aeLeftText(15)).toBe("15 left");
+    expect(aeLeftText(0)).toBe("All done");
     expect(view.finished).toHaveLength(5);
     expect(ask("r4")).toMatchObject({ waitsOnYou: true, finishAt: null });
     expect(live.find((s) => s.id === "s11")).toMatchObject({
@@ -270,6 +273,28 @@ describe("the plan from a newer server", () => {
     expect(aeFinishedAsks(view, done)).toBe(3);
     const again = { ...view, finished: [...view.finished, { ...view.finished[0]!, id: "s4" }] };
     expect(aeDoneToday(again, EVENING)).toHaveLength(10);
+    // A live ask that finished on an earlier day is not one finished today.
+    const old = (EVENING - 86_400_000) / 1000;
+    const stale = {
+      ...view.asks[0]!,
+      id: "old",
+      checkpoints: view.asks[0]!.checkpoints.map((step) => ({
+        ...step,
+        id: `old-${step.id}`,
+        state: "done" as const,
+        endedAt: old,
+      })),
+    };
+    const withStale = { ...view, asks: [...view.asks, stale] };
+    expect(aeFinishedAsks(withStale, aeDoneToday(withStale, EVENING))).toBe(3);
+    const fresh = {
+      ...stale,
+      checkpoints: stale.checkpoints.map((step, i) =>
+        i === 0 ? { ...step, endedAt: null } : step,
+      ),
+    };
+    const withFresh = { ...view, asks: [...view.asks, fresh] };
+    expect(aeFinishedAsks(withFresh, aeDoneToday(withFresh, EVENING))).toBe(4);
   });
 
   it("sorts the bar: done today, running, on you, waiting", () => {

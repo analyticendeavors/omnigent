@@ -10,6 +10,7 @@ import { AeActionDock } from "@/components/AeActionDock";
 import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
+  AE_PROGRESS_LONG_ASK_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_PLAN_NOW_MS,
@@ -363,6 +364,8 @@ describe("progress sheet from a newer server", () => {
     const sheet = await openSheet();
     const band = await within(sheet).findByTestId("ae-progress-since");
     expect(band).toHaveTextContent(/Since you looked at 9:51/);
+    // The band's title is no heading: the tray's h2 heads the card.
+    expect(within(band).queryByRole("heading")).toBeNull();
     expect(
       within(band)
         .getAllByRole("listitem")
@@ -443,6 +446,64 @@ describe("progress sheet from a newer server", () => {
     const vote = rowOf("Owner vote on polish changes");
     expect(vote.getByText("YOU")).toBeInTheDocument();
     expect(vote.getByRole("img", { name: "Next" })).toHaveClass("border-dashed", "border-warning");
+  });
+
+  it("bounds a long ask's mini bar so its count keeps room", async () => {
+    setup(AE_PROGRESS_LONG_ASK_SAMPLE);
+    const sheet = await openSheet();
+    const [long] = within(sheet).getAllByTestId("ae-progress-ask");
+    const bar = within(long!).getByTestId("ae-progress-ask-bar");
+    expect(bar.children).toHaveLength(60);
+    expect(bar.className).toContain("max-w-[min(30%,120px)]");
+    expect(bar.className).toContain("gap-px");
+    expect(bar.className).not.toContain("flex-none");
+    expect(long).toHaveTextContent("30 of 60");
+  });
+
+  it("says All done once nothing is left", async () => {
+    const plan = AE_PROGRESS_PLAN_SAMPLE;
+    const finished = plan.asks.map((ask) => ({
+      ...ask,
+      checkpoints: ask.checkpoints.map((c) => ({ ...c, state: "done", ended_at: c.ended_at ?? 1 })),
+    }));
+    setup({
+      ...plan,
+      counts: { ...plan.counts, left: 0, on_you: 0, on_you_now: 0, waiting: 0, running: 0 },
+      asks: finished,
+    });
+    const row = await track();
+    expect(screen.getByTestId("ae-progress-left")).toHaveTextContent("All done");
+    expect(row).toHaveAccessibleName(/^Progress: All done/);
+    const sheet = await openSheet();
+    expect(within(sheet).getByRole("heading", { level: 3, name: "All done" })).toBeInTheDocument();
+    expect(sheet).not.toHaveTextContent("0 left");
+  });
+
+  it("names the fold Fewer asks when nothing finished today", async () => {
+    const plan = AE_PROGRESS_PLAN_SAMPLE;
+    const asks = plan.asks.map((ask) => ({
+      ...ask,
+      checkpoints: ask.checkpoints.filter((c) => c.state !== "done"),
+    }));
+    setup({ ...plan, asks, finished: [] });
+    const sheet = await openSheet();
+    const fold = screen.getByTestId("ae-progress-fold");
+    expect(fold).toHaveTextContent("+3 more open asks");
+    expect(fold).not.toHaveTextContent("finished");
+    fireEvent.click(fold);
+    expect(fold).toHaveTextContent(/^Fewer askshide/);
+    expect(fold).not.toHaveAttribute("aria-controls");
+    expect(within(sheet).queryByRole("list", { name: "Finished today" })).toBeNull();
+  });
+
+  it("points the fold at the finished list it opens", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE);
+    const sheet = await openSheet();
+    const fold = screen.getByTestId("ae-progress-fold");
+    fireEvent.click(fold);
+    const list = within(sheet).getByRole("list", { name: "Finished today" });
+    expect(fold).toHaveAttribute("aria-controls", list.id);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
   });
 
   it("folds finished work alone when every open ask fits", async () => {
