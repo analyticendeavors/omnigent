@@ -246,6 +246,25 @@ describe("AeAttentionStrip", () => {
     );
   });
 
+  it("counts every hidden name in the +K for each width step of the closed strip", async () => {
+    renderStrip();
+    const names = await screen.findByTestId("ae-wait-names");
+    const parts = within(names).getAllByTestId("ae-wait-name");
+    expect(parts).toHaveLength(3);
+    // The third name gives way first, then the second; the first always shows.
+    expect(parts[0]!.className).not.toMatch(/@max-/);
+    expect(parts[1]).toHaveClass("@max-[120px]:hidden");
+    expect(parts[2]).toHaveClass("@max-[168px]:hidden");
+    // At each step, the names it shows plus its "+K" make the total of 4.
+    for (const shown of [3, 2, 1]) {
+      const more = within(names).getByTestId(`ae-wait-more-${shown}`);
+      expect(shown + Number(more.textContent?.split("+")[1])).toBe(4);
+    }
+    expect(within(names).getByTestId("ae-wait-more-3")).toHaveClass("@max-[168px]:hidden");
+    expect(within(names).getByTestId("ae-wait-more-2")).toHaveClass("hidden", "@max-[168px]:inline");
+    expect(within(names).getByTestId("ae-wait-more-1")).toHaveClass("hidden", "@max-[120px]:inline");
+  });
+
   it("opens the card a timeline row names", async () => {
     renderStrip();
     await screen.findByTestId("ae-wait-strip");

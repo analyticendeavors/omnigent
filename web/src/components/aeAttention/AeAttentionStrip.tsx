@@ -196,22 +196,41 @@ function Strip() {
         </span>
         {/* Each name cut by CSS alone (no hand-cut "…"), so a name never shows two ellipses. */}
         <span
-          className="flex min-w-0 flex-1 whitespace-nowrap text-foreground/85"
+          className="@container flex min-w-0 flex-1 whitespace-nowrap text-foreground/85"
           data-testid="ae-wait-names"
         >
           {/* Names clip in their own box, so "+K" always shows on the narrowest phone. */}
           <span className="flex min-w-0 overflow-hidden">
             {strip.names.map((name, index) => (
               <Fragment key={name.id}>
-                {index > 0 && <span className="shrink-0 whitespace-pre">{" · "}</span>}
+                {index > 0 && (
+                  <span className={cn("shrink-0 whitespace-pre", NAME_GONE[index])}>{" · "}</span>
+                )}
                 {/* min-w keeps a few letters of each name on a phone, never a lone "P…". */}
-                <span className="max-w-[28ch] min-w-[5ch] truncate" data-testid="ae-wait-name">
+                <span
+                  className={cn("max-w-[28ch] min-w-[5ch] truncate", NAME_GONE[index])}
+                  data-testid="ae-wait-name"
+                >
                   {name.text}
                 </span>
               </Fragment>
             ))}
           </span>
-          {strip.more > 0 && <span className="shrink-0 whitespace-pre">{` · +${strip.more}`}</span>}
+          {/* One "+K" per width step, counting the names that step hides; one shows at a time. */}
+          {MORE_AT.map(({ names, className }) => {
+            const more = strip.more + Math.max(0, strip.names.length - names);
+            return (
+              more > 0 && (
+                <span
+                  key={names}
+                  className={cn("shrink-0 whitespace-pre", className)}
+                  data-testid={`ae-wait-more-${names}`}
+                >
+                  {` · +${more}`}
+                </span>
+              )
+            );
+          })}
         </span>
         <button
           ref={toggleRef}
@@ -292,6 +311,16 @@ function Strip() {
     </div>
   );
 }
+
+// The closed strip's names box holds three names at 5ch each from about 157px and two from
+// about 110px (measured: 178px at a 390px window, 108px at 320px). Below each step a name
+// gives way, and the "+K" for that step counts it.
+const NAME_GONE = ["", "@max-[120px]:hidden", "@max-[168px]:hidden"];
+const MORE_AT = [
+  { names: 3, className: "@max-[168px]:hidden" },
+  { names: 2, className: "hidden @max-[168px]:inline @max-[120px]:hidden" },
+  { names: 1, className: "hidden @max-[120px]:inline" },
+];
 
 /** The question in full: kind, chat, time, words, pictures, choices, reply box and Jump. */
 function FullCard({
