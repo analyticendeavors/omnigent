@@ -40,8 +40,6 @@ export interface AeProgressCheckpoint extends AeProgressRow {
   unlocksAt: number | null;
   /** A wait on the user: when it became reachable. */
   waitingSince: number | null;
-  /** The question card this step waits on (`ask_later`), when it names one. */
-  cardId?: string | null;
 }
 
 export interface AeProgressAsk {
@@ -144,7 +142,6 @@ function parseCheckpoint(raw: Json): AeProgressCheckpoint {
     after: Array.isArray(raw.after) ? raw.after.filter((v) => typeof v === "string") : [],
     unlocksAt: num(raw.unlocks_at),
     waitingSince: num(raw.waiting_since),
-    cardId: text(raw.card_id) || null,
   };
 }
 

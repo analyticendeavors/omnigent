@@ -5,7 +5,6 @@ import { useId, useState, type ReactNode } from "react";
 import { ChevronDownIcon, ChevronRightIcon, RotateCwIcon } from "lucide-react";
 import { useAeProgress } from "@/hooks/useAeProgress";
 import { useAeProgressSeen } from "@/hooks/useAeProgressSeen";
-import { aeOpenWaitingItem, aeWaitingForStep, useAeWaitingList } from "@/lib/aeWaitingCards";
 import {
   aeAnswerStarts,
   aeAskFinish,
@@ -413,18 +412,8 @@ function MachineFinish({
 }
 
 /** The amber strip: the waits on the user that can be answered now. */
-function YourMove({
-  view,
-  nowMs,
-  sessionId,
-}: {
-  view: AeProgressView;
-  nowMs: number;
-  sessionId?: string | null;
-}) {
+function YourMove({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   const moves = aeYourMoves(view);
-  // A row whose question card or step is in the waiting list opens it in the strip's panel.
-  const waiting = useAeWaitingList(moves.length > 0 && Boolean(sessionId)).data?.items;
   if (moves.length === 0) return null;
   const plan = view.plan!;
   return (
@@ -437,37 +426,21 @@ function YourMove({
         {aeYourMoveTitle(Math.max(plan.onYou, moves.length))}
       </h3>
       <ul>
-        {moves.map((step, index) => {
-          const item = aeWaitingForStep(waiting, sessionId, step);
-          const line = (
-            <>
-              <span title={step.name} className="min-w-0 truncate">
-                {step.name}
+        {moves.map((step, index) => (
+          <li
+            key={step.id || `move-${index}`}
+            className="flex justify-between gap-2 py-0.5 text-[13px]"
+          >
+            <span title={step.name} className="min-w-0 truncate">
+              {step.name}
+            </span>
+            {step.waitingSince !== null && (
+              <span className={cn("shrink-0 whitespace-nowrap", AE_PROGRESS_WARN_TEXT)}>
+                since {aeClock(step.waitingSince, undefined, nowMs)}
               </span>
-              {step.waitingSince !== null && (
-                <span className={cn("shrink-0 whitespace-nowrap", AE_PROGRESS_WARN_TEXT)}>
-                  since {aeClock(step.waitingSince, undefined, nowMs)}
-                </span>
-              )}
-            </>
-          );
-          return (
-            <li key={step.id || `move-${index}`} className="py-0.5 text-[13px]">
-              {item ? (
-                <button
-                  type="button"
-                  className="flex w-full cursor-pointer justify-between gap-2 text-left hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                  onClick={() => aeOpenWaitingItem(item.id)}
-                  data-testid="ae-progress-move-open"
-                >
-                  {line}
-                </button>
-              ) : (
-                <div className="flex justify-between gap-2">{line}</div>
-              )}
-            </li>
-          );
-        })}
+            )}
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -696,7 +669,7 @@ export function AeProgressSheet({
         <>
           <PlanHeader view={view} nowMs={nowMs} />
           <MachineFinish view={view} seen={seen} nowMs={nowMs} />
-          <YourMove view={view} nowMs={nowMs} sessionId={sessionId} />
+          <YourMove view={view} nowMs={nowMs} />
         </>
       ) : (
         <OldHeader view={view} nowMs={nowMs} />

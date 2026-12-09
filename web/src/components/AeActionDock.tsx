@@ -26,7 +26,6 @@ import { AeDockChildPrompt } from "@/components/AeDockChildPrompt";
 import { AeProgressSheet } from "@/components/aeProgress/AeProgressSheet";
 import { AeProgressTrack, useAeProgressNow } from "@/components/aeProgress/AeProgressTrack";
 import { useAeDockReveal } from "@/lib/aeDockReveal";
-import { useAeOpenWaitingItem } from "@/lib/aeWaitingCards";
 import { AePrLinkHoverCard } from "@/components/AePrLinkHoverCard";
 import { COMPOSER_CONTENT_INSET_CLASS } from "@/components/composer/ChatComposer";
 import { Button } from "@/components/ui/button";
@@ -838,8 +837,6 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     setScrollTo(kind);
     setScrollChild(childId ?? null);
   });
-  // The wait-on-you panel opens over the same rows: fold the tray out of its way.
-  useAeOpenWaitingItem(() => setOpenTray(null));
   const now = Date.now();
   const summary = aeDockSummary(items);
   const timelineOpen = openTray === "timeline" && progress !== null;
