@@ -418,7 +418,9 @@ describe("AePrCards", () => {
       expect(group.className).toContain("@[30rem]/aepr:flex-row");
       expect(group.className).toContain("@[30rem]/aepr:items-center");
       expect(why.className).toContain("@[30rem]/aepr:flex-1");
-      expect(why.className).toContain("@[30rem]/aepr:min-w-0");
+      // A long branch in the button label wraps the buttons below, never squeezes the reason.
+      expect(why.className).toContain("@[30rem]/aepr:min-w-[12rem]");
+      expect(why.className).not.toContain("min-w-0");
       expect(row.className).toContain("@[30rem]/aepr:flex-none");
       expect([...group.children].slice(0, 2)).toEqual([why, row]);
       expect(within(row).queryByRole("radiogroup")).toBeNull();

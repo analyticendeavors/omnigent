@@ -387,7 +387,8 @@ export function ConfirmMerge({
         <p
           className={cn(
             "text-sm text-muted-foreground wrap-anywhere",
-            oneRow && "@[30rem]/aepr:min-w-0 @[30rem]/aepr:flex-1",
+            // At least 12rem: a long branch in the button label wraps the buttons below.
+            oneRow && "@[30rem]/aepr:min-w-[12rem] @[30rem]/aepr:flex-1",
           )}
           data-testid="ae-pr-recommended-why"
         >

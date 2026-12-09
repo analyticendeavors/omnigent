@@ -398,7 +398,11 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
         case "snapshot":
         case "changed": {
           syncCommentsFingerprints(frame.items);
-          if (frame.type === "changed") aeCards.changed(frame.items.map((item) => item.id));
+          // A running chat's cards are hidden (aeCardsShown), so its frames need no read;
+          // a partial row with no status still counts.
+          if (frame.type === "changed") {
+            aeCards.changed(frame.items.filter((i) => i.status !== "running").map((i) => i.id));
+          }
           if (frame.type === "snapshot") {
             // A snapshot restates the full watch-set, so fingerprints for
             // sessions outside it are de-watched leftovers — prune them to

@@ -77,7 +77,10 @@ function frameHandler(): (frame: unknown) => void {
   return call[0] as unknown as (frame: unknown) => void;
 }
 
-const changed = (id: string) => ({ type: "changed", items: [{ ...conv(id), status: "running" }] });
+const changed = (id: string, status = "running") => ({
+  type: "changed",
+  items: [{ ...conv(id), status }],
+});
 const waitingReads = () =>
   fetchMock.mock.calls.filter(([url]) => String(url).includes("/v1/ae/cards/waiting")).length;
 
@@ -109,13 +112,13 @@ describe("SessionUpdatesProvider and open question cards", () => {
     expect(screen.getByTestId("mark").textContent).toBe("1");
     const handler = frameHandler();
     // A chat with no card changing reads nothing.
-    act(() => handler(changed("conv_b")));
+    act(() => handler(changed("conv_b", "idle")));
     expect(waitingReads()).toBe(0);
     // A burst of updates for the marked chat reads the list once.
     act(() => {
-      handler(changed("conv_a"));
-      handler(changed("conv_a"));
-      handler(changed("conv_a"));
+      handler(changed("conv_a", "idle"));
+      handler(changed("conv_a", "idle"));
+      handler(changed("conv_a", "idle"));
     });
     await waitFor(() => expect(screen.getByTestId("mark").textContent).toBe("0"));
     // The burst's held changes are not read again once the first read cleared the chat.
@@ -148,7 +151,7 @@ describe("SessionUpdatesProvider and open question cards", () => {
       );
       const handler = frameHandler();
       for (let i = 0; i < 10; i += 1) {
-        act(() => handler(changed("conv_a")));
+        act(() => handler(changed("conv_a", "idle")));
         // eslint-disable-next-line no-await-in-loop -- each second of the stream runs in order
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1_000);
@@ -159,5 +162,28 @@ describe("SessionUpdatesProvider and open question cards", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("skips the read for a running chat's frame, but not for a frame with no status", async () => {
+    const client = new QueryClient();
+    seed(client);
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <SessionUpdatesProvider>
+            <Mark />
+          </SessionUpdatesProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const handler = frameHandler();
+    // A running chat's cards are hidden, so its stream reads nothing.
+    act(() => handler(changed("conv_a")));
+    expect(waitingReads()).toBe(0);
+    // Frames carry partial rows: one without a status is still read.
+    const { status: _status, ...partial } = changed("conv_a").items[0];
+    act(() => handler({ type: "changed", items: [partial] }));
+    await waitFor(() => expect(screen.getByTestId("mark").textContent).toBe("0"));
+    expect(waitingReads()).toBe(1);
   });
 });
