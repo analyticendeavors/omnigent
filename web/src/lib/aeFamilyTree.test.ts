@@ -39,6 +39,7 @@ function build(
     orphans = true,
     lookup = undefined as ((id: string) => Conversation | undefined) | undefined,
     closed = undefined as AeClosedInput | undefined,
+    openCards = undefined as ReadonlyMap<string, number> | undefined,
   } = {},
 ) {
   return aeFamilyTree(ordered, aeFamilies(ordered, orphans), {
@@ -46,6 +47,7 @@ function build(
     byLead,
     lookup,
     closed,
+    openCards,
   });
 }
 
@@ -114,6 +116,16 @@ describe("aeFamilyTree", () => {
       needsResponse: true,
       running: true,
     });
+  });
+
+  it("rolls up a hidden session's open question card like a pop-up", () => {
+    const ordered = [row("lead"), row("asks", orch("lead")), row("quiet", orch("lead"))];
+    const folded = { folded: ["lead"] };
+    expect(build(ordered, folded).tree.leads.get("lead")!.needsResponse).toBe(false);
+    const openCards = new Map([["asks", 1]]);
+    expect(build(ordered, { ...folded, openCards }).tree.leads.get("lead")!.needsResponse).toBe(
+      true,
+    );
   });
 
   it("stands in for a lead that is not listed, as its own entry before its sessions", () => {

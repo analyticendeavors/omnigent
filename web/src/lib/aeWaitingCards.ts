@@ -1,9 +1,10 @@
 // Everything that waits on the owner, one list (omnigent-ae, 2026-12-09): `GET /v1/ae/cards/waiting`
 // answers question cards (`ask_later`), the progress steps on the owner, pull requests ready to
-// merge and stopped chats. A turn-end notification says the chat's card. A step, a merge or a
-// stopped chat carries a prefixed id; only the rest are question cards.
+// merge and stopped chats. The sidebar marks a chat with an open question card from it, and a
+// turn-end notification says the chat's card. A step, a merge or a stopped chat carries a
+// prefixed id; only the rest are question cards.
 
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 
 export type AeWaitingKind = "decide" | "task" | "look" | "merge" | "stopped";
@@ -83,6 +84,55 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
     total: typeof body?.total === "number" ? body.total : items.length,
     degraded: Array.isArray(body?.degraded) ? body.degraded : [],
   };
+}
+
+const CARD_KINDS: ReadonlySet<string> = new Set(["decide", "task", "look"]);
+
+/** Open question cards by chat id: real cards of kind `decide`, `task` or `look`. */
+export function aeOpenCardCounts(items: readonly AeWaitingItem[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    if (!item.session_id || !CARD_KINDS.has(item.kind) || !aeWaitingIsCard(item)) continue;
+    counts.set(item.session_id, (counts.get(item.session_id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+const NO_CARDS: ReadonlyMap<string, number> = new Map();
+// One count per read of the list, however many sidebar rows ask.
+const countsByList = new WeakMap<AeWaitingList, Map<string, number>>();
+
+function countsOf(list: AeWaitingList | undefined): ReadonlyMap<string, number> {
+  if (!list) return NO_CARDS;
+  let counts = countsByList.get(list);
+  if (!counts) {
+    counts = aeOpenCardCounts(list.items);
+    countsByList.set(list, counts);
+  }
+  return counts;
+}
+
+// The one shared read: the dock's cadence, paused while the tab is hidden.
+const WAITING_QUERY = {
+  queryKey: AE_WAITING_QUERY_KEY,
+  queryFn: fetchAeWaiting,
+  refetchInterval: AE_WAITING_POLL_MS,
+  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: true,
+  staleTime: 10_000,
+  retry: false,
+} as const;
+
+/** Open question cards by chat id; empty until the list is read or when it cannot be. */
+export function useAeOpenCardCounts(): ReadonlyMap<string, number> {
+  return countsOf(useQuery(WAITING_QUERY).data);
+}
+
+/** One chat's open question cards, from the same shared list. */
+export function useAeOpenCards(sessionId: string): number {
+  return (
+    useQuery({ ...WAITING_QUERY, select: (list) => countsOf(list).get(sessionId) ?? 0 }).data ?? 0
+  );
 }
 
 /**

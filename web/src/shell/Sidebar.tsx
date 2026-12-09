@@ -202,6 +202,7 @@ import { hasSessionDraft, useHasSessionDraft, useSessionDraftIds } from "@/lib/s
 import { useNow } from "@/hooks/useNow";
 import { useOptimisticTitle } from "@/lib/optimisticTitles";
 import { getSessionState, type SessionState } from "@/hooks/useSessionState";
+import { aeAwaitingState } from "@/lib/aeAwaiting";
 import { useSessionErrorStates } from "@/hooks/useSessionErrors";
 import type { LatestSessionError } from "@/lib/sessionError";
 import { useChatStore } from "@/store/chatStore";
@@ -316,6 +317,7 @@ import {
   sessionBelongsToProject,
   sessionsListAcceptsDrop,
 } from "./sidebarNav";
+import { useAeOpenCardCounts, useAeOpenCards } from "@/lib/aeWaitingCards";
 import { SidebarServerPicker } from "./SidebarServerPicker";
 import { ComposerAgentIcon } from "@/components/ComposerAgentIcon";
 import {
@@ -1583,8 +1585,9 @@ function ProjectFolder({
   const startingConversationId = useChatStore((s) =>
     s.status === "streaming" || s.terminalPending ? s.conversationId : null,
   );
+  const openCards = useAeOpenCardCounts();
   const marker = useAeProjectMarker(
-    projectMarkerState(conversations, errors, startingConversationId),
+    projectMarkerState(conversations, errors, startingConversationId, openCards),
     conversations,
   );
 
@@ -1940,6 +1943,7 @@ function ConversationList({
     activeId ? (families.byRow.get(activeId)?.family.root ?? null) : null,
   );
   const familyClosed = useAeFamilyClosed(families, view.grouping === "family", searchQuery);
+  const openCards = useAeOpenCardCounts();
   // Resolve the active conversation's top-level root once here (rows get a plain
   // `isActive` prop, not their own query). Falls back to the raw id while the
   // parent walk loads — a top-level session resolves to itself.
@@ -2089,7 +2093,7 @@ function ConversationList({
       const frozen = frozenStatus?.get(c.id);
       if (frozen) return frozen;
       const unseen = isConversationUnseen(c.id, c.updated_at, c.status);
-      const bucket = statusBucket(c, unseen, hasSessionDraft(c.id));
+      const bucket = statusBucket(c, unseen, hasSessionDraft(c.id), openCards.get(c.id));
       // Like the row's spinner, the open session is Working while it starts up.
       const live = bucket !== "Needs attention" && c.id === startingId ? "Working" : bucket;
       frozenStatus?.set(c.id, live);
@@ -2126,6 +2130,7 @@ function ConversationList({
         byLead: view.ordering === "manual",
         searching: searchQuery !== "",
         closed: familyClosed,
+        openCards,
         lookup: (id) =>
           allConversations.find((c) => c.id === id) ?? pinned.find((c) => c.id === id),
       });
@@ -2183,6 +2188,7 @@ function ConversationList({
     familyFilter,
     familyFolds,
     familyClosed,
+    openCards,
     searchQuery,
     masterId,
   ]);
@@ -2191,8 +2197,8 @@ function ConversationList({
   const treeView = useMemo(() => ({ ...familyView, tree: aeTree }), [familyView, aeTree]);
   // Pinned keeps each pinned family's tree, at its lead's pin slot.
   const pinnedLayout = useMemo(
-    () => aePinnedTree(loadedSections.pinned, families, familyFolds),
-    [loadedSections.pinned, families, familyFolds],
+    () => aePinnedTree(loadedSections.pinned, families, familyFolds, openCards),
+    [loadedSections.pinned, families, familyFolds, openCards],
   );
   const pinnedTree = useAeStableTree(pinnedLayout.tree);
   const pinnedView = useMemo(() => ({ ...familyView, tree: pinnedTree }), [familyView, pinnedTree]);
@@ -3311,17 +3317,20 @@ function projectMarkerState(
   conversations: Conversation[],
   errors: readonly (LatestSessionError | null)[],
   startingConversationId: string | null,
+  openCards: ReadonlyMap<string, number> = new Map(),
 ): SessionState | null {
   let awaiting = 0;
+  let cards = 0;
   let running = false;
   let starting = false;
   let error = false;
   let disconnected = false;
   let unseen = false;
   for (const [i, c] of conversations.entries()) {
-    const state = getSessionState(c, errors[i]);
+    const state = getSessionState(c, errors[i], openCards.get(c.id));
     if (state?.kind === "awaiting") {
       awaiting += state.count;
+      cards += state.cards ?? 0;
     } else if (state?.kind === "running") {
       running = true;
     } else if (c.id === startingConversationId) {
@@ -3334,7 +3343,7 @@ function projectMarkerState(
       unseen = true;
     }
   }
-  if (awaiting > 0) return { kind: "awaiting", count: awaiting };
+  if (awaiting > 0 || cards > 0) return aeAwaitingState(awaiting, cards);
   if (running) return { kind: "running" };
   if (starting) return { kind: "starting" };
   if (error) return { kind: "error" };
@@ -5042,7 +5051,11 @@ function ConversationRowImpl({
   // Approvals and failures outrank the unread dot without clearing read state.
   const errorConversations = useMemo(() => [conversation], [conversation]);
   const [latestError] = useSessionErrorStates(errorConversations);
-  const aeState = useAeSessionRowState(conversation, getSessionState(conversation, latestError));
+  const openCards = useAeOpenCards(conversation.id);
+  const aeState = useAeSessionRowState(
+    conversation,
+    getSessionState(conversation, latestError, openCards),
+  );
   const derivedState = aeState.state;
   // The bound session's launch/relaunch window: a send is in flight (local
   // status "streaming") or the runner is auto-creating the PTY

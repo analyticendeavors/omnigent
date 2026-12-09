@@ -11,6 +11,7 @@ import type { ReactElement } from "react";
 import { CircleAlertIcon } from "lucide-react";
 import { aeDescribeSessionState } from "@/components/AeSessionActivity";
 import { isAeSessionState } from "@/lib/aeSessionActivity";
+import { aeAwaitingTooltip } from "@/lib/aeAwaiting";
 
 export interface SessionStateBadgeProps {
   state: SessionState;
@@ -27,8 +28,7 @@ function describe(state: SessionState): Visual {
   if (isAeSessionState(state)) return aeDescribeSessionState(state);
   switch (state.kind) {
     case "awaiting": {
-      const tooltip =
-        state.count === 1 ? "1 approval prompt waiting" : `${state.count} approval prompts waiting`;
+      const tooltip = aeAwaitingTooltip(state.count, state.cards);
       return {
         kind: state.kind,
         ariaLabel: tooltip,

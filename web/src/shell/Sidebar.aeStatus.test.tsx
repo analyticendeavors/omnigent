@@ -177,6 +177,7 @@ vi.mock("@/lib/identity", async (importOriginal) => ({
 
 import { type Conversation, useConversations } from "@/hooks/useConversations";
 import { resetReadStateForTests } from "@/hooks/useUnseenConversations";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingCards";
 import { Sidebar } from "./Sidebar";
 
 const useConvMock = vi.mocked(useConversations);
@@ -221,8 +222,17 @@ function mockConversations(conversations: Conversation[]) {
 // Renders at `/` (no row active) under the CapabilitiesContext default
 // ("loading", sharing treated as on), like the row-actions suite. `cached`
 // seeds the `["conversations"]` query the slots pill reads.
-function renderSidebar(cached: Conversation[] = []) {
+function renderSidebar(cached: Conversation[] = [], waiting?: object[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // `waiting` seeds the shared waiting list the sidebar's question-card marker reads.
+  if (waiting) {
+    qc.setQueryData(AE_WAITING_QUERY_KEY, {
+      items: waiting,
+      counts: {},
+      total: waiting.length,
+      degraded: [],
+    });
+  }
   // `useConversations` is mocked, so the slots pill reads the cache seeded
   // here, under the key and shape the sidebar's scope cache writes for the
   // viewer's own sessions (`useScopeCache`, upstream v0.15.0).
@@ -346,6 +356,44 @@ describe("ae.status icon on session rows", () => {
     // keeps the name keeps the glyph; nothing here writes one back either way.
     fireEvent.doubleClick(row);
     expect(screen.getByDisplayValue("🟡 Fix the build")).toBeInTheDocument();
+  });
+});
+
+describe("open question card marker", () => {
+  const waitingItem = (id: string, sessionId: string, kind = "decide") => ({
+    id,
+    kind,
+    text: "Ship it?",
+    choices: [],
+    pictures: [],
+    session_id: sessionId,
+    session_title: `Session ${sessionId}`,
+    asked_at: 1_700_000_000,
+    url: `/c/${sessionId}`,
+  });
+  const badgeOf = (id: string) =>
+    within(
+      screen.getByRole("link", { name: new RegExp(`Session ${id}`) }).closest("li")!,
+    ).queryAllByTestId("session-state-badge");
+
+  it("marks a chat with an open card like a pending pop-up, and not one with only a step", () => {
+    mockConversations([conv("c"), conv("s"), conv("p", { pending_elicitations_count: 1 })]);
+    renderSidebar([], [waitingItem("card_1", "c"), waitingItem("step:s:t1", "s", "task")]);
+    const [card] = badgeOf("c");
+    expect(card).toHaveAttribute("data-state", "awaiting");
+    expect(card).toHaveAccessibleName("1 question waiting");
+    expect(within(card).getByText("Needs response")).toBeInTheDocument();
+    expect(badgeOf("p")[0]).toHaveAccessibleName("1 approval prompt waiting");
+    expect(badgeOf("s")).toHaveLength(0);
+  });
+
+  it("gives a chat with a pop-up and a card one marker", () => {
+    mockConversations([conv("b", { pending_elicitations_count: 1 })]);
+    renderSidebar([], [waitingItem("card_1", "b"), waitingItem("card_2", "b", "look")]);
+    const badges = badgeOf("b");
+    expect(badges).toHaveLength(1);
+    expect(badges[0]).toHaveAccessibleName("1 approval prompt and 2 questions waiting");
+    expect(screen.getAllByText("Needs response")).toHaveLength(1);
   });
 });
 

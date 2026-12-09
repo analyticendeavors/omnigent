@@ -33,6 +33,19 @@ describe("SessionStateBadge — per-state rendering", () => {
     );
   });
 
+  it("names open question cards beside pop-ups in the same tag", () => {
+    renderBadge({ kind: "awaiting", count: 0, cards: 1 });
+    const badge = screen.getByTestId("session-state-badge");
+    expect(badge).toHaveAttribute("aria-label", "1 question waiting");
+    expect(badge).toHaveTextContent("Needs response");
+    cleanup();
+    renderBadge({ kind: "awaiting", count: 2, cards: 3 });
+    expect(screen.getByTestId("session-state-badge")).toHaveAttribute(
+      "aria-label",
+      "2 approval prompts and 3 questions waiting",
+    );
+  });
+
   it("renders running with a spinning grey spinner", () => {
     const { container } = renderBadge({ kind: "running" });
     const badge = screen.getByTestId("session-state-badge");

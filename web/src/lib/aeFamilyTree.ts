@@ -93,14 +93,16 @@ export interface AeFamilyTreeOptions {
   byLead: boolean;
   /** A session outside the list (archived or pinned), for an unlisted lead. */
   lookup?: (id: string) => Conversation | undefined;
+  /** Open question cards by session id: a folded family with one waits on a response too. */
+  openCards?: ReadonlyMap<string, number>;
   /** A search is on: a family whose lead did not match lists its sessions in the rest. */
   searching?: boolean;
   /** Archived children and the open closed groups; none means nothing is closed but listed reference rows. */
   closed?: AeClosedInput;
 }
 
-function needsResponse(c: Conversation): boolean {
-  return (c.pending_elicitations_count ?? 0) > 0;
+function needsResponse(c: Conversation, openCards?: ReadonlyMap<string, number>): boolean {
+  return (c.pending_elicitations_count ?? 0) > 0 || (openCards?.get(c.id) ?? 0) > 0;
 }
 
 /** Lines for a family's flattened rows, from their depths alone. */
@@ -127,7 +129,14 @@ function lines(depths: readonly number[], at: number) {
 export function aeFamilyTree(
   ordered: readonly Conversation[],
   families: AeFamilies,
-  { folded, byLead, lookup, searching = false, closed: closedIn = NO_CLOSED }: AeFamilyTreeOptions,
+  {
+    folded,
+    byLead,
+    lookup,
+    searching = false,
+    closed: closedIn = NO_CLOSED,
+    openCards,
+  }: AeFamilyTreeOptions,
 ): {
   sessions: Conversation[];
   groupTitles: Map<string, string>;
@@ -223,7 +232,7 @@ export function aeFamilyTree(
               review,
             },
       folded: isFolded,
-      needsResponse: hidden.some(needsResponse),
+      needsResponse: hidden.some((c) => needsResponse(c, openCards)),
       running: hidden.some((c) => c.status === "running"),
       standIn: real ? null : { lead: known },
     });
@@ -448,6 +457,7 @@ export function aePinnedTree(
   pinned: readonly Conversation[],
   families: AeFamilies,
   folded: ReadonlySet<string>,
+  openCards?: ReadonlyMap<string, number>,
 ): {
   rows: Conversation[];
   top: Conversation[];
@@ -478,7 +488,7 @@ export function aePinnedTree(
     };
   }
   const inTreeIds = new Set(inTree.map((c) => c.id));
-  const { sessions, tree } = aeFamilyTree(inTree, families, { folded, byLead: true });
+  const { sessions, tree } = aeFamilyTree(inTree, families, { folded, byLead: true, openCards });
   const blocks = new Map<string, Conversation[]>();
   for (const c of sessions) {
     const root = tree.rows.get(c.id)?.family.root ?? c.id;

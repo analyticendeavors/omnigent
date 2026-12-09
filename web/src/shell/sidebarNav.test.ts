@@ -687,6 +687,10 @@ describe("statusBucket", () => {
     ).toBe("Needs attention");
     expect(statusBucket({ ...base, status: "failed" }, true, true)).toBe("Needs attention");
   });
+  it("puts a chat with an open question card with the approvals", () => {
+    expect(statusBucket({ ...base, status: "idle" }, false, false, 1)).toBe("Needs attention");
+    expect(statusBucket({ ...base, status: "idle" }, false, false, 0)).toBe("Done");
+  });
   it("ranks working, then unread, then draft, then done", () => {
     expect(statusBucket({ ...base, status: "running" }, false, true)).toBe("Working");
     expect(statusBucket({ ...base, status: "idle" }, true, true)).toBe("Unread");

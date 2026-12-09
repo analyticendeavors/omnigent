@@ -250,9 +250,19 @@ export function sortByUpdatedAtDesc(
 export const STATUS_BUCKETS = ["Needs attention", "Unread", "Working", "Draft", "Done"] as const;
 export type StatusBucket = (typeof STATUS_BUCKETS)[number];
 
-/** What a session needs from the viewer. `unseen` / `hasDraft` come from client stores. */
-export function statusBucket(c: Conversation, unseen: boolean, hasDraft: boolean): StatusBucket {
-  if ((c.pending_elicitations_count ?? 0) > 0 || c.status === "failed") return "Needs attention";
+/**
+ * What a session needs from the viewer. `unseen` / `hasDraft` come from client stores;
+ * `openCards` counts its open question cards (omnigent-ae), which need attention like a pop-up.
+ */
+export function statusBucket(
+  c: Conversation,
+  unseen: boolean,
+  hasDraft: boolean,
+  openCards = 0,
+): StatusBucket {
+  if ((c.pending_elicitations_count ?? 0) > 0 || openCards > 0 || c.status === "failed") {
+    return "Needs attention";
+  }
   if (c.status === "running") return "Working";
   if (unseen) return "Unread";
   if (hasDraft) return "Draft";

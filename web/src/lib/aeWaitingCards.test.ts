@@ -7,6 +7,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 import {
   type AeWaitingItem,
   aeNotifyText,
+  aeOpenCardCounts,
   aeWaitingCardFor,
   aeWaitingIsCard,
   aeWaitingOrder,
@@ -45,6 +46,21 @@ describe("aeWaitingCards", () => {
       item({ id: "merge:o/r#2", kind: "merge" }),
     ]).map((i) => i.id);
     expect(order).toEqual(["d-old", "d-new", "task", "look", "step:s1:a", "merge:o/r#2"]);
+  });
+
+  it("counts each chat's open question cards, never a step, a merge or a stopped chat", () => {
+    const counts = aeOpenCardCounts([
+      item({ id: "card_a", session_id: "s1" }),
+      item({ id: "card_b", kind: "look", session_id: "s1" }),
+      item({ id: "card_c", kind: "task", session_id: "s2" }),
+      item({ id: "step:s3:t1", kind: "task", session_id: "s3" }),
+      item({ id: "stopped:s4", kind: "stopped", session_id: "s4" }),
+      item({ id: "merge:o/r#2", kind: "merge", session_id: null }),
+    ]);
+    expect([...counts]).toEqual([
+      ["s1", 2],
+      ["s2", 1],
+    ]);
   });
 
   it("cuts a notification's text to 120 characters", () => {

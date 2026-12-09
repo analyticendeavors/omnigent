@@ -12,9 +12,11 @@
 import type { Conversation } from "@/hooks/useConversations";
 import type { LatestSessionError } from "@/lib/sessionError";
 import type { AeSessionState } from "@/lib/aeSessionActivity";
+import { aeAwaitingState } from "@/lib/aeAwaiting";
 
 export type SessionState =
-  | { kind: "awaiting"; count: number }
+  // `count` pop-ups; `cards` open question cards (omnigent-ae), one marker for both.
+  | { kind: "awaiting"; count: number; cards?: number }
   | { kind: "running" }
   | { kind: "error" }
   | { kind: "disconnected" }
@@ -29,9 +31,10 @@ export type SessionState =
 export function getSessionState(
   conversation: Pick<Conversation, "status" | "pending_elicitations_count"> | undefined | null,
   latestError: LatestSessionError | null = null,
+  openCards = 0,
 ): SessionState | null {
   const pending = conversation?.pending_elicitations_count ?? 0;
-  if (pending > 0) return { kind: "awaiting", count: pending };
+  if (pending > 0 || openCards > 0) return aeAwaitingState(pending, openCards);
   if (conversation?.status === "running") return { kind: "running" };
   if (latestError === "disconnected") return { kind: "disconnected" };
   if (latestError === "recovered_disconnect") return null;
