@@ -22,7 +22,8 @@ import { AeProgressBar } from "./AeProgressMarks";
 const FINISH_GONE = "@max-[400px]:hidden";
 const BAR_NARROW = "@max-[250px]:w-16";
 const BAR_GONE_BESIDE_PILL = "@max-[200px]:hidden";
-const PILL_GONE = "@max-[128px]:hidden";
+// 140 px holds the widest pair, "120 left" and "12 on you" (135 px), with room to spare.
+const PILL_GONE = "@max-[140px]:hidden";
 const BAR_GONE = "@max-[110px]:hidden";
 
 function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {

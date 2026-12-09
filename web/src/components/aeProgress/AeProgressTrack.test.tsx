@@ -110,7 +110,7 @@ describe("progress track", () => {
     // Beside a pill the bar goes first, so what waits on the user stays in view.
     expect(bar).toContain("@max-[200px]:hidden");
     expect(bar).not.toContain("@max-[110px]:hidden");
-    expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[128px]:hidden");
+    expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[140px]:hidden");
   });
 
   it("hides the pill when nothing is on the user", async () => {
