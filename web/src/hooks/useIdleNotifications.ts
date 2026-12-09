@@ -74,6 +74,8 @@ const ELICITATION_BODY = "Agent is asking for your input.";
 // agent resuming to `running`) cancels the cue, so step-by-step agents don't
 // fire a notification per step.
 const IDLE_SETTLE_MS = 10_000;
+// A card asked this long before the chat started running still counts as this run's.
+const CARD_CLOCK_SLACK_MS = 30_000;
 
 /**
  * Attach a one-shot listener that requests notification permission on the
@@ -156,6 +158,11 @@ export function useIdleNotifications(activeConversationId?: string): void {
   // AE: when each chat was last seen to start running, so a turn-end only says a card
   // filed during that run.
   const runningSince = useRef<Map<string, number>>(new Map());
+  // Counts each chat's runs, so a cue can tell a newer run from its own (two starts may share
+  // a millisecond).
+  const runCount = useRef<Map<string, number>>(new Map());
+  // Chats whose turn-end cue is still fetching its words, by the run it belongs to.
+  const cueing = useRef<Map<string, number>>(new Map());
   // Sessions we've already beeped a turn-end for and the user hasn't viewed
   // since. A session that finishes again while its notification is still
   // outstanding must NOT beep again — "sound only when a new banner appears,
@@ -324,6 +331,10 @@ export function useIdleNotifications(activeConversationId?: string): void {
         prevStatus.current.get(conversation.id) !== "running"
       ) {
         runningSince.current.set(conversation.id, Date.now());
+        runCount.current.set(conversation.id, (runCount.current.get(conversation.id) ?? 0) + 1);
+        // A cue for the run before is still fetching: it will be dropped (stillDue), so
+        // clear its mark and let this run's finish notify on its own.
+        if (cueing.current.has(conversation.id)) notifiedSessions.current.delete(conversation.id);
       }
     }
     prevStatus.current = buildStatusMap(conversations);
@@ -395,20 +406,28 @@ export function useIdleNotifications(activeConversationId?: string): void {
             // Mark it beeped so a later finish stays silent until the user has
             // viewed this session.
             notifiedSessions.current.add(id);
+            const since = runningSince.current.get(id);
+            const run = runCount.current.get(id) ?? 0;
+            cueing.current.set(id, run);
             // An open question card's words when the chat has one (AE), else the
             // agent's final words when fetchable, else IDLE_BODY.
             notifyWithPreview(
               conversation,
               navigateRef.current,
               queryClient,
-              runningSince.current.get(id) ?? Date.now(),
+              // Slack for a server clock a little behind this one.
+              (since ?? Date.now()) - CARD_CLOCK_SLACK_MS,
               () => {
-                // The fetches take time: drop the cue if the chat resumed or is being
-                // viewed now, and clear its mark so the next finish may notify.
+                // The fetches take time: drop the cue if the chat resumed, ran again, or is
+                // being viewed now, and clear its mark so the next finish may notify.
+                if (cueing.current.get(id) === run) cueing.current.delete(id);
+                const sameRun = (runCount.current.get(id) ?? 0) === run;
                 const due =
+                  sameRun &&
                   prevStatus.current.get(id) !== "running" &&
                   !(windowFocusedRef.current && id === activeIdRef.current);
-                if (!due) notifiedSessions.current.delete(id);
+                // A newer run cleared the mark when it started; its own cue may have set it since.
+                if (!due && sameRun) notifiedSessions.current.delete(id);
                 return due;
               },
             );

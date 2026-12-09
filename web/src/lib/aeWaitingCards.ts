@@ -47,8 +47,6 @@ export const AE_WAITING_POLL_MS = 30_000;
 export const AE_WAITING_NOTIFY_CHARS = 120;
 /** Names shown on the closed strip before "+K". */
 export const AE_STRIP_NAMES = 3;
-/** Longest name in the closed strip, so several items fit on one line. */
-export const AE_STRIP_NAME_CHARS = 28;
 /**
  * Longest answer the server takes: `cards.ANSWER_MAX` in ae_omni_policies, checked by
  * `answer_card` (the `CardAnswer.answer` field's own bound, 20000, is looser).
@@ -93,17 +91,16 @@ export function aeWaitingOrder(items: readonly AeWaitingItem[]): AeWaitingItem[]
   return [...cards, ...items.filter((item) => !aeWaitingIsCard(item))];
 }
 
-/** The closed strip's line: the first names, then "+K" for the rest. */
-export function aeStripNames(items: readonly AeWaitingItem[], total = items.length): string {
-  const names = items.slice(0, AE_STRIP_NAMES).map((item) => aeStripName(aeWaitingTitle(item)));
-  const more = total - names.length;
-  return [...names, ...(more > 0 ? [`+${more}`] : [])].join(" · ");
-}
-
-function aeStripName(text: string): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= AE_STRIP_NAME_CHARS) return clean;
-  return `${clean.slice(0, AE_STRIP_NAME_CHARS).trimEnd()}…`;
+/** The closed strip's line: the first names (the strip cuts each), then K more for "+K". */
+export function aeStripParts(
+  items: readonly AeWaitingItem[],
+  total = items.length,
+): { names: { id: string; text: string }[]; more: number } {
+  const names = items.slice(0, AE_STRIP_NAMES).map((item) => ({
+    id: item.id,
+    text: aeWaitingTitle(item).replace(/\s+/g, " ").trim(),
+  }));
+  return { names, more: Math.max(0, total - names.length) };
 }
 
 /** `owner/repo` and the number of a merge item (`merge:owner/repo#12`), else null. */

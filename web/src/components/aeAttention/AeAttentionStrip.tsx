@@ -13,6 +13,7 @@ import {
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  Fragment,
   useContext,
   useEffect,
   useId,
@@ -30,7 +31,7 @@ import {
   type AeWaitingPicture,
   AeCardAnswerError,
   aeAcquireWaitingPicture,
-  aeStripNames,
+  aeStripParts,
   aeWaitingIsCard,
   aeWaitingKindLabel,
   aeWaitingOrder,
@@ -98,11 +99,15 @@ function Strip() {
   const lastShown = useRef<AeWaitingItem | null>(null);
   // A row asked for from the timeline that is not a card: scrolled to and marked.
   const [marked, setMarked] = useState<string | null>(null);
+  // A card kept on screen after the server refused its answer (a parked or archived chat),
+  // so the refusal stays readable once the refetch drops the card.
+  const [kept, setKept] = useState<string | null>(null);
   const panelId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const items = aeWaitingOrder(data?.items ?? []);
   const total = data?.total ?? items.length;
+  const strip = aeStripParts(items, total);
 
   useAeOpenWaitingItem((itemId) => {
     const item = itemId === null ? undefined : items.find((i) => i.id === itemId);
@@ -137,7 +142,10 @@ function Strip() {
   // The pinned card left the list (answered elsewhere): stay on it while a reply is typed,
   // else move to the next card.
   const gone =
-    !live && selected !== null && stale?.id === selected && Boolean(drafts[selected]?.trim());
+    !live &&
+    selected !== null &&
+    stale?.id === selected &&
+    (Boolean(drafts[selected]?.trim()) || kept === selected);
   const full = live ?? (gone ? stale : (cards[0] ?? null));
   const rest = items.filter((item) => item.id !== full?.id);
   useEffect(() => {
@@ -179,8 +187,20 @@ function Strip() {
         <span className={cn("shrink-0 font-semibold whitespace-nowrap", AMBER_TEXT)}>
           {total} wait on you
         </span>
-        <span className="min-w-0 flex-1 truncate text-foreground/85" data-testid="ae-wait-names">
-          {aeStripNames(items, total)}
+        {/* Each name cut by CSS alone (no hand-cut "…"), so a name never shows two ellipses. */}
+        <span
+          className="flex min-w-0 flex-1 overflow-hidden whitespace-nowrap text-foreground/85"
+          data-testid="ae-wait-names"
+        >
+          {strip.names.map((name, index) => (
+            <Fragment key={name.id}>
+              {index > 0 && <span className="shrink-0 whitespace-pre">{" · "}</span>}
+              <span className="max-w-[28ch] min-w-0 truncate" data-testid="ae-wait-name">
+                {name.text}
+              </span>
+            </Fragment>
+          ))}
+          {strip.more > 0 && <span className="shrink-0 whitespace-pre">{` · +${strip.more}`}</span>}
         </span>
         <button
           ref={toggleRef}
@@ -191,6 +211,7 @@ function Strip() {
           onClick={() => {
             if (!open) {
               setSelected(cards[0]?.id ?? null);
+              setKept(null);
               setMarked(null);
               aeOpenWaitingItem(null);
             }
@@ -217,6 +238,7 @@ function Strip() {
               gone={gone}
               reply={drafts[full.id] ?? ""}
               onReply={(text) => setDraft(full.id, text)}
+              onKeep={() => setKept(full.id)}
               onJump={() => jump(full.url)}
             />
           )}
@@ -266,6 +288,7 @@ function FullCard({
   gone,
   reply,
   onReply,
+  onKeep,
   onJump,
 }: {
   item: AeWaitingItem;
@@ -273,6 +296,8 @@ function FullCard({
   gone: boolean;
   reply: string;
   onReply: (text: string) => void;
+  /** Keep this card on screen with its refusal after the list drops it. */
+  onKeep: () => void;
   onJump: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -297,6 +322,7 @@ function FullCard({
           ? error.message
           : "Could not post the answer; try again.",
       );
+      if (!(error instanceof AeCardAnswerError && error.answered)) onKeep();
       if (error instanceof AeCardAnswerError && (error.status === 409 || error.status === 404)) {
         void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
       }
@@ -357,7 +383,8 @@ function FullCard({
         <input
           type="text"
           value={reply}
-          disabled={busy}
+          disabled={busy && !gone}
+          readOnly={gone}
           maxLength={AE_CARD_ANSWER_MAX}
           enterKeyHint="send"
           aria-label={`Answer: ${item.text}`}
@@ -382,7 +409,8 @@ function FullCard({
           className={cn("mt-1.5 text-xs", gone || note ? AMBER_TEXT : "text-muted-foreground")}
           data-testid="ae-wait-note"
         >
-          {gone ? "Answered elsewhere" : (note ?? (answer.data === "posted" ? "Sent" : "Sending…"))}
+          {note ??
+            (gone ? "Answered elsewhere" : answer.data === "posted" ? "Sent" : "Sending…")}
         </p>
       )}
     </article>

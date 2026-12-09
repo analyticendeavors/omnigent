@@ -366,7 +366,8 @@ describe("useIdleNotifications question cards (AE)", () => {
     await settle();
     await flushPreview();
 
-    const since = vi.mocked(aeWaitingCardFor).mock.calls[0]![2]!;
+    // The run's start less 30 s of slack for the server's clock.
+    const since = vi.mocked(aeWaitingCardFor).mock.calls[0]![2]! + 30_000;
     expect(since).toBeGreaterThanOrEqual(before);
     expect(since).toBeLessThanOrEqual(after);
     expect(showMock.mock.calls[0][0].body).toBe("Done with the redraws.");
@@ -399,6 +400,34 @@ describe("useIdleNotifications question cards (AE)", () => {
     await settle();
     await flushPreview();
     expect(showMock).toHaveBeenCalledOnce();
+  });
+
+  it("drops a turn-end overtaken by a fast rerun and lets the newer finish notify", async () => {
+    let resolvePreview!: (text: string) => void;
+    fetchPreviewMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolvePreview = resolve;
+      }),
+    );
+    fetchPreviewMock.mockResolvedValue("Second run done.");
+    setConversations([conv("a", "running")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await settle();
+    // While the first finish's fetch is out, the chat runs again and finishes again.
+    setConversations([conv("a", "running")]);
+    rerender();
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await act(async () => resolvePreview("First run words"));
+    await flushPreview();
+    expect(showMock).not.toHaveBeenCalled();
+
+    await settle();
+    await flushPreview();
+    expect(showMock).toHaveBeenCalledOnce();
+    expect(showMock.mock.calls[0][0].body).toBe("Second run done.");
   });
 
   it("drops a turn-end whose fetches resolve after the user opened the chat (review round 1)", async () => {

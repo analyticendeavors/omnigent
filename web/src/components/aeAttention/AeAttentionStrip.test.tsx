@@ -114,11 +114,16 @@ describe("AeAttentionStrip", () => {
     renderStrip();
     const strip = await screen.findByTestId("ae-wait-strip");
     expect(strip).toHaveTextContent("4 wait on you");
-    // The oldest question first, then the newer one, then the step, each cut to about 28
-    // characters; one more is "+1".
-    expect(screen.getByTestId("ae-wait-names")).toHaveTextContent(
-      "Ship the same beak fix on Ha… · Pick on the design vote · Mark ideas 7 to 17 in the pr… · +1",
+    // The oldest question first, then the newer one, then the step; one more is "+1". Each
+    // name is cut by CSS alone, so a cut name never shows two ellipses.
+    const names = screen.getByTestId("ae-wait-names");
+    expect(names).toHaveTextContent(
+      "Ship the same beak fix on Happy, Penny and Riff, or redo some? · Pick on the design vote · Mark ideas 7 to 17 in the prototype · +1",
     );
+    expect(names.textContent).not.toContain("…");
+    const parts = within(names).getAllByTestId("ae-wait-name");
+    expect(parts).toHaveLength(3);
+    for (const part of parts) expect(part).toHaveClass("truncate");
     const toggle = screen.getByTestId("ae-wait-toggle");
     expect(toggle).toHaveTextContent("Open");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -292,7 +297,7 @@ describe("AeAttentionStrip", () => {
     const card = within(panel).getByTestId("ae-wait-card");
     expect(card).toHaveAttribute("data-item", "card_1");
     expect(within(card).getByTestId("ae-wait-reply")).toHaveValue("Redo Riff");
-    expect(within(card).getByTestId("ae-wait-reply")).toBeDisabled();
+    expect(within(card).getByTestId("ae-wait-reply")).toHaveAttribute("readonly");
     expect(within(card).getByRole("button", { name: "Ship all" })).toBeDisabled();
   });
 
@@ -313,16 +318,49 @@ describe("AeAttentionStrip", () => {
     const panel = await openPanel();
     const reply = within(panel).getByTestId("ae-wait-reply");
     fireEvent.change(reply, { target: { value: "Redo Riff" } });
+    // The server leaves a parked chat's cards out of the list, so the refetch drops it.
+    list = { items: SAMPLE.filter((one) => one.id !== "card_1"), degraded: [] };
     const before = waitingReads().length;
     fireEvent.keyDown(reply, { key: "Enter" });
+    await waitFor(() => expect(waitingReads().length).toBeGreaterThan(before));
+    await act(async () => {});
     expect(
-      await within(panel).findByText(
+      within(panel).getByText(
         "Drizzle List is parked, so it takes no new messages from you; nothing was posted.",
       ),
     ).toBeInTheDocument();
     expect(within(panel).queryByText("Already answered")).toBeNull();
+    expect(within(panel).queryByText("Answered elsewhere")).toBeNull();
     expect(within(panel).getByTestId("ae-wait-reply")).toHaveValue("Redo Riff");
+  });
+
+  it("keeps the card and the server's words after a tapped choice on a parked chat", async () => {
+    answerStatus = 409;
+    answerMessage = "Drizzle List is archived, so it takes no new messages from you; nothing was posted.";
+    renderStrip();
+    const panel = await openPanel();
+    list = { items: SAMPLE.filter((one) => one.id !== "card_1"), degraded: [] };
+    const before = waitingReads().length;
+    fireEvent.click(within(panel).getByRole("button", { name: "Ship all" }));
     await waitFor(() => expect(waitingReads().length).toBeGreaterThan(before));
+    await act(async () => {});
+    expect(within(panel).getByTestId("ae-wait-card")).toHaveAttribute("data-item", "card_1");
+    expect(
+      within(panel).getByText(
+        "Drizzle List is archived, so it takes no new messages from you; nothing was posted.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves the rescued reply selectable, not disabled, once its card is gone", async () => {
+    renderStrip();
+    const panel = await openPanel();
+    fireEvent.change(within(panel).getByTestId("ae-wait-reply"), { target: { value: "Redo Riff" } });
+    await refetchWith(SAMPLE.filter((one) => one.id !== "card_1"));
+    expect(await within(panel).findByText("Answered elsewhere")).toBeInTheDocument();
+    const reply = within(panel).getByTestId("ae-wait-reply");
+    expect(reply).not.toBeDisabled();
+    expect(reply).toHaveAttribute("readonly");
   });
 
   it("lets a long choice wrap inside the card on a phone", async () => {

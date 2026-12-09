@@ -6,9 +6,11 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 
 import {
   type AeWaitingItem,
+  aeCardAnswerPending,
   answerAeCard,
+  answerAeCardOnce,
   aeNotifyText,
-  aeStripNames,
+  aeStripParts,
   aeWaitingCardFor,
   aeWaitingForStep,
   aeWaitingIsCard,
@@ -55,8 +57,12 @@ describe("aeWaitingCards", () => {
 
   it("names the first three and counts the rest", () => {
     const items = ["a", "b", "c", "d", "e"].map((t) => item({ id: t, text: t }));
-    expect(aeStripNames(items)).toBe("a · b · c · +2");
-    expect(aeStripNames(items.slice(0, 2))).toBe("a · b");
+    const text = (parts: { names: { text: string }[]; more: number }) => [
+      ...parts.names.map((name) => name.text),
+      parts.more,
+    ];
+    expect(text(aeStripParts(items))).toEqual(["a", "b", "c", 2]);
+    expect(text(aeStripParts(items.slice(0, 2)))).toEqual(["a", "b", 0]);
   });
 
   it("reads a merge item's pull request and writes its lines", () => {
@@ -146,16 +152,16 @@ describe("aeWaitingCards", () => {
     });
   });
 
-  it("cuts each strip name to about 28 characters (review round 1)", () => {
+  it("leaves the strip names whole for the strip to cut, one ellipsis each", () => {
     const items = [
-      item({ id: "a", text: "Ship the same beak fix on Happy, Penny and Riff, or redo some?" }),
-      item({ id: "b", text: "Regulars vote" }),
-      item({ id: "c", text: "Pick on the design vote please" }),
-      item({ id: "d", text: "d" }),
+      item({ id: "a", text: "Ship the same beak fix\n on Happy, Penny and Riff, or redo some?" }),
+      item({ id: "b", text: "d" }),
     ];
-    expect(aeStripNames(items)).toBe(
-      "Ship the same beak fix on Ha… · Regulars vote · Pick on the design vote plea… · +1",
-    );
+    expect(aeStripParts(items, 5).names).toEqual([
+      { id: "a", text: "Ship the same beak fix on Happy, Penny and Riff, or redo some?" },
+      { id: "b", text: "d" },
+    ]);
+    expect(aeStripParts(items, 5).more).toBe(3);
   });
 
   it("answers none when the list cannot be read", async () => {
@@ -163,3 +169,40 @@ describe("aeWaitingCards", () => {
     expect(await aeWaitingCardFor(new QueryClient(), "s1")).toBeNull();
   });
 });
+
+describe("answerAeCardOnce", () => {
+  it("sends one post per card while the first is out, and allows a new one once it settles", async () => {
+    let finish!: (response: Response) => void;
+    fetchMock.mockReset();
+    fetchMock.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const first = answerAeCardOnce("card_g", "Ship all");
+    expect(first).not.toBeNull();
+    expect(answerAeCardOnce("card_g", "Ship all")).toBeNull();
+    expect(aeCardAnswerPending("card_g")).toBe(true);
+    // Another card is not held up by it.
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) } as Response);
+    await answerAeCardOnce("card_other", "Yes");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    finish({ ok: true, status: 200, json: async () => ({}) } as Response);
+    await first;
+    expect(aeCardAnswerPending("card_g")).toBe(false);
+
+    // After an error the card is free again too.
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: { message: "boom" } }),
+    } as Response);
+    await expect(answerAeCardOnce("card_g", "Ship all")).rejects.toThrow("boom");
+    expect(aeCardAnswerPending("card_g")).toBe(false);
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) } as Response);
+    await answerAeCardOnce("card_g", "Ship all");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
+
