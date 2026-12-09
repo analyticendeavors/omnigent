@@ -7,6 +7,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 
 import { authenticatedFetch } from "@/lib/identity";
 import { AeActionDock } from "@/components/AeActionDock";
+import { AeAttentionStrip } from "@/components/aeAttention/AeAttentionStrip";
 import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
@@ -563,6 +564,81 @@ describe("progress sheet from a newer server", () => {
     await openSheet();
     expect(screen.getByTestId("ae-progress-fold")).toHaveTextContent(
       "✓ Finished today · 10 steps, 3 asks",
+    );
+  });
+});
+
+describe("Your move rows open their waiting item", () => {
+  const SID = "conv_progress_track";
+  function setupWaiting(view: object, items: object[]) {
+    fetched.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/v1/ae/cards/waiting")) {
+        return Response.json({ items, counts: {}, total: items.length, degraded: [] });
+      }
+      if (url.endsWith("/progress/seen")) return new Response("{}", { status: 404 });
+      return Response.json(view);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AeAttentionStrip />
+          <AeActionDock sessionId={SID} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const item = (id: string, text: string, kind = "task") => ({
+    id,
+    kind,
+    text,
+    choices: kind === "decide" ? ["Ship all"] : [],
+    pictures: [],
+    session_id: SID,
+    session_title: "Progress chat",
+    asked_at: 1_796_842_843,
+    url: `/c/${SID}`,
+  });
+
+  it("opens the step's own item in the strip's panel, and folds the timeline", async () => {
+    setupWaiting(AE_PROGRESS_PLAN_SAMPLE, [
+      item(`step:${SID}:s11`, "Vote on Follow, On-sale, Access"),
+    ]);
+    await openSheet();
+    const strip = within(screen.getByTestId("ae-progress-your-move"));
+    const open = await strip.findByTestId("ae-progress-move-open");
+    expect(open).toHaveTextContent("Vote on Follow, On-sale, Access");
+    // The other move has no item: it stays a plain line.
+    expect(strip.getAllByTestId("ae-progress-move-open")).toHaveLength(1);
+    fireEvent.click(open);
+    const panel = await screen.findByRole("region", { name: "Waiting on you" });
+    expect(within(panel).getByTestId("ae-wait-row")).toHaveAttribute(
+      "data-item",
+      `step:${SID}:s11`,
+    );
+    await waitFor(() => expect(screen.queryByTestId("ae-progress-your-move")).toBeNull());
+  });
+
+  it("opens the question card a step names in full", async () => {
+    const view = structuredClone(AE_PROGRESS_PLAN_SAMPLE) as unknown as {
+      asks: { checkpoints: { id: string; card_id?: string }[] }[];
+    };
+    for (const ask of view.asks) {
+      for (const cp of ask.checkpoints) if (cp.id === "s17") cp.card_id = "card_find";
+    }
+    setupWaiting(view, [
+      item("card_first", "An older question", "decide"),
+      item("card_find", "Send the Find the Others reply?", "decide"),
+    ]);
+    await openSheet();
+    const strip = within(screen.getByTestId("ae-progress-your-move"));
+    const open = await strip.findByText("Send the Find the Others reply");
+    fireEvent.click(open);
+    const card = await screen.findByTestId("ae-wait-card");
+    expect(card).toHaveAttribute("data-item", "card_find");
+    expect(within(card).getByTestId("ae-wait-text")).toHaveTextContent(
+      "Send the Find the Others reply?",
     );
   });
 });

@@ -74,6 +74,7 @@ import { AE_MENU_NOTE_CLASS, AE_MENU_WIDTH_CLASS } from "@/lib/aeMenuRow";
 import { aeModelRowForDigit } from "@/lib/aeModelShortcut";
 import { AePlanLimitsPopover } from "@/components/AePlanLimits";
 import { AeActionDock } from "@/components/AeActionDock";
+import { AeAttentionStrip } from "@/components/aeAttention/AeAttentionStrip";
 import { AeTokenDefrag } from "@/components/AeTokenDefrag";
 import { SessionTeamControl } from "@/components/AeTeamControl";
 import { aeNoteStartOn } from "@/hooks/useAeSessionPreset";
@@ -3684,6 +3685,7 @@ function ComposerImpl(
           bottom corners when the surface below is at least as wide,
           otherwise page background shows and the tray floats detached. */}
       <div className={cn("mx-auto", COMPOSER_COLUMN_WIDTH)}>
+        <AeAttentionStrip />
         {/* Queued messages — peeks above the workspace bar like the
             sub-agent tray. Lists follow-ups held while the agent is busy;
             drains FIFO on idle. Scope to this conversation so a queue held
