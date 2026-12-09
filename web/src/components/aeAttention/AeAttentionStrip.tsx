@@ -113,11 +113,18 @@ function Strip() {
     const item = itemId === null ? undefined : items.find((i) => i.id === itemId);
     if (!item) return;
     setOpen(true);
+    setKept(null);
     if (aeWaitingIsCard(item)) {
       setSelected(item.id);
       setMarked(null);
     } else setMarked(item.id);
   });
+
+  // However the panel closes (toggle, outside click, Escape, Jump, an emptied list), a refused
+  // card is forgotten, so the next open starts fresh.
+  useEffect(() => {
+    if (!open) setKept(null);
+  }, [open]);
 
   // A click outside the strip and its panel closes the panel.
   useEffect(() => {
@@ -189,17 +196,21 @@ function Strip() {
         </span>
         {/* Each name cut by CSS alone (no hand-cut "…"), so a name never shows two ellipses. */}
         <span
-          className="flex min-w-0 flex-1 overflow-hidden whitespace-nowrap text-foreground/85"
+          className="flex min-w-0 flex-1 whitespace-nowrap text-foreground/85"
           data-testid="ae-wait-names"
         >
-          {strip.names.map((name, index) => (
-            <Fragment key={name.id}>
-              {index > 0 && <span className="shrink-0 whitespace-pre">{" · "}</span>}
-              <span className="max-w-[28ch] min-w-0 truncate" data-testid="ae-wait-name">
-                {name.text}
-              </span>
-            </Fragment>
-          ))}
+          {/* Names clip in their own box, so "+K" always shows on the narrowest phone. */}
+          <span className="flex min-w-0 overflow-hidden">
+            {strip.names.map((name, index) => (
+              <Fragment key={name.id}>
+                {index > 0 && <span className="shrink-0 whitespace-pre">{" · "}</span>}
+                {/* min-w keeps a few letters of each name on a phone, never a lone "P…". */}
+                <span className="max-w-[28ch] min-w-[5ch] truncate" data-testid="ae-wait-name">
+                  {name.text}
+                </span>
+              </Fragment>
+            ))}
+          </span>
           {strip.more > 0 && <span className="shrink-0 whitespace-pre">{` · +${strip.more}`}</span>}
         </span>
         <button
@@ -322,7 +333,15 @@ function FullCard({
           ? error.message
           : "Could not post the answer; try again.",
       );
-      if (!(error instanceof AeCardAnswerError && error.answered)) onKeep();
+      // Keep the card only for a refusal that stands (a parked or archived chat, a removed
+      // card); a server or network error may be retried and must not pin it.
+      if (
+        error instanceof AeCardAnswerError &&
+        (error.status === 409 || error.status === 404) &&
+        !error.answered
+      ) {
+        onKeep();
+      }
       if (error instanceof AeCardAnswerError && (error.status === 409 || error.status === 404)) {
         void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
       }

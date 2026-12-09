@@ -352,6 +352,37 @@ describe("AeAttentionStrip", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not keep a card after a server error once it is answered elsewhere", async () => {
+    answerStatus = 500;
+    answerMessage = "boom";
+    renderStrip();
+    const panel = await openPanel();
+    fireEvent.click(within(panel).getByRole("button", { name: "Ship all" }));
+    expect(await within(panel).findByText("boom")).toBeInTheDocument();
+    await refetchWith(SAMPLE.filter((one) => one.id !== "card_1"));
+    await waitFor(() =>
+      expect(within(panel).getByTestId("ae-wait-card")).toHaveAttribute("data-item", "card_late"),
+    );
+  });
+
+  it("forgets a refused card once the panel closes, so a timeline row opens fresh", async () => {
+    answerStatus = 409;
+    answerMessage = "Drizzle List is parked, so it takes no new messages from you; nothing was posted.";
+    renderStrip();
+    const panel = await openPanel();
+    list = { items: SAMPLE.filter((one) => one.id !== "card_1"), degraded: [] };
+    const before = waitingReads().length;
+    fireEvent.click(within(panel).getByRole("button", { name: "Ship all" }));
+    await waitFor(() => expect(waitingReads().length).toBeGreaterThan(before));
+    await act(async () => {});
+    expect(within(panel).getByTestId("ae-wait-card")).toHaveAttribute("data-item", "card_1");
+    fireEvent.keyDown(within(panel).getByTestId("ae-wait-reply"), { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Waiting on you" })).toBeNull();
+    act(() => aeOpenWaitingItem(`step:${SID}:tvote`));
+    const again = await screen.findByRole("region", { name: "Waiting on you" });
+    expect(within(again).getByTestId("ae-wait-card")).toHaveAttribute("data-item", "card_late");
+  });
+
   it("leaves the rescued reply selectable, not disabled, once its card is gone", async () => {
     renderStrip();
     const panel = await openPanel();
