@@ -1105,7 +1105,11 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             ref={scrollerRef}
             className={
               timelineOpen
-                ? "relative max-h-[60dvh] overflow-y-auto overscroll-contain border-b border-border/60"
+                ? // The timeline scrolls up and down only. Its 8 px gutter holds an
+                  // open ask's tinted row (-mx-2), which drew a sideways scrollbar
+                  // when it reached past the scroller (2026-12-09); the thin bar on
+                  // a clear track is the sidebar's, so no track colour shows.
+                  "relative -mx-2 max-h-[60dvh] overflow-x-hidden overflow-y-auto overscroll-contain border-b border-border/60 px-2 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground [&::-webkit-scrollbar-track]:bg-transparent"
                 : // Under a progress record a line parts the list from row 1.
                   progress
                   ? "border-b border-border/60"

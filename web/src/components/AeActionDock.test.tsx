@@ -1552,7 +1552,14 @@ describe("the dock with the chat's progress", () => {
     fireEvent.click(track);
     const tray = screen.getByTestId("ae-dock-tray");
     expect(tray).toHaveAttribute("data-ae-tray", "timeline");
-    expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("max-h-[60dvh]", "overflow-y-auto");
+    expect(screen.getByTestId("ae-dock-scroll")).toHaveClass(
+      "max-h-[60dvh]",
+      "overflow-y-auto",
+      // Up and down only, with a thin bar on a clear track.
+      "overflow-x-hidden",
+      "[scrollbar-width:thin]",
+      "[scrollbar-color:var(--muted-foreground)_transparent]",
+    );
     expect(within(tray).getByTestId("ae-progress-sheet")).toBeTruthy();
     expect(screen.queryByTestId("ae-dock-list")).toBeNull();
     // The row keeps its lead item while the timeline is open.
