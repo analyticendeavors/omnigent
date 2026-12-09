@@ -1555,8 +1555,11 @@ describe("the dock with the chat's progress", () => {
     expect(screen.getByTestId("ae-dock-scroll")).toHaveClass(
       "max-h-[60dvh]",
       "overflow-y-auto",
-      // Up and down only, with a thin bar on a clear track.
+      // Up and down only, with a thin bar on a clear track. The 8 px gutter
+      // (-mx-2 px-2) is what keeps an open ask's tinted row unclipped.
       "overflow-x-hidden",
+      "-mx-2",
+      "px-2",
       "[scrollbar-width:thin]",
       "[scrollbar-color:var(--muted-foreground)_transparent]",
     );
