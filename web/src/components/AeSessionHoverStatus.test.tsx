@@ -13,12 +13,25 @@ vi.mock("@/hooks/useAeRoles", async (importOriginal) => ({
 import { authenticatedFetch } from "@/lib/identity";
 import { aeFamilies } from "@/lib/aeFamily";
 import { AeFamilyContext } from "@/lib/aeFamilyView";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingCards";
 import { AeSessionHoverStatus } from "./AeSessionHoverStatus";
 
+// Open question cards by chat id, seeded into each render's waiting list.
+let openCardsSeed: Record<string, number> = {};
+
 function QueryWrapper({ children }: { children: ReactNode }) {
-  const [client] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-  );
+  const [client] = useState(() => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const items = Object.entries(openCardsSeed).flatMap(([sid, n]) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `card_${sid}_${i}`,
+        kind: "decide",
+        session_id: sid,
+      })),
+    );
+    qc.setQueryData(AE_WAITING_QUERY_KEY, { items, counts: {}, total: items.length, degraded: [] });
+    return qc;
+  });
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 const render = (ui: ReactElement) => rtlRender(ui, { wrapper: QueryWrapper });
@@ -45,6 +58,7 @@ function route(items: Record<string, unknown[]>, children: Record<string, unknow
 const NOW = Date.now();
 
 beforeEach(() => {
+  openCardsSeed = {};
   vi.mocked(authenticatedFetch).mockReset();
   // These cases cover cost mode; tokens is the default.
   window.localStorage.setItem("omnigent:ae-spend-display", "cost");
@@ -66,6 +80,20 @@ describe("AeSessionHoverStatus", () => {
     const status = screen.getByTestId("ae-hover-status");
     expect(status).toHaveTextContent("Waiting on you");
     await waitFor(() => expect(status).toHaveTextContent("Asks: Force the deploy now?"));
+  });
+
+  it("names a stopped chat's open question card, not a permission request", () => {
+    render(
+      <AeSessionHoverStatus
+        sessionId="conv_a"
+        state={{ kind: "awaiting", count: 0, cards: 2 }}
+        updatedAt={NOW}
+      />,
+    );
+    const status = screen.getByTestId("ae-hover-status");
+    expect(status).toHaveTextContent("Waiting on you");
+    expect(status).toHaveTextContent("Asks: 2 question cards");
+    expect(status).not.toHaveTextContent("permission request");
   });
 
   it("names the step a permission request holds when no question is open", async () => {
@@ -437,6 +465,21 @@ describe("AeSessionHoverStatus", () => {
       ]);
       expect(items[0].textContent).toBe("BKid cwaits on you");
       expect(screen.getByTestId("ae-hover-family-more").textContent).toBe("+1 more");
+    });
+
+    it("says a stopped session with an open question card waits on you, a running one works", () => {
+      answerUsage();
+      openCardsSeed = { a: 1, b: 1 };
+      hover(
+        [row("lead", {}, "PR3 lead"), kid("a"), kid("b", { status: "running" }), kid("d")],
+        "lead",
+      );
+      const items = within(screen.getByTestId("ae-hover-family-open")).getAllByRole("listitem");
+      expect(items.map((li) => li.getAttribute("data-state"))).toEqual([
+        "waiting",
+        "working",
+        "idle",
+      ]);
     });
 
     it("shows tokens and cost as two rows when Spend shows Both", async () => {

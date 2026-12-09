@@ -21,6 +21,8 @@ import { AeFamilyContext } from "@/lib/aeFamilyView";
 import { fetchAeSessionPeek } from "@/lib/aeSessionPeek";
 import { aeDuration, aeScheduledTooltip, aeWaitingLabel } from "@/lib/aeSessionActivity";
 import { cn } from "@/lib/utils";
+import { aeCardsShown } from "@/lib/aeAwaiting";
+import { useAeOpenCardCounts } from "@/lib/aeWaitingCards";
 import { agentModelLabel, isChildFinished } from "@/shell/aeAgentsPaneModel";
 import { childPrimaryLabel } from "@/shell/subagentLabel";
 import { AE_RAIL_TONE_TEXT } from "./aeRail/aeRailUi";
@@ -200,10 +202,11 @@ const MAX_NAMED = 4;
 
 type MemberState = "waiting" | "working" | "idle";
 
-function memberState(c: Conversation): MemberState {
+function memberState(c: Conversation, cards = 0): MemberState {
   if ((c.pending_elicitations_count ?? 0) > 0) return "waiting";
   if (c.turn_active === true || c.status === "running") return "working";
-  return "idle";
+  // An open question card waits on you once the chat stops, as its sidebar row says.
+  return aeCardsShown(c.status, cards) > 0 ? "waiting" : "idle";
 }
 
 const STATE_TEXT: Record<MemberState, string> = {
@@ -237,6 +240,8 @@ function FamilyBlockBody({
   updatedAt: number;
 }) {
   const { tree } = useContext(AeFamilyContext);
+  const openCards = useAeOpenCardCounts();
+  const stateOf = (m: Conversation) => memberState(m, openCards.get(m.id));
   const roles = useAeRoles();
   const mode = useAeSpendDisplay();
   // The total is every covered session's use, each read once.
@@ -259,8 +264,7 @@ function FamilyBlockBody({
   const presetId = isLead ? labels?.["ae.preset"] : undefined;
   const preset = roles.data?.presets.find((p) => p.id === presetId)?.title ?? null;
   const named = [...openOthers].sort(
-    (a, b) =>
-      STATE_RANK[memberState(a)] - STATE_RANK[memberState(b)] || b.updated_at - a.updated_at,
+    (a, b) => STATE_RANK[stateOf(a)] - STATE_RANK[stateOf(b)] || b.updated_at - a.updated_at,
   );
   const shown = named.slice(0, MAX_NAMED);
   return (
@@ -298,7 +302,7 @@ function FamilyBlockBody({
       {shown.length > 0 && (
         <ul className="mt-1 flex flex-col gap-1" data-testid="ae-hover-family-open">
           {shown.map((m) => {
-            const state = memberState(m);
+            const state = stateOf(m);
             const role = aeAgentRole({ labels: m.labels });
             const badge = role ? AE_FAMILY_BADGES[role] : undefined;
             const raised = aeRaiseDetail(m.labels, null) !== null;
@@ -513,7 +517,12 @@ export function AeSessionHoverStatus({
     body = (
       <>
         <Head icon="dot" label="Waiting on you" tone="warning" />
-        {peek?.question ? (
+        {state.count === 0 && state.cards ? (
+          <Line
+            lead="Asks:"
+            text={state.cards === 1 ? "a question card" : `${state.cards} question cards`}
+          />
+        ) : peek?.question ? (
           <Line lead="Asks:" text={peek.question} />
         ) : peek?.step && peek.stepRunning ? (
           <Line lead="Approve:" text={peek.step} code />

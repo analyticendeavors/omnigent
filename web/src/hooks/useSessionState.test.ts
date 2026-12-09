@@ -89,4 +89,19 @@ describe("getSessionState — priority composition", () => {
     // Older sessions whose server payload predates the `status` field.
     expect(getSessionState(conv({}))).toBeNull();
   });
+
+  it("keeps a running chat's spinner with an open question card, and asks once it stops", () => {
+    expect(getSessionState(conv({ status: "running" }), null, 1)).toEqual({ kind: "running" });
+    expect(getSessionState(conv({ status: "idle" }), null, 2)).toEqual({
+      kind: "awaiting",
+      count: 0,
+      cards: 2,
+    });
+  });
+
+  it("lets a pending pop-up outrank running, naming the cards too", () => {
+    expect(
+      getSessionState(conv({ status: "running", pending_elicitations_count: 1 }), null, 1),
+    ).toEqual({ kind: "awaiting", count: 1, cards: 1 });
+  });
 });

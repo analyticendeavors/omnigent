@@ -1,4 +1,5 @@
 import type { Conversation } from "@/hooks/useConversations";
+import { aeCardsShown } from "@/lib/aeAwaiting";
 import { stripLeadingGlyph } from "@/lib/aeLabels";
 import { nativeCodingAgentForWrapper, WRAPPER_LABEL_KEY } from "@/lib/nativeCodingAgents";
 import { getOptimisticTitle } from "@/lib/optimisticTitles";
@@ -252,7 +253,7 @@ export type StatusBucket = (typeof STATUS_BUCKETS)[number];
 
 /**
  * What a session needs from the viewer. `unseen` / `hasDraft` come from client stores;
- * `openCards` counts its open question cards (omnigent-ae), which need attention like a pop-up.
+ * `openCards` counts its open question cards (omnigent-ae), which need attention like a pop-up once it stops running.
  */
 export function statusBucket(
   c: Conversation,
@@ -260,7 +261,8 @@ export function statusBucket(
   hasDraft: boolean,
   openCards = 0,
 ): StatusBucket {
-  if ((c.pending_elicitations_count ?? 0) > 0 || openCards > 0 || c.status === "failed") {
+  const cards = aeCardsShown(c.status, openCards);
+  if ((c.pending_elicitations_count ?? 0) > 0 || cards > 0 || c.status === "failed") {
     return "Needs attention";
   }
   if (c.status === "running") return "Working";

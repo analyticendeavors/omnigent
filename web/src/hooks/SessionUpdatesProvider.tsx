@@ -41,6 +41,7 @@ import {
 import { isModalHostResolved, resolveModalHost } from "@/lib/sessionHost";
 import { type SessionUpdatesFrame, sessionUpdatesSocket } from "@/lib/sessionUpdatesSocket";
 import { isTempConvId } from "@/lib/tempConversationId";
+import { aeWaitingRefresher } from "@/lib/aeWaitingCards";
 
 // Coalesce bursts of structural changes / watch-set recomputes into one
 // action. 250 ms is short enough to feel live, long enough to batch the
@@ -361,6 +362,7 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
     // Replay changes after all saves, including their settlement refetches, finish.
     const unsubscribeMutations = queryClient.getMutationCache().subscribe(refreshProjects);
 
+    const aeCards = aeWaitingRefresher(queryClient);
     const unsubscribeFrames = sessionUpdatesSocket.subscribe((frame: SessionUpdatesFrame) => {
       switch (frame.type) {
         case "heartbeat":
@@ -396,6 +398,7 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
         case "snapshot":
         case "changed": {
           syncCommentsFingerprints(frame.items);
+          if (frame.type === "changed") aeCards.changed(frame.items.map((item) => item.id));
           if (frame.type === "snapshot") {
             // A snapshot restates the full watch-set, so fingerprints for
             // sessions outside it are de-watched leftovers — prune them to
@@ -471,6 +474,7 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
 
     return () => {
       unsubscribeFrames();
+      aeCards.dispose();
       unsubscribeMutations();
       unsubscribeCache();
       if (invalidateTimer !== null) clearTimeout(invalidateTimer);

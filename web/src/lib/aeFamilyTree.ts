@@ -16,6 +16,7 @@ import {
   aeIsClosedMember,
   aeNewestFirst,
 } from "@/lib/aeFamilyClosed";
+import { aeCardsShown } from "@/lib/aeAwaiting";
 import { aeStatusOf } from "@/lib/aeLabels";
 
 export const AE_FAMILIES_SECTION = "Families";
@@ -102,7 +103,9 @@ export interface AeFamilyTreeOptions {
 }
 
 function needsResponse(c: Conversation, openCards?: ReadonlyMap<string, number>): boolean {
-  return (c.pending_elicitations_count ?? 0) > 0 || (openCards?.get(c.id) ?? 0) > 0;
+  return (
+    (c.pending_elicitations_count ?? 0) > 0 || aeCardsShown(c.status, openCards?.get(c.id)) > 0
+  );
 }
 
 /** Lines for a family's flattened rows, from their depths alone. */

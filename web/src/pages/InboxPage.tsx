@@ -110,9 +110,10 @@ const INBOX_TABS: { value: InboxFilter; label: string }[] = [
 ];
 
 const EMPTY_STATES: Record<InboxFilter, { title: string; body: string }> = {
+  // Question cards are not listed here; their chats are marked in the sidebar.
   all: {
-    title: "Nothing waiting on you",
-    body: "When an agent replies or needs your input, or someone comments on a file, it will show up here.",
+    title: "No replies, approvals or comments",
+    body: "Agent replies, approval prompts and comments on files show up here. A question a chat saves for later marks that chat in the sidebar instead.",
   },
   unread: {
     title: "You’re all caught up",
@@ -120,7 +121,7 @@ const EMPTY_STATES: Record<InboxFilter, { title: string; body: string }> = {
   },
   awaiting: {
     title: "No approvals waiting",
-    body: "When an agent needs your input, it will show up here.",
+    body: "Approval prompts show up here. A question a chat saves for later marks that chat in the sidebar instead.",
   },
 };
 

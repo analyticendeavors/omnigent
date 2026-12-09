@@ -213,9 +213,9 @@ describe("InboxPage states", () => {
 
   it("shows the empty state once settled with nothing waiting", async () => {
     // WHY: a settled list with no approvals and no comments shows the
-    // "Nothing waiting on you" empty state.
+    // "No replies, approvals or comments" empty state.
     renderPage();
-    expect(await screen.findByText("Nothing waiting on you")).toBeInTheDocument();
+    expect(await screen.findByText("No replies, approvals or comments")).toBeInTheDocument();
   });
 
   it("offers manual loading when older sessions remain", () => {
@@ -290,7 +290,7 @@ describe("InboxPage approval items", () => {
     vi.mocked(conversationsHook.useConversations).mockReturnValue(conversationsStub(rows));
     renderPage();
 
-    expect(await screen.findByText("Nothing waiting on you")).toBeInTheDocument();
+    expect(await screen.findByText("No replies, approvals or comments")).toBeInTheDocument();
     expect(sessionsApi.getSession).not.toHaveBeenCalled();
   });
 
@@ -618,7 +618,7 @@ describe("InboxPage comments and errors", () => {
     fireEvent.click(within(banner).getByRole("button", { name: /Retry/ }));
     expect(retryFailed).toHaveBeenCalled();
     // The error path also suppresses the empty state.
-    expect(screen.queryByText("Nothing waiting on you")).not.toBeInTheDocument();
+    expect(screen.queryByText("No replies, approvals or comments")).not.toBeInTheDocument();
   });
 });
 
@@ -642,7 +642,7 @@ describe("InboxPage unread sessions", () => {
     ).toBeInTheDocument();
     expect(sessionsApi.fetchSessionItemsPage).toHaveBeenCalledWith("sess_unread", { limit: 12 });
     expect(screen.getByText("1 unread")).toBeInTheDocument();
-    expect(screen.queryByText("Nothing waiting on you")).not.toBeInTheDocument();
+    expect(screen.queryByText("No replies, approvals or comments")).not.toBeInTheDocument();
   });
 
   it("labels a failed unseen turn as an error", async () => {
@@ -661,7 +661,7 @@ describe("InboxPage unread sessions", () => {
     vi.mocked(conversationsHook.useConversations).mockReturnValue(conversationsStub([row]));
     renderPage();
 
-    expect(await screen.findByText("Nothing waiting on you")).toBeInTheDocument();
+    expect(await screen.findByText("No replies, approvals or comments")).toBeInTheDocument();
     expect(screen.queryByTestId("inbox-unread")).not.toBeInTheDocument();
   });
 
@@ -683,7 +683,7 @@ describe("InboxPage unread sessions", () => {
 
     fireEvent.click(within(item).getByRole("button", { name: /Mark as read/ }));
     await waitFor(() => expect(screen.queryByTestId("inbox-unread")).not.toBeInTheDocument());
-    expect(screen.getByText("Nothing waiting on you")).toBeInTheDocument();
+    expect(screen.getByText("No replies, approvals or comments")).toBeInTheDocument();
   });
 
   it("clears an explicitly marked-unread session when opened from the inbox", async () => {
@@ -834,7 +834,7 @@ describe("InboxPage filter tabs", () => {
 
   it("shows a tab-specific empty state", async () => {
     renderPage();
-    await screen.findByText("Nothing waiting on you");
+    await screen.findByText("No replies, approvals or comments");
     selectTab("Unread");
     expect(screen.getByText("You’re all caught up")).toBeInTheDocument();
     selectTab("Awaiting response");

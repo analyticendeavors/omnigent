@@ -66,4 +66,18 @@ describe("buildAeChildChats", () => {
     expect(model.open.map((c) => c.row.id)).toEqual(["live"]);
     expect(model.closed.map((r) => r.id)).toEqual(["arch", "ref"]);
   });
+
+  it("puts a stopped child with an open question card with the needs-you, a running one working", () => {
+    const openCards = new Map([
+      ["asks", 1],
+      ["busy", 1],
+    ]);
+    const model = buildAeChildChats(
+      [row("asks"), row("busy", { status: "running" }), row("quiet")],
+      "lead",
+      openCards,
+    );
+    expect(model.needs.map((c) => c.row.id)).toEqual(["asks"]);
+    expect(model.working).toBe(1);
+  });
 });

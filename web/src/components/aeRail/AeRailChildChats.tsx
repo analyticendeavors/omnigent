@@ -14,6 +14,7 @@ import {
 import { aeAgentRole } from "@/lib/aeAgentRole";
 import { AE_CLOSED_CAPPED_NOTE, aeGroupArchived } from "@/lib/aeFamilyClosed";
 import { aeFamilyPrompts } from "@/lib/aeFamilyPrompts";
+import { useAeOpenCardCounts } from "@/lib/aeWaitingCards";
 import { AE_FAMILY_BADGES } from "@/lib/aeFamilyBadge";
 import { aeRevealDock } from "@/lib/aeDockReveal";
 import {
@@ -120,6 +121,7 @@ export function useAeRailChildChats(sessionId: string, active: boolean): AeChild
   const archived = useArchivedRead(active);
   const archivedData = archived.data;
   const archivedFailed = archived.isError && !archivedData;
+  const openCards = useAeOpenCardCounts();
   const model = useMemo(() => {
     if (!data) return EMPTY_MODEL;
     const rows = new Map<string, Conversation>();
@@ -129,14 +131,14 @@ export function useAeRailChildChats(sessionId: string, active: boolean): AeChild
     for (const row of mine.get(sessionId) ?? []) {
       if (!rows.has(row.id)) rows.set(row.id, { ...row, archived: true });
     }
-    const built = buildAeChildChats([...rows.values()], sessionId);
+    const built = buildAeChildChats([...rows.values()], sessionId, openCards);
     const archivedNote: AeChildChatsModel["archivedNote"] = archivedFailed
       ? "failed"
       : archivedData?.capped
         ? "capped"
         : null;
     return archivedNote ? { ...built, archivedNote } : built;
-  }, [data, archivedData, archivedFailed, sessionId]);
+  }, [data, archivedData, archivedFailed, sessionId, openCards]);
   // A child that leaves the open list was archived (or deleted): read the archived list
   // again so it lands in the fold instead of vanishing.
   const liveIds = useMemo(

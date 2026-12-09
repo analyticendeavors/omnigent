@@ -9,6 +9,11 @@ export function aeAwaitingState(
   return cards > 0 ? { kind: "awaiting", count, cards } : { kind: "awaiting", count };
 }
 
+/** A running chat keeps its spinner: its open cards mark it only once it stops. */
+export function aeCardsShown(status: string | null | undefined, cards = 0): number {
+  return status === "running" ? 0 : cards;
+}
+
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** The marker's tooltip: "1 approval prompt waiting", "2 questions waiting", or both. */

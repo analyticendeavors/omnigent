@@ -112,8 +112,8 @@ function countsOf(list: AeWaitingList | undefined): ReadonlyMap<string, number> 
   return counts;
 }
 
-// The one shared read: the dock's cadence, paused while the tab is hidden.
-const WAITING_QUERY = {
+// The one poller (the sidebar's session list): the dock's cadence, paused while the tab is hidden.
+const WAITING_POLL = {
   queryKey: AE_WAITING_QUERY_KEY,
   queryFn: fetchAeWaiting,
   refetchInterval: AE_WAITING_POLL_MS,
@@ -123,16 +123,69 @@ const WAITING_QUERY = {
   retry: false,
 } as const;
 
-/** Open question cards by chat id; empty until the list is read or when it cannot be. */
-export function useAeOpenCardCounts(): ReadonlyMap<string, number> {
-  return countsOf(useQuery(WAITING_QUERY).data);
+// Every other reader only follows the cache: it never reads the list itself (no timer, no read
+// on mount, focus or reconnect), so a folded rail or a canvas card costs no request.
+const WAITING_CACHE = {
+  queryKey: AE_WAITING_QUERY_KEY,
+  queryFn: fetchAeWaiting,
+  enabled: false,
+  staleTime: 10_000,
+  retry: false,
+} as const;
+
+/**
+ * Open question cards by chat id; empty until the list is read or when it cannot be.
+ * Exactly one caller passes `poll` (the sidebar's session list); the rest follow its reads.
+ */
+export function useAeOpenCardCounts({ poll = false } = {}): ReadonlyMap<string, number> {
+  return countsOf(useQuery(poll ? WAITING_POLL : WAITING_CACHE).data);
 }
 
 /** One chat's open question cards, from the same shared list. */
 export function useAeOpenCards(sessionId: string): number {
   return (
-    useQuery({ ...WAITING_QUERY, select: (list) => countsOf(list).get(sessionId) ?? 0 }).data ?? 0
+    useQuery({ ...WAITING_CACHE, select: (list) => countsOf(list).get(sessionId) ?? 0 }).data ?? 0
   );
+}
+
+/**
+ * Rereads the waiting list when a chat that has an open card changes, so an answered or closed
+ * card's mark clears without waiting for the poll: at once, then at most once per `gapMs`. A
+ * change inside the gap is read at its end, unless the read before it already cleared that chat.
+ */
+export function aeWaitingRefresher(queryClient: QueryClient, gapMs = 5_000) {
+  let last = -Infinity;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const held = new Set<string>();
+  const marked = (ids: Iterable<string>) => {
+    const counts = countsOf(queryClient.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY));
+    for (const id of ids) if (counts.has(id)) return true;
+    return false;
+  };
+  const invalidate = () => {
+    last = Date.now();
+    void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+  };
+  return {
+    changed(ids: Iterable<string>) {
+      const hit = [...ids].filter((id) => marked([id]));
+      if (hit.length === 0) return;
+      const wait = last + gapMs - Date.now();
+      if (wait <= 0 && timer === null) return invalidate();
+      for (const id of hit) held.add(id);
+      timer ??= setTimeout(() => {
+        timer = null;
+        const still = marked(held);
+        held.clear();
+        if (still) invalidate();
+      }, wait);
+    },
+    dispose() {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      held.clear();
+    },
+  };
 }
 
 /**

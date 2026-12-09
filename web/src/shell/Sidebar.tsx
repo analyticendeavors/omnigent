@@ -1943,7 +1943,8 @@ function ConversationList({
     activeId ? (families.byRow.get(activeId)?.family.root ?? null) : null,
   );
   const familyClosed = useAeFamilyClosed(families, view.grouping === "family", searchQuery);
-  const openCards = useAeOpenCardCounts();
+  // The one poller of the waiting list; every other reader follows it.
+  const openCards = useAeOpenCardCounts({ poll: true });
   // Resolve the active conversation's top-level root once here (rows get a plain
   // `isActive` prop, not their own query). Falls back to the raw id while the
   // parent walk loads — a top-level session resolves to itself.

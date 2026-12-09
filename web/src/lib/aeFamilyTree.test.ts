@@ -128,6 +128,13 @@ describe("aeFamilyTree", () => {
     );
   });
 
+  it("does not raise a folded lead's dot for a card in a session that is still running", () => {
+    const ordered = [row("lead"), row("asks", orch("lead"), { status: "running" })];
+    const openCards = new Map([["asks", 1]]);
+    const lead = build(ordered, { folded: ["lead"], openCards }).tree.leads.get("lead")!;
+    expect(lead.needsResponse).toBe(false);
+  });
+
   it("stands in for a lead that is not listed, as its own entry before its sessions", () => {
     const archived = row("gone", {}, { archived: true, title: "Old lead" });
     const ordered = [row("only", orch("gone")), row("rest")];

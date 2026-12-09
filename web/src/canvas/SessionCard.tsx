@@ -11,6 +11,7 @@ import { getSessionState, type SessionState } from "@/hooks/useSessionState";
 import { useConversationReadState } from "@/hooks/useUnseenConversations";
 import { gitProviderCopy } from "@/lib/gitProviders";
 import { useOptimisticTitle } from "@/lib/optimisticTitles";
+import { useAeOpenCards } from "@/lib/aeWaitingCards";
 import { cn } from "@/lib/utils";
 import { conversationDisplayLabel } from "@/shell/sidebarNav";
 import type { CanvasPullRequest } from "./pullRequests";
@@ -45,8 +46,10 @@ function SessionCardComponent({ data, selected }: NodeProps<SessionCardNode>) {
     conversation.updated_at,
     conversation.status,
   );
+  const openCards = useAeOpenCards(conversation.id);
   const state: SessionState | null =
-    getSessionState(conversation) ?? (readState.unseen ? { kind: "unseen" } : null);
+    getSessionState(conversation, null, openCards) ??
+    (readState.unseen ? { kind: "unseen" } : null);
   const title = conversation.title || optimisticTitle || conversationDisplayLabel(conversation);
   const titleProvisional = !conversation.title && optimisticTitle !== undefined;
   const label = stateLabel(state, conversation.status);

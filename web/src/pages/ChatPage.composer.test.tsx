@@ -36,7 +36,6 @@ import {
   readSessionModelLabelCache,
 } from "@/lib/sessionModelLabelCache";
 import { serializeReplyDraft, type StoredReplyDraft } from "@/lib/replyDraft";
-import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingCards";
 import { COMPOSER_SEND_SHORTCUT_STORAGE_KEY } from "@/lib/composerSendShortcutPreferences";
 import { composerContextToLabels } from "@/lib/composerContextAdapters";
 import { aeWithClaudeVersions } from "@/lib/aeClaudeModels";
@@ -727,29 +726,6 @@ describe("Composer growth layout", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-  });
-
-  it("shows no wait-on-you strip above the composer, even with cards waiting", () => {
-    const queryClient = new QueryClient();
-    const card = { id: "card_1", kind: "decide", text: "Ship it?", session_id: "conv_other" };
-    queryClient.setQueryData(AE_WAITING_QUERY_KEY, {
-      items: [card],
-      counts: { decide: 1 },
-      total: 1,
-      degraded: [],
-    });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <TooltipProvider>
-            <Composer {...composerProps()} />
-          </TooltipProvider>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    expect(textarea()).toBeInTheDocument();
-    expect(screen.queryByTestId("ae-wait-strip")).toBeNull();
-    expect(screen.queryByText(/wait on you/)).toBeNull();
   });
 
   it("shares the responsive chat width with its workspace controls", () => {

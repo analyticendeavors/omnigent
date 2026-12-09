@@ -1,10 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { NodeProps } from "@xyflow/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Conversation } from "@/hooks/useConversations";
 import { resetReadStateForTests, seedReadState } from "@/hooks/useUnseenConversations";
 import { clearOptimisticTitles, recordOptimisticTitle } from "@/lib/optimisticTitles";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingCards";
 import { SessionCard, type SessionCardData, type SessionCardNode } from "./SessionCard";
 
 const FORGE_DISPLAY = {
@@ -33,18 +35,28 @@ function renderCard(
   data: Partial<SessionCardData> & { conversation: Conversation },
   selected = false,
   onParentClick?: () => void,
+  openCards = 0,
 ) {
+  const client = new QueryClient();
+  const items = Array.from({ length: openCards }, (_, i) => ({
+    id: `card_${i}`,
+    kind: "decide",
+    session_id: data.conversation.id,
+  }));
+  client.setQueryData(AE_WAITING_QUERY_KEY, { items, counts: {}, total: openCards, degraded: [] });
   const props = {
     id: data.conversation.id,
     data: { pullRequest: null, onOpen: vi.fn(), ...data },
     selected,
   } as unknown as NodeProps<SessionCardNode>;
   render(
-    <TooltipProvider>
-      <div onClick={onParentClick}>
-        <SessionCard {...props} />
-      </div>
-    </TooltipProvider>,
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <div onClick={onParentClick}>
+          <SessionCard {...props} />
+        </div>
+      </TooltipProvider>
+    </QueryClientProvider>,
   );
   return { card: screen.getByTestId("session-card"), onOpen: props.data.onOpen };
 }
@@ -63,6 +75,19 @@ describe("SessionCard", () => {
     expect(card).toHaveAttribute("data-state", "running");
     expect(screen.getByTestId("running-dot")).toBeInTheDocument();
     expect(card).toHaveAccessibleName("Fix authentication. Running. /workspace/project");
+  });
+
+  it("marks a stopped chat with an open question card, never a running one", () => {
+    const stopped = renderCard(
+      { conversation: conversation({ status: "idle" }) },
+      false,
+      undefined,
+      1,
+    ).card;
+    expect(stopped).toHaveAttribute("data-state", "awaiting");
+    cleanup();
+    const running = renderCard({ conversation: conversation() }, false, undefined, 1).card;
+    expect(running).toHaveAttribute("data-state", "running");
   });
 
   it("outranks everything with a pending approval", () => {
