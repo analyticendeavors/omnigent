@@ -2104,16 +2104,12 @@ describe("the dock with this chat's open questions", () => {
     expect(within(sheet).queryAllByTestId("ae-progress-ask")).toEqual([]);
   });
 
-  it("with no progress record, keeps the tray open on a refused card until Dismiss", async () => {
-    // Every route the dock does not know, the answer route included, says 404 (card removed).
+  it("with no progress record, keeps the tray open on a card answered elsewhere until Dismiss", async () => {
     const view = renderWithQuestions(null, [ask()]);
     pressQuietly(await screen.findByTestId("ae-progress-track"));
     const tray = within(screen.getByTestId("ae-dock-tray"));
-    pressQuietly(tray.getAllByTestId("ae-q-choice")[0]);
-    await waitFor(() =>
-      expect(tray.getByTestId("ae-q-note")).toHaveTextContent("This question is gone"),
-    );
-    // The refetch drops the card: the refusal stays readable in the open tray.
+    fireEvent.change(tray.getByTestId("ae-q-reply"), { target: { value: "half typed" } });
+    // The refetch drops the card under a typed reply: it stays readable in the open tray.
     act(() => {
       view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
         items: [],
@@ -2125,20 +2121,17 @@ describe("the dock with this chat's open questions", () => {
     // Dismiss shows only once the list has dropped the card.
     const dismiss = await screen.findByTestId("ae-q-dismiss");
     const still = within(screen.getByTestId("ae-dock-tray"));
-    expect(still.getByTestId("ae-q-note")).toHaveTextContent("This question is gone");
+    expect(still.getByTestId("ae-q-note")).toHaveTextContent("Answered elsewhere");
     expect(still.getByText("Waiting on you · 1")).toBeTruthy();
     pressQuietly(dismiss);
     await waitFor(() => expect(screen.queryByTestId("ae-action-dock")).toBeNull());
   });
 
-  it("with no progress record, closing the tray on a kept refusal leaves no empty bar", async () => {
+  it("with no progress record, closing the tray on a kept card leaves no empty bar", async () => {
     const view = renderWithQuestions(null, [ask()]);
     pressQuietly(await screen.findByTestId("ae-progress-track"));
     const tray = within(screen.getByTestId("ae-dock-tray"));
-    pressQuietly(tray.getAllByTestId("ae-q-choice")[0]);
-    await waitFor(() =>
-      expect(tray.getByTestId("ae-q-note")).toHaveTextContent("This question is gone"),
-    );
+    fireEvent.change(tray.getByTestId("ae-q-reply"), { target: { value: "half typed" } });
     act(() => {
       view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
         items: [],

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -13,28 +13,39 @@ vi.mock("@/lib/routing", () => ({
     </a>
   ),
 }));
-const copyMock = vi.hoisted(() => vi.fn(async () => {}));
+const copyMock = vi.hoisted(() => vi.fn(async (_text: string) => {}));
 vi.mock("@/lib/clipboard", () => ({ copyText: copyMock }));
-// The chat's queue: every line the inbox hands a chat lands here.
-const chat = vi.hoisted(() => ({
-  queuedMessages: [] as { conversationId: string; text: string; requiresRetry?: boolean }[],
-  enqueued: [] as { sessionId: string; text: string }[],
-}));
-vi.mock("@/store/chatStore", () => {
-  const state = {
-    get queuedMessages() {
-      return chat.queuedMessages;
-    },
-    enqueueFor: (sessionId: string, text: string) => chat.enqueued.push({ sessionId, text }),
-  };
-  const useChatStore = Object.assign((select: (s: typeof state) => unknown) => select(state), {
-    getState: () => state,
-  });
+// The chat's queue, live: every line the inbox hands a chat lands here and re-renders the rows.
+vi.mock("@/store/chatStore", async () => {
+  const { create } = await import("zustand");
+  interface Queued {
+    queueId: string;
+    conversationId: string;
+    text: string;
+    requiresRetry?: boolean;
+    aeAction?: unknown;
+  }
+  let seq = 0;
+  const useChatStore = create<{
+    queuedMessages: Queued[];
+    enqueueFor: (conversationId: string, text: string, aeAction?: unknown) => void;
+  }>()((set) => ({
+    queuedMessages: [],
+    enqueueFor: (conversationId, text, aeAction) =>
+      set((s) => ({
+        queuedMessages: [
+          ...s.queuedMessages,
+          { queueId: `q_${++seq}`, conversationId, text, ...(aeAction ? { aeAction } : {}) },
+        ],
+      })),
+  }));
   return { useChatStore };
 });
 
+import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
-import { aeInboxGroups, aeInboxItems, aeResetRowMarks } from "@/lib/aeWaitingInbox";
+import { aeInboxGroups, aeInboxItems } from "@/lib/aeWaitingInbox";
+import { useChatStore } from "@/store/chatStore";
 import { AeWaitingInbox } from "./AeWaitingInbox";
 
 const item = (over: Partial<AeWaitingItem>): AeWaitingItem => ({
@@ -64,7 +75,7 @@ const RUN = item({
   kind: "run",
   text: "Run the desktop prompt and paste the EverOut list",
   choices: [],
-  more: "Open EverOut and list Jan 16",
+  more: "Open EverOut\u200B and list Jan 16\u202E",
   session_id: "conv_b",
   session_title: "Drizzle collector",
 });
@@ -78,12 +89,9 @@ const STEP = item({
   step_id: "s4",
 });
 
-function respond(body: unknown, status = 200) {
-  return { ok: status < 300, status, json: async () => body } as Response;
-}
-
-const posts = () =>
-  fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body ?? "{}"))]);
+const queue = () => useChatStore.getState().queuedMessages;
+const setQueue = (queuedMessages: ReturnType<typeof queue>) =>
+  act(() => useChatStore.setState({ queuedMessages }));
 
 function renderInbox(items: AeWaitingItem[], sessionId: string | null = "conv_x") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -93,19 +101,16 @@ function renderInbox(items: AeWaitingItem[], sessionId: string | null = "conv_x"
     </QueryClientProvider>,
   );
 }
-const row = (id: string) =>
-  screen.getAllByTestId("ae-progress-move").find((el) => el.dataset.item === id)!;
+const findRow = (id: string) =>
+  screen.queryAllByTestId("ae-progress-move").find((el) => el.dataset.item === id) ?? null;
+const row = (id: string) => findRow(id)!;
 
 beforeEach(() => {
-  aeResetRowMarks();
-  chat.queuedMessages = [];
-  chat.enqueued.length = 0;
+  useChatStore.setState({ queuedMessages: [] });
+  aeResetActionsInFlight();
   navigateMock.mockReset();
   copyMock.mockClear();
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (url: string) =>
-    respond({ ok: true, message: `line for ${url}` }),
-  );
 });
 afterEach(() => {
   cleanup();
@@ -131,8 +136,7 @@ describe("the inbox", () => {
     expect(vote.getByText("Paste vote line")).toBeTruthy();
     const run = within(row("card_run"));
     expect(run.getByTestId("ae-kind-tag")).toHaveTextContent("DESKTOP");
-    fireEvent.click(run.getByText("Copy prompt"));
-    expect(copyMock).toHaveBeenCalledWith("Open EverOut and list Jan 16");
+    expect(run.getByText("Show prompt")).toBeTruthy();
     expect(within(row("step:conv_b:s4")).getByText("Done")).toBeTruthy();
     const decide = within(row("card_x")).getByTestId("ae-row-choice");
     expect(decide).toHaveTextContent("Add top 6");
@@ -143,49 +147,84 @@ describe("the inbox", () => {
     );
   });
 
-  it("sends a desktop run's results through the answer route and the chat's queue", async () => {
+  it("shows a run's prompt before it is copied, and copies only the words on screen", async () => {
+    renderInbox([RUN]);
+    const run = within(row("card_run"));
+    expect(run.queryByTestId("ae-row-prompt")).toBeNull();
+    fireEvent.click(run.getByText("Show prompt"));
+    expect(run.getByTestId("ae-row-prompt").textContent).toBe("Open EverOut and list Jan 16");
+    fireEvent.click(run.getByText("Hide prompt"));
+    expect(run.queryByTestId("ae-row-prompt")).toBeNull();
+    // Copy puts the prompt on screen as it copies, cleaned of invisible format characters.
+    await act(async () => fireEvent.click(run.getByText("Copy prompt")));
+    const shown = run.getByTestId("ae-row-prompt").textContent;
+    expect(shown).toBe("Open EverOut and list Jan 16");
+    expect(copyMock).toHaveBeenCalledWith(shown);
+    expect(run.getByText("Copied")).toBeTruthy();
+  });
+
+  it("queues a run's results with the answer write beside the line, and posts nothing", () => {
     renderInbox([RUN]);
     fireEvent.click(within(row("card_run")).getByText("Paste results"));
     fireEvent.change(screen.getByLabelText("Results"), { target: { value: "31 missing" } });
     fireEvent.click(screen.getByText("Send results"));
-    await waitFor(() =>
-      expect(within(row("card_run")).getByTestId("ae-row-tick")).toHaveTextContent(
-        "Results sent, chat reads them next",
-      ),
-    );
-    expect(posts()).toEqual([
-      ["/v1/ae/cards/card_run/answer", { answer: "31 missing", deliver: "client" }],
+    expect(queue()).toEqual([
+      expect.objectContaining({
+        conversationId: "conv_b",
+        text: 'Answer to your question "Run the desktop prompt and paste the EverOut list": 31 missing [card card_run]',
+        aeAction: { kind: "answer", itemId: "card_run", sessionId: "conv_b", answer: "31 missing" },
+      }),
     ]);
-    expect(chat.enqueued).toEqual([
-      { sessionId: "conv_b", text: "line for /v1/ae/cards/card_run/answer" },
-    ]);
-  });
-
-  it("marks a plain step done with no route: its line goes to the queue", async () => {
-    renderInbox([STEP]);
-    fireEvent.click(within(row("step:conv_b:s4")).getByText("Paste results"));
-    fireEvent.click(screen.getByText("Done, nothing to paste"));
-    await waitFor(() =>
-      expect(chat.enqueued).toEqual([
-        { sessionId: "conv_b", text: "Done: Reid answers coverage cards. [step s4]" },
-      ]),
+    expect(within(row("card_run")).getByTestId("ae-row-tick")).toHaveTextContent(
+      "✓ Answered, in your queue (1st)",
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("ticks a row whose answer waits in the queue, but never for a failed send", () => {
-    chat.queuedMessages = [
-      { conversationId: "conv_a", text: "hi" },
-      { conversationId: "conv_a", text: "Two rows. [vote holiday-nav]" },
-    ];
+  it("makes the row answerable again when its queued line is deleted", () => {
+    renderInbox([item({})]);
+    fireEvent.click(within(row("card_x")).getByTestId("ae-row-choice"));
+    expect(within(row("card_x")).getByTestId("ae-row-tick")).toBeTruthy();
+    setQueue([]);
+    expect(within(row("card_x")).queryByTestId("ae-row-tick")).toBeNull();
+    expect(within(row("card_x")).getByTestId("ae-row-choice")).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("marks a plain step done with no write: its line goes to the queue alone", () => {
+    renderInbox([STEP]);
+    fireEvent.click(within(row("step:conv_b:s4")).getByText("Paste results"));
+    fireEvent.click(screen.getByText("Done, nothing to paste"));
+    expect(queue()).toEqual([
+      expect.objectContaining({
+        conversationId: "conv_b",
+        text: "Done: Reid answers coverage cards. [step s4]",
+      }),
+    ]);
+    expect(queue()[0]).not.toHaveProperty("aeAction");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("ticks from queued lines that can still go, counting only those", () => {
+    setQueue([
+      { queueId: "q_a", conversationId: "conv_a", text: "stuck", requiresRetry: true },
+      { queueId: "q_b", conversationId: "conv_a", text: "hi" },
+      // An edited line goes back as typed: no write, but its marker still ticks the row.
+      { queueId: "q_c", conversationId: "conv_a", text: "Two rows. [vote holiday-nav]" },
+    ]);
     const { unmount } = renderInbox([VOTE]);
     expect(within(row("card_vote")).getByTestId("ae-row-tick")).toHaveTextContent(
       "✓ Answered, in your queue (2nd)",
     );
     unmount();
-    chat.queuedMessages = [
-      { conversationId: "conv_a", text: "Two rows. [vote holiday-nav]", requiresRetry: true },
-    ];
+    setQueue([
+      {
+        queueId: "q_d",
+        conversationId: "conv_a",
+        text: "Two rows. [vote holiday-nav]",
+        requiresRetry: true,
+      },
+    ]);
     renderInbox([VOTE]);
     expect(within(row("card_vote")).queryByTestId("ae-row-tick")).toBeNull();
   });
@@ -199,63 +238,127 @@ describe("the inbox", () => {
 });
 
 describe("clearing a row", () => {
-  it("opens the reason chips as a labelled group, and Keep closes them", () => {
+  it("opens the reason chips as a labelled group; Keep and Escape hand the focus back to x", () => {
     renderInbox([STEP]);
-    fireEvent.click(screen.getByRole("button", { name: "Clear: Reid answers coverage cards" }));
+    const x = () => screen.getByRole("button", { name: "Clear: Reid answers coverage cards" });
+    expect(x()).not.toHaveAttribute("aria-expanded");
+    fireEvent.click(x());
     const group = screen.getByRole("group", { name: /Why clear it\?/ });
     expect(
       within(group)
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual(["Already done", "Not needed", "Ask was wrong", "Keep"]);
+    expect(document.activeElement).toHaveTextContent("Already done");
     fireEvent.click(within(group).getByText("Keep"));
     expect(screen.queryByRole("group")).toBeNull();
+    expect(document.activeElement).toBe(x());
+    fireEvent.click(x());
+    fireEvent.keyDown(screen.getByRole("group"), { key: "Escape" });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(document.activeElement).toBe(x());
   });
 
-  it("hides the row with an Undo toast, and sends the clear after 8 seconds", async () => {
+  it("hides the row with an Undo toast, then queues the clear once, after 8 seconds", async () => {
     vi.useFakeTimers();
     renderInbox([STEP, VOTE]);
     fireEvent.click(within(row("step:conv_b:s4")).getByTestId("ae-row-x"));
     fireEvent.click(screen.getByText("Already done"));
-    expect(screen.queryByText("Reid answers coverage cards")).toBeNull();
+    expect(findRow("step:conv_b:s4")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent(
       "Cleared as already done; the chat is told",
     );
+    expect(document.activeElement).toBe(screen.getByText("Undo"));
     await act(async () => vi.advanceTimersByTimeAsync(7_900));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(queue()).toEqual([]);
     await act(async () => vi.advanceTimersByTimeAsync(200));
-    expect(posts()).toEqual([
-      ["/v1/ae/steps/dismiss", { session_id: "conv_b", step_id: "s4", reason: "already_done" }],
+    expect(queue()).toEqual([
+      expect.objectContaining({
+        conversationId: "conv_b",
+        text:
+          'The user cleared the step "Reid answers coverage cards": already done. ' +
+          "Mark it done or dropped in set_progress. [step s4]",
+        aeAction: {
+          kind: "step-dismiss",
+          itemId: "step:conv_b:s4",
+          sessionId: "conv_b",
+          stepId: "s4",
+          stepName: "Reid answers coverage cards",
+          reason: "already_done",
+        },
+      }),
     ]);
-    await act(async () => {});
-    expect(chat.enqueued).toEqual([{ sessionId: "conv_b", text: "line for /v1/ae/steps/dismiss" }]);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(queue()).toHaveLength(1);
     expect(screen.queryByRole("status")).toBeNull();
+    // Hidden while its clear waits in the queue; deleting that line brings the row back.
+    expect(findRow("step:conv_b:s4")).toBeNull();
+    setQueue([]);
+    expect(findRow("step:conv_b:s4")).not.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("Undo brings the row back and sends nothing", async () => {
+  it("queues an earlier clear once when a second clear replaces its toast", async () => {
+    vi.useFakeTimers();
+    renderInbox([STEP, VOTE]);
+    fireEvent.click(within(row("card_vote")).getByTestId("ae-row-x"));
+    fireEvent.click(screen.getByText("Not needed"));
+    fireEvent.click(within(row("step:conv_b:s4")).getByTestId("ae-row-x"));
+    fireEvent.click(screen.getByText("Ask was wrong"));
+    expect(queue().map((m) => m.text)).toEqual([
+      'The user cleared your question "Reid votes on holiday navigation": not needed. [card card_vote]',
+    ]);
+    await act(async () => vi.advanceTimersByTimeAsync(9_000));
+    expect(queue()).toHaveLength(2);
+    expect(queue()[0]!.aeAction).toEqual({
+      kind: "dismiss",
+      itemId: "card_vote",
+      sessionId: "conv_a",
+      reason: "not_needed",
+    });
+  });
+
+  it("Undo brings the row back with the focus on its x, and queues nothing", async () => {
     vi.useFakeTimers();
     renderInbox([VOTE]);
     fireEvent.click(within(row("card_vote")).getByTestId("ae-row-x"));
     fireEvent.click(screen.getByText("Not needed"));
     fireEvent.click(screen.getByText("Undo"));
     expect(row("card_vote")).toBeTruthy();
+    expect(document.activeElement).toBe(within(row("card_vote")).getByTestId("ae-row-x"));
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(queue()).toEqual([]);
+  });
+
+  it("drops a clear waiting on Undo when the page hides, so a restored page shows the row", async () => {
+    vi.useFakeTimers();
+    renderInbox([RUN]);
+    fireEvent.click(within(row("card_run")).getByTestId("ae-row-x"));
+    fireEvent.click(screen.getByText("Not needed"));
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    // A back-forward cache restore wakes the same page: the row is back, with no stale Undo.
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(row("card_run")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(queue()).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends a clear at once when the box closes or the page hides", async () => {
+  it("drops a clear waiting on Undo when the box closes", async () => {
+    vi.useFakeTimers();
     const first = renderInbox([VOTE]);
     fireEvent.click(within(row("card_vote")).getByTestId("ae-row-x"));
     fireEvent.click(screen.getByText("Ask was wrong"));
     first.unmount();
-    expect(posts()).toEqual([["/v1/ae/cards/card_vote/dismiss", { reason: "wrong_ask" }]]);
-    fetchMock.mockClear();
-    aeResetRowMarks();
-    renderInbox([RUN]);
-    fireEvent.click(within(row("card_run")).getByTestId("ae-row-x"));
-    fireEvent.click(screen.getByText("Not needed"));
-    window.dispatchEvent(new Event("pagehide"));
-    expect(posts()).toEqual([["/v1/ae/cards/card_run/dismiss", { reason: "not_needed" }]]);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(queue()).toEqual([]);
+    renderInbox([VOTE]);
+    expect(row("card_vote")).toBeTruthy();
   });
 });
 

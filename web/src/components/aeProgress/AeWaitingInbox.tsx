@@ -1,39 +1,33 @@
 // Everything waiting on the user, as one list of rows (omnigent-ae, 2026-12-10). The same row
 // draws in the tray's Your move box for every chat: a kind tag, the buttons that fit its kind
-// (Open page and Paste vote line on a vote, Copy prompt and Paste results on a desktop run, the
-// first choice on a decision, Done on a task), x to clear it with a reason, and Jump. Every line
-// the chat must read goes through the chat's own queue (`aeDeliver`).
+// (Open page and Paste vote line on a vote, Show and Copy prompt and Paste results on a desktop
+// run, the first choice on a decision, Done on a task), x to clear it with a reason, and Jump.
+// Every line the chat must read is queued in the chat (`aeDeliver`); the server hears of it only
+// when the line sends, so a line deleted from the queue leaves the row answerable.
 
 import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
-import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { showToast } from "@/components/ui/toast";
 import { aeClock } from "@/lib/aeProgress";
+import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
 import {
   AE_DISMISS_REASONS,
   AE_UNDO_MS,
   type AeDismissReason,
+  aeCanClear,
   aeClearedText,
   aeOrdinal,
+  aeQueuedClear,
   aeQueuedPosition,
-  dismissAeItem,
+  aeStripFormatChars,
 } from "@/lib/aeWaitingActions";
-import {
-  AE_WAITING_QUERY_KEY,
-  AeCardAnswerError,
-  type AeWaitingItem,
-  aeWaitingKindLabel,
-} from "@/lib/aeWaitingCards";
+import { type AeWaitingItem, aeWaitingKindLabel } from "@/lib/aeWaitingCards";
 import {
   type AeInboxGroup,
   aeAnswerItem,
-  aeDeliver,
-  aeForgetGoneRows,
+  aeClearItem,
   aeInboxGroups,
   aeInboxTitle,
-  aeMarkRow,
-  aeRowMark,
-  useAeRowMarks,
 } from "@/lib/aeWaitingInbox";
 import { copyText } from "@/lib/clipboard";
 import { Link, useNavigate } from "@/lib/routing";
@@ -71,17 +65,18 @@ export type Box = "vote" | "results" | null;
 /** The buttons a row's kind takes, before its x and Jump. */
 function KindButtons({
   item,
-  busy,
+  promptOpen,
   onAnswer,
   onBox,
+  onPrompt,
 }: {
   item: AeWaitingItem;
-  busy: boolean;
+  promptOpen: boolean;
   onAnswer: (text: string) => void;
   onBox: (box: Box) => void;
+  onPrompt: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
-  const [copied, setCopied] = useState(false);
   const isStep = item.id.startsWith("step:");
   if (item.kind === "merge" || item.kind === "stopped") return null;
   if (item.kind === "vote") {
@@ -104,7 +99,6 @@ function KindButtons({
         <button
           type="button"
           className={SMALL_BTN}
-          disabled={busy}
           onClick={() => onBox("vote")}
           data-testid="ae-row-paste-vote"
         >
@@ -116,25 +110,28 @@ function KindButtons({
   if (item.kind === "run") {
     return (
       <span className="inline-flex flex-wrap gap-[5px]">
-        {item.more && (
-          <button
-            type="button"
-            className={SMALL_BTN}
-            onClick={() =>
-              void copyText(item.more!).then(
-                () => setCopied(true),
-                () => showToast("Could not copy the prompt; open the chat and copy it there."),
-              )
-            }
-            data-testid="ae-row-copy-prompt"
-          >
-            {copied ? "Copied" : "Copy prompt"}
-          </button>
+        {item.more?.trim() && (
+          <>
+            <button
+              type="button"
+              className={cn(SMALL_BTN, QUIET_BTN)}
+              aria-expanded={promptOpen}
+              onClick={() => onPrompt(!promptOpen)}
+              data-testid="ae-row-show-prompt"
+            >
+              {promptOpen ? "Hide prompt" : "Show prompt"}
+            </button>
+            <AeCopyPrompt
+              prompt={item.more}
+              className={SMALL_BTN}
+              onCopy={() => onPrompt(true)}
+              testId="ae-row-copy-prompt"
+            />
+          </>
         )}
         <button
           type="button"
           className={SMALL_BTN}
-          disabled={busy}
           onClick={() => onBox("results")}
           data-testid="ae-row-paste-results"
         >
@@ -149,7 +146,6 @@ function KindButtons({
         <button
           type="button"
           className={SMALL_BTN}
-          disabled={busy}
           onClick={() => onAnswer("Done")}
           data-testid="ae-row-done"
         >
@@ -158,7 +154,6 @@ function KindButtons({
         <button
           type="button"
           className={SMALL_BTN}
-          disabled={busy}
           onClick={() => onBox("results")}
           data-testid="ae-row-paste-results"
         >
@@ -173,7 +168,6 @@ function KindButtons({
         <button
           type="button"
           className={SMALL_BTN}
-          disabled={busy}
           onClick={() => onAnswer("Done")}
           data-testid="ae-row-done"
         >
@@ -197,7 +191,6 @@ function KindButtons({
     <button
       type="button"
       className={cn(SMALL_BTN, PRIMARY_BTN, "max-w-[14rem] truncate")}
-      disabled={busy}
       title={item.choice_details?.[0] || first}
       onClick={() => onAnswer(first)}
       data-testid="ae-row-choice"
@@ -317,6 +310,54 @@ function ReasonChips({
   );
 }
 
+/**
+ * A desktop run's prompt, read-only and in full, cleaned of invisible format characters: Copy
+ * prompt copies exactly these words, so nothing reaches the desktop that was not on screen.
+ */
+export function AePromptBlock({ prompt, testId }: { prompt: string; testId: string }) {
+  return (
+    <pre
+      aria-label="Desktop prompt"
+      className="max-h-48 basis-full overflow-auto rounded-lg border border-border bg-black/[0.04] px-2.5 py-1.5 font-mono text-[12px] leading-snug whitespace-pre-wrap wrap-anywhere text-foreground dark:border-[#4a4d57] dark:bg-black/[0.22] dark:text-[#d6d8de]"
+      data-testid={testId}
+    >
+      {aeStripFormatChars(prompt)}
+    </pre>
+  );
+}
+
+/** Copy prompt: copies the cleaned prompt, the same words its prompt block shows. */
+export function AeCopyPrompt({
+  prompt,
+  className,
+  onCopy,
+  testId,
+}: {
+  prompt: string;
+  className: string;
+  /** Called before the copy, so the caller puts the prompt block on screen. */
+  onCopy?: () => void;
+  testId: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={() => {
+        onCopy?.();
+        void copyText(aeStripFormatChars(prompt)).then(
+          () => setCopied(true),
+          () => showToast("Could not copy the prompt; open the chat and copy it there."),
+        );
+      }}
+      data-testid={testId}
+    >
+      {copied ? "Copied" : "Copy prompt"}
+    </button>
+  );
+}
+
 /** One waiting item: tag, words, kind buttons, x, time and Jump; tight, about 4 px a side. */
 export function AeWaitingRow({
   item,
@@ -331,43 +372,40 @@ export function AeWaitingRow({
   /** Clear it with a reason (the inbox holds it for Undo). */
   onClear: (reason: AeDismissReason) => void;
 }) {
-  const queryClient = useQueryClient();
-  useAeRowMarks();
-  const mark = aeRowMark(item.id);
+  useAeActionsInFlight();
   const [box, setBox] = useState<Box>(null);
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const clearable = item.kind !== "merge" && item.kind !== "stopped";
-  const sent = mark && "sent" in mark ? mark.sent : null;
+  const [promptOpen, setPromptOpen] = useState(false);
+  const xRef = useRef<HTMLButtonElement>(null);
+  // Keep or Escape on the reason chips hands the focus back to x once it is drawn again.
+  const [refocusX, setRefocusX] = useState(false);
+  useEffect(() => {
+    if (!refocusX || asking) return;
+    xRef.current?.focus();
+    setRefocusX(false);
+  }, [refocusX, asking]);
+  const clearable = aeCanClear(item);
+  // A line the queue took and is sending still counts as answered until the list is read again.
+  const sending = aeActionInFlight(item.id)?.kind === "answer";
   const tick = queuedAt
     ? `Answered, in your queue (${aeOrdinal(queuedAt)})`
-    : sent
-      ? sent
-      : item.answered_pending
-        ? "Answered, the chat reads it next"
-        : null;
+    : item.answered_pending || sending
+      ? "Answered, the chat reads it next"
+      : null;
   const answer = (text: string) => {
-    if (busy) return;
-    setBusy(true);
-    aeAnswerItem(item, text)
-      .then(() => {
-        setBox(null);
-        aeMarkRow(
-          item.id,
-          { sent: item.kind === "run" || text.length > 40 ? "Results sent, chat reads them next" : "Sent, the chat reads it next" },
-        );
-        void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
-      })
-      .catch((error: unknown) => {
-        if (error instanceof AeCardAnswerError && error.answered) {
-          void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
-          return;
-        }
-        showToast(error instanceof Error ? error.message : "Could not send it; try again.");
-      })
-      .finally(() => setBusy(false));
+    try {
+      aeAnswerItem(item, text);
+      setBox(null);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not queue it; try again.");
+    }
+  };
+  const keep = () => {
+    setAsking(false);
+    setRefocusX(true);
   };
   const when = item.asked_at ? aeClock(item.asked_at, undefined, nowMs) : "";
+  const prompt = item.kind === "run" ? item.more?.trim() : undefined;
   return (
     <li
       className={cn(
@@ -389,22 +427,25 @@ export function AeWaitingRow({
         {item.text}
       </span>
       {tick ? (
-        <span
-          className={cn("text-[12.5px] whitespace-nowrap", sent && !queuedAt ? "text-emerald-600 dark:text-emerald-400" : AMBER)}
-          data-testid="ae-row-tick"
-        >
+        <span className={cn("text-[12.5px] whitespace-nowrap", AMBER)} data-testid="ae-row-tick">
           ✓ {tick}
         </span>
       ) : (
         <>
           {!asking && (
-            <KindButtons item={item} busy={busy} onAnswer={answer} onBox={setBox} />
+            <KindButtons
+              item={item}
+              promptOpen={promptOpen}
+              onAnswer={answer}
+              onBox={setBox}
+              onPrompt={setPromptOpen}
+            />
           )}
           {clearable && !asking && (
             <button
+              ref={xRef}
               type="button"
               aria-label={`Clear: ${item.text}`}
-              aria-expanded={false}
               className="shrink-0 cursor-pointer rounded-md px-1 text-[15px] leading-none text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
               onClick={() => {
                 setBox(null);
@@ -419,6 +460,9 @@ export function AeWaitingRow({
             <span className={cn("text-[13px] whitespace-nowrap", AMBER)}>since {when}</span>
           )}
           {!asking && item.url && <RowJump item={item} />}
+          {prompt && promptOpen && !asking && (
+            <AePromptBlock prompt={prompt} testId="ae-row-prompt" />
+          )}
           {asking && (
             <ReasonChips
               item={item}
@@ -426,11 +470,11 @@ export function AeWaitingRow({
                 setAsking(false);
                 onClear(reason);
               }}
-              onKeep={() => setAsking(false)}
+              onKeep={keep}
             />
           )}
           {box && !asking && (
-            <AePasteBox box={box} busy={busy} onSend={answer} onClose={() => setBox(null)} />
+            <AePasteBox box={box} busy={false} onSend={answer} onClose={() => setBox(null)} />
           )}
         </>
       )}
@@ -458,27 +502,21 @@ interface PendingClear {
   item: AeWaitingItem;
   reason: AeDismissReason;
   timer: number;
+  /** Set once the clear is queued, so a late timer or a second commit cannot queue it twice. */
+  done: boolean;
 }
 
-/** Send a clear now: the server records it and hands back the line for the chat. */
-function sendClear({ item, reason }: { item: AeWaitingItem; reason: AeDismissReason }) {
-  const post = dismissAeItem(item, reason);
-  if (!post || !item.session_id) return;
-  const sessionId = item.session_id;
-  void post.then(
-    (line) => aeDeliver(sessionId, line),
-    (error: unknown) => {
-      if (error instanceof AeCardAnswerError && error.answered) return;
-      aeMarkRow(item.id, null);
-      showToast(error instanceof Error ? error.message : "Could not clear it; try again.");
-    },
-  );
+/** Focus a row's x, found by its item id (the row was drawn again after Undo). */
+function focusRowX(root: HTMLElement | null, itemId: string) {
+  const rows = root?.querySelectorAll<HTMLElement>('[data-testid="ae-progress-move"]') ?? [];
+  const row = [...rows].find((el) => el.dataset.item === itemId);
+  row?.querySelector<HTMLButtonElement>('[data-testid="ae-row-x"]')?.focus();
 }
 
 /**
  * The inbox: every waiting item by chat, stopped chats first with a red mark. A clear hides its
- * row and shows a toast with Undo for 8 seconds, then is sent; leaving the page or closing the
- * box sends it at once.
+ * row and shows a toast with Undo for 8 seconds, held only here; then its line is queued in the
+ * chat. Leaving the page or closing the box drops a clear still waiting on Undo.
  */
 export function AeWaitingInbox({
   items,
@@ -489,53 +527,65 @@ export function AeWaitingInbox({
   sessionId?: string | null;
   nowMs: number;
 }) {
-  const queryClient = useQueryClient();
   const queued = useChatStore((s) => s.queuedMessages);
-  useAeRowMarks();
+  useAeActionsInFlight();
   const [pending, setPending] = useState<PendingClear | null>(null);
   const pendingRef = useRef<PendingClear | null>(null);
-  pendingRef.current = pending;
-  const ids = new Set(items.map((item) => item.id));
-  const idsKey = [...ids].join("\n");
-  useEffect(() => {
-    aeForgetGoneRows(new Set(idsKey ? idsKey.split("\n") : []));
-  }, [idsKey]);
+  const sectionRef = useRef<HTMLElement>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const [refocus, setRefocus] = useState<string | null>(null);
   const commit = (clear: PendingClear | null) => {
-    if (!clear) return;
+    if (!clear || clear.done) return;
+    clear.done = true;
     window.clearTimeout(clear.timer);
-    sendClear(clear);
-    void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+    aeClearItem(clear.item, clear.reason);
   };
-  const commitRef = useRef(commit);
-  commitRef.current = commit;
-  // Leaving the page or closing the box sends a clear still waiting on Undo.
+  // Leaving the page (a back-forward cache stores it as it is) or closing the box drops a clear
+  // still waiting on Undo: nothing is queued, and a restored page shows the row with no toast.
   useEffect(() => {
-    const flush = () => {
-      commitRef.current(pendingRef.current);
+    const drop = () => {
+      const was = pendingRef.current;
+      if (!was) return;
+      was.done = true;
+      window.clearTimeout(was.timer);
       pendingRef.current = null;
+      setPending(null);
     };
-    window.addEventListener("pagehide", flush);
+    window.addEventListener("pagehide", drop);
     return () => {
-      window.removeEventListener("pagehide", flush);
-      flush();
+      window.removeEventListener("pagehide", drop);
+      drop();
     };
   }, []);
-  const visible = items.filter((item) => {
-    const mark = aeRowMark(item.id);
-    return !(mark && "cleared" in mark);
-  });
+  // A reason pick moves the focus to the toast's Undo.
+  useEffect(() => {
+    if (pending) undoRef.current?.focus();
+  }, [pending]);
+  // Undo hands the focus to the restored row's x.
+  useEffect(() => {
+    if (!refocus) return;
+    focusRowX(sectionRef.current, refocus);
+    setRefocus(null);
+  }, [refocus]);
+  const visible = items.filter(
+    (item) =>
+      item.id !== pending?.item.id &&
+      !aeQueuedClear(item, queued) &&
+      !/dismiss$/.test(aeActionInFlight(item.id)?.kind ?? ""),
+  );
   const groups = aeInboxGroups(visible, sessionId);
   const clear = (item: AeWaitingItem, reason: AeDismissReason) => {
     commit(pendingRef.current);
-    aeMarkRow(item.id, { cleared: true });
     const next: PendingClear = {
       item,
       reason,
+      done: false,
       timer: window.setTimeout(() => {
-        if (pendingRef.current !== next) return;
         commit(next);
-        pendingRef.current = null;
-        setPending(null);
+        if (pendingRef.current === next) {
+          pendingRef.current = null;
+          setPending(null);
+        }
       }, AE_UNDO_MS),
     };
     pendingRef.current = next;
@@ -544,15 +594,17 @@ export function AeWaitingInbox({
   const undo = () => {
     const was = pendingRef.current;
     if (!was) return;
+    was.done = true;
     window.clearTimeout(was.timer);
-    aeMarkRow(was.item.id, null);
     pendingRef.current = null;
     setPending(null);
+    setRefocus(was.item.id);
   };
   if (visible.length === 0 && !pending) return null;
   const many = groups.length > 1 || groups.some((g) => !g.current);
   return (
     <section
+      ref={sectionRef}
       aria-label="Your move"
       data-testid="ae-progress-your-move"
       className="mt-2.5 mb-1 rounded-xl border border-warning/40 bg-warning/[0.08] px-[11px] py-[6px] dark:border-[#e8a23a]/50 dark:bg-[#e8a23a]/[0.07]"
@@ -585,6 +637,7 @@ export function AeWaitingInbox({
         >
           <span className="flex-1">{aeClearedText(pending.reason)}</span>
           <button
+            ref={undoRef}
             type="button"
             className="cursor-pointer font-semibold text-link hover:underline focus-visible:underline focus-visible:outline-none"
             onClick={undo}

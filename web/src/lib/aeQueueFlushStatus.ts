@@ -11,6 +11,8 @@ export const AE_STATUS_FRESH_MS = 5_000;
 
 const read = new Map<string, { status: string | undefined; at: number }>();
 const reading = new Set<string>();
+// Bumped when a chat's status is forgotten, so a read already out cannot bring it back.
+const generation = new Map<string, number>();
 
 /** A status read here within the last few seconds; undefined when none. */
 export function aeFetchedStatus(sessionId: string, now = Date.now()): string | undefined {
@@ -33,20 +35,39 @@ export function aeReadMissingStatuses(
     const hit = read.get(id);
     if (reading.has(id) || (hit && now - hit.at < AE_STATUS_FRESH_MS)) continue;
     reading.add(id);
+    const started = generation.get(id) ?? 0;
+    let stale = false;
     void fetchStatus(id)
       .then((status) => {
+        stale = (generation.get(id) ?? 0) !== started;
+        if (stale) return;
         read.set(id, { status, at: Date.now() });
         onRead();
       })
       .catch(() => {
-        read.set(id, { status: undefined, at: Date.now() });
+        stale = (generation.get(id) ?? 0) !== started;
+        if (!stale) read.set(id, { status: undefined, at: Date.now() });
       })
-      .finally(() => reading.delete(id));
+      .finally(() => {
+        reading.delete(id);
+        // A read that started before the chat's status was forgotten is read again.
+        if (stale) onRead();
+      });
   }
+}
+
+/**
+ * Forget a chat's status once a queued line is taken for it: the status was read before that
+ * line started a turn, so the next line waits for a fresh read.
+ */
+export function aeForgetFetchedStatus(sessionId: string): void {
+  read.delete(sessionId);
+  generation.set(sessionId, (generation.get(sessionId) ?? 0) + 1);
 }
 
 /** Test seam: forget every read. */
 export function aeResetFetchedStatuses(): void {
   read.clear();
   reading.clear();
+  generation.clear();
 }

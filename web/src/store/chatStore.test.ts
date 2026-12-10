@@ -18099,6 +18099,153 @@ describe("chatStore — background cross-session flush", () => {
     // Busy chat: the line waits its turn.
     expect(eventPosts()).toEqual([]);
   });
+
+  describe("an inbox line's server write posts only when the line sends", () => {
+    const ACTION = { kind: "answer" as const, itemId: "c1", sessionId: "conv_bg", answer: "Yes" };
+    const LINE = 'Answer to your question "Ship it?": Yes [card c1]';
+    /** Every call in order, as "events <id>" or "ae <path>", so the order can be read. */
+    const calls = () =>
+      fetchMock.mock.calls
+        .map(([u, init]) => [String(u), (init as RequestInit | undefined)?.method ?? "GET"])
+        .filter(([, method]) => method === "POST")
+        .map(([u]) =>
+          u.startsWith("/v1/ae/") ? `ae ${u}` : (/\/v1\/sessions\/([^/]+)\/events$/.exec(u)?.[1] ?? u),
+        )
+        .filter((c) => c.startsWith("ae ") || c.startsWith("conv_"));
+    const routeAe = (eventsFail = false) =>
+      fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.startsWith("/v1/ae/")) return mockResponse({ ok: true, message: LINE });
+        if (eventsFail && /\/events$/.test(url) && init?.method === "POST") {
+          return Promise.reject(new Error("Host disconnected"));
+        }
+        return defaultFetchHandler(input, init);
+      });
+
+    it("posts the answer after a background send lands, with its body", async () => {
+      routeAe();
+      seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "idle")]);
+      useChatStore.setState({ conversationId: "conv_active", queuedMessages: [] });
+      useChatStore.getState().enqueueFor("conv_bg", LINE, ACTION);
+      await vi.waitFor(() => expect(calls()).toEqual(["conv_bg", "ae /v1/ae/cards/c1/answer"]));
+      const answer = fetchMock.mock.calls.find(([u]) => String(u) === "/v1/ae/cards/c1/answer")!;
+      expect(JSON.parse((answer[1] as RequestInit).body as string)).toEqual({
+        answer: "Yes",
+        deliver: "client",
+      });
+    });
+
+    it("posts nothing while the line waits, or after it is deleted from the queue", async () => {
+      routeAe();
+      seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "running")]);
+      useChatStore.setState({ conversationId: "conv_active", queuedMessages: [] });
+      useChatStore.getState().enqueueFor("conv_bg", LINE, ACTION);
+      await tick();
+      expect(calls()).toEqual([]);
+      expect(useChatStore.getState().queuedMessages[0]!.aeAction).toEqual(ACTION);
+      const queueId = useChatStore.getState().queuedMessages[0]!.queueId;
+      useChatStore.getState().dequeueMessage(queueId);
+      seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "idle")]);
+      useChatStore.getState().flushBackgroundQueues();
+      await tick();
+      expect(calls()).toEqual([]);
+    });
+
+    it("never posts for a line waiting on Retry, nor for a background send that fails", async () => {
+      routeAe(true);
+      seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "idle")]);
+      useChatStore.setState({
+        conversationId: "conv_active",
+        queuedMessages: [
+          { queueId: "q_r", text: LINE, conversationId: "conv_bg", requiresRetry: true, aeAction: ACTION },
+        ],
+      });
+      useChatStore.getState().flushBackgroundQueues();
+      await tick();
+      expect(calls()).toEqual([]);
+      useChatStore.setState({
+        queuedMessages: [{ queueId: "q_f", text: LINE, conversationId: "conv_bg", aeAction: ACTION }],
+      });
+      useChatStore.getState().flushBackgroundQueues();
+      await tick();
+      await tick();
+      expect(calls()).toEqual(["conv_bg"]);
+      // The failed line is back in the queue with its write, still unposted.
+      expect(useChatStore.getState().queuedMessages[0]!.aeAction).toEqual(ACTION);
+    });
+
+    it("drops the write when the line is edited: the edit goes back as a plain message", async () => {
+      seedSession("conv_ed", []);
+      await useChatStore.getState().switchTo("conv_ed");
+      useChatStore.setState({ status: "streaming", sessionStatus: "running" });
+      useChatStore.getState().enqueueFor("conv_ed", LINE, { ...ACTION, sessionId: "conv_ed" });
+      const [queuedLine] = useChatStore.getState().queuedMessages;
+      expect(queuedLine!.aeAction).toBeDefined();
+      // The strip's edit: the line leaves the queue for the composer, which queues what is sent.
+      useChatStore.getState().dequeueMessage(queuedLine!.queueId);
+      useChatStore.getState().enqueueMessage(`${LINE} (edited)`);
+      expect(useChatStore.getState().queuedMessages).toEqual([
+        expect.not.objectContaining({ aeAction: expect.anything() }),
+      ]);
+    });
+
+    it("posts after a foreground send is accepted, and not when it fails", async () => {
+      seedSession("conv_fg", []);
+      await useChatStore.getState().switchTo("conv_fg");
+      const fg = { ...ACTION, sessionId: "conv_fg" };
+      routeAe(true);
+      useChatStore.getState().enqueueFor("conv_fg", LINE, fg);
+      await tick();
+      await tick();
+      expect(calls()).toEqual(["conv_fg"]);
+      expect(useChatStore.getState().queuedMessages).toEqual([
+        expect.objectContaining({ text: LINE, requiresRetry: true, aeAction: fg }),
+      ]);
+      fetchMock.mockClear();
+      routeAe();
+      useChatStore.getState().steerMessage(useChatStore.getState().queuedMessages[0]!.queueId);
+      await vi.waitFor(() => expect(calls()).toEqual(["conv_fg", "ae /v1/ae/cards/c1/answer"]));
+    });
+  });
+
+  it("sends one line per fresh idle read to a chat missing from the sidebar cache", async () => {
+    aeResetFetchedStatuses();
+    let farStatus = "idle";
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.split("?")[0] === "/v1/sessions/conv_far" && (init?.method ?? "GET") === "GET") {
+        const read = farStatus;
+        farStatus = "running"; // the first line starts a turn
+        return mockResponse({ id: "conv_far", agent_id: "agent_xyz", status: read, created_at: 0 });
+      }
+      return defaultFetchHandler(input, init);
+    });
+    seedConversationsCache([conv("conv_active", "running")]);
+    useChatStore.setState({
+      conversationId: "conv_active",
+      queuedMessages: [
+        { queueId: "q_1", text: "far one", conversationId: "conv_far" },
+        { queueId: "q_2", text: "far two", conversationId: "conv_far" },
+      ],
+    });
+    useChatStore.getState().flushBackgroundQueues();
+    await vi.waitFor(() => expect(eventPosts()).toEqual([{ id: "conv_far", text: "far one" }]));
+    // A second trigger right after must not reuse the idle read the first line spent.
+    useChatStore.getState().flushBackgroundQueues();
+    await tick();
+    await tick();
+    expect(eventPosts()).toEqual([{ id: "conv_far", text: "far one" }]);
+    // A fresh read that says idle again lets the next line go.
+    farStatus = "idle";
+    aeResetFetchedStatuses();
+    useChatStore.getState().flushBackgroundQueues();
+    await vi.waitFor(() =>
+      expect(eventPosts()).toEqual([
+        { id: "conv_far", text: "far one" },
+        { id: "conv_far", text: "far two" },
+      ]),
+    );
+  });
 });
 
 describe("chatStore — attributing pre-turn blocks to the turn", () => {

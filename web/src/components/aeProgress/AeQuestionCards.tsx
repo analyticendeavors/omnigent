@@ -1,34 +1,36 @@
 // This chat's open questions, answered in place: the newest as a full card (kind, time, words,
 // pictures, choices, a reply box, Jump), every other one as an "Also waiting" row whose Answer
-// opens it as the full card. An answer posts into the chat; the waiting list then refetches.
+// opens it as the full card. An answer is queued in the chat as its line; the server records it
+// when the line sends, and the waiting list then refetches.
 
-import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ChatImageResult } from "@/lib/aeChatImageCache";
 import {
   AE_CARD_ANSWER_MAX,
-  AE_WAITING_QUERY_KEY,
-  type AeCardOutcome,
   type AeWaitingItem,
   type AeWaitingPicture,
-  AeCardAnswerError,
   aeAcquireWaitingPicture,
-  aeCardAnswerPending,
   aeQuestionParts,
   aeSetCardHold,
   aeSetCardOutcome,
   aeWaitingKindLabel,
   aeWaitingPictureName,
   aeWaitingWhen,
-  answerAeCardOnce,
   useAeCardOutcome,
 } from "@/lib/aeWaitingCards";
 import { showToast } from "@/components/ui/toast";
-import { AePasteBox, type Box } from "@/components/aeProgress/AeWaitingInbox";
-import { explainAeCard } from "@/lib/aeWaitingActions";
-import { aeAnswerItem, aeDeliver } from "@/lib/aeWaitingInbox";
+import {
+  AeCopyPrompt,
+  AePasteBox,
+  AePromptBlock,
+  type Box,
+} from "@/components/aeProgress/AeWaitingInbox";
+import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
+import { aeOrdinal, aeQueuedExplain, aeQueuedPosition } from "@/lib/aeWaitingActions";
+import { aeAnswerItem, aeExplainItem } from "@/lib/aeWaitingInbox";
 import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
-import { copyText } from "@/lib/clipboard";
+import { useChatStore } from "@/store/chatStore";
 import { useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 
@@ -175,7 +177,6 @@ function Section({ items, sessionId }: { items: readonly AeWaitingItem[]; sessio
         focus={focusId === full.id}
         reply={drafts[full.id] ?? ""}
         onReply={(text) => setDraft(full.id, text)}
-        onKeep={() => setKept(full.id)}
         onDismiss={() => dismiss(full.id)}
         onJump={() => navigate(full.url)}
       />
@@ -210,7 +211,6 @@ export function QuestionCard({
   focus = false,
   reply,
   onReply,
-  onKeep,
   onDismiss,
   onJump,
 }: {
@@ -221,81 +221,43 @@ export function QuestionCard({
   focus?: boolean;
   reply: string;
   onReply: (text: string) => void;
-  /** Keep this card on screen with its refusal after the list drops it. */
-  onKeep: () => void;
   /** Drop a gone card and its typed reply. */
   onDismiss: () => void;
   onJump: () => void;
 }) {
-  const queryClient = useQueryClient();
+  const queued = useChatStore((st) => st.queuedMessages);
+  useAeActionsInFlight();
   const outcome = useAeCardOutcome(item.id);
-  // Written to the cache, not to this card, which may be gone when the answer settles.
-  const onOutcome = (next: AeCardOutcome | null) => aeSetCardOutcome(queryClient, item.id, next);
   const replyRef = useRef<HTMLInputElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
-  // Explain more with no words on file asks the chat: the server stamps it and hands back the line.
-  const explain = useMutation({
-    mutationKey: ["ae-card-explain", item.id],
-    mutationFn: async () => {
-      const line = await explainAeCard(item.id);
-      if (item.session_id) aeDeliver(item.session_id, line);
-    },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY }),
-    onError: (error) =>
-      showToast(error instanceof Error ? error.message : "Could not ask the chat; try again."),
-  });
-  // Set on the tap itself: a second tap before the next render must not start a second post.
-  const sending = useRef(false);
   useEffect(() => {
     if (focus) replyRef.current?.focus();
   }, [focus]);
-  // Skipped posts resolve as "skipped" so they neither clear the reply nor show an error. The
-  // callbacks write to the section and the cache, which outlive this card.
-  const answer = useMutation({
-    mutationKey: ["ae-card-answer", item.id],
-    mutationFn: async (text: string) => {
-      // The answer route hands back the chat's line, sent through the chat's own queue.
-      const post = answerAeCardOnce(item.id, text, () => aeAnswerItem(item, text));
-      if (!post) return "skipped" as const;
-      await post;
-      return "posted" as const;
-    },
-    onSuccess: (result) => {
-      if (result !== "posted") return;
-      onReply("");
-      onOutcome({ sent: true });
-      void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
-    },
-    onError: (error) => {
-      const refused =
-        error instanceof AeCardAnswerError && (error.status === 409 || error.status === 404);
-      onOutcome({
-        note:
-          error instanceof AeCardAnswerError
-            ? error.message
-            : "Could not post the answer; try again.",
-        answered: error instanceof AeCardAnswerError && error.answered,
-      });
-      // Keep the card only for a refusal that stands (a parked or archived chat, a removed
-      // card); a server or network error may be retried and must not pin it.
-      if (refused && !error.answered) onKeep();
-      if (refused) void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
-    },
-    onSettled: () => {
-      sending.current = false;
-    },
-  });
-  // An answer to this card still out from an earlier mount keeps this one busy too.
-  const elsewhere = useIsMutating({ mutationKey: ["ae-card-answer", item.id] }) > 0;
-  const done = Boolean(outcome?.sent || outcome?.answered);
+  // Answered while a line carrying its marker waits in the chat's queue, while that line is
+  // sending, or once the server reports the chat has it; deleting the queued line undoes it.
+  const queuedAt = aeQueuedPosition(item, queued);
+  const sending = aeActionInFlight(item.id);
+  const done = Boolean(
+    queuedAt || item.answered_pending || sending?.kind === "answer" || outcome?.answered,
+  );
+  // Set on the tap itself, so a second tap before the queue re-renders the card queues nothing;
+  // cleared once the card is answerable again (its queued line deleted).
+  const queuedRef = useRef(false);
+  useEffect(() => {
+    if (!done) queuedRef.current = false;
+  }, [done]);
   const send = (text: string) => {
     const clean = text.trim();
-    if (!clean || gone || done || sending.current || aeCardAnswerPending(item.id)) return;
-    sending.current = true;
-    onOutcome(null);
-    answer.mutate(clean);
+    if (!clean || gone || done || queuedRef.current) return;
+    try {
+      aeAnswerItem(item, clean);
+      queuedRef.current = true;
+      onReply("");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not queue the answer; try again.");
+    }
   };
-  const busy = gone || done || elsewhere || answer.isPending;
+  const busy = gone || done;
   const note = outcome?.note ?? null;
   const when = aeWaitingWhen(item.asked_at);
   const words = aeQuestionParts(item.text);
@@ -303,11 +265,18 @@ export function QuestionCard({
   const choiceKeys = repeatKeys(choices);
   const details = choices.map((_, index) => item.choice_details?.[index]?.trim() ?? "");
   const tiles = details.some(Boolean);
-  // A run card's `more` is its desktop prompt (Copy prompt), never the More block.
+  // A run card's `more` is its desktop prompt (shown above Copy prompt), never the More block.
   const hasMore = Boolean(item.more?.trim()) && item.kind !== "run";
-  const explained = Boolean(item.explain_asked || explain.isSuccess);
+  const explained = Boolean(
+    item.explain_asked || aeQueuedExplain(item, queued) || sending?.kind === "explain",
+  );
   const askChat = () => {
-    if (!explain.isPending && !explained) explain.mutate();
+    if (explained) return;
+    try {
+      aeExplainItem(item);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not ask the chat; try again.");
+    }
   };
   const explainControl = gone || done ? null : hasMore ? (
     <button
@@ -330,13 +299,7 @@ export function QuestionCard({
       Asked the chat to explain
     </span>
   ) : (
-    <button
-      type="button"
-      className={EXPLAIN}
-      disabled={explain.isPending}
-      onClick={askChat}
-      data-testid="ae-q-explain"
-    >
+    <button type="button" className={EXPLAIN} onClick={askChat} data-testid="ae-q-explain">
       <ExplainMark />
       Explain more
     </button>
@@ -471,7 +434,12 @@ export function QuestionCard({
           className={cn("mt-1.5 text-xs", gone || note ? AMBER_TEXT : "text-muted-foreground")}
           data-testid="ae-q-note"
         >
-          {note ?? (gone ? "Answered elsewhere" : outcome?.sent ? "Sent" : "Sending…")}
+          {note ??
+            (gone
+              ? "Answered elsewhere"
+              : queuedAt
+                ? `Answered, in your queue (${aeOrdinal(queuedAt)})`
+                : "Answered, the chat reads it next")}
         </p>
       )}
     </article>
@@ -628,7 +596,7 @@ function VoteExtras({
   );
 }
 
-/** A desktop run card: copy its prompt, then paste what the run gave back. */
+/** A desktop run card: its prompt in full, Copy prompt, then paste what the run gave back. */
 function RunExtras({
   item,
   busy,
@@ -639,23 +607,14 @@ function RunExtras({
   onSend: (text: string) => void;
 }) {
   const [box, setBox] = useState<Box>(null);
-  const [copied, setCopied] = useState(false);
+  const prompt = item.more?.trim();
   return (
     <div className="mb-2 flex flex-wrap items-center gap-1.5" data-testid="ae-q-run">
-      {item.more && (
-        <button
-          type="button"
-          className={EXTRA_BTN}
-          onClick={() =>
-            void copyText(item.more!).then(
-              () => setCopied(true),
-              () => showToast("Could not copy the prompt; open the chat and copy it there."),
-            )
-          }
-          data-testid="ae-q-copy-prompt"
-        >
-          {copied ? "Copied" : "Copy prompt"}
-        </button>
+      {prompt && (
+        <>
+          <AePromptBlock prompt={prompt} testId="ae-q-prompt" />
+          <AeCopyPrompt prompt={prompt} className={EXTRA_BTN} testId="ae-q-copy-prompt" />
+        </>
       )}
       {box ? (
         <AePasteBox box="results" busy={busy} onSend={onSend} onClose={() => setBox(null)} />

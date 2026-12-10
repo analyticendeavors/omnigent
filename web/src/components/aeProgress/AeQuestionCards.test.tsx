@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -8,24 +8,33 @@ const navigateMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/routing", () => ({ useNavigate: () => navigateMock }));
 // A picture read that never settles: the card shows its caption while it loads.
 const fileReads = vi.hoisted(() => vi.fn());
-// Counts the card's own calls; the module's guard would hide a second one from the route.
-vi.mock("@/lib/aeWaitingCards", async (importOriginal) => {
-  const real = await importOriginal<typeof waitingCards>();
-  return { ...real, answerAeCardOnce: vi.fn(real.answerAeCardOnce) };
-});
-// The chat's queue: every line the card hands the chat lands here.
-const enqueued = vi.hoisted(() => [] as { sessionId: string; text: string }[]);
-vi.mock("@/store/chatStore", () => {
-  const state = {
+// The chat's queue, live: every line the card hands the chat lands here and re-renders it.
+vi.mock("@/store/chatStore", async () => {
+  const { create } = await import("zustand");
+  interface Queued {
+    queueId: string;
+    conversationId: string;
+    text: string;
+    requiresRetry?: boolean;
+    aeAction?: unknown;
+  }
+  let seq = 0;
+  const useChatStore = create<{
+    queuedMessages: Queued[];
+    enqueueFor: (conversationId: string, text: string, aeAction?: unknown) => void;
+  }>()((set) => ({
     queuedMessages: [],
-    enqueueFor: (sessionId: string, text: string) => enqueued.push({ sessionId, text }),
-  };
-  const useChatStore = Object.assign((select: (s: typeof state) => unknown) => select(state), {
-    getState: () => state,
-  });
+    enqueueFor: (conversationId, text, aeAction) =>
+      set((st) => ({
+        queuedMessages: [
+          ...st.queuedMessages,
+          { queueId: `q_${++seq}`, conversationId, text, ...(aeAction ? { aeAction } : {}) },
+        ],
+      })),
+  }));
   return { useChatStore };
 });
-const copyMock = vi.hoisted(() => vi.fn(async () => {}));
+const copyMock = vi.hoisted(() => vi.fn(async (_text: string) => {}));
 vi.mock("@/lib/clipboard", () => ({ copyText: copyMock }));
 vi.mock("@/hooks/useFileContent", () => ({
   fetchFileContent: fileReads,
@@ -33,7 +42,8 @@ vi.mock("@/hooks/useFileContent", () => ({
 }));
 
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
-import * as waitingCards from "@/lib/aeWaitingCards";
+import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
+import { useChatStore } from "@/store/chatStore";
 import { AeQuestionCards } from "./AeQuestionCards";
 
 const SID = "conv_q";
@@ -58,43 +68,21 @@ const TASK = item({
   url: `/c/${SID}?message=resp_2`,
 });
 
-let answerStatus = 200;
-let answerMessage = "that question was already answered or closed";
-// A gate the answer route waits on, for an answer still in flight.
-let answerGate: Promise<void> | null = null;
-const answers: { url: string; body: string }[] = [];
-
-function respond(body: unknown, status = 200) {
-  return { ok: status < 300, status, json: async () => body } as Response;
-}
+const queue = () => useChatStore.getState().queuedMessages;
+const texts = () => queue().map((m) => m.text);
+const LINE = (answer: string, id = "card_budget", q = item({}).text) =>
+  `Answer to your question "${q}": ${answer} [card ${id}]`;
 
 beforeEach(() => {
-  answerStatus = 200;
-  answerMessage = "that question was already answered or closed";
-  answerGate = null;
-  answers.length = 0;
-  enqueued.length = 0;
-  vi.mocked(waitingCards.answerAeCardOnce).mockClear();
+  useChatStore.setState({ queuedMessages: [] });
+  aeResetActionsInFlight();
   navigateMock.mockReset();
   fileReads.mockReset();
   fileReads.mockReturnValue(new Promise(() => {}));
+  copyMock.mockClear();
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (url.endsWith("/answer")) {
-      answers.push({ url, body: String(init?.body) });
-      if (answerGate) await answerGate;
-      return respond(
-        answerStatus === 200
-          ? { ok: true, message: `Answer to your question: ${JSON.parse(String(init?.body)).answer} [card x]` }
-          : { error: { message: answerMessage } },
-        answerStatus,
-      );
-    }
-    if (url.endsWith("/explain")) {
-      answers.push({ url, body: String(init?.body) });
-      return respond({ ok: true, message: "Explain your question more. [card x]" });
-    }
-    return respond({ items: [], counts: {}, total: 0, degraded: [] });
+  fetchMock.mockImplementation(async () => {
+    throw new Error("the card posts nothing itself");
   });
 });
 afterEach(cleanup);
@@ -133,19 +121,24 @@ describe("AeQuestionCards", () => {
     expect(within(rows[0]).getByTestId("ae-q-kind").textContent).toBe("TASK");
   });
 
-  it("posts a choice once and disables the card", async () => {
+  it("queues a choice once with its answer write, and disables the card", () => {
     renderCards([item({})]);
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
-    await waitFor(() => expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent"));
-    expect(answers).toEqual([
-      { url: "/v1/ae/cards/card_budget/answer", body: JSON.stringify({ answer: "$10 a month", deliver: "client" }) },
+    expect(queue()).toEqual([
+      expect.objectContaining({
+        conversationId: SID,
+        text: LINE("$10 a month"),
+        aeAction: { kind: "answer", itemId: "card_budget", sessionId: SID, answer: "$10 a month" },
+      }),
     ]);
+    expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, in your queue (1st)");
     for (const choice of screen.getAllByTestId("ae-q-choice")) {
       expect((choice as HTMLButtonElement).disabled).toBe(true);
     }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("posts once for two Enters in the same tick", async () => {
+  it("queues once for two Enters in the same tick", () => {
     renderCards([item({})]);
     const reply = screen.getByTestId("ae-q-reply");
     fireEvent.change(reply, { target: { value: "Keep $5" } });
@@ -153,45 +146,41 @@ describe("AeQuestionCards", () => {
       fireEvent.keyDown(reply, { key: "Enter" });
       fireEvent.keyDown(reply, { key: "Enter" });
     });
-    await waitFor(() => expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent"));
-    expect(waitingCards.answerAeCardOnce).toHaveBeenCalledTimes(1);
-    expect(answers).toHaveLength(1);
+    expect(texts()).toEqual([LINE("Keep $5")]);
   });
 
-  it("posts the reply box's text on Enter", async () => {
+  it("queues the reply box's text on Enter and empties the box", () => {
     renderCards([item({})]);
     const reply = screen.getByTestId("ae-q-reply");
     fireEvent.change(reply, { target: { value: "  Keep $5 until January  " } });
     fireEvent.keyDown(reply, { key: "Enter" });
-    await waitFor(() => expect(answers).toHaveLength(1));
-    expect(answers[0].body).toBe(JSON.stringify({ answer: "Keep $5 until January", deliver: "client" }));
-    await waitFor(() => expect((reply as HTMLInputElement).value).toBe(""));
+    expect(texts()).toEqual([LINE("Keep $5 until January")]);
+    expect((reply as HTMLInputElement).value).toBe("");
   });
 
-  it("shows the refusal on a 409 and keeps the card", async () => {
-    answerStatus = 409;
-    answerMessage =
-      "Wall deploy is archived, so it takes no new messages from you; nothing was posted. Tell the user, who can reopen it.";
-    const view = renderCards([item({})]);
-    fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
-    await waitFor(() =>
-      expect(screen.getByTestId("ae-q-note").textContent).toBe(
-        "Wall deploy is archived, so it takes no new messages from you; nothing was posted.",
-      ),
-    );
-    // The refetch drops the card; the refusal stays readable on it.
-    view.rerender([]);
-    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
-    expect(screen.getByTestId("ae-q-note").textContent).toContain("archived");
-  });
-
-  it("says Already answered on a settled card's 409", async () => {
-    answerStatus = 409;
+  it("is answerable again once its queued answer is deleted, and never ticks on a failed send", () => {
     renderCards([item({})]);
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
-    await waitFor(() =>
-      expect(screen.getByTestId("ae-q-note").textContent).toBe("Already answered"),
+    expect(screen.getAllByTestId("ae-q-choice")[1]).toBeDisabled();
+    act(() => useChatStore.setState({ queuedMessages: [] }));
+    expect(screen.queryByTestId("ae-q-note")).toBeNull();
+    expect(screen.getAllByTestId("ae-q-choice")[1]).not.toBeDisabled();
+    act(() =>
+      useChatStore.setState({
+        queuedMessages: [
+          { queueId: "q_r", conversationId: SID, text: LINE("Keep $5"), requiresRetry: true },
+        ],
+      }),
     );
+    expect(screen.getAllByTestId("ae-q-choice")[1]).not.toBeDisabled();
+    fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
+    expect(texts()).toEqual([LINE("Keep $5"), LINE("$20 a month")]);
+  });
+
+  it("shows a delivered answer from the server's answered_pending", () => {
+    renderCards([item({ answered_pending: true })]);
+    expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, the chat reads it next");
+    expect(screen.getAllByTestId("ae-q-choice")[0]).toBeDisabled();
   });
 
   it("jumps to the card's message, and a row's Jump to its own", () => {
@@ -233,51 +222,6 @@ describe("AeQuestionCards", () => {
     expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
     expect(screen.getByText("Waiting on you · 1")).toBeTruthy();
     expect(screen.queryByTestId("ae-q-dismiss")).toBeNull();
-  });
-
-  it("drops a kept refusal on Dismiss once the list no longer has it", async () => {
-    answerStatus = 404;
-    const view = renderCards([item({})]);
-    fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
-    await waitFor(() =>
-      expect(screen.getByTestId("ae-q-note").textContent).toBe("This question is gone"),
-    );
-    view.rerender([]);
-    fireEvent.click(screen.getByTestId("ae-q-dismiss"));
-    expect(screen.queryByTestId("ae-questions")).toBeNull();
-  });
-
-  it("keeps a settled card's controls off after Already answered", async () => {
-    answerStatus = 409;
-    renderCards([item({})]);
-    fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
-    await waitFor(() =>
-      expect(screen.getByTestId("ae-q-note").textContent).toBe("Already answered"),
-    );
-    for (const choice of screen.getAllByTestId("ae-q-choice")) {
-      expect((choice as HTMLButtonElement).disabled).toBe(true);
-    }
-    expect((screen.getByTestId("ae-q-reply") as HTMLInputElement).disabled).toBe(true);
-    fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
-    expect(answers).toHaveLength(1);
-  });
-
-  it("keeps an answer's result when the reader leaves the card while it is out", async () => {
-    let open!: () => void;
-    answerGate = new Promise<void>((resolve) => {
-      open = resolve;
-    });
-    renderCards([item({}), TASK]);
-    fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
-    await waitFor(() => expect(answers).toHaveLength(1));
-    fireEvent.click(screen.getByTestId("ae-q-answer"));
-    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
-    await act(async () => open());
-    fireEvent.click(screen.getByTestId("ae-q-answer"));
-    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
-    await waitFor(() => expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent"));
-    fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
-    expect(answers).toHaveLength(1);
   });
 
   it("starts over when the chat changes", () => {
@@ -340,30 +284,21 @@ describe("AeQuestionCards", () => {
     expect(card.dataset.item).toBe("card_owners");
     expect(within(card).getByTestId("ae-q-text").textContent).toBe(long);
     expect(within(card).getByTestId("ae-q-text").className).not.toContain("line-clamp");
-    expect(answers).toHaveLength(0);
+    expect(queue()).toHaveLength(0);
   });
 
-  it("keeps Sent and the choices off when the pane closes or the chat changes while posting", async () => {
-    let open!: () => void;
-    answerGate = new Promise<void>((resolve) => {
-      open = resolve;
-    });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const first = renderCards([item({}), TASK], SID, client);
+  it("keeps the answered state when the pane closes or the chat changes, from the queue", () => {
+    const first = renderCards([item({}), TASK]);
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
-    await waitFor(() => expect(answers).toHaveLength(1));
-    // The pane closes while the answer is out, and the answer lands with no card on screen.
     first.unmount();
-    await act(async () => open());
-    const again = renderCards([item({}), TASK], SID, client);
-    expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent");
+    const again = renderCards([item({}), TASK]);
+    expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, in your queue (1st)");
     for (const choice of screen.getAllByTestId("ae-q-choice")) expect(choice).toBeDisabled();
-    // Off to another chat and back: the outcome is kept by card id, not by chat.
     again.rerender([item({ id: "card_elsewhere", session_id: "conv_other" })], "conv_other");
     again.rerender([item({}), TASK], SID);
-    expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent");
+    expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, in your queue (1st)");
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
-    expect(answers).toHaveLength(1);
+    expect(queue()).toHaveLength(1);
   });
 });
 
@@ -387,8 +322,7 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
     const explain = screen.getByTestId("ae-q-explain");
     expect(tiles.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(choices[0]!);
-    await waitFor(() => expect(answers).toHaveLength(1));
-    expect(enqueued).toEqual([{ sessionId: SID, text: "Answer to your question: $10 a month [card x]" }]);
+    expect(texts()).toEqual([LINE("$10 a month")]);
   });
 
   it("opens the stored words at once, with Still unclear asking the chat", async () => {
@@ -397,23 +331,32 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
     const more = screen.getByTestId("ae-q-more");
     expect(more).toHaveTextContent("More from the chat");
     expect(within(more).getByText("Second reason.")).toBeTruthy();
-    expect(answers).toEqual([]);
+    expect(queue()).toEqual([]);
     expect(screen.getByTestId("ae-q-explain")).toHaveTextContent("Show less");
     fireEvent.click(within(more).getByTestId("ae-q-ask-chat"));
-    await waitFor(() =>
-      expect(within(screen.getByTestId("ae-q-more")).getByText("Asked the chat to explain")).toBeTruthy(),
-    );
-    expect(answers).toEqual([{ url: "/v1/ae/cards/card_budget/explain", body: "{}" }]);
-    expect(enqueued).toEqual([{ sessionId: SID, text: "Explain your question more. [card x]" }]);
+    expect(
+      within(screen.getByTestId("ae-q-more")).getByText("Asked the chat to explain"),
+    ).toBeTruthy();
+    expect(queue()).toEqual([
+      expect.objectContaining({
+        text: expect.stringMatching(/^Explain more about your question ".*\[card card_budget\]$/),
+        aeAction: { kind: "explain", itemId: "card_budget", sessionId: SID },
+      }),
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("with no stored words asks the chat, then shows the status", async () => {
     renderCards([item({})]);
     fireEvent.click(screen.getByTestId("ae-q-explain"));
-    expect(await screen.findByTestId("ae-q-explain-status")).toHaveTextContent(
+    expect(screen.getByTestId("ae-q-explain-status")).toHaveTextContent(
       "Asked the chat to explain",
     );
-    expect(enqueued).toHaveLength(1);
+    expect(queue()).toHaveLength(1);
+    // The explain line is no answer: the card stays answerable, and deleting it asks again.
+    expect(screen.getAllByTestId("ae-q-choice")[0]).not.toBeDisabled();
+    act(() => useChatStore.setState({ queuedMessages: [] }));
+    expect(screen.getByTestId("ae-q-explain")).toHaveTextContent("Explain more");
   });
 
   it("keeps the status when the server says the chat was already asked", () => {
@@ -434,23 +377,35 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
     fireEvent.click(screen.getByTestId("ae-q-paste-vote"));
     fireEvent.change(screen.getByLabelText("Vote line"), { target: { value: "1B 2A" } });
     fireEvent.click(screen.getByText("Send vote"));
-    await waitFor(() => expect(answers).toHaveLength(1));
-    expect(JSON.parse(answers[0]!.body)).toEqual({ answer: "1B 2A", deliver: "client" });
+    expect(queue()[0]!.aeAction).toEqual({
+      kind: "answer",
+      itemId: "card_vote",
+      sessionId: SID,
+      answer: "1B 2A",
+    });
   });
 
-  it("gives a desktop run card Copy prompt and Paste results, with Done for nothing to paste", async () => {
+  it("shows a desktop run card's prompt above Copy prompt, and copies only those words", async () => {
     renderCards([
-      item({ id: "card_run", kind: "run", choices: [], more: "Open EverOut and list Jan 16" }),
+      item({
+        id: "card_run",
+        kind: "run",
+        choices: [],
+        more: "Open EverOut\u2066 and list\u{E0041} Jan 16\uFEFF",
+      }),
     ]);
     expect(screen.getByTestId("ae-q-kind")).toHaveTextContent("DESKTOP");
     // A run card's words are its prompt, so no Explain more opens them.
     expect(screen.queryByTestId("ae-q-more")).toBeNull();
-    fireEvent.click(screen.getByTestId("ae-q-copy-prompt"));
-    expect(copyMock).toHaveBeenCalledWith("Open EverOut and list Jan 16");
-    expect(await screen.findByText("Copied")).toBeTruthy();
+    const prompt = screen.getByTestId("ae-q-prompt");
+    expect(prompt.textContent).toBe("Open EverOut and list Jan 16");
+    const copy = screen.getByTestId("ae-q-copy-prompt");
+    expect(prompt.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => fireEvent.click(copy));
+    expect(copyMock).toHaveBeenCalledWith(prompt.textContent);
+    expect(screen.getByText("Copied")).toBeTruthy();
     fireEvent.click(screen.getByTestId("ae-q-paste-results"));
     fireEvent.click(screen.getByText("Done, nothing to paste"));
-    await waitFor(() => expect(answers).toHaveLength(1));
-    expect(JSON.parse(answers[0]!.body).answer).toMatch(/^Done/);
+    expect(queue()[0]!.aeAction).toMatchObject({ kind: "answer", answer: "Done" });
   });
 });

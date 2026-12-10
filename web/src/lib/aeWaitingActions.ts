@@ -1,13 +1,12 @@
 // What the user does to a waiting item from the inbox or a card (omnigent-ae, 2026-12-10): the
-// server only records it (explain, dismiss, an answer with `deliver: "client"`) and answers with
-// the line the chat must read; that line goes into the chat through its own queue, so it keeps
-// its place behind messages already waiting there. Every line ends with the item's marker, which
-// lets the server tick the item once the chat has it and the client tick it while it is queued.
+// chat's line is built here, word for word as the server builds it, and queued in the chat with
+// the server write beside it (see aeQueuedActions). Every line ends with the item's marker, which
+// lets the client tick the item while the line is queued and the server once the chat has it.
 
-import { AeCardAnswerError, type AeWaitingItem, aeWaitingIsCard } from "@/lib/aeWaitingCards";
-import { authenticatedFetch } from "@/lib/identity";
+import type { AeDismissReason } from "@/lib/aeQueuedActions";
+import { type AeWaitingItem, aeWaitingIsCard } from "@/lib/aeWaitingCards";
 
-export type AeDismissReason = "already_done" | "not_needed" | "wrong_ask";
+export type { AeDismissReason } from "@/lib/aeQueuedActions";
 
 /** The reason chips, in the order the row shows them. */
 export const AE_DISMISS_REASONS: readonly { reason: AeDismissReason; label: string }[] = [
@@ -85,24 +84,52 @@ export interface AeQueuedLike {
   requiresRetry?: boolean;
 }
 
+/** How the lines that carry a marker but are not an answer start, as the server reads them. */
+const EXPLAIN_LEAD = "Explain more about your question ";
+const CLEARED_LEAD = "The user cleared ";
+
+type LineKind = "answer" | "explain" | "cleared";
+
+function lineKind(text: string): LineKind {
+  if (text.startsWith(EXPLAIN_LEAD)) return "explain";
+  if (text.startsWith(CLEARED_LEAD)) return "cleared";
+  return "answer";
+}
+
+function carries(item: AeWaitingItem, text: string): boolean {
+  const markers = aeItemMarkers(item);
+  return aeMarkersIn(text).some((k) => markers.some((x) => x.type === k.type && x.value === k.value));
+}
+
+/** The chat's queued messages that can still go: same chat, not waiting on a Retry. */
+function eligible(item: AeWaitingItem, queued: readonly AeQueuedLike[]): AeQueuedLike[] {
+  return queued.filter((m) => m.conversationId === item.session_id && !m.requiresRetry);
+}
+
 /**
- * Where an item's answer sits in its chat's queue, 1-based; null when no queued message carries
- * one of its markers. A failed send (`requiresRetry`) never counts: it may never go.
+ * Where an item's answer sits in its chat's queue, 1-based over the messages that can still go;
+ * null when none of them answers it. A failed send (`requiresRetry`) never counts: it may never go.
  */
 export function aeQueuedPosition(
   item: AeWaitingItem,
   queued: readonly AeQueuedLike[],
 ): number | null {
-  if (!item.session_id) return null;
-  const markers = aeItemMarkers(item);
-  if (markers.length === 0) return null;
-  const own = queued.filter((m) => m.conversationId === item.session_id);
-  const at = own.findIndex(
-    (m) =>
-      !m.requiresRetry &&
-      aeMarkersIn(m.text).some((k) => markers.some((x) => x.type === k.type && x.value === k.value)),
-  );
+  if (!item.session_id || aeItemMarkers(item).length === 0) return null;
+  const own = eligible(item, queued);
+  const at = own.findIndex((m) => lineKind(m.text) === "answer" && carries(item, m.text));
   return at === -1 ? null : at + 1;
+}
+
+/** Whether a clear of this item waits in its chat's queue (its row is hidden meanwhile). */
+export function aeQueuedClear(item: AeWaitingItem, queued: readonly AeQueuedLike[]): boolean {
+  if (!item.session_id) return false;
+  return eligible(item, queued).some((m) => lineKind(m.text) === "cleared" && carries(item, m.text));
+}
+
+/** Whether an Explain more for this card waits in its chat's queue. */
+export function aeQueuedExplain(item: AeWaitingItem, queued: readonly AeQueuedLike[]): boolean {
+  if (!item.session_id) return false;
+  return eligible(item, queued).some((m) => lineKind(m.text) === "explain" && carries(item, m.text));
 }
 
 /** The item a queued message answers, among the waiting items of its chat. */
@@ -110,16 +137,21 @@ export function aeQueuedAnswers(
   message: AeQueuedLike,
   items: readonly AeWaitingItem[] | undefined,
 ): AeWaitingItem | null {
-  if (!items || message.requiresRetry) return null;
-  const found = aeMarkersIn(message.text);
-  if (found.length === 0) return null;
+  if (!items || message.requiresRetry || lineKind(message.text) !== "answer") return null;
+  if (aeMarkersIn(message.text).length === 0) return null;
   return (
     items.find(
-      (item) =>
-        item.session_id === message.conversationId &&
-        aeItemMarkers(item).some((x) => found.some((k) => k.type === x.type && k.value === x.value)),
+      (item) => item.session_id === message.conversationId && carries(item, message.text),
     ) ?? null
   );
+}
+
+// Unicode format characters (category Cf) that can hide words from a reader.
+const FORMAT_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
+
+/** The text without invisible format characters, so what is copied is what is shown. */
+export function aeStripFormatChars(text: string): string {
+  return text.replace(FORMAT_CHARS, "");
 }
 
 /** "1st", "2nd", "3rd", "11th". */
@@ -143,87 +175,49 @@ export function aeStepDoneLine(item: AeWaitingItem, pasted = ""): string {
   return aeWithMarker(line, aeItemMarker(item));
 }
 
-// ── the write routes ─────────────────────────────────────────────────────
+// ── the chat's lines, as the server words them ──────────────────────────
 
-async function readJson(res: Response): Promise<unknown> {
-  try {
-    return await res.json();
-  } catch {
-    return null;
-  }
+/** The text in double quotes, a backslash or a quote inside escaped, as the server quotes it. */
+export function aeQuoted(text: string): string {
+  return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-const SETTLED_409 = "already answered or closed";
-const AGENT_TAIL = / Tell the user\b.*$/s;
+/** The words a clear's reason reads as in the chat's line. */
+const REASON_WORDS: Record<AeDismissReason, string> = {
+  already_done: "already done",
+  not_needed: "not needed",
+  wrong_ask: "the ask was wrong",
+};
 
-/** POST a write route and return the line the chat must read. */
-async function postForLine(path: string, body: unknown, what: string): Promise<string> {
-  const res = await authenticatedFetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = (await readJson(res)) as {
-    message?: unknown;
-    error?: { message?: string };
-    detail?: unknown;
-  } | null;
-  if (res.ok) {
-    if (typeof json?.message === "string" && json.message.trim()) return json.message;
-    throw new AeCardAnswerError(res.status, `The server sent no line for the chat; ${what} again.`);
-  }
-  const said = json?.error?.message ?? (typeof json?.detail === "string" ? json.detail : null);
-  if (res.status === 409 && (!said || said.includes(SETTLED_409))) {
-    throw new AeCardAnswerError(409, "Already answered", true);
-  }
-  throw new AeCardAnswerError(
-    res.status,
-    res.status === 404
-      ? "This question is gone"
-      : (said?.replace(AGENT_TAIL, "") ?? `Could not ${what} (${res.status}); try again.`),
+/** "Answer to your question "<q>": <answer> [card <id>]". */
+export function aeAnswerLine(item: AeWaitingItem, answer: string): string {
+  return `Answer to your question ${aeQuoted(item.text)}: ${answer} [card ${item.id}]`;
+}
+
+/** The Explain more line, which asks the chat to file the question again with more words. */
+export function aeExplainLine(item: AeWaitingItem): string {
+  return (
+    `Explain more about your question ${aeQuoted(item.text)}: the user asked from the card. ` +
+    `File it again with ask_later with more words, then close this one with close_card. ` +
+    `[card ${item.id}]`
   );
 }
 
-const cardPath = (cardId: string, action: string) =>
-  `/v1/ae/cards/${encodeURIComponent(cardId)}/${action}`;
-
-/** Answer a card and get its line back; the server posts nothing itself. */
-export function answerAeCardForClient(cardId: string, answer: string): Promise<string> {
-  return postForLine(cardPath(cardId, "answer"), { answer, deliver: "client" }, "send the answer");
+/** The line a cleared card sends. */
+export function aeCardClearedLine(item: AeWaitingItem, reason: AeDismissReason): string {
+  return `The user cleared your question ${aeQuoted(item.text)}: ${REASON_WORDS[reason]}. [card ${item.id}]`;
 }
 
-/** Stamp the card's explain ask and get the line that asks the chat. */
-export function explainAeCard(cardId: string): Promise<string> {
-  return postForLine(cardPath(cardId, "explain"), {}, "ask the chat");
-}
-
-/** Settle a card as cleared by the user, with the reason. */
-export function dismissAeCard(cardId: string, reason: AeDismissReason): Promise<string> {
-  return postForLine(cardPath(cardId, "dismiss"), { reason }, "clear it");
-}
-
-/** Keep a step out of the list until its id or name changes. */
-export function dismissAeStep(
-  sessionId: string,
-  stepId: string,
-  reason: AeDismissReason,
-): Promise<string> {
-  return postForLine(
-    "/v1/ae/steps/dismiss",
-    { session_id: sessionId, step_id: stepId, reason },
-    "clear it",
+/** The line a cleared step sends. */
+export function aeStepClearedLine(name: string, stepId: string, reason: AeDismissReason): string {
+  return (
+    `The user cleared the step ${aeQuoted(name)}: ${REASON_WORDS[reason]}. ` +
+    `Mark it done or dropped in set_progress. [step ${stepId}]`
   );
 }
 
-/** Clear any waiting item; null for one that cannot be cleared (a merge, a stopped chat). */
-export function dismissAeItem(
-  item: AeWaitingItem,
-  reason: AeDismissReason,
-): Promise<string> | null {
-  if (item.id.startsWith("step:")) {
-    if (!item.session_id) return null;
-    return dismissAeStep(item.session_id, aeStepIdOf(item), reason);
-  }
-  if (!aeWaitingIsCard(item)) return null;
-  return dismissAeCard(item.id, reason);
+/** Whether a clear can be sent for this item: never for a merge or a stopped chat. */
+export function aeCanClear(item: AeWaitingItem): boolean {
+  if (!item.session_id) return false;
+  return item.id.startsWith("step:") || aeWaitingIsCard(item);
 }

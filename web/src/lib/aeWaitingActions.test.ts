@@ -1,22 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
+import { describe, expect, it } from "vitest";
 
 import {
+  aeAnswerLine,
   aeAnswerName,
+  aeCardClearedLine,
   aeClearedText,
+  aeExplainLine,
   aeItemMarkers,
   aeMarkersIn,
   aeOrdinal,
   aeQueuedAnswers,
+  aeQueuedClear,
+  aeQueuedExplain,
   aeQueuedPosition,
+  aeStepClearedLine,
   aeStepDoneLine,
+  aeStripFormatChars,
   aeStripMarkers,
   aeWithMarker,
-  answerAeCardForClient,
-  dismissAeItem,
-  explainAeCard,
 } from "@/lib/aeWaitingActions";
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
 
@@ -34,12 +35,6 @@ const item = (over: Partial<AeWaitingItem>): AeWaitingItem => ({
   ...over,
 });
 const STEP = item({ id: "step:conv_a:s7", kind: "task", text: "Run the tests", tag: null });
-
-function respond(body: unknown, status = 200) {
-  return { ok: status < 300, status, json: async () => body } as Response;
-}
-
-beforeEach(() => fetchMock.mockReset());
 
 describe("markers", () => {
   it("names a card by id, a vote also by tag, and a step by its own id", () => {
@@ -105,39 +100,56 @@ describe("the queue match", () => {
   });
 });
 
-describe("the write routes", () => {
-  it("answers with deliver client and returns the line", async () => {
-    fetchMock.mockResolvedValue(respond({ ok: true, message: "Answer ... [card card_nav]" }));
-    await expect(answerAeCardForClient("card_nav", "1B")).resolves.toBe(
-      "Answer ... [card card_nav]",
-    );
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("/v1/ae/cards/card_nav/answer");
-    expect(init.headers).toEqual({ "Content-Type": "application/json" });
-    expect(JSON.parse(init.body)).toEqual({ answer: "1B", deliver: "client" });
+describe("the queue match counts only lines that can still go", () => {
+  it("counts the position over eligible messages, skipping a failed send ahead of it", () => {
+    const queued = [
+      { conversationId: "conv_a", text: "stuck", requiresRetry: true },
+      { conversationId: "conv_a", text: "first" },
+      { conversationId: "conv_a", text: "Yes [card card_nav]" },
+    ];
+    expect(aeQueuedPosition(item({}), queued)).toBe(2);
   });
 
-  it("posts explain, card dismiss and step dismiss with their bodies", async () => {
-    fetchMock.mockResolvedValue(respond({ ok: true, message: "line" }));
-    await explainAeCard("card_nav");
-    await dismissAeItem(item({}), "not_needed");
-    await dismissAeItem(STEP, "wrong_ask");
-    expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(init.body)])).toEqual([
-      ["/v1/ae/cards/card_nav/explain", {}],
-      ["/v1/ae/cards/card_nav/dismiss", { reason: "not_needed" }],
-      ["/v1/ae/steps/dismiss", { session_id: "conv_a", step_id: "s7", reason: "wrong_ask" }],
-    ]);
-    expect(dismissAeItem(item({ id: "stopped:conv_a", kind: "stopped" }), "not_needed")).toBeNull();
+  it("never reads a clear or an Explain more line as an answer", () => {
+    const card = item({ kind: "decision", tag: null });
+    const clear = { conversationId: "conv_a", text: aeCardClearedLine(card, "not_needed") };
+    const explain = { conversationId: "conv_a", text: aeExplainLine(card) };
+    expect(aeQueuedPosition(card, [clear, explain])).toBeNull();
+    expect(aeQueuedAnswers(clear, [card])).toBeNull();
+    expect(aeQueuedClear(card, [clear])).toBe(true);
+    expect(aeQueuedExplain(card, [explain])).toBe(true);
+    expect(aeQueuedClear(card, [{ ...clear, requiresRetry: true }])).toBe(false);
   });
+});
 
-  it("says a settled item is already answered, and a gone one is gone", async () => {
-    fetchMock.mockResolvedValueOnce(
-      respond({ error: { message: "that question was already answered or closed" } }, 409),
+describe("the chat's lines match the server's words", () => {
+  const card = item({ kind: "decision", text: 'Ship "v2" with C:\\temp?', tag: null });
+
+  it("writes the answer, Explain more and clear lines with the question quoted", () => {
+    expect(aeAnswerLine(card, "Yes")).toBe(
+      'Answer to your question "Ship \\"v2\\" with C:\\\\temp?": Yes [card card_nav]',
     );
-    await expect(explainAeCard("c")).rejects.toMatchObject({ status: 409, answered: true });
-    fetchMock.mockResolvedValueOnce(respond({}, 404));
-    await expect(explainAeCard("c")).rejects.toMatchObject({ message: "This question is gone" });
-    fetchMock.mockResolvedValueOnce(respond({ ok: true }));
-    await expect(explainAeCard("c")).rejects.toThrow(/no line for the chat/);
+    expect(aeExplainLine(card)).toBe(
+      'Explain more about your question "Ship \\"v2\\" with C:\\\\temp?": the user asked from the ' +
+        "card. File it again with ask_later with more words, then close this one with " +
+        "close_card. [card card_nav]",
+    );
+    expect(aeCardClearedLine(card, "wrong_ask")).toBe(
+      'The user cleared your question "Ship \\"v2\\" with C:\\\\temp?": the ask was wrong. ' +
+        "[card card_nav]",
+    );
+    expect(aeStepClearedLine("Run the tests", "s7", "already_done")).toBe(
+      'The user cleared the step "Run the tests": already done. Mark it done or dropped in ' +
+        "set_progress. [step s7]",
+    );
+  });
+});
+
+describe("invisible format characters", () => {
+  it("strips every Cf range the prompt block guards against, and nothing else", () => {
+    const hidden = "a\u200Bb\u200Fc\u202Ad\u202Ee\u2060f\u2064g\u2066h\u2069i\uFEFFj";
+    expect(aeStripFormatChars(hidden)).toBe("abcdefghij");
+    expect(aeStripFormatChars("run\u{E0001}\u{E0041}\u{E007F} it")).toBe("run it");
+    expect(aeStripFormatChars("café ✓ 日本\n\ttab")).toBe("café ✓ 日本\n\ttab");
   });
 });

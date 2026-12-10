@@ -24,6 +24,7 @@ import { isAeSplitPane } from "@/lib/aeSplitLayout";
 import { getCurrentUserId, resolveIdentity } from "@/lib/identity";
 import { randomUUID } from "@/lib/randomUUID";
 import { readComposerDraft } from "@/lib/replyDraft";
+import { type AeQueuedAction, aeReadQueuedAction } from "@/lib/aeQueuedActions";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { useChatStore, type QueuedMessage } from "@/store/chatStore";
 
@@ -56,6 +57,7 @@ interface StoredEntry {
   command?: "compact";
   replyDraft?: QueuedMessage["replyDraft"];
   requiresRetry?: boolean;
+  aeAction?: AeQueuedAction;
   fileNames?: string[];
   /** When this page first saw the note; stamped once per note and never refreshed. */
   firstSeenAt: number;
@@ -129,6 +131,8 @@ function readEntry(raw: unknown): StoredEntry | null {
   const replyDraft = readComposerDraft({ text, replyDraft: raw.replyDraft })?.replyDraft;
   if (replyDraft !== undefined) entry.replyDraft = replyDraft;
   if (raw.requiresRetry === true) entry.requiresRetry = true;
+  const aeAction = aeReadQueuedAction(raw.aeAction);
+  if (aeAction) entry.aeAction = aeAction;
   if (Array.isArray(raw.fileNames)) {
     const names = raw.fileNames.filter((n): n is string => typeof n === "string");
     if (names.length > 0) entry.fileNames = names;
@@ -174,6 +178,7 @@ function toStored(message: QueuedMessage, now: number): StoredEntry {
   if (message.command !== undefined) entry.command = message.command;
   if (message.replyDraft !== undefined) entry.replyDraft = message.replyDraft;
   if (message.requiresRetry === true) entry.requiresRetry = true;
+  if (message.aeAction !== undefined) entry.aeAction = message.aeAction;
   const names = (message.files ?? []).map((f) => f.name);
   const lost = lostFileNames.get(key);
   if (names.length > 0) entry.fileNames = names;
@@ -380,6 +385,7 @@ async function restore(): Promise<void> {
       ...(entry.agentId !== undefined ? { agentId: entry.agentId } : {}),
       ...(entry.command !== undefined ? { command: entry.command } : {}),
       ...(entry.replyDraft !== undefined ? { replyDraft: entry.replyDraft } : {}),
+      ...(entry.aeAction !== undefined ? { aeAction: entry.aeAction } : {}),
       ...(sendsItself ? {} : { requiresRetry: true }),
     });
   }

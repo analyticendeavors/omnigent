@@ -265,6 +265,41 @@ describe("restore", () => {
     expect(queue()[0]?.replyDraft).toEqual({ version: 1, ...draft });
   });
 
+  it("keeps an inbox line's server write through a reload, and drops a malformed one", async () => {
+    const action = { kind: "dismiss", itemId: "c1", sessionId: CONV, reason: "not_needed" };
+    await install();
+    useChatStore.setState({
+      queuedMessages: [
+        {
+          queueId: "q_line",
+          text: 'The user cleared your question "Ship it?": not needed. [card c1]',
+          conversationId: CONV,
+          stableId: "a".repeat(32),
+          aeAction: action as never,
+        },
+      ],
+    });
+    expect(stored()[0]).toMatchObject({ aeAction: action });
+    persist.reset({ lockWaitMs: 20 });
+    setChat();
+    await install();
+    expect(queue()[0]?.aeAction).toEqual(action);
+
+    persist.reset({ lockWaitMs: 20 });
+    setChat();
+    seed([
+      {
+        text: "x [card c2]",
+        conversationId: CONV,
+        firstSeenAt: Date.now(),
+        aeAction: { kind: "dismiss", itemId: "c2", sessionId: CONV },
+      },
+    ]);
+    await install();
+    expect(queue()[0]?.text).toBe("x [card c2]");
+    expect(queue()[0]).not.toHaveProperty("aeAction");
+  });
+
   it("restores once when installed twice", async () => {
     seed([entry("a")]);
     const stop = await install();

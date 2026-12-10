@@ -1,10 +1,8 @@
 // The inbox of everything waiting on the user, across chats (omnigent-ae, 2026-12-10): built
 // from the shared waiting list, grouped by chat with stopped chats first. A chat's own question
 // cards show in full above it, so they are left out; this chat's steps the list has not read yet
-// come from its progress record. What the user just did to a row (a clear waiting on Undo, a
-// line sent) is kept here by item id, so a remount or a poll does not bring the row back early.
+// come from its progress record. What the user does to a row is queued as the chat's line.
 
-import { useSyncExternalStore } from "react";
 import type { AeProgressCheckpoint, AeProgressView } from "@/lib/aeProgress";
 import {
   AE_CARD_ANSWER_MAX,
@@ -14,11 +12,16 @@ import {
   aeStepMessageUrl,
   aeWaitingIsCard,
 } from "@/lib/aeWaitingCards";
+import type { AeQueuedAction } from "@/lib/aeQueuedActions";
 import {
-  aeItemMarker,
+  type AeDismissReason,
+  aeAnswerLine,
+  aeCanClear,
+  aeCardClearedLine,
+  aeExplainLine,
+  aeStepClearedLine,
   aeStepDoneLine,
-  aeWithMarker,
-  answerAeCardForClient,
+  aeStepIdOf,
 } from "@/lib/aeWaitingActions";
 import { useChatStore } from "@/store/chatStore";
 
@@ -108,84 +111,60 @@ export function aeInboxTitle(count: number, chats: number): string {
   return chats > 1 ? `Your move · ${count} across ${chats} chats` : `Your move · ${count}`;
 }
 
-// ── what the user did to a row, by item id ─────────────────────────────
+// ── what the user does to a row or a card ──────────────────────────────
 
-/** A row's own state: hidden while its clear waits on Undo, or the line it sent. */
-export type AeRowMark = { cleared: true } | { sent: string };
-
-const marks = new Map<string, AeRowMark>();
-const listeners = new Set<() => void>();
-let version = 0;
-
-function changed() {
-  version += 1;
-  for (const listener of listeners) listener();
-}
-
-export function aeMarkRow(id: string, mark: AeRowMark | null): void {
-  if (mark) marks.set(id, mark);
-  else marks.delete(id);
-  changed();
-}
-
-export function aeRowMark(id: string): AeRowMark | null {
-  return marks.get(id) ?? null;
-}
-
-/** Drop marks for rows the list no longer has: the server settled them. */
-export function aeForgetGoneRows(ids: ReadonlySet<string>): void {
-  let any = false;
-  for (const id of marks.keys()) {
-    if (!ids.has(id)) {
-      marks.delete(id);
-      any = true;
-    }
-  }
-  if (any) changed();
-}
-
-/** Test seam. */
-export function aeResetRowMarks(): void {
-  marks.clear();
-  changed();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-/** Re-renders on any row mark; returns the version so callers read marks fresh. */
-export function useAeRowMarks(): number {
-  return useSyncExternalStore(subscribe, () => version);
-}
-
-/** Send a line into a chat through its own queue, behind what already waits there. */
-export function aeDeliver(sessionId: string, line: string): void {
-  useChatStore.getState().enqueueFor(sessionId, line);
-}
-
-/** A card's question, the part before its first "? ". */
-function questionOf(item: AeWaitingItem): string {
-  const at = item.text.indexOf("? ");
-  return at < 0 ? item.text : item.text.slice(0, at + 1);
+/** Queue a line into a chat, behind what already waits there; *action* posts once it sends. */
+export function aeDeliver(sessionId: string, line: string, action?: AeQueuedAction): void {
+  useChatStore.getState().enqueueFor(sessionId, line, action);
 }
 
 /**
- * Answer a card or report on a step, and queue the chat's line. A card's answer goes through
- * the answer route (`deliver: "client"`), which settles it and hands back the line; results too
- * long for that route go to the chat as they are, with the card's marker.
+ * Answer a card or report on a step: the chat's line is queued, and a card's answer is recorded
+ * on the server only when that line sends. Results too long for the answer route go as the line
+ * alone; its marker still ticks the card once the chat has it.
  */
-export async function aeAnswerItem(item: AeWaitingItem, text: string): Promise<void> {
-  if (!item.session_id) throw new Error("This item names no chat.");
+export function aeAnswerItem(item: AeWaitingItem, text: string): void {
+  const sessionId = item.session_id;
+  if (!sessionId) throw new Error("This item names no chat.");
   if (!aeWaitingIsCard(item)) {
-    aeDeliver(item.session_id, aeStepDoneLine(item, text === "Done" ? "" : text));
+    aeDeliver(sessionId, aeStepDoneLine(item, text === "Done" ? "" : text));
     return;
   }
+  const line = aeAnswerLine(item, text);
   if (text.length > AE_CARD_ANSWER_MAX) {
-    const line = `Results for your question "${questionOf(item)}": ${text}`;
-    aeDeliver(item.session_id, aeWithMarker(line, aeItemMarker(item)));
+    aeDeliver(sessionId, line);
     return;
   }
-  aeDeliver(item.session_id, await answerAeCardForClient(item.id, text));
+  aeDeliver(sessionId, line, { kind: "answer", itemId: item.id, sessionId, answer: text });
+}
+
+/** Ask the chat to explain a card more; the card's explain stamp is posted when the line sends. */
+export function aeExplainItem(item: AeWaitingItem): void {
+  const sessionId = item.session_id;
+  if (!sessionId) throw new Error("This item names no chat.");
+  aeDeliver(sessionId, aeExplainLine(item), { kind: "explain", itemId: item.id, sessionId });
+}
+
+/** Clear a card or a step with a reason; a merge or a stopped chat cannot be cleared. */
+export function aeClearItem(item: AeWaitingItem, reason: AeDismissReason): void {
+  const sessionId = item.session_id;
+  if (!sessionId || !aeCanClear(item)) return;
+  if (item.id.startsWith("step:")) {
+    const stepId = aeStepIdOf(item);
+    aeDeliver(sessionId, aeStepClearedLine(item.text, stepId, reason), {
+      kind: "step-dismiss",
+      itemId: item.id,
+      sessionId,
+      stepId,
+      stepName: item.text,
+      reason,
+    });
+    return;
+  }
+  aeDeliver(sessionId, aeCardClearedLine(item, reason), {
+    kind: "dismiss",
+    itemId: item.id,
+    sessionId,
+    reason,
+  });
 }

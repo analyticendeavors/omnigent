@@ -10,6 +10,7 @@ import { fetchFileContent, fileContentToBlob } from "@/hooks/useFileContent";
 import { acquireChatImage, type ChatImageResult } from "@/lib/aeChatImageCache";
 import { aeYourMoves, type AeProgressCheckpoint, type AeProgressView } from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 
 export type AeWaitingKind = "decide" | "task" | "look" | "vote" | "run" | "merge" | "stopped";
 
@@ -56,7 +57,7 @@ export interface AeWaitingList {
   degraded: string[];
 }
 
-export const AE_WAITING_QUERY_KEY = ["ae", "cards-waiting"] as const;
+export { AE_WAITING_QUERY_KEY };
 /** The dock's own cadence for its pull request cards (AE_PR_POLL_MS); never faster. */
 export const AE_WAITING_POLL_MS = 30_000;
 /** A notification's body is cut here, like the approval toast's line. */

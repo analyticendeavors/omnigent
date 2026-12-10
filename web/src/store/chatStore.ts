@@ -63,8 +63,15 @@ import { aeFetchBindSnapshot } from "@/lib/aeBindSnapshot";
 import {
   AE_FLUSHABLE_STATUSES,
   aeFetchedStatus,
+  aeForgetFetchedStatus,
   aeReadMissingStatuses,
 } from "@/lib/aeQueueFlushStatus";
+import {
+  type AeQueuedAction,
+  aeActionNotSent,
+  aeActionSending,
+  aeQueuedSent,
+} from "@/lib/aeQueuedActions";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import { isMessageItem, type ConversationItem, type MessageItem } from "@/lib/conversationItems";
 import { buildBubbles } from "@/lib/renderItems";
@@ -207,6 +214,8 @@ export interface SendOptions {
    * status still settles.
    */
   onError?: (message: string) => void;
+  /** Called once the server has accepted the message (not when policy denies it). */
+  onPosted?: () => void;
 }
 
 /**
@@ -595,6 +604,8 @@ export interface QueuedMessage {
   stableId?: string;
   /** A failed send stays queued until the user explicitly retries or edits it. */
   requiresRetry?: boolean;
+  /** The server write an inbox line carries, posted only once the line is sent. */
+  aeAction?: AeQueuedAction;
 }
 
 /**
@@ -1172,7 +1183,7 @@ export interface ChatActions {
    */
   enqueueMessage: (text: string, files?: File[], replyDraft?: StoredReplyDraft) => void;
   /** Queue a line for any chat (the inbox's answers and clears); the composer is untouched. */
-  enqueueFor: (conversationId: string, text: string) => void;
+  enqueueFor: (conversationId: string, text: string, aeAction?: AeQueuedAction) => void;
   /** Remove a queued message by id (the strip's per-row delete). */
   dequeueMessage: (queueId: string) => void;
   /**
@@ -1985,13 +1996,14 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     get().maybeFlushQueuedHead();
   },
 
-  enqueueFor: (conversationId, text) => {
+  enqueueFor: (conversationId, text, aeAction) => {
     queueSeq += 1;
     const message: QueuedMessage = {
       queueId: `q_${queueSeq}`,
       text,
       stableId: randomUUID().replace(/-/g, ""),
       conversationId,
+      ...(aeAction ? { aeAction } : {}),
     };
     setActive((s) => ({ queuedMessages: [...s.queuedMessages, message] }));
     if (conversationId === get().conversationId) get().maybeFlushQueuedHead();
@@ -2190,6 +2202,9 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
 
       // Remove BEFORE the work starts so a re-entrant trigger can't double-send.
       backgroundFlushInFlight.add(conversationId);
+      // The status read before this send is spent: the next line waits for a fresh idle.
+      aeForgetFetchedStatus(conversationId);
+      if (head.aeAction) aeActionSending(head.aeAction);
       setActive((st) => ({
         queuedMessages: st.queuedMessages.filter((m) => m.queueId !== head.queueId),
       }));
@@ -2229,12 +2244,16 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
           ...fileBlocks,
           ...(head.text.trim() ? [{ type: "input_text" as const, text: head.text }] : []),
         ];
-        await postEvent(conversationId, {
+        const posted = await postEvent(conversationId, {
           type: "message",
           data: { role: "user", content, stable_id: head.stableId },
         });
+        if (!head.aeAction) return;
+        if (posted.denied) aeActionNotSent(head.aeAction);
+        else void aeQueuedSent(head.aeAction, queryClient);
       })()
         .catch(() => {
+          if (head.aeAction) aeActionNotSent(head.aeAction);
           backgroundFlushCooldownUntil.set(
             conversationId,
             Date.now() + BACKGROUND_FLUSH_COOLDOWN_MS,
@@ -2253,6 +2272,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
         })
         .finally(() => {
           backgroundFlushInFlight.delete(conversationId);
+          aeForgetFetchedStatus(conversationId);
           // Hand the chain to the next POST (foreground or background) so it
           // can start its own network work in submission order.
           releaseSend();
@@ -2567,6 +2587,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
           return patch;
         });
       } else {
+        opts?.onPosted?.();
         // POST accepted: the server can now account for this message
         // (native: pending_inputs replay until the round-trip commits it;
         // non-native: already persisted). Mark the bubble settled — that is
@@ -3494,12 +3515,17 @@ function queuedSendOptions(
   batchOrder?: ReadonlyMap<string, number>,
 ): SendOptions {
   const stableId = message.stableId ?? randomUUID().replace(/-/g, "");
+  // Built as the queue hands the line to send(): its row stays answered until the send reports.
+  const action = message.aeAction;
+  if (action) aeActionSending(action);
   return {
     command: message.command,
     replyDraft: message.replyDraft,
     stableId,
     pinnedConversationId: message.conversationId,
+    ...(action ? { onPosted: () => void aeQueuedSent(action, queryClient) } : {}),
     onError: (error) => {
+      if (action) aeActionNotSent(action);
       setActive((s) => {
         if (s.queuedMessages.some((m) => m.queueId === message.queueId)) return {};
         // Keep failed sends in batch order, ahead of newly queued messages.

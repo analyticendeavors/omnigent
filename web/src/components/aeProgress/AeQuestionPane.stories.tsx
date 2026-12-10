@@ -241,6 +241,10 @@ export const PageOpen: Story = {
 export const ChoiceTilesOpen: Story = {
   args: { answer: null, questions: [BUDGET_DETAILED, VOTE_HERE, RUN_HERE], open: true },
 };
+/** A desktop run card shows its prompt, read-only, above Copy prompt. */
+export const RunPromptOpen: Story = {
+  args: { answer: null, questions: [RUN_HERE], open: true },
+};
 /** A chat with nothing of its own: only the Your move pill for the other chats. */
 export const QuietChatPill: Story = { args: { answer: null, questions: ELSEWHERE } };
 /** The pill opens the tray at the inbox, grouped by chat, the stopped chat first. */
