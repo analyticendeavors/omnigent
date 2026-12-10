@@ -37,6 +37,7 @@ import { resetAeCompactPlans, startAeCompactPlan } from "@/lib/aeCompactPlan";
 import { aeRevealDock } from "@/lib/aeDockReveal";
 import { AE_ACCOUNT_FOLLOW_UP_DELAYS_MS } from "@/lib/aeClaudeAccount";
 import { AeActionDock } from "./AeActionDock";
+import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
 import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
 import { AE_PROGRESS_PLAN_SAMPLE, AE_PROGRESS_SAMPLE } from "./aeProgress/aeProgressSample";
 import { ComposerWorkspaceBar } from "./composer/ComposerControls";
@@ -2053,9 +2054,11 @@ describe("the dock with this chat's open questions", () => {
     expect(rows.map((one) => one.dataset.item)).toEqual(["card_owners"]);
     expect(rows[0]).toHaveTextContent(/^TASKAdd two CODEOWNERS/);
     const steps = within(questions).getByTestId("ae-q-steps");
-    expect(within(steps).getAllByTestId("ae-row-text").map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^Send the Find the Others reply/),
-    ]);
+    expect(
+      within(steps)
+        .getAllByTestId("ae-row-text")
+        .map((one) => one.textContent),
+    ).toEqual([expect.stringMatching(/^Send the Find the Others reply/)]);
     expect(within(questions).queryByText(/Vote on Follow/)).toBeNull();
     expect(tray.queryByTestId("ae-progress-your-move")).toBeNull();
     // Nothing in the cards submits the message box around the dock.
@@ -2123,8 +2126,24 @@ describe("the dock with this chat's open questions", () => {
     expect(screen.queryByTestId("ae-progress-track")).toBeNull();
   });
 
-  it("shows only the Your move pill for another chat's questions, opening the inbox", async () => {
-    renderWithQuestions(null, [ask({ session_id: "s2", session_title: "Drizzle collector" })]);
+  const ELSEWHERE = ask({ session_id: "s2", session_title: "Drizzle collector" });
+
+  it("draws no pill and no dock for another chat's questions", async () => {
+    renderWithQuestions(null, [ELSEWHERE]);
+    await waitFor(() => expect(vi.mocked(authenticatedFetch)).toHaveBeenCalled());
+    expect(screen.queryByTestId("ae-your-move-pill")).toBeNull();
+    expect(screen.queryByTestId("ae-action-dock")).toBeNull();
+  });
+
+  it("shows only the Your move pill in the master chat, opening the inbox", async () => {
+    const view = renderWithQuestions(null, [ELSEWHERE]);
+    act(() => {
+      view.qc.setQueryData(AE_MASTER_CHAT_QUERY_KEY, {
+        sessionId: "s1",
+        waiting: 1,
+        unseen: false,
+      });
+    });
     const pill = await screen.findByTestId("ae-your-move-pill");
     expect(pill).toHaveTextContent(/^Your move · 1$/);
     expect(screen.queryByTestId("ae-progress-track")).toBeNull();

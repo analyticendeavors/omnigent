@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 
 import { authenticatedFetch } from "@/lib/identity";
+import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
 import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
 import { AeActionDock } from "@/components/AeActionDock";
 import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
@@ -790,28 +791,40 @@ describe("questions first in the open pane", () => {
     absent();
     fireEvent.click(within(sheet).getByTestId("ae-timeline-fold"));
     absent();
-    // This chat has its own question, so no pill for the others.
     expect(screen.queryByTestId("ae-your-move-pill")).toBeNull();
   });
 
-  it("offers other chats' waits as a pill when a chat with a record has nothing on you", async () => {
+  const makeMaster = (client: QueryClient) =>
+    act(() => {
+      client.setQueryData(AE_MASTER_CHAT_QUERY_KEY, { sessionId: SID, waiting: 2, unseen: false });
+    });
+
+  it("shows no pill and no other chat's wait in a chat with a record and nothing on you", async () => {
     setup(AE_PROGRESS_SAMPLE, null, elsewhere());
     await screen.findByTestId("ae-progress-left");
-    const pill = screen.getByTestId("ae-your-move-pill");
-    expect(pill).toHaveTextContent(/^Your move · 2$/);
-    const own = await openSheet();
-    expect(within(own).queryByTestId("ae-progress-your-move")).toBeNull();
-    expect(pill).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(pill);
-    const box = screen.getByTestId("ae-progress-your-move");
+    const sheet = await openSheet();
+    expect(screen.queryByTestId("ae-your-move-pill")).toBeNull();
+    expect(within(sheet).queryByTestId("ae-progress-your-move")).toBeNull();
+    expect(within(sheet).queryByText(/H1 notes builder|Meet page widget/)).toBeNull();
+  });
+
+  it("lists every chat's waits in the master chat's pane", async () => {
+    const { client } = setup(AE_PROGRESS_SAMPLE, null, elsewhere());
+    makeMaster(client);
+    await screen.findByTestId("ae-progress-left");
+    const sheet = await openSheet();
+    const box = within(sheet).getByTestId("ae-progress-your-move");
     expect(within(box).getByText(/H1 notes builder/)).toBeTruthy();
     expect(within(box).getByText(/Meet page widget/)).toBeTruthy();
-    expect(pill).toHaveAttribute("aria-expanded", "true");
-    expect(await track()).toHaveAttribute("aria-expanded", "false");
-    // The track goes back to this chat's own timeline.
-    fireEvent.click(await track());
-    expect(screen.queryByTestId("ae-progress-your-move")).toBeNull();
-    expect(screen.getByRole("region", { name: "Progress timeline" })).toBeTruthy();
+  });
+
+  it("keeps every chat's waits under the master chat's own questions", async () => {
+    const { client } = setup(plan({}), null, [question(), ...elsewhere()]);
+    makeMaster(client);
+    const sheet = await openSheet();
+    expect(within(sheet).getByTestId("ae-questions")).toBeTruthy();
+    const box = within(sheet).getByTestId("ae-progress-your-move");
+    expect(within(box).getByText(/H1 notes builder/)).toBeTruthy();
   });
 
   it("hides Your move when every reachable step has its card above", async () => {
