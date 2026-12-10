@@ -476,8 +476,8 @@ describe("progress sheet from a newer server", () => {
     expect(strip.getByRole("heading")).toHaveTextContent(/^Your move · 2$/);
     const moves = strip.getAllByRole("listitem");
     expect(moves.map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^Vote on Follow, On-sale, Accesssince 8:59/),
-      expect.stringMatching(/^Send the Find the Others replysince 9:41/),
+      expect.stringMatching(/^TASKVote on Follow, On-sale, Access.*since 8:59/),
+      expect.stringMatching(/^TASKSend the Find the Others reply.*since 9:41/),
     ]);
   });
 
@@ -754,7 +754,7 @@ describe("questions first in the open pane", () => {
     const strip = within(screen.getByTestId("ae-progress-your-move"));
     expect(strip.getByRole("heading")).toHaveTextContent(/^Your move · 1$/);
     expect(strip.getAllByRole("listitem").map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^Send the Find the Others reply/),
+      expect.stringMatching(/^TASKSend the Find the Others reply/),
     ]);
   });
 

@@ -23,6 +23,12 @@ import {
   answerAeCardOnce,
   useAeCardOutcome,
 } from "@/lib/aeWaitingCards";
+import { showToast } from "@/components/ui/toast";
+import { AePasteBox, type Box } from "@/components/aeProgress/AeWaitingInbox";
+import { explainAeCard } from "@/lib/aeWaitingActions";
+import { aeAnswerItem, aeDeliver } from "@/lib/aeWaitingInbox";
+import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
+import { copyText } from "@/lib/clipboard";
 import { useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 
@@ -35,21 +41,28 @@ const BTN =
   "inline-flex max-w-full cursor-pointer items-center rounded-lg border border-border bg-foreground/5 px-[11px] py-1 text-left text-[13px] font-semibold wrap-anywhere text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50 dark:border-[#4a4d57] dark:bg-[#2b2d35] dark:text-[#f1f1f3] dark:hover:bg-[#363944]";
 const PRIMARY =
   "border-brand-accent bg-brand-accent text-white hover:bg-brand-accent/85 dark:border-brand-accent dark:bg-brand-accent dark:text-white dark:hover:bg-brand-accent/85";
+const TILE =
+  "cursor-pointer rounded-lg border border-border bg-foreground/5 px-[11px] py-1.5 text-left text-foreground wrap-anywhere hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50 dark:border-[#4a4d57] dark:bg-[#2b2d35] dark:text-[#f1f1f3] dark:hover:bg-[#363944]";
+const TILE_PRIMARY =
+  "border-brand-accent bg-brand-accent text-white hover:bg-brand-accent/85 dark:border-brand-accent dark:bg-brand-accent dark:text-white dark:hover:bg-brand-accent/85";
+// One column on a phone-wide card; side by side once the card has room.
+const TILE_COLS: Record<number, string> = {
+  1: "",
+  2: "@min-[440px]/card:grid-cols-2",
+  3: "@min-[440px]/card:grid-cols-3",
+};
+const tileCols = (n: number) => (n === 2 || n === 4 ? 2 : Math.min(n, 3));
+const EXPLAIN =
+  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-transparent px-2.5 py-1 text-[13px] font-medium text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50 dark:border-[#4a4d57] dark:text-[#c9ccd4]";
 /** The choice a `task` card offers when its asker gave none. */
 const TASK_DONE = "Done";
-
-const KIND_TONE: Record<string, string> = {
-  decide: "border-amber-600 text-amber-700 dark:border-[#e8a23a] dark:text-[#e8a23a]",
-  task: "border-amber-600 text-amber-700 dark:border-[#e8a23a] dark:text-[#e8a23a]",
-  look: "border-blue-500 text-blue-600 dark:text-blue-400",
-};
 
 function KindTag({ kind }: { kind: string }) {
   return (
     <span
       className={cn(
         "inline-block shrink-0 rounded-[4px] border px-[5px] text-[10.5px] leading-4 font-bold tracking-[0.06em]",
-        KIND_TONE[kind] ?? "border-border text-muted-foreground",
+        AE_KIND_TONE[kind] ?? AE_KIND_TONE_AMBER,
       )}
       data-testid="ae-q-kind"
     >
@@ -219,6 +232,18 @@ export function QuestionCard({
   // Written to the cache, not to this card, which may be gone when the answer settles.
   const onOutcome = (next: AeCardOutcome | null) => aeSetCardOutcome(queryClient, item.id, next);
   const replyRef = useRef<HTMLInputElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  // Explain more with no words on file asks the chat: the server stamps it and hands back the line.
+  const explain = useMutation({
+    mutationKey: ["ae-card-explain", item.id],
+    mutationFn: async () => {
+      const line = await explainAeCard(item.id);
+      if (item.session_id) aeDeliver(item.session_id, line);
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY }),
+    onError: (error) =>
+      showToast(error instanceof Error ? error.message : "Could not ask the chat; try again."),
+  });
   // Set on the tap itself: a second tap before the next render must not start a second post.
   const sending = useRef(false);
   useEffect(() => {
@@ -229,7 +254,8 @@ export function QuestionCard({
   const answer = useMutation({
     mutationKey: ["ae-card-answer", item.id],
     mutationFn: async (text: string) => {
-      const post = answerAeCardOnce(item.id, text);
+      // The answer route hands back the chat's line, sent through the chat's own queue.
+      const post = answerAeCardOnce(item.id, text, () => aeAnswerItem(item, text));
       if (!post) return "skipped" as const;
       await post;
       return "posted" as const;
@@ -275,9 +301,49 @@ export function QuestionCard({
   const words = aeQuestionParts(item.text);
   const choices = choicesOf(item);
   const choiceKeys = repeatKeys(choices);
+  const details = choices.map((_, index) => item.choice_details?.[index]?.trim() ?? "");
+  const tiles = details.some(Boolean);
+  // A run card's `more` is its desktop prompt (Copy prompt), never the More block.
+  const hasMore = Boolean(item.more?.trim()) && item.kind !== "run";
+  const explained = Boolean(item.explain_asked || explain.isSuccess);
+  const askChat = () => {
+    if (!explain.isPending && !explained) explain.mutate();
+  };
+  const explainControl = gone || done ? null : hasMore ? (
+    <button
+      type="button"
+      className={EXPLAIN}
+      aria-expanded={moreOpen}
+      onClick={() => setMoreOpen((was) => !was)}
+      data-testid="ae-q-explain"
+    >
+      <ExplainMark />
+      {moreOpen ? "Show less" : "Explain more"}
+    </button>
+  ) : explained ? (
+    <span
+      role="status"
+      className={cn("inline-flex items-center gap-1.5 px-1.5 text-[12.5px]", AMBER_TEXT)}
+      data-testid="ae-q-explain-status"
+    >
+      <span aria-hidden="true" className="inline-block size-[7px] rounded-full bg-current" />
+      Asked the chat to explain
+    </span>
+  ) : (
+    <button
+      type="button"
+      className={EXPLAIN}
+      disabled={explain.isPending}
+      onClick={askChat}
+      data-testid="ae-q-explain"
+    >
+      <ExplainMark />
+      Explain more
+    </button>
+  );
   return (
     <article
-      className="mt-1.5 rounded-xl border border-amber-500/60 bg-amber-500/[0.07] px-3 py-2.5 dark:border-[#e8a23a]/60 dark:bg-[#e8a23a]/[0.07]"
+      className="@container/card mt-1.5 rounded-xl border border-amber-500/60 bg-amber-500/[0.07] px-3 py-2.5 dark:border-[#e8a23a]/60 dark:bg-[#e8a23a]/[0.07]"
       aria-label={`Question: ${item.text}`}
       data-testid="ae-q-card"
       data-item={item.id}
@@ -308,22 +374,62 @@ export function QuestionCard({
           ))}
         </div>
       )}
-      {choices.length > 0 && (
-        <div className="mt-1.5 mb-2 flex flex-wrap gap-1.5">
-          {choices.map((choice, index) => (
-            <button
-              key={choiceKeys[index]}
-              type="button"
-              disabled={busy}
-              className={cn(BTN, index === 0 && PRIMARY)}
-              onClick={() => send(choice)}
-              data-testid="ae-q-choice"
-            >
-              {choice}
-            </button>
-          ))}
-        </div>
+      {moreOpen && item.more && (
+        <MoreBlock text={item.more} asked={explained} onAsk={askChat} />
       )}
+      {tiles ? (
+        <>
+          <div
+            className={cn("mt-1.5 mb-2 grid grid-cols-1 gap-1.5", TILE_COLS[tileCols(choices.length)])}
+            data-testid="ae-q-tiles"
+          >
+            {choices.map((choice, index) => (
+              <button
+                key={choiceKeys[index]}
+                type="button"
+                disabled={busy}
+                className={cn(TILE, index === 0 && TILE_PRIMARY)}
+                onClick={() => send(choice)}
+                data-testid="ae-q-choice"
+              >
+                <b className="block text-[13px] font-semibold">{choice}</b>
+                {details[index] && (
+                  <span
+                    className={cn(
+                      "mt-px block text-xs leading-[1.3] font-normal",
+                      index === 0 ? "text-white/90" : "text-muted-foreground dark:text-[#b3b8c1]",
+                    )}
+                    data-testid="ae-q-choice-detail"
+                  >
+                    {details[index]}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          {explainControl && <div className="mb-2 flex flex-wrap gap-1.5">{explainControl}</div>}
+        </>
+      ) : (
+        (choices.length > 0 || explainControl) && (
+          <div className="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5">
+            {choices.map((choice, index) => (
+              <button
+                key={choiceKeys[index]}
+                type="button"
+                disabled={busy}
+                className={cn(BTN, index === 0 && PRIMARY)}
+                onClick={() => send(choice)}
+                data-testid="ae-q-choice"
+              >
+                {choice}
+              </button>
+            ))}
+            {explainControl}
+          </div>
+        )
+      )}
+      {item.kind === "vote" && <VoteExtras item={item} busy={busy} onSend={send} />}
+      {item.kind === "run" && <RunExtras item={item} busy={busy} onSend={send} />}
       <div className="mt-1.5 flex items-center gap-2">
         <input
           ref={replyRef}
@@ -424,6 +530,147 @@ export function AlsoWaitingRow({
         </div>
       </div>
     </li>
+  );
+}
+
+function ExplainMark() {
+  return (
+    <i
+      aria-hidden="true"
+      className="inline-flex size-[15px] items-center justify-center rounded-full border-[1.5px] border-current text-[10px] font-bold not-italic"
+    >
+      ?
+    </i>
+  );
+}
+
+/** The card's stored extra words, shown at once, with a way to ask the chat for more. */
+function MoreBlock({ text, asked, onAsk }: { text: string; asked: boolean; onAsk: () => void }) {
+  const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  return (
+    <div
+      className="mb-2 rounded-r-lg border-l-[3px] border-amber-500 bg-black/[0.04] px-2.5 py-[7px] text-[13px] text-foreground/90 dark:border-[#e8a23a] dark:bg-black/[0.16] dark:text-[#d6d8de]"
+      data-testid="ae-q-more"
+    >
+      <h4 className={cn("mb-[3px] text-[11px] font-semibold tracking-[0.08em] uppercase", AMBER_TEXT)}>
+        More from the chat
+      </h4>
+      {paragraphs.map((paragraph, index) => (
+        // oxlint-disable-next-line no-array-index-key -- stored words, never reordered
+        <p key={index} className="mb-1 whitespace-pre-line wrap-anywhere">
+          {paragraph}
+        </p>
+      ))}
+      <p className="mb-0">
+        {asked ? (
+          <span role="status" className={cn("text-[12.5px]", AMBER_TEXT)}>
+            Asked the chat to explain
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="cursor-pointer text-[12.5px] text-link hover:underline focus-visible:underline focus-visible:outline-none"
+            onClick={onAsk}
+            data-testid="ae-q-ask-chat"
+          >
+            Still unclear? Ask the chat ›
+          </button>
+        )}
+      </p>
+    </div>
+  );
+}
+
+const EXTRA_BTN = cn(BTN, "px-[9px] py-px text-[12.5px] whitespace-nowrap");
+
+/** A vote card: open its page, then paste the line the page copied. */
+function VoteExtras({
+  item,
+  busy,
+  onSend,
+}: {
+  item: AeWaitingItem;
+  busy: boolean;
+  onSend: (text: string) => void;
+}) {
+  const navigate = useNavigate();
+  const [box, setBox] = useState<Box>(null);
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5" data-testid="ae-q-vote">
+      {item.page && item.session_id && (
+        <button
+          type="button"
+          className={EXTRA_BTN}
+          onClick={() =>
+            navigate(
+              `/c/${encodeURIComponent(item.session_id!)}?file=${encodeURIComponent(item.page!)}`,
+            )
+          }
+          data-testid="ae-q-open-page"
+        >
+          Open page
+        </button>
+      )}
+      {box ? (
+        <AePasteBox box="vote" busy={busy} onSend={onSend} onClose={() => setBox(null)} />
+      ) : (
+        <button
+          type="button"
+          className={EXTRA_BTN}
+          disabled={busy}
+          onClick={() => setBox("vote")}
+          data-testid="ae-q-paste-vote"
+        >
+          Paste vote line
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A desktop run card: copy its prompt, then paste what the run gave back. */
+function RunExtras({
+  item,
+  busy,
+  onSend,
+}: {
+  item: AeWaitingItem;
+  busy: boolean;
+  onSend: (text: string) => void;
+}) {
+  const [box, setBox] = useState<Box>(null);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5" data-testid="ae-q-run">
+      {item.more && (
+        <button
+          type="button"
+          className={EXTRA_BTN}
+          onClick={() =>
+            void copyText(item.more!).then(
+              () => setCopied(true),
+              () => showToast("Could not copy the prompt; open the chat and copy it there."),
+            )
+          }
+          data-testid="ae-q-copy-prompt"
+        >
+          {copied ? "Copied" : "Copy prompt"}
+        </button>
+      )}
+      {box ? (
+        <AePasteBox box="results" busy={busy} onSend={onSend} onClose={() => setBox(null)} />
+      ) : (
+        <button
+          type="button"
+          className={EXTRA_BTN}
+          disabled={busy}
+          onClick={() => setBox("results")}
+          data-testid="ae-q-paste-results"
+        >
+          Paste results
+        </button>
+      )}
+    </div>
   );
 }
 

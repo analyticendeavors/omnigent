@@ -25,6 +25,7 @@ import { ConfirmMerge, MERGED_TEXT } from "@/components/AePrCards";
 import { AeDockChildPrompt } from "@/components/AeDockChildPrompt";
 import { AeProgressSheet } from "@/components/aeProgress/AeProgressSheet";
 import { AeProgressTrack, useAeProgressNow } from "@/components/aeProgress/AeProgressTrack";
+import { AeYourMovePill } from "@/components/aeProgress/AeYourMovePill";
 import { useAeDockReveal } from "@/lib/aeDockReveal";
 import { AePrLinkHoverCard } from "@/components/AePrLinkHoverCard";
 import { COMPOSER_CONTENT_INSET_CLASS } from "@/components/composer/ChatComposer";
@@ -91,6 +92,7 @@ import {
   useAeCardHold,
   useAeWaitingList,
 } from "@/lib/aeWaitingCards";
+import { aeInboxItems } from "@/lib/aeWaitingInbox";
 import { AeCompactButton } from "@/components/aeRail/AeCompactButton";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
 import type { AeReceiptTone } from "@/lib/aePrReceipt";
@@ -853,6 +855,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // a refusal) keeps the pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
   const pane = progress !== null || questions.length > 0 || hold !== null;
+  // A chat with nothing of its own shows only a "Your move · N" pill for the other chats' waits,
+  // which opens the same tray at the inbox; no strip.
+  const othersWaiting = pane ? 0 : aeInboxItems(waiting, null, sessionId).length;
+  const sheet = pane || othersWaiting > 0;
   // One clock for the progress button, its label and the timeline.
   const nowMs = useAeProgressNow();
   const [tray, setTray] = useState<HTMLDivElement | null>(null);
@@ -871,7 +877,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   });
   const now = Date.now();
   const summary = aeDockSummary(items);
-  const timelineOpen = openTray === "timeline" && pane;
+  const timelineOpen = openTray === "timeline" && sheet;
   // A phone's viewport, never a split pane: each pane is a frame that can be narrower
   // than the phone breakpoint on a desktop, and keeps the desktop tray.
   const full = useIsMobileViewport() && !isAeSplitPane() && timelineOpen;
@@ -954,8 +960,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   }, [listEmptied, openTray]);
   // A timeline left open must not come back by itself with a later record or question.
   useEffect(() => {
-    if (!pane) setOpenTray((was) => (was === "timeline" ? null : was));
-  }, [pane]);
+    if (!sheet) setOpenTray((was) => (was === "timeline" ? null : was));
+  }, [sheet]);
   useAeBadgeCompaction(
     leadRef,
     badgesRef,
@@ -965,7 +971,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       ? `${listOpen}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}`
       : "",
   );
-  if (!summary && !pane) return null;
+  if (!summary && !sheet) return null;
   const toggle = (
     next: "timeline" | "list" | null,
     opener: HTMLElement | null = null,
@@ -1039,6 +1045,15 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           view={progress}
           nowMs={nowMs}
           onYou={onYou}
+          open={timelineOpen}
+          controls={timelineOpen ? trayId : undefined}
+          onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
+        />
+      )}
+      {!pane && othersWaiting > 0 && (
+        <AeYourMovePill
+          ref={trackRef}
+          count={othersWaiting}
           open={timelineOpen}
           controls={timelineOpen ? trayId : undefined}
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
@@ -1119,7 +1134,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           )}
         </div>
       )}
-      {pane || !liveNotice || open || total > 1 ? (
+      {(pane || !liveNotice || open || total > 1) && (pane || summary) ? (
         <span className="order-last flex shrink-0 items-center">
           <Caret
             ref={caretRef}

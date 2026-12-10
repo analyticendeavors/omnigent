@@ -2075,7 +2075,7 @@ describe("the dock with this chat's open questions", () => {
     // The budget step shows as its card only; the step with no card stays in Your move.
     const moves = within(tray.getByTestId("ae-progress-your-move")).getAllByRole("listitem");
     expect(moves.map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^Send the Find the Others reply/),
+      expect.stringMatching(/^TASKSend the Find the Others reply/),
     ]);
     expect(within(tray.getByTestId("ae-progress-your-move")).queryByText(/Vote on Follow/)).toBe(
       null,
@@ -2153,10 +2153,25 @@ describe("the dock with this chat's open questions", () => {
     expect(screen.queryByTestId("ae-progress-track")).toBeNull();
   });
 
-  it("draws nothing for another chat's questions", async () => {
-    renderWithQuestions(null, [ask({ session_id: "s2" })]);
-    await waitFor(() => expect(vi.mocked(authenticatedFetch)).toHaveBeenCalled());
+  it("shows only the Your move pill for another chat's questions, opening the inbox", async () => {
+    renderWithQuestions(null, [ask({ session_id: "s2", session_title: "Drizzle collector" })]);
+    const pill = await screen.findByTestId("ae-your-move-pill");
+    expect(pill).toHaveTextContent(/^Your move · 1$/);
     expect(screen.queryByTestId("ae-progress-track")).toBeNull();
+    expect(screen.queryByTestId("ae-dock-row")).toBeNull();
+    expect(screen.queryByTestId("ae-timeline-caret")).toBeNull();
+    pressQuietly(pill);
+    const tray = within(screen.getByTestId("ae-dock-tray"));
+    const inbox = tray.getByTestId("ae-progress-your-move");
+    expect(within(inbox).getByTestId("ae-progress-move")).toHaveAttribute("data-item", "card_budget");
+    expect(within(inbox).queryByTestId("ae-questions")).toBeNull();
+    expect(pill).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("draws nothing when nothing waits anywhere", async () => {
+    renderWithQuestions(null, []);
+    await waitFor(() => expect(vi.mocked(authenticatedFetch)).toHaveBeenCalled());
+    expect(screen.queryByTestId("ae-your-move-pill")).toBeNull();
     expect(screen.queryByTestId("ae-action-dock")).toBeNull();
   });
 });

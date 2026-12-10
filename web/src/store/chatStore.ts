@@ -60,6 +60,11 @@ import { LIVE_ITEM_PREFIX, PENDING_FILE_PREFIX, structuredErrorFields } from "@/
 import { BlockStream } from "@/lib/blockStream";
 import { AE_BACKGROUND_COMPACTION_STALE_MS } from "@/lib/aeTokenDefrag";
 import { aeFetchBindSnapshot } from "@/lib/aeBindSnapshot";
+import {
+  AE_FLUSHABLE_STATUSES,
+  aeFetchedStatus,
+  aeReadMissingStatuses,
+} from "@/lib/aeQueueFlushStatus";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import { isMessageItem, type ConversationItem, type MessageItem } from "@/lib/conversationItems";
 import { buildBubbles } from "@/lib/renderItems";
@@ -1166,6 +1171,8 @@ export interface ChatActions {
    * turn) when the session next goes idle — see the `session_status` handler.
    */
   enqueueMessage: (text: string, files?: File[], replyDraft?: StoredReplyDraft) => void;
+  /** Queue a line for any chat (the inbox's answers and clears); the composer is untouched. */
+  enqueueFor: (conversationId: string, text: string) => void;
   /** Remove a queued message by id (the strip's per-row delete). */
   dequeueMessage: (queueId: string) => void;
   /**
@@ -1978,6 +1985,19 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     get().maybeFlushQueuedHead();
   },
 
+  enqueueFor: (conversationId, text) => {
+    queueSeq += 1;
+    const message: QueuedMessage = {
+      queueId: `q_${queueSeq}`,
+      text,
+      stableId: randomUUID().replace(/-/g, ""),
+      conversationId,
+    };
+    setActive((s) => ({ queuedMessages: [...s.queuedMessages, message] }));
+    if (conversationId === get().conversationId) get().maybeFlushQueuedHead();
+    else get().flushBackgroundQueues();
+  },
+
   dequeueMessage: (queueId) => {
     setActive((s) => ({
       queuedMessages: s.queuedMessages.filter((m) => m.queueId !== queueId),
@@ -2113,8 +2133,8 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     // Per-conversation status from the sidebar cache (kept live by the WS
     // /v1/sessions/updates overlay + poll), so we can tell whether a
     // navigated-away conversation is idle without its SSE stream. A conversation
-    // scrolled past the loaded pages has no row here → treated as not-idle and
-    // left for the foreground flush when the user navigates back to it.
+    // scrolled past the loaded pages has no row here: its status is read once
+    // (aeReadMissingStatuses) and this flush runs again.
     const statusById = new Map<string, string | undefined>();
     for (const [, data] of queryClient.getQueriesData<ConversationsInfiniteData>({
       queryKey: ["conversations"],
@@ -2128,11 +2148,20 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       }
     }
 
-    // One message per idle conversation per call: POSTing makes it busy, so the
+    const missing = [...candidateIds].filter((id) => !statusById.has(id));
+    for (const id of missing) statusById.set(id, aeFetchedStatus(id));
+    aeReadMissingStatuses(
+      missing.filter((id) => statusById.get(id) === undefined),
+      async (id) => (await getSessionSlim(id)).status,
+      () => get().flushBackgroundQueues(),
+    );
+
+    // One message per free conversation per call: POSTing makes it busy, so the
     // next idle (via WS/poll) triggers this again for the next message (FIFO).
+    // A turn that ended with background work (`waiting`) or failed takes a new one.
     const now = Date.now();
     for (const conversationId of candidateIds) {
-      if (statusById.get(conversationId) !== "idle") continue;
+      if (!AE_FLUSHABLE_STATUSES.has(statusById.get(conversationId) ?? "")) continue;
       // The sidebar can still say idle while a compact control starts.
       const local = setterForState(conversationId);
       if (

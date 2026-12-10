@@ -11,7 +11,7 @@ import { acquireChatImage, type ChatImageResult } from "@/lib/aeChatImageCache";
 import { aeYourMoves, type AeProgressCheckpoint, type AeProgressView } from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
 
-export type AeWaitingKind = "decide" | "task" | "look" | "merge" | "stopped";
+export type AeWaitingKind = "decide" | "task" | "look" | "vote" | "run" | "merge" | "stopped";
 
 export interface AeWaitingPicture {
   path: string;
@@ -30,6 +30,22 @@ export interface AeWaitingItem {
   asked_at: number;
   /** `/c/<sid>`, `/c/<sid>?message=<id>`, or a pull request's GitHub URL. */
   url: string;
+  /** A line per choice, same length as `choices`; "" where a choice has none. */
+  choice_details?: string[];
+  /** A card's extra words; for a `run` card, the paste-ready desktop prompt. */
+  more?: string | null;
+  /** A vote card's page: its absolute path on the box. */
+  page?: string | null;
+  /** A vote card's short tag ([a-z0-9-]{3,40}). */
+  tag?: string | null;
+  /** The user asked the chat to explain this card. */
+  explain_asked?: boolean;
+  /** A delivered user message carried this item's marker; the chat has not settled it yet. */
+  answered_pending?: boolean;
+  /** The item's chat is stopped. */
+  session_stopped?: boolean;
+  /** A step's own id and chat, apart from the prefixed `id`. */
+  step_id?: string;
 }
 
 export interface AeWaitingList {
@@ -57,6 +73,8 @@ export const AE_WAITING_KIND_LABEL: Record<AeWaitingKind, string> = {
   decide: "DECIDE",
   task: "TASK",
   look: "LOOK",
+  vote: "VOTE",
+  run: "DESKTOP",
   merge: "MERGE",
   stopped: "STOPPED",
 };
@@ -65,8 +83,8 @@ export function aeWaitingKindLabel(kind: string): string {
   return AE_WAITING_KIND_LABEL[kind as AeWaitingKind] ?? kind.toUpperCase();
 }
 
-const CARD_KINDS: ReadonlySet<string> = new Set(["decide", "task", "look"]);
-const CARD_ORDER: Record<string, number> = { decide: 0, task: 1, look: 2 };
+const CARD_KINDS: ReadonlySet<string> = new Set(["decide", "task", "look", "vote", "run"]);
+const CARD_ORDER: Record<string, number> = { decide: 0, vote: 1, run: 2, task: 3, look: 4 };
 const PREFIXES = ["step:", "merge:", "stopped:"];
 
 /** A question card, not a step, a merge or a stopped chat. */
@@ -75,7 +93,7 @@ export function aeWaitingIsCard(item: Pick<AeWaitingItem, "id">): boolean {
 }
 
 /**
- * Question cards first, `decide` then `task` then `look`, oldest first
+ * Question cards first, `decide`, `vote`, `run`, `task` then `look`, oldest first
  * inside a kind; every other item keeps the server's order after them.
  */
 export function aeWaitingOrder(items: readonly AeWaitingItem[]): AeWaitingItem[] {
@@ -83,7 +101,7 @@ export function aeWaitingOrder(items: readonly AeWaitingItem[]): AeWaitingItem[]
     .filter(aeWaitingIsCard)
     .sort(
       (a, b) =>
-        (CARD_ORDER[a.kind] ?? 3) - (CARD_ORDER[b.kind] ?? 3) ||
+        (CARD_ORDER[a.kind] ?? 5) - (CARD_ORDER[b.kind] ?? 5) ||
         (a.asked_at || Infinity) - (b.asked_at || Infinity),
     );
   return [...cards, ...items.filter((item) => !aeWaitingIsCard(item))];
@@ -127,8 +145,8 @@ export function aeWaitingForStep(
 }
 
 /**
- * One chat's open question cards (`decide`, `task`, `look`; never a step, a merge or a stopped
- * chat), newest first: the newest is the card shown in full.
+ * One chat's open question cards (`decide`, `task`, `look`, `vote`, `run`; never a step, a
+ * merge or a stopped chat), newest first: the newest is the card shown in full.
  */
 export function aeChatQuestions(
   items: readonly AeWaitingItem[] | undefined,
@@ -447,10 +465,14 @@ export function aeCardAnswerPending(cardId: string): boolean {
  * Post an answer unless one to the same card is already out; null when skipped. The guard is
  * module wide, so closing and reopening the pane or switching cards cannot post twice.
  */
-export function answerAeCardOnce(cardId: string, answer: string): Promise<void> | null {
+export function answerAeCardOnce(
+  cardId: string,
+  answer: string,
+  post: (cardId: string, answer: string) => Promise<void> = answerAeCard,
+): Promise<void> | null {
   if (answering.has(cardId)) return null;
   answering.add(cardId);
-  return answerAeCard(cardId, answer).finally(() => answering.delete(cardId));
+  return post(cardId, answer).finally(() => answering.delete(cardId));
 }
 
 /**

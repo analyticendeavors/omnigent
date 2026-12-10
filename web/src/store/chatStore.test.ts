@@ -20,6 +20,7 @@ import type * as IdentityModule from "@/lib/identity";
 
 import { type InfiniteData, QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { aeResetFetchedStatuses } from "@/lib/aeQueueFlushStatus";
 import { AE_BACKGROUND_COMPACTION_STALE_MS } from "@/lib/aeTokenDefrag";
 import { toast } from "sonner";
 import type { Conversation, ConversationsPage } from "@/hooks/useConversations";
@@ -18039,6 +18040,64 @@ describe("chatStore — background cross-session flush", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("also flushes a chat whose turn ended with background work or failed", async () => {
+    seedConversationsCache([
+      conv("conv_active", "running"),
+      // The list wire carries the session status, waiting included, though the row type names three.
+      conv("conv_wait", "waiting" as string as Conversation["status"]),
+      conv("conv_fail", "failed"),
+    ]);
+    useChatStore.setState({
+      conversationId: "conv_active",
+      queuedMessages: [
+        { queueId: "q_1", text: "to waiting", conversationId: "conv_wait" },
+        { queueId: "q_2", text: "to failed", conversationId: "conv_fail" },
+      ],
+    });
+    useChatStore.getState().flushBackgroundQueues();
+    await tick();
+    expect(eventPosts()).toEqual([
+      { id: "conv_wait", text: "to waiting" },
+      { id: "conv_fail", text: "to failed" },
+    ]);
+  });
+
+  it("reads the status of a chat missing from the sidebar cache, then flushes it", async () => {
+    aeResetFetchedStatuses();
+    seedConversationsCache([conv("conv_active", "running")]);
+    useChatStore.setState({
+      conversationId: "conv_active",
+      queuedMessages: [{ queueId: "q_1", text: "far away", conversationId: "conv_far" }],
+    });
+    useChatStore.getState().flushBackgroundQueues();
+    await tick();
+    await tick();
+    const reads = fetchMock.mock.calls.filter(
+      ([u, init]) =>
+        typeof u === "string" &&
+        u.split("?")[0] === "/v1/sessions/conv_far" &&
+        ((init as RequestInit | undefined)?.method ?? "GET") === "GET",
+    );
+    expect(reads).toHaveLength(1);
+    await vi.waitFor(() => expect(eventPosts()).toEqual([{ id: "conv_far", text: "far away" }]));
+  });
+
+  it("enqueueFor queues a line for another chat and leaves the composer alone", async () => {
+    seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "running")]);
+    useChatStore.setState({ conversationId: "conv_active", queuedMessages: [] });
+    useChatStore.getState().enqueueFor("conv_bg", "Done: Run the tests. [step s3]");
+    const queued = useChatStore.getState().queuedMessages;
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      conversationId: "conv_bg",
+      text: "Done: Run the tests. [step s3]",
+    });
+    expect(queued[0]!.stableId).toMatch(/^[0-9a-f]{32}$/);
+    await tick();
+    // Busy chat: the line waits its turn.
+    expect(eventPosts()).toEqual([]);
   });
 });
 

@@ -13,6 +13,20 @@ vi.mock("@/lib/aeWaitingCards", async (importOriginal) => {
   const real = await importOriginal<typeof waitingCards>();
   return { ...real, answerAeCardOnce: vi.fn(real.answerAeCardOnce) };
 });
+// The chat's queue: every line the card hands the chat lands here.
+const enqueued = vi.hoisted(() => [] as { sessionId: string; text: string }[]);
+vi.mock("@/store/chatStore", () => {
+  const state = {
+    queuedMessages: [],
+    enqueueFor: (sessionId: string, text: string) => enqueued.push({ sessionId, text }),
+  };
+  const useChatStore = Object.assign((select: (s: typeof state) => unknown) => select(state), {
+    getState: () => state,
+  });
+  return { useChatStore };
+});
+const copyMock = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/clipboard", () => ({ copyText: copyMock }));
 vi.mock("@/hooks/useFileContent", () => ({
   fetchFileContent: fileReads,
   fileContentToBlob: vi.fn(),
@@ -59,6 +73,7 @@ beforeEach(() => {
   answerMessage = "that question was already answered or closed";
   answerGate = null;
   answers.length = 0;
+  enqueued.length = 0;
   vi.mocked(waitingCards.answerAeCardOnce).mockClear();
   navigateMock.mockReset();
   fileReads.mockReset();
@@ -69,9 +84,15 @@ beforeEach(() => {
       answers.push({ url, body: String(init?.body) });
       if (answerGate) await answerGate;
       return respond(
-        answerStatus === 200 ? { ok: true } : { error: { message: answerMessage } },
+        answerStatus === 200
+          ? { ok: true, message: `Answer to your question: ${JSON.parse(String(init?.body)).answer} [card x]` }
+          : { error: { message: answerMessage } },
         answerStatus,
       );
+    }
+    if (url.endsWith("/explain")) {
+      answers.push({ url, body: String(init?.body) });
+      return respond({ ok: true, message: "Explain your question more. [card x]" });
     }
     return respond({ items: [], counts: {}, total: 0, degraded: [] });
   });
@@ -117,7 +138,7 @@ describe("AeQuestionCards", () => {
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
     await waitFor(() => expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent"));
     expect(answers).toEqual([
-      { url: "/v1/ae/cards/card_budget/answer", body: JSON.stringify({ answer: "$10 a month" }) },
+      { url: "/v1/ae/cards/card_budget/answer", body: JSON.stringify({ answer: "$10 a month", deliver: "client" }) },
     ]);
     for (const choice of screen.getAllByTestId("ae-q-choice")) {
       expect((choice as HTMLButtonElement).disabled).toBe(true);
@@ -143,7 +164,7 @@ describe("AeQuestionCards", () => {
     fireEvent.change(reply, { target: { value: "  Keep $5 until January  " } });
     fireEvent.keyDown(reply, { key: "Enter" });
     await waitFor(() => expect(answers).toHaveLength(1));
-    expect(answers[0].body).toBe(JSON.stringify({ answer: "Keep $5 until January" }));
+    expect(answers[0].body).toBe(JSON.stringify({ answer: "Keep $5 until January", deliver: "client" }));
     await waitFor(() => expect((reply as HTMLInputElement).value).toBe(""));
   });
 
@@ -343,5 +364,93 @@ describe("AeQuestionCards", () => {
     expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent");
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
     expect(answers).toHaveLength(1);
+  });
+});
+
+describe("AeQuestionCards: what each choice does, and Explain more", () => {
+  const DETAILED = item({
+    choices: ["$10 a month", "$20 a month"],
+    choice_details: ["Covers the 247 waiting events", ""],
+  });
+
+  it("draws choice tiles with each detail line, then an outline Explain more", async () => {
+    renderCards([DETAILED]);
+    const tiles = screen.getByTestId("ae-q-tiles");
+    const choices = within(tiles).getAllByTestId("ae-q-choice");
+    expect(choices.map((c) => c.textContent)).toEqual([
+      "$10 a monthCovers the 247 waiting events",
+      "$20 a month",
+    ]);
+    expect(within(choices[0]!).getByTestId("ae-q-choice-detail")).toHaveTextContent(
+      "Covers the 247 waiting events",
+    );
+    const explain = screen.getByTestId("ae-q-explain");
+    expect(tiles.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(choices[0]!);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(enqueued).toEqual([{ sessionId: SID, text: "Answer to your question: $10 a month [card x]" }]);
+  });
+
+  it("opens the stored words at once, with Still unclear asking the chat", async () => {
+    renderCards([item({ more: "First reason.\n\nSecond reason." })]);
+    fireEvent.click(screen.getByTestId("ae-q-explain"));
+    const more = screen.getByTestId("ae-q-more");
+    expect(more).toHaveTextContent("More from the chat");
+    expect(within(more).getByText("Second reason.")).toBeTruthy();
+    expect(answers).toEqual([]);
+    expect(screen.getByTestId("ae-q-explain")).toHaveTextContent("Show less");
+    fireEvent.click(within(more).getByTestId("ae-q-ask-chat"));
+    await waitFor(() =>
+      expect(within(screen.getByTestId("ae-q-more")).getByText("Asked the chat to explain")).toBeTruthy(),
+    );
+    expect(answers).toEqual([{ url: "/v1/ae/cards/card_budget/explain", body: "{}" }]);
+    expect(enqueued).toEqual([{ sessionId: SID, text: "Explain your question more. [card x]" }]);
+  });
+
+  it("with no stored words asks the chat, then shows the status", async () => {
+    renderCards([item({})]);
+    fireEvent.click(screen.getByTestId("ae-q-explain"));
+    expect(await screen.findByTestId("ae-q-explain-status")).toHaveTextContent(
+      "Asked the chat to explain",
+    );
+    expect(enqueued).toHaveLength(1);
+  });
+
+  it("keeps the status when the server says the chat was already asked", () => {
+    renderCards([item({ explain_asked: true })]);
+    expect(screen.getByTestId("ae-q-explain-status")).toHaveTextContent("Asked the chat to explain");
+    expect(screen.queryByTestId("ae-q-explain")).toBeNull();
+  });
+
+  it("gives a vote card Open page and a box for the vote line", async () => {
+    renderCards([
+      item({ id: "card_vote", kind: "vote", choices: [], page: "/srv/pages/nav.html", tag: "nav" }),
+    ]);
+    expect(screen.getByTestId("ae-q-kind")).toHaveTextContent("VOTE");
+    fireEvent.click(screen.getByTestId("ae-q-open-page"));
+    expect(navigateMock).toHaveBeenCalledWith(
+      `/c/${SID}?file=${encodeURIComponent("/srv/pages/nav.html")}`,
+    );
+    fireEvent.click(screen.getByTestId("ae-q-paste-vote"));
+    fireEvent.change(screen.getByLabelText("Vote line"), { target: { value: "1B 2A" } });
+    fireEvent.click(screen.getByText("Send vote"));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(JSON.parse(answers[0]!.body)).toEqual({ answer: "1B 2A", deliver: "client" });
+  });
+
+  it("gives a desktop run card Copy prompt and Paste results, with Done for nothing to paste", async () => {
+    renderCards([
+      item({ id: "card_run", kind: "run", choices: [], more: "Open EverOut and list Jan 16" }),
+    ]);
+    expect(screen.getByTestId("ae-q-kind")).toHaveTextContent("DESKTOP");
+    // A run card's words are its prompt, so no Explain more opens them.
+    expect(screen.queryByTestId("ae-q-more")).toBeNull();
+    fireEvent.click(screen.getByTestId("ae-q-copy-prompt"));
+    expect(copyMock).toHaveBeenCalledWith("Open EverOut and list Jan 16");
+    expect(await screen.findByText("Copied")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("ae-q-paste-results"));
+    fireEvent.click(screen.getByText("Done, nothing to paste"));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(JSON.parse(answers[0]!.body).answer).toMatch(/^Done/);
   });
 });

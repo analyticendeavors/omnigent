@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { QueuedMessage } from "@/store/chatStore";
+import { AeQueuedText } from "@/components/aeProgress/AeQueuedAnswerChip";
 import { attachmentFilename } from "@/lib/attachments";
 import { cn } from "@/lib/utils";
 
@@ -131,11 +132,7 @@ function QueuedRow({
         />
       )}
       <div className="flex min-w-0 flex-1 items-center gap-2 max-md:flex-col max-md:items-start max-md:gap-0.5">
-        {hasText && (
-          <span className="min-w-0 max-w-full truncate" title={message.text}>
-            {message.text}
-          </span>
-        )}
+        <AeQueuedText message={message} />
         {attachmentNames.length > 0 && (
           <Badge
             variant="outline"

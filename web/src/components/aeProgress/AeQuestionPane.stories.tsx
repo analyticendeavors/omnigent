@@ -41,6 +41,63 @@ const OWNERS: AeWaitingItem = {
   url: `/c/${SESSION}?message=resp_2`,
 };
 
+/** The budget card with what each choice does, and words on file for Explain more. */
+const BUDGET_DETAILED: AeWaitingItem = {
+  ...BUDGET,
+  choice_details: [
+    "Covers the 247 waiting events in about 25 days",
+    "Clears the backlog in about 12 days",
+    "Keeps the 62 day wait",
+  ],
+  more: "Pictures cost about $0.04 each. At $5 the backlog drains at 4 a day.\n\nThe calendar shows a grey tile until an event has its picture.",
+};
+const VOTE_HERE: AeWaitingItem = {
+  ...BUDGET,
+  id: "card_nav_vote",
+  kind: "vote",
+  text: "Vote on holiday navigation: two layouts on the page",
+  choices: [],
+  page: "/srv/pages/holiday-nav.html",
+  tag: "holiday-nav",
+  asked_at: at(35),
+};
+const RUN_HERE: AeWaitingItem = {
+  ...BUDGET,
+  id: "card_everout_run",
+  kind: "run",
+  text: "Run the EverOut list on desktop and paste what it finds",
+  choices: [],
+  more: "Open EverOut, filter to Jan 16 to 18, and list every event with its venue.",
+  asked_at: at(50),
+};
+/** Other chats' items: the quiet chat's pill counts them and the inbox groups them. */
+const ELSEWHERE: AeWaitingItem[] = [
+  {
+    ...VOTE_HERE,
+    id: "card_other_vote",
+    session_id: "conv_search",
+    session_title: "Drizzle search build",
+    session_stopped: true,
+    asked_at: at(12),
+  },
+  {
+    ...RUN_HERE,
+    id: "card_other_run",
+    session_id: "conv_collector",
+    session_title: "Drizzle collector",
+    asked_at: at(40),
+  },
+  {
+    ...OWNERS,
+    id: "step:conv_collector:s4",
+    text: "Answer the coverage cards",
+    session_id: "conv_collector",
+    session_title: "Drizzle collector",
+    step_id: "s4",
+    asked_at: at(90),
+  },
+];
+
 /** The evening plan, its first reachable user step waiting on the budget card, plus notes. */
 const PLAN_WITH_CARD = {
   ...AE_PROGRESS_PLAN_SAMPLE,
@@ -98,7 +155,12 @@ function Frame({ answer, questions, open, page = false }: FrameProps) {
   useEffect(() => {
     if (!open) return;
     const timer = setTimeout(
-      () => document.querySelector<HTMLElement>('[data-testid="ae-progress-track"]')?.click(),
+      () =>
+        document
+          .querySelector<HTMLElement>(
+            '[data-testid="ae-progress-track"], [data-testid="ae-your-move-pill"]',
+          )
+          ?.click(),
       1200,
     );
     return () => clearTimeout(timer);
@@ -173,5 +235,16 @@ export const NoRecordOpen: Story = { args: { answer: null, open: true } };
 export const PageClosed: Story = { args: { page: true }, parameters: { layout: "fullscreen" } };
 export const PageOpen: Story = {
   args: { page: true, open: true },
+  parameters: { layout: "fullscreen" },
+};
+/** Choice tiles with what each does, the vote and desktop run cards below. */
+export const ChoiceTilesOpen: Story = {
+  args: { answer: null, questions: [BUDGET_DETAILED, VOTE_HERE, RUN_HERE], open: true },
+};
+/** A chat with nothing of its own: only the Your move pill for the other chats. */
+export const QuietChatPill: Story = { args: { answer: null, questions: ELSEWHERE } };
+/** The pill opens the tray at the inbox, grouped by chat, the stopped chat first. */
+export const QuietChatInbox: Story = {
+  args: { answer: null, questions: ELSEWHERE, open: true, page: true },
   parameters: { layout: "fullscreen" },
 };

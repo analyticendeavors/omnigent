@@ -35,7 +35,6 @@ import {
   aeStepTime,
   aeUnknownFinishText,
   aeUnplacedText,
-  aeYourMoveTitle,
   type AeDoneStep,
   type AeProgressAsk,
   type AeProgressCheckpoint,
@@ -44,16 +43,13 @@ import {
   type AeProgressUnplaced,
   type AeProgressView,
 } from "@/lib/aeProgress";
-import {
-  type AeWaitingItem,
-  aeMovesWithoutCard,
-  aeStepMessageUrl,
-  useAeCardHold,
-} from "@/lib/aeWaitingCards";
+import { type AeWaitingItem, useAeCardHold, useAeWaitingList } from "@/lib/aeWaitingCards";
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
+import { aeInboxItems } from "@/lib/aeWaitingInbox";
 import { AeQuestionCards } from "./AeQuestionCards";
+import { AeWaitingInbox } from "./AeWaitingInbox";
 
 // A step's small line sits beside its name where both fit, and wraps under it otherwise.
 const SMALL = "flex min-w-0 max-w-full gap-1 text-xs whitespace-nowrap";
@@ -439,68 +435,6 @@ function MachineFinish({
   );
 }
 
-/**
- * The amber strip: the waits on the user that can be answered now and that no question card
- * above covers. A step with no card cannot be answered here: its Jump goes to the message that
- * set its ask, when the record names one.
- */
-function YourMove({
-  view,
-  nowMs,
-  questions,
-  sessionId,
-}: {
-  view: AeProgressView;
-  nowMs: number;
-  questions: readonly AeWaitingItem[];
-  sessionId?: string | null;
-}) {
-  const moves = aeMovesWithoutCard(view, questions, sessionId);
-  if (moves.length === 0) return null;
-  return (
-    <section
-      aria-label="Your move"
-      data-testid="ae-progress-your-move"
-      className="mt-2.5 mb-1 rounded-xl border border-warning/40 bg-warning/[0.08] px-[11px] py-[7px]"
-    >
-      <h3 className={cn(LABEL, "mb-0.5 font-normal", AE_PROGRESS_WARN_TEXT)}>
-        {aeYourMoveTitle(moves.length)}
-      </h3>
-      <ul>
-        {moves.map((step, index) => {
-          const jump = aeStepMessageUrl(view, sessionId, step);
-          return (
-            <li
-              key={step.id || `move-${index}`}
-              className="flex items-baseline gap-2 py-0.5 text-[13px]"
-              data-testid="ae-progress-move"
-            >
-              <span title={step.name} className="min-w-0 flex-1 truncate">
-                {step.name}
-              </span>
-              {step.waitingSince !== null && (
-                <span className={cn("shrink-0 whitespace-nowrap", AE_PROGRESS_WARN_TEXT)}>
-                  since {aeClock(step.waitingSince, undefined, nowMs)}
-                </span>
-              )}
-              {jump && (
-                <Link
-                  to={jump}
-                  aria-label={`Jump: ${step.name}`}
-                  className="shrink-0 text-[13px] whitespace-nowrap text-link hover:underline focus-visible:underline focus-visible:outline-none"
-                  data-testid="ae-progress-move-jump"
-                >
-                  Jump ›
-                </Link>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
 /** "starts when" with short step names, and the whole clause for its title. */
 function startsAfterLine(step: AeProgressCheckpoint, steps: AeProgressCheckpoint[]) {
   const title = aeStartsAfter(step, steps);
@@ -724,6 +658,12 @@ export function AeProgressSheet({
   const seen = useAeProgressSeen(view?.plan ? sessionId : null);
   // A card the list dropped while held (a typed reply, a kept refusal) keeps the section open.
   const hold = useAeCardHold(sessionId);
+  // Everything else waiting on the user, every chat's, in the Your move box.
+  const waiting = useAeWaitingList().data?.items;
+  const inbox = aeInboxItems(waiting, view, sessionId);
+  const inboxBox = inbox.length > 0 && (
+    <AeWaitingInbox items={inbox} sessionId={sessionId} nowMs={nowMs} />
+  );
   return (
     <div
       role="region"
@@ -741,11 +681,12 @@ export function AeProgressSheet({
           <>
             <PlanHeader view={view} nowMs={nowMs} />
             <MachineFinish view={view} seen={seen} nowMs={nowMs} />
-            <YourMove view={view} nowMs={nowMs} questions={questions} sessionId={sessionId} />
+            {inboxBox}
           </>
         ) : (
           <OldHeader view={view} nowMs={nowMs} />
         ))}
+      {!view?.plan && inboxBox}
       {view && <Asks view={view} nowMs={nowMs} />}
       {view && <Unplaced messages={view.unplaced} />}
     </div>
