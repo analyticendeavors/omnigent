@@ -125,9 +125,30 @@ describe("progress track", () => {
     expect(line.className).toContain("hidden");
     expect(line.className).toContain("@max-[200px]:flex");
     expect(line.className).toContain("absolute");
+    expect(line.className).toContain("overflow-hidden");
     expect(line.children).toHaveLength(15);
     expect(line.firstElementChild!.className).toContain("h-[3px]");
     expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[110px]:hidden");
+  });
+
+  it("caps a long chat's blocks, line and sheet header, keeping every kind", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_PLAN_NOW_MS);
+    const counts = { ...AE_PROGRESS_PLAN_SAMPLE.counts, left: 120, waiting: 113 };
+    setup({ ...AE_PROGRESS_PLAN_SAMPLE, counts });
+    await track();
+    expect(screen.getByTestId("ae-progress-left")).toHaveTextContent("120 left");
+    const kinds = (id: string) =>
+      [...screen.getByTestId(id).children].map((one) => one.getAttribute("data-segment"));
+    for (const [id, cap] of [
+      ["ae-progress-bar", 24],
+      ["ae-progress-line", 30],
+    ] as const) {
+      expect(kinds(id)).toHaveLength(cap);
+      expect(kinds(id)).toContain("running");
+      expect(kinds(id)).toContain("you");
+    }
+    const sheet = within(await openSheet());
+    expect(sheet.getByTestId("ae-progress-bar").children).toHaveLength(40);
   });
 
   it("hides the pill when nothing is on the user", async () => {

@@ -26,6 +26,8 @@ import {
   aeOwnerRole,
   aeProgressOwner,
   aeLeftSegments,
+  aeCapSegments,
+  AE_SEGMENT_CAP,
   aeProgressSegments,
   aeProgressShows,
   aeProgressSteps,
@@ -200,6 +202,38 @@ describe("progress words", () => {
     expect(aeMovedText({ ...full, moved }, "en-US", NOW)).toMatch(/: 1 ask added$/);
     expect(aeMovedText({ ...full, moved: { ...moved, before: moved.after } })).toBeNull();
     expect(aeMovedText(bare)).toBeNull();
+  });
+
+  it("colours an older server's user step amber only when it can be done now", () => {
+    const view = parseAeProgress({
+      has_record: true,
+      asks: [
+        {
+          checkpoints: [
+            { id: "a", name: "Build", state: "running", owner: "agent:Builder" },
+            { id: "b", name: "Review", state: "next", owner: "user", after: ["a"] },
+            { id: "c", name: "Sign off", state: "next", owner: "user" },
+          ],
+        },
+      ],
+    })!;
+    expect(aeLeftSegments(view)).toEqual(["running", "you", "waiting"]);
+  });
+
+  it("scales a long chat's segments to the cap, every kind kept", () => {
+    const long = [
+      ...Array<"running">(3).fill("running"),
+      ...Array<"you">(1).fill("you"),
+      ...Array<"waiting">(116).fill("waiting"),
+    ];
+    const capped = aeCapSegments(long, AE_SEGMENT_CAP.blocks);
+    expect(capped).toHaveLength(AE_SEGMENT_CAP.blocks);
+    expect(capped.filter((s) => s === "you")).toHaveLength(1);
+    expect(capped.filter((s) => s === "running")).toHaveLength(1);
+    expect(capped.at(-1)).toBe("waiting");
+    expect(aeCapSegments(long.slice(0, 10), AE_SEGMENT_CAP.blocks)).toEqual(long.slice(0, 10));
+    const even = aeCapSegments([...Array(60).fill("running"), ...Array(60).fill("waiting")], 30);
+    expect(even.filter((s) => s === "running")).toHaveLength(15);
   });
 
   it("sorts an older server's segments: done, running, on you, waiting", () => {

@@ -505,9 +505,47 @@ export function aeProgressSegments(view: AeProgressView, nowMs: number): AeProgr
  */
 export function aeLeftSegments(view: AeProgressView): AeProgressSegment[] {
   const { plan } = view;
-  if (!plan) return sortSegments(aeProgressSteps(view).filter(isOpen).map(bucket));
+  if (!plan) {
+    const steps = aeProgressSteps(view);
+    // Only a user step that can be acted on now is amber; a later one waits like any other.
+    const open = steps.filter(isOpen);
+    return sortSegments(
+      open.map((s) => (aeOnYou(s) && !aeReachable(s, steps) ? "waiting" : bucket(s))),
+    );
+  }
   const { running, onYou, waiting } = aeBucketCounts(plan);
   return [...repeat("running", running), ...repeat("you", onYou), ...repeat("waiting", waiting)];
+}
+
+/** Most segments each bar draws, so a long chat's blocks stay at least about 1 px wide. */
+export const AE_SEGMENT_CAP = { blocks: 24, line: 30, sheet: 40 } as const;
+
+/**
+ * Sorted segments scaled down to `cap`, each kind in proportion, and every kind
+ * present keeps at least one segment.
+ */
+export function aeCapSegments(segments: AeProgressSegment[], cap: number): AeProgressSegment[] {
+  if (segments.length <= cap) return segments;
+  const kinds = SEGMENT_ORDER.filter((kind) => segments.includes(kind));
+  const exact = kinds.map(
+    (kind) => (segments.filter((s) => s === kind).length * cap) / segments.length,
+  );
+  const shares = exact.map((n) => Math.max(1, Math.floor(n)));
+  let spare = cap - shares.reduce((a, b) => a + b, 0);
+  while (spare > 0) {
+    const i = exact.reduce(
+      (best, n, j) => (n - shares[j] > exact[best] - shares[best] ? j : best),
+      0,
+    );
+    shares[i] += 1;
+    spare -= 1;
+  }
+  while (spare < 0) {
+    const i = shares.reduce((best, n, j) => (n > shares[best] ? j : best), 0);
+    shares[i] -= 1;
+    spare += 1;
+  }
+  return kinds.flatMap((kind, i) => repeat(kind, shares[i]));
 }
 
 /** Open steps, from the server's count when it sends one. */

@@ -4,6 +4,8 @@
 import { forwardRef, useEffect, useState } from "react";
 import {
   AE_PROGRESS_WARN_TEXT,
+  AE_SEGMENT_CAP,
+  aeCapSegments,
   aeLeft,
   aeLeftText,
   aeLeftSegments,
@@ -40,7 +42,7 @@ function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
       >
         {segments.length > 0 && (
           <AeProgressBar
-            segments={segments}
+            segments={aeCapSegments(segments, AE_SEGMENT_CAP.blocks)}
             look="blocks"
             className={cn(
               "max-w-30 min-w-12 grow basis-0 overflow-hidden",
@@ -75,10 +77,13 @@ function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
       </span>
       {segments.length > 0 && (
         <AeProgressBar
-          segments={segments}
+          segments={aeCapSegments(segments, AE_SEGMENT_CAP.line)}
           look="line"
           testId="ae-progress-line"
-          className={cn("pointer-events-none absolute inset-x-1 bottom-px", LINE_SHOWN)}
+          className={cn(
+            "pointer-events-none absolute inset-x-1 bottom-px overflow-hidden",
+            LINE_SHOWN,
+          )}
         />
       )}
     </>

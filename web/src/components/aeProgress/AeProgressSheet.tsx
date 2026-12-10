@@ -6,11 +6,13 @@ import { ChevronDownIcon, ChevronRightIcon, RotateCwIcon } from "lucide-react";
 import { useAeProgress } from "@/hooks/useAeProgress";
 import { useAeProgressSeen } from "@/hooks/useAeProgressSeen";
 import {
+  AE_SEGMENT_CAP,
   aeAnswerStarts,
   aeAskFinish,
   aeAskLine,
   aeLeftText,
   aeBucketCounts,
+  aeCapSegments,
   aeClock,
   aeCountText,
   aeDoneToday,
@@ -323,7 +325,7 @@ function PlanHeader({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
         </p>
       )}
       <AeProgressBar
-        segments={aeLeftSegments(view)}
+        segments={aeCapSegments(aeLeftSegments(view), AE_SEGMENT_CAP.sheet)}
         look="blocks"
         className="mt-2.5 gap-[3px] [&>span]:h-2.5"
       />
