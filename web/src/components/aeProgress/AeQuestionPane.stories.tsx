@@ -4,9 +4,7 @@ import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { AeActionDock } from "@/components/AeActionDock";
 import { ComposerWorkspaceBar } from "@/components/composer/ComposerControls";
-import { AE_FULL_PANE_FORM_CLASS } from "@/lib/aeFullPane";
 import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
-import { cn } from "@/lib/utils";
 import { useChatStore } from "@/store/chatStore";
 import {
   AE_PROGRESS_PLAN_NOW_MS,
@@ -270,7 +268,7 @@ function Frame({ answer, questions, open, page = false }: FrameProps) {
             <p>The holiday template and the event dates build both have commits in.</p>
           </div>
           <form
-            className={cn("relative px-6 pb-5", AE_FULL_PANE_FORM_CLASS)}
+            className="relative px-6 pb-5"
             onSubmit={(event) => event.preventDefault()}
           >
             <div className="mx-auto w-full max-w-[44rem]">{bar}</div>

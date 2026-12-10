@@ -27,7 +27,6 @@ vi.mock("@/lib/aeSplitLayout", async (importOriginal) => ({
 }));
 
 import { useAePublishDockQuestions } from "@/hooks/useAeActionDockItems";
-import { AE_FULL_PANE_FORM_CLASS } from "@/lib/aeFullPane";
 import type { AnyBlock } from "@/lib/blocks";
 import { authenticatedFetch } from "@/lib/identity";
 import { dismissAeSwitchFamily, useAeSwitchFamilyRequest } from "@/lib/aeSwitchFamily";
@@ -129,7 +128,7 @@ function renderDock(texts: string[], pending: Question[] = [], labels?: Record<s
       <MemoryRouter>
         <Questions pending={pending} />
         {/* Mounted where ChatPage mounts it: in the workspace bar, inside the form. */}
-        <form onSubmit={composerSubmit} className={AE_FULL_PANE_FORM_CLASS} data-testid="form">
+        <form onSubmit={composerSubmit} data-testid="form">
           <ComposerWorkspaceBar data-testid="composer-workspace-controls">
             <ComposerPrLink state="ready" prCount={7} prNumber={180} onOpen={() => {}} />
             <AeActionDock sessionId="s1" />
@@ -2051,10 +2050,11 @@ describe("the dock with this chat's open questions", () => {
     expect(within(questions).getByTestId("ae-q-card")).toHaveAttribute("data-item", "card_budget");
     // The budget step shows as its card only; the step with no card joins the list.
     const rows = within(questions).getAllByTestId("ae-q-row");
-    expect(rows[0]).toHaveAttribute("data-item", "card_owners");
-    expect(rows.map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^TASKAdd two CODEOWNERS/),
-      expect.stringMatching(/^TASKSend the Find the Others reply/),
+    expect(rows.map((one) => one.dataset.item)).toEqual(["card_owners"]);
+    expect(rows[0]).toHaveTextContent(/^TASKAdd two CODEOWNERS/);
+    const steps = within(questions).getByTestId("ae-q-steps");
+    expect(within(steps).getAllByTestId("ae-row-text").map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/^Send the Find the Others reply/),
     ]);
     expect(within(questions).queryByText(/Vote on Follow/)).toBeNull();
     expect(tray.queryByTestId("ae-progress-your-move")).toBeNull();

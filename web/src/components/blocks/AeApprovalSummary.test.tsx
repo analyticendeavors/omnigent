@@ -147,6 +147,28 @@ describe("AeApprovalSummary through ApprovalCard", () => {
     ]);
   });
 
+  it("shows a command hidden behind a quoted separator and a #, as the shell runs it", () => {
+    renderCard(bash({ command: "echo '&&#'$(rm -rf ~) ; rm -rf ./a ; git push --force" }));
+    const peek = screen.getByTestId("approval-command-peek");
+    expect(peek.textContent).toContain("rm -rf ~");
+    expect(peek.textContent).toBe("echo '&&#'$(rm -rf ~) · rm -rf ./a · git push --force");
+    // No clamp: every destructive part stays on screen however narrow the card.
+    expect(peek.className).not.toContain("line-clamp");
+  });
+
+  it("does not split on a separator inside quotes", () => {
+    renderCard(bash({ command: 'echo "x; y" && rm -rf dist' }));
+    expect(screen.getByTestId("approval-command-peek").textContent).toBe("rm -rf dist (+1 more)");
+  });
+
+  it("cuts a long part around its destructive command, never before it", () => {
+    const command = `echo '${"a".repeat(120)}'$(rm -rf ~) && git push --force`;
+    renderCard(bash({ command }));
+    const peek = screen.getByTestId("approval-command-peek").textContent ?? "";
+    expect(peek).toContain("rm -rf ~");
+    expect(peek).toMatch(/^….*rm -rf ~\) · git push --force$/);
+  });
+
   it("folds a long destructive command to its first 80 characters and opens it on Show", () => {
     const command = `rm -rf ${"./build/tmp ".repeat(9)}~/.ssh`;
     renderCard(bash({ command, description: "Clear the build caches" }));

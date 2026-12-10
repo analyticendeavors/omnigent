@@ -17,7 +17,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { AE_FULL_PANE_BAR_CLASS } from "@/lib/aeFullPane";
 import { permissionModeConcept } from "@/lib/nativeHarnessModes";
 import {
   COMPOSER_COLLAPSED_LABEL_CLASS,
@@ -44,7 +43,6 @@ export function ComposerWorkspaceBar({ className, ...props }: ComponentPropsWith
         "composer-workspace-surface group/composer-workspace relative z-0 -mb-px flex has-[[data-ae-dock-open]]:rounded-tl-none has-[[data-ae-dock-open]]:rounded-tr-none has-[[data-ae-dock-open]]:z-20 has-[[data-ae-dock-row]]:h-14 has-[[data-ae-dock-row]]:pb-[30px] md:has-[[data-ae-dock-row]]:h-[67px] md:has-[[data-ae-dock-row]]:pb-9 h-7 min-w-0 items-center gap-0.5 rounded-t-2xl border border-b-0 border-border py-0.5 md:h-[37px] md:gap-2 md:py-1.5",
         COMPOSER_CONTENT_INSET_CLASS,
         COMPOSER_TRAY_INSET_CLASS,
-        AE_FULL_PANE_BAR_CLASS,
         className,
       )}
       {...props}

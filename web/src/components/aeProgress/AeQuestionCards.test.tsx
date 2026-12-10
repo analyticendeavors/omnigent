@@ -1,11 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 const navigateMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/routing", () => ({ useNavigate: () => navigateMock }));
+vi.mock("@/lib/routing", () => ({
+  useNavigate: () => navigateMock,
+  Link: ({ to, children, ...rest }: { to: string; children: React.ReactNode }) => (
+    <a href={to} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 // A picture read that never settles: the card shows its caption while it loads.
 const fileReads = vi.hoisted(() => vi.fn());
 // The chat's queue, live: every line the card hands the chat lands here and re-renders it.
@@ -234,8 +242,60 @@ describe("AeQuestionCards", () => {
     });
     renderCards([item({})], SID, undefined, [step]);
     expect(screen.getByText("Waiting on you · 2")).toBeTruthy();
+    expect(screen.getByText("Also waiting · 1")).toBeTruthy();
     expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
-    expect(screen.getAllByTestId("ae-q-row").map((row) => row.dataset.item)).toEqual([step.id]);
+    const steps = screen.getByTestId("ae-q-steps");
+    expect(within(steps).getAllByTestId("ae-progress-move").map((row) => row.dataset.item)).toEqual(
+      [step.id],
+    );
+    expect(screen.queryByTestId("ae-progress-your-move")).toBeNull();
+  });
+
+  it("keeps the inbox's actions on a step in the list: Paste results, clear with a reason, Undo", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const step = item({
+        id: "step:conv_q:4",
+        kind: "run",
+        text: "Run the export on your desktop",
+        choices: [],
+        more: "export --all",
+        url: `/c/${SID}?message=resp_4`,
+      });
+      renderCards([item({})], SID, undefined, [step]);
+      const row = within(screen.getByTestId("ae-q-steps")).getByTestId("ae-progress-move");
+      await user.click(within(row).getByTestId("ae-row-paste-results"));
+      expect(within(row).getByRole("textbox")).toBeTruthy();
+      await user.click(within(row).getByTestId("ae-row-x"));
+      const reasons = within(row).getAllByTestId("ae-row-reason");
+      expect(reasons.map((r) => r.textContent)).toContain("Already done");
+      await user.click(reasons.find((r) => r.textContent === "Already done")!);
+      expect(screen.queryByTestId("ae-progress-move")).toBeNull();
+      await user.click(screen.getByTestId("ae-inbox-undo"));
+      expect(within(screen.getByTestId("ae-q-steps")).getByTestId("ae-progress-move")).toBeTruthy();
+      expect(texts()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives an older vote row Answer beside Open page, and Answer opens its reply box", async () => {
+    const user = userEvent.setup();
+    const vote = item({
+      id: "card_vote_old",
+      kind: "vote",
+      choices: [],
+      page: "/srv/pages/nav.html",
+      tag: "nav",
+      text: "Vote on the nav options",
+    });
+    renderCards([item({}), vote]);
+    const row = screen.getByTestId("ae-q-row");
+    expect(within(row).getByTestId("ae-q-open-page")).toHaveTextContent("Open page");
+    await user.click(within(row).getByTestId("ae-q-answer"));
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_vote_old");
+    expect(document.activeElement).toBe(screen.getByTestId("ae-q-reply"));
   });
 
   it("captions a picture with its file name while it loads", () => {
@@ -319,21 +379,57 @@ describe("AeQuestionCards", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("closes the viewer on Escape and gives focus back to the picture", () => {
+  it("keeps the viewer modal: Tab cycles inside, the page is inert, a click on the picture keeps its keys", async () => {
+    const user = userEvent.setup();
     const pictures = ["a", "b", "c"].map((n) => ({ path: `/out/${n}.png`, session_id: SID }));
-    renderCards([item({ choice_pictures: pictures })]);
-    const opener = screen.getAllByTestId("ae-q-picture")[0]!;
-    opener.focus();
-    fireEvent.click(opener);
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(opener);
-    expect(texts()).toEqual([]);
+    const outside = document.createElement("button");
+    outside.textContent = "Page button";
+    document.body.appendChild(outside);
+    // A document Escape handler, as the dock has: it must not hear the viewer's Escape.
+    const dockEscape = vi.fn();
+    document.addEventListener("keydown", (event) => event.key === "Escape" && dockEscape());
+    try {
+      renderCards([item({ choice_pictures: pictures })]);
+      const opener = screen.getAllByTestId("ae-q-picture")[1]!;
+      await user.click(opener);
+      const viewer = screen.getByRole("dialog");
+      expect(outside.inert).toBe(true);
+      const pick = screen.getByTestId("ae-q-viewer-pick");
+      expect(document.activeElement).toBe(pick);
+      // Tab and Shift+Tab stay inside: close, previous, next, Pick.
+      const stops = within(viewer).getAllByRole("button");
+      const visited: Element[] = [];
+      for (const _stop of [...stops, null]) {
+        // Each Tab moves on from where the one before left the focus.
+        // oxlint-disable-next-line no-await-in-loop
+        await user.tab();
+        visited.push(document.activeElement!);
+      }
+      expect(visited.every((el) => viewer.contains(el))).toBe(true);
+      // One more Tab than there are buttons: every button once, then round to the start.
+      expect(new Set(visited).size).toBe(stops.length);
+      await user.tab({ shift: true });
+      expect(viewer.contains(document.activeElement)).toBe(true);
+      // A click on the picture area leaves focus in the dialog; the arrows still turn pages.
+      await user.click(within(viewer).getByText("$20 a month"));
+      expect(viewer.contains(document.activeElement)).toBe(true);
+      await user.keyboard("{ArrowRight}");
+      expect(screen.getByRole("dialog")).toHaveAccessibleName("Picture 3 of 3: Keep $5");
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(dockEscape).not.toHaveBeenCalled();
+      expect(outside.inert).toBe(false);
+      expect(document.activeElement).toBe(opener);
+      expect(texts()).toEqual([]);
+    } finally {
+      outside.remove();
+    }
   });
 
-  it("numbers plain pictures in a strip when they do not line up with the choices", () => {
+  it("numbers choice pictures in a strip when they do not line up with the choices", () => {
+    // Two pictures for three choices: the server sends only choice_pictures, never both.
     const pictures = ["a", "b"].map((n) => ({ path: `/out/${n}.png`, session_id: SID }));
-    renderCards([item({ pictures, choice_pictures: pictures })]);
+    renderCards([item({ choice_pictures: pictures })]);
     expect(screen.queryAllByTestId("ae-q-tile")).toHaveLength(0);
     const strip = screen.getByTestId("ae-q-strip");
     expect(within(strip).getAllByTestId("ae-q-picture")).toHaveLength(2);

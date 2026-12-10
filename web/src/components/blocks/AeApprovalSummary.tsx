@@ -26,7 +26,12 @@ import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { aeCommandParts, aeDestructiveParts, type ApprovalSummary } from "@/lib/aeApprovalSummary";
+import {
+  aeCommandParts,
+  aeDangerAt,
+  aeDestructiveParts,
+  type ApprovalSummary,
+} from "@/lib/aeApprovalSummary";
 import { scrub } from "@/lib/aeApprovalSummaryTools";
 import { useAeAiSummary } from "@/hooks/useAeAiSummary";
 import { aePermissionQuestion, type AePermissionTileSpec } from "@/lib/aePermissionActions";
@@ -112,9 +117,8 @@ export function AeApprovalSummary({
     <code
       className={cn(
         "block w-0 min-w-full font-mono text-xs text-muted-foreground",
-        parts.length > 0
-          ? "line-clamp-2 break-all whitespace-normal"
-          : "truncate whitespace-nowrap",
+        // Every destructive part shows: no clamp, each part is cut short around its match.
+        parts.length > 0 ? "break-all whitespace-normal" : "truncate whitespace-nowrap",
       )}
       data-testid="approval-command-peek"
     >
@@ -508,17 +512,26 @@ function TileTip({
   );
 }
 
+/** How much of each destructive part a peek keeps, so two parts fit two lines of a phone card. */
+const PART_CHARS = 48;
+
 /**
- * The destructive commands first, each cut at the peek's length, joined with " · ", and how many
- * other commands run with them. One destructive command on the first line peeks as before.
+ * The destructive commands first, each cut to `PART_CHARS` around where its destructive part
+ * starts (so a long `echo '…'$(rm -rf ~)` still shows the rm), joined with " · ", and how many
+ * other commands run with them. A short command that is the only one peeks as its first line.
  */
 function aeDestructivePeek(code: string, parts: readonly { part: string }[]): string {
   const first = firstLine(code);
-  if (parts.length === 1 && first.startsWith(parts[0]!.part.slice(0, PEEK_CHARS - 1))) return first;
-  const cut = (part: string) =>
-    part.length > PEEK_CHARS ? `${part.slice(0, PEEK_CHARS - 1)}…` : part;
+  const all = aeCommandParts(code);
+  if (parts.length === 1 && all.length === 1 && parts[0]!.part.length <= PEEK_CHARS) return first;
+  const cut = (part: string) => {
+    if (part.length <= PART_CHARS) return part;
+    const from = Math.max(0, Math.min(aeDangerAt(part) - 12, part.length - PART_CHARS));
+    const end = from + PART_CHARS;
+    return `${from > 0 ? "…" : ""}${part.slice(from, end)}${end < part.length ? "…" : ""}`;
+  };
   const lead = parts.map((p) => cut(p.part)).join(" · ");
-  const others = aeCommandParts(code).length - parts.length;
+  const others = all.length - parts.length;
   return others > 0 ? `${lead} (+${others} more)` : lead;
 }
 

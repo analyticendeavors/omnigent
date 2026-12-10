@@ -148,14 +148,57 @@ export function aeDestructiveParts(command: string): AeDestructivePart[] {
 }
 
 /**
- * A chain's commands split on `&&`, `||`, `;` and new lines, comments dropped. A peek, not a
- * parser: a separator inside quotes splits too, and the full command stays behind Show.
+ * Where a command's destructive part starts, for a peek that has to cut it: the index of the
+ * first destructive match in the command as written, or 0 when only the unquoted form matches.
+ */
+export function aeDangerAt(command: string): number {
+  for (const [pattern] of DESTRUCTIVE) {
+    const match = pattern.exec(command);
+    if (match) return match.index + (/^[\s;&|('"\x60/]/.test(match[0]) ? 1 : 0);
+  }
+  return 0;
+}
+
+/**
+ * A chain's commands, split on `&&`, `||`, `;`, a lone `&` and new lines that sit outside quotes
+ * (a separator inside '…' or "…", or after a backslash, does not split). Only a whole line that
+ * starts with `#` is dropped as a comment: a piece is never dropped for starting with `#`, since
+ * `echo '&&#'$(rm -rf ~)` would hide what the shell runs. A peek, not a parser; the full command
+ * stays behind Show.
  */
 export function aeCommandParts(command: string): string[] {
-  return command
-    .split(/&&|\|\||;|\n/)
-    .map((part) => part.trim())
-    .filter((part) => part !== "" && !part.startsWith("#"));
+  const text = command
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"))
+    .join("\n");
+  const parts: string[] = [];
+  let quote: "'" | '"' | null = null;
+  let start = 0;
+  const cut = (end: number, next: number) => {
+    parts.push(text.slice(start, end));
+    start = next;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quote === "'") {
+      if (c === "'") quote = null;
+    } else if (c === "\\") {
+      i++;
+    } else if (quote === '"') {
+      if (c === '"') quote = null;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if ((c === "&" || c === "|") && text[i + 1] === c) {
+      cut(i, i + 2);
+      i++;
+    } else if (c === ";" || c === "\n") {
+      cut(i, i + 1);
+    } else if (c === "&" && text[i - 1] !== ">" && text[i - 1] !== "<" && text[i + 1] !== ">") {
+      cut(i, i + 1);
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((part) => part.trim()).filter((part) => part !== "");
 }
 
 /** `sed -n <line or range>p <files>` and nothing else: no write, execute or script-file forms. */

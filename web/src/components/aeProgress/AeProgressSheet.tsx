@@ -720,7 +720,7 @@ export function AeProgressSheet({
       className="pb-2 text-sm"
     >
       {list && sessionId && (
-        <AeQuestionCards items={questions} steps={steps} sessionId={sessionId} />
+        <AeQuestionCards items={questions} steps={steps} sessionId={sessionId} nowMs={nowMs} />
       )}
       {list && view && (
         // The tray's heading, as a fold: one line under the list, Show opens the timeline.

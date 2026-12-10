@@ -743,10 +743,10 @@ describe("questions first in the open pane", () => {
     const cards = within(sheet).getByTestId("ae-questions");
     // The step a card covers drops; the other joins the list, not a Your move box.
     expect(
-      within(cards)
-        .getAllByTestId("ae-q-row")
+      within(within(cards).getByTestId("ae-q-steps"))
+        .getAllByTestId("ae-row-text")
         .map((row) => row.textContent),
-    ).toEqual([expect.stringMatching(/^TASKSend the Find the Others reply/)]);
+    ).toEqual([expect.stringMatching(/^Send the Find the Others reply/)]);
     expect(screen.queryByTestId("ae-progress-your-move")).toBeNull();
     // The timeline folds to one line under the list; Show opens it there.
     const fold = within(sheet).getByTestId("ae-timeline-fold");

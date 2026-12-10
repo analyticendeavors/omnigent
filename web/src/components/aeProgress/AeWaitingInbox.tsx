@@ -554,16 +554,20 @@ function focusRowX(root: HTMLElement | null, itemId: string): boolean {
 /**
  * The inbox: every waiting item by chat, stopped chats first with a red mark. A clear hides its
  * row and shows a toast with Undo for 8 seconds, held only here; then its line is queued in the
- * chat. Leaving the page or closing the box drops a clear still waiting on Undo.
+ * chat. Leaving the page or closing the box drops a clear still waiting on Undo. Embedded, it is
+ * only the rows and the toast (no box, no heading), for this chat's steps inside its one list.
  */
 export function AeWaitingInbox({
   items,
   sessionId,
   nowMs,
+  embedded = false,
 }: {
   items: readonly AeWaitingItem[];
   sessionId?: string | null;
   nowMs: number;
+  /** Rows only, inside the Waiting on you list, which gives the heading. */
+  embedded?: boolean;
 }) {
   const queued = useChatStore((s) => s.queuedMessages);
   useAeActionsInFlight();
@@ -648,15 +652,19 @@ export function AeWaitingInbox({
     setRefocus(was.item.id);
   };
   if (visible.length === 0 && !pending) return null;
-  const many = groups.length > 1 || groups.some((g) => !g.current);
+  const many = !embedded && (groups.length > 1 || groups.some((g) => !g.current));
   return (
     <section
       ref={sectionRef}
-      aria-label="Your move"
-      data-testid="ae-progress-your-move"
-      className="mt-2.5 mb-1 rounded-xl border border-warning/40 bg-warning/[0.08] px-[11px] py-[6px] dark:border-[#e8a23a]/50 dark:bg-[#e8a23a]/[0.07]"
+      aria-label={embedded ? "Steps on you" : "Your move"}
+      data-testid={embedded ? "ae-q-steps" : "ae-progress-your-move"}
+      className={
+        embedded
+          ? "mt-1"
+          : "mt-2.5 mb-1 rounded-xl border border-warning/40 bg-warning/[0.08] px-[11px] py-[6px] dark:border-[#e8a23a]/50 dark:bg-[#e8a23a]/[0.07]"
+      }
     >
-      {visible.length > 0 && (
+      {visible.length > 0 && !embedded && (
         <h3
           ref={headingRef}
           tabIndex={-1}

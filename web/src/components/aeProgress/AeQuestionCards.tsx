@@ -16,13 +16,23 @@ import {
   aeWaitingWhen,
 } from "@/lib/aeWaitingCards";
 import { showToast } from "@/components/ui/toast";
-import { AeCopyPrompt, AePromptBlock } from "@/components/aeProgress/AeWaitingInbox";
+import {
+  AeCopyPrompt,
+  AePromptBlock,
+  AeWaitingInbox,
+} from "@/components/aeProgress/AeWaitingInbox";
 import {
   AePictureButton,
   AePictureStrip,
   AePictureViewer,
 } from "@/components/aeProgress/AeChoicePictures";
-import { aeChoicePictures, aeRecommendedIndex, aeTileColumns } from "@/lib/aeChoiceLook";
+import {
+  aeChoicePictures,
+  aeRecommendedIndex,
+  aeStripPictures,
+  aeTileColumns,
+} from "@/lib/aeChoiceLook";
+import { useAePinRoom } from "@/lib/aePinRoom";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
 import { aeOrdinal, aeQueuedExplain, aeQueuedPosition } from "@/lib/aeWaitingActions";
 import { aeAnswerItem, aeExplainItem } from "@/lib/aeWaitingInbox";
@@ -98,13 +108,22 @@ export function AeQuestionCards({
   items,
   steps = NO_STEPS,
   sessionId,
+  nowMs = Date.now(),
 }: {
   items: readonly AeWaitingItem[];
-  /** This chat's steps on the user, listed under its questions as Also waiting rows. */
+  /**
+   * This chat's steps on the user, listed under its questions as the inbox's own mini cards, so
+   * they keep every action the inbox gives them (clear with a reason and Undo, Already done,
+   * Paste results).
+   */
   steps?: readonly AeWaitingItem[];
   sessionId: string;
+  /** The clock for the steps' "since" times. */
+  nowMs?: number;
 }) {
-  return <Section key={sessionId} items={items} steps={steps} sessionId={sessionId} />;
+  return (
+    <Section key={sessionId} items={items} steps={steps} sessionId={sessionId} nowMs={nowMs} />
+  );
 }
 
 const NO_STEPS: readonly AeWaitingItem[] = [];
@@ -115,12 +134,14 @@ const NO_STEPS: readonly AeWaitingItem[] = [];
  */
 function Section({
   items,
-  steps,
+  steps: allSteps,
   sessionId,
+  nowMs,
 }: {
   items: readonly AeWaitingItem[];
   steps: readonly AeWaitingItem[];
   sessionId: string;
+  nowMs: number;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -133,13 +154,13 @@ function Section({
   const [focusId, setFocusId] = useState<string | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
 
-  // Questions first, newest first, then the steps: a step opens in full only from its row.
-  const all = [...items, ...steps.filter((step) => !items.some((item) => item.id === step.id))];
+  // Questions, newest first; the steps follow as mini cards and are acted on in place.
+  const all = items;
+  const steps = allSteps.filter((step) => !items.some((item) => item.id === step.id));
   const live = all.find((c) => c.id === selected) ?? null;
   const stale = lastShown.current;
   const gone =
     !live && selected !== null && stale?.id === selected && Boolean(drafts[selected]?.trim());
-  // A step is full only when its row opened it: steps alone never open the section.
   const full = live ?? (gone ? stale : (items[0] ?? null));
   const rest = all.filter((item) => item.id !== full?.id);
   const holding = Boolean(full && (gone || drafts[full.id]?.trim()));
@@ -157,7 +178,7 @@ function Section({
   useEffect(() => () => aeSetCardHold(queryClient, sessionId, null), [queryClient, sessionId]);
 
   if (!full) return null;
-  const count = all.length + (gone ? 1 : 0);
+  const count = all.length + steps.length + (gone ? 1 : 0);
   const setDraft = (id: string, text: string) =>
     setDrafts((was) => {
       if (text) return { ...was, [id]: text };
@@ -188,24 +209,27 @@ function Section({
         onDismiss={() => dismiss(full.id)}
         onJump={() => navigate(full.url)}
       />
+      {rest.length + steps.length > 0 && (
+        <h3 className={cn(CAPTION, "mt-2.5")}>Also waiting · {rest.length + steps.length}</h3>
+      )}
       {rest.length > 0 && (
-        <>
-          <h3 className={cn(CAPTION, "mt-2.5")}>Also waiting · {rest.length}</h3>
-          <ul>
-            {rest.map((item) => (
-              <AlsoWaitingRow
-                key={item.id}
-                item={item}
-                onAnswer={() => {
-                  setSelected(item.id);
-                  setFocusId(item.id);
-                  sectionRef.current?.scrollIntoView?.({ block: "nearest" });
-                }}
-                onJump={() => navigate(item.url)}
-              />
-            ))}
-          </ul>
-        </>
+        <ul>
+          {rest.map((item) => (
+            <AlsoWaitingRow
+              key={item.id}
+              item={item}
+              onAnswer={() => {
+                setSelected(item.id);
+                setFocusId(item.id);
+                sectionRef.current?.scrollIntoView?.({ block: "nearest" });
+              }}
+              onJump={() => navigate(item.url)}
+            />
+          ))}
+        </ul>
+      )}
+      {steps.length > 0 && (
+        <AeWaitingInbox items={steps} sessionId={sessionId} nowMs={nowMs} embedded />
       )}
     </section>
   );
@@ -236,6 +260,8 @@ export function QuestionCard({
   useAeActionsInFlight();
   const navigate = useNavigate();
   const replyRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const answerRow = useRef<HTMLDivElement>(null);
+  const pinFits = useAePinRoom(answerRow);
   const [moreOpen, setMoreOpen] = useState(false);
   // The full-size viewer: a choice's picture (with Pick) or one of the plain pictures.
   const [viewer, setViewer] = useState<{ index: number; pick: boolean } | null>(null);
@@ -271,6 +297,7 @@ export function QuestionCard({
   const choiceKeys = repeatKeys(choices);
   const details = choices.map((_, index) => item.choice_details?.[index]?.trim() ?? "");
   const choicePictures = aeChoicePictures(item, choices);
+  const stripPictures = aeStripPictures(item, choicePictures);
   const recommended = aeRecommendedIndex(item, choices);
   const tiles = Boolean(choicePictures) || details.some(Boolean);
   // A step reported from the list is not a card: the chat cannot be asked to explain it.
@@ -395,9 +422,9 @@ export function QuestionCard({
           {words.detail}
         </p>
       )}
-      {!choicePictures && item.pictures.length > 0 && (
+      {stripPictures.length > 0 && (
         <AePictureStrip
-          pictures={item.pictures}
+          pictures={stripPictures}
           onOpen={(index) => setViewer({ index, pick: false })}
         />
       )}
@@ -496,8 +523,14 @@ export function QuestionCard({
           </div>
         )
       )}
-      {/* The answer row stays in view at the bottom of a phone's pane while a long card scrolls. */}
-      <div className={PINNED} data-testid="ae-q-answer-row">
+      {/* The answer row stays in view at the bottom of a phone's pane while a long card scrolls,
+          unless the pane is too short for it (keyboard up, landscape): then it scrolls along. */}
+      <div
+        ref={answerRow}
+        className={pinFits ? PINNED : undefined}
+        data-pinned={pinFits ? "" : undefined}
+        data-testid="ae-q-answer-row"
+      >
         {prompt ? (
           <>
             <textarea
@@ -576,11 +609,11 @@ export function QuestionCard({
       )}
       {viewer && (
         <AePictureViewer
-          pictures={viewer.pick && choicePictures ? choicePictures : item.pictures}
+          pictures={viewer.pick && choicePictures ? choicePictures : stripPictures}
           captions={
             viewer.pick && choicePictures
               ? choices
-              : item.pictures.map((picture) => aeWaitingPictureName(picture.path))
+              : stripPictures.map((picture) => aeWaitingPictureName(picture.path))
           }
           index={viewer.index}
           onIndex={(index) => setViewer({ ...viewer, index })}
@@ -626,13 +659,7 @@ export function AlsoWaitingRow({
       : null;
   const doneNow = item.kind === "task" && item.choices.length === 0;
   const openPage = item.kind === "vote" && item.page && item.session_id;
-  const action = doneNow
-    ? "Done"
-    : openPage
-      ? "Open page"
-      : item.kind === "look"
-        ? "Open"
-        : "Answer";
+  const action = doneNow ? "Done" : item.kind === "look" && !openPage ? "Open" : "Answer";
   const act = () => {
     if (doneNow) {
       try {
@@ -677,10 +704,22 @@ export function AlsoWaitingRow({
                   since {when}
                 </span>
               )}
+              {openPage && (
+                // The page opens in the viewer; Answer opens the card here, with its reply box.
+                <button
+                  type="button"
+                  className={cn(BTN, T44, "px-[9px] py-px text-[12.5px] whitespace-nowrap")}
+                  onClick={act}
+                  aria-label={`Open page: ${item.text}`}
+                  data-testid="ae-q-open-page"
+                >
+                  Open page
+                </button>
+              )}
               <button
                 type="button"
                 className={cn(BTN, T44, "px-[9px] py-px text-[12.5px] whitespace-nowrap")}
-                onClick={act}
+                onClick={openPage ? onAnswer : act}
                 aria-label={`${action}: ${item.text}`}
                 data-testid="ae-q-answer"
               >

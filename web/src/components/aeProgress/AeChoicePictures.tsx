@@ -90,7 +90,11 @@ export function AePictureButton({
       className="relative block w-full cursor-zoom-in rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default"
       aria-label={`Open full size: ${label}`}
       disabled={disabled}
-      onClick={onOpen}
+      onClick={(event) => {
+        // Safari leaves a clicked button unfocused; the viewer gives focus back to it on close.
+        event.currentTarget.focus();
+        onOpen();
+      }}
       data-testid="ae-q-picture"
     >
       <Thumb picture={picture} height={height} />
@@ -140,8 +144,11 @@ export function AePictureStrip({
 
 /**
  * The full-size viewer: the picture as large as the window allows, ‹ › between the card's
- * pictures, its number and caption, and Pick when the pictures belong to choices. Escape, ×
- * or a tap on the backdrop closes it, and the focus goes back to what opened it.
+ * pictures, its number and caption, and Pick when the pictures belong to choices. A modal: the
+ * page behind is inert, Tab and Shift+Tab cycle inside, and its keys (Escape, the arrows, Tab)
+ * are read on the window before anything else, so a click on the picture cannot hand Escape to
+ * the dock (which would close the whole tray). Escape, × or a tap on the backdrop closes it, and
+ * the focus goes back to what opened it.
  */
 export function AePictureViewer({
   pictures,
@@ -161,14 +168,54 @@ export function AePictureViewer({
   onPick?: (index: number) => void;
 }) {
   const opener = useRef<Element | null>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const many = pictures.length > 1;
   const go = (step: number) => onIndex((index + step + pictures.length) % pictures.length);
+  // The latest handlers for the window listener, which is added once.
+  const keys = useRef({ go, onClose, many });
+  keys.current = { go, onClose, many };
   useEffect(() => {
     opener.current = document.activeElement;
     (first.current ?? closeRef.current)?.focus();
+    // Everything else on the page goes inert while the viewer is open.
+    const others = [...document.body.children].filter(
+      (el): el is HTMLElement =>
+        el instanceof HTMLElement && !el.contains(dialog.current) && !el.inert,
+    );
+    for (const el of others) el.inert = true;
+    const onKey = (event: KeyboardEvent) => {
+      const box = dialog.current;
+      if (!box) return;
+      const { go: step, onClose: close, many: several } = keys.current;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        close();
+      } else if (several && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        step(event.key === "ArrowRight" ? 1 : -1);
+      } else if (event.key === "Tab") {
+        const stops = [...box.querySelectorAll<HTMLElement>("button:not([disabled])")];
+        if (stops.length === 0) return;
+        const at = stops.indexOf(document.activeElement as HTMLElement);
+        const next = event.shiftKey
+          ? at <= 0
+            ? stops.length - 1
+            : at - 1
+          : at < 0 || at === stops.length - 1
+            ? 0
+            : at + 1;
+        event.preventDefault();
+        stops[next]!.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
     return () => {
+      window.removeEventListener("keydown", onKey, true);
+      for (const el of others) el.inert = false;
       if (opener.current instanceof HTMLElement) opener.current.focus();
     };
   }, []);
@@ -177,19 +224,15 @@ export function AePictureViewer({
   const caption = captions[index] ?? aeWaitingPictureName(picture.path);
   return createPortal(
     <div
+      ref={dialog}
       role="dialog"
       aria-modal="true"
+      // A click on the picture or the caption keeps the focus in the dialog, never on the page.
+      tabIndex={-1}
       aria-label={`Picture ${index + 1} of ${pictures.length}: ${caption}`}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-2.5 bg-[#050608]/90 p-4 text-[#f1f1f3]"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-2.5 bg-[#050608]/90 p-4 text-[#f1f1f3] outline-none"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          onClose();
-        } else if (many && event.key === "ArrowRight") go(1);
-        else if (many && event.key === "ArrowLeft") go(-1);
       }}
       data-testid="ae-q-viewer"
     >

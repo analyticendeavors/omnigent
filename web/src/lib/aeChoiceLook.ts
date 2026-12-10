@@ -23,6 +23,18 @@ export function aeChoicePictures(
 }
 
 /**
+ * The pictures the numbered strip shows when they are not drawn on the tiles: the card's plain
+ * pictures, else choice pictures that do not line up with the choices (never dropped unseen).
+ */
+export function aeStripPictures(
+  item: AeWaitingItem,
+  choicePictures: readonly AeWaitingPicture[] | null,
+): readonly AeWaitingPicture[] {
+  if (choicePictures) return [];
+  return item.pictures.length > 0 ? item.pictures : (item.choice_pictures ?? []);
+}
+
+/**
  * The tile grid's columns by the card's own width (container queries, so a split pane or a
  * window dragged narrower re-flows live): picture tiles go two up from a 440 px card; two plain
  * tiles sit side by side from 300 px (a phone-wide card), as the pop-ups' option pairs do; three

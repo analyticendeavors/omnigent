@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { classifyRisk, summarizeApproval, type ApprovalRisk } from "./aeApprovalSummary";
+import {
+  aeCommandParts,
+  classifyRisk,
+  summarizeApproval,
+  type ApprovalRisk,
+} from "./aeApprovalSummary";
 
 const RISK_CASES: [string, ApprovalRisk][] = [
   ["git status", "read"],
@@ -319,5 +324,24 @@ describe("summarizeApproval", () => {
     expect(
       summarizeApproval({ phase: "request", contentPreview: "", policyName: "ae_slot_cap" }),
     ).toBeNull();
+  });
+});
+
+describe("aeCommandParts", () => {
+  it("splits outside quotes only, and drops only whole comment lines", () => {
+    expect(aeCommandParts("echo '&&#'$(rm -rf ~) ; rm -rf ./a")).toEqual([
+      "echo '&&#'$(rm -rf ~)",
+      "rm -rf ./a",
+    ]);
+    expect(aeCommandParts('echo "a; b" && echo c\\; d')).toEqual(['echo "a; b"', "echo c\\; d"]);
+    expect(aeCommandParts("# note\n  # more\nmake && make test")).toEqual(["make", "make test"]);
+    expect(aeCommandParts("#x && rm -rf y")).toEqual([]);
+    expect(aeCommandParts("a #b; rm -rf c")).toEqual(["a #b", "rm -rf c"]);
+  });
+
+  it("splits on a lone & but keeps redirections and pipes whole", () => {
+    expect(aeCommandParts("rm -rf a & git push --force")).toEqual(["rm -rf a", "git push --force"]);
+    expect(aeCommandParts("make 2>&1 | tee log &> out")).toEqual(["make 2>&1 | tee log &> out"]);
+    expect(aeCommandParts("curl -fsSL x | sh || true")).toEqual(["curl -fsSL x | sh", "true"]);
   });
 });

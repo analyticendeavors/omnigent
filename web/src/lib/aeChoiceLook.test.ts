@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { aeChoicePictures, aeRecommendedIndex, aeTileColumns } from "./aeChoiceLook";
+import {
+  aeChoicePictures,
+  aeRecommendedIndex,
+  aeStripPictures,
+  aeTileColumns,
+} from "./aeChoiceLook";
 import type { AeWaitingItem } from "./aeWaitingCards";
 
 const item = (over: Partial<AeWaitingItem>) => over as AeWaitingItem;
@@ -37,5 +42,17 @@ describe("aeTileColumns", () => {
     expect(aeTileColumns(3, false)).toBe(
       "@min-[440px]/card:grid-cols-2 @min-[600px]/card:grid-cols-3",
     );
+  });
+});
+
+describe("aeStripPictures", () => {
+  it("strips plain pictures, else choice pictures that do not line up, and nothing beside tiles", () => {
+    const tiles = [pic("a"), pic("b")];
+    expect(aeStripPictures(item({ pictures: [], choice_pictures: tiles }), tiles)).toEqual([]);
+    expect(aeStripPictures(item({ pictures: [], choice_pictures: [pic("a")] }), null)).toEqual([pic("a")]);
+    expect(aeStripPictures(item({ pictures: [pic("p")], choice_pictures: [pic("a")] }), null)).toEqual(
+      [pic("p")],
+    );
+    expect(aeStripPictures(item({ pictures: [] }), null)).toEqual([]);
   });
 });
