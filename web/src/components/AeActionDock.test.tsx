@@ -28,7 +28,8 @@ import { resetAeCompactPlans, startAeCompactPlan } from "@/lib/aeCompactPlan";
 import { aeRevealDock } from "@/lib/aeDockReveal";
 import { AE_ACCOUNT_FOLLOW_UP_DELAYS_MS } from "@/lib/aeClaudeAccount";
 import { AeActionDock } from "./AeActionDock";
-import { AE_PROGRESS_SAMPLE } from "./aeProgress/aeProgressSample";
+import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
+import { AE_PROGRESS_PLAN_SAMPLE, AE_PROGRESS_SAMPLE } from "./aeProgress/aeProgressSample";
 import { ComposerWorkspaceBar } from "./composer/ComposerControls";
 import { ComposerPrLink } from "./composer/ComposerPrLink";
 
@@ -1840,5 +1841,114 @@ describe("the dock with the chat's progress", () => {
     expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("contents");
     expect(screen.queryByTestId("ae-progress-sheet")).toBeNull();
     expect(screen.queryByText("Needs you")).toBeNull();
+  });
+});
+
+describe("the dock with this chat's open questions", () => {
+  const ask = (over: Partial<AeWaitingItem> = {}): AeWaitingItem => ({
+    id: "card_budget",
+    kind: "decide",
+    text: "What monthly picture budget? 247 calendar events wait for a picture.",
+    choices: ["$10 a month", "$20 a month", "Keep $5"],
+    pictures: [],
+    session_id: "s1",
+    session_title: "Drizzle List",
+    asked_at: Date.now() / 1000 - 600,
+    url: "/c/s1?message=resp_1",
+    ...over,
+  });
+  const OWNERS = ask({
+    id: "card_owners",
+    kind: "task",
+    text: "Add two CODEOWNERS lines for the picture pin tests",
+    choices: [],
+    asked_at: Date.now() / 1000 - 3600,
+  });
+
+  /** The dock's own routes, an optional progress view, and the sidebar's waiting list. */
+  function renderWithQuestions(progress: object | null, items: AeWaitingItem[]) {
+    serve({});
+    const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
+    vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
+      String(input).endsWith("/progress")
+        ? progress
+          ? json(progress)
+          : json({}, 404)
+        : routes(input, init),
+    );
+    const view = renderDock([]);
+    act(() => {
+      view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
+        items,
+        counts: {},
+        total: items.length,
+        degraded: [],
+      });
+    });
+    return view;
+  }
+
+  /** The plan sample with its first reachable user step (s11) waiting on the budget card. */
+  const PLAN_WITH_CARD = {
+    ...AE_PROGRESS_PLAN_SAMPLE,
+    asks: AE_PROGRESS_PLAN_SAMPLE.asks.map((one) => ({
+      ...one,
+      checkpoints: one.checkpoints.map((step) =>
+        step.id === "s11" ? { ...step, card_id: "card_budget" } : step,
+      ),
+    })),
+  };
+
+  it("opens the tray on the questions, with the Timeline heading after them", async () => {
+    renderWithQuestions(PLAN_WITH_CARD, [ask(), OWNERS]);
+    await screen.findByTestId("ae-progress-left");
+    const track = screen.getByTestId("ae-progress-track");
+    expect(within(track).getByTestId("ae-progress-on-you")).toHaveTextContent("3 on you");
+    pressQuietly(track);
+    const tray = within(screen.getByTestId("ae-dock-tray"));
+    const questions = tray.getByTestId("ae-questions");
+    const heading = tray.getByRole("heading", { level: 2, name: "Timeline" });
+    expect(questions.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(within(questions).getByTestId("ae-q-card")).toHaveAttribute("data-item", "card_budget");
+    expect(within(questions).getByTestId("ae-q-row")).toHaveAttribute("data-item", "card_owners");
+    // The budget step shows as its card only; the step with no card stays in Your move.
+    const moves = within(tray.getByTestId("ae-progress-your-move")).getAllByRole("listitem");
+    expect(moves.map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/^Send the Find the Others reply/),
+    ]);
+    expect(within(tray.getByTestId("ae-progress-your-move")).queryByText(/Vote on Follow/)).toBe(
+      null,
+    );
+    // Nothing in the cards submits the message box around the dock.
+    expectNoSubmitButtons();
+    pressQuietly(within(questions).getByTestId("ae-q-answer"));
+    const reply = within(questions).getByTestId("ae-q-reply");
+    fireEvent.change(reply, { target: { value: "on it" } });
+    composerSubmit.mockClear();
+    fireEvent.keyDown(reply, { key: "Enter" });
+    expect(composerSubmit).not.toHaveBeenCalled();
+  });
+
+  it("with no progress record, the track is the pill and the tray holds the questions only", async () => {
+    renderWithQuestions(null, [ask(), OWNERS]);
+    const track = await screen.findByTestId("ae-progress-track");
+    expect(track).toHaveTextContent(/^2 on you$/);
+    expect(screen.getByTestId("ae-timeline-caret")).toBeTruthy();
+    pressQuietly(track);
+    const tray = within(screen.getByTestId("ae-dock-tray"));
+    const sheet = tray.getByRole("region", { name: "Your questions" });
+    expect(within(sheet).getByTestId("ae-questions")).toBeTruthy();
+    expect(within(sheet).queryByRole("heading", { name: "Timeline" })).toBeNull();
+    expect(within(sheet).queryByTestId("ae-progress-your-move")).toBeNull();
+    expect(within(sheet).queryAllByTestId("ae-progress-ask")).toEqual([]);
+  });
+
+  it("draws nothing for another chat's questions", async () => {
+    renderWithQuestions(null, [ask({ session_id: "s2" })]);
+    await waitFor(() => expect(vi.mocked(authenticatedFetch)).toHaveBeenCalled());
+    expect(screen.queryByTestId("ae-progress-track")).toBeNull();
+    expect(screen.queryByTestId("ae-action-dock")).toBeNull();
   });
 });

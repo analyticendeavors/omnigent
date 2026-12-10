@@ -1,0 +1,133 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useEffect, useState } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { AeActionDock } from "@/components/AeActionDock";
+import { ComposerWorkspaceBar } from "@/components/composer/ComposerControls";
+import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
+import { useChatStore } from "@/store/chatStore";
+import {
+  AE_PROGRESS_PLAN_NOW_MS,
+  AE_PROGRESS_PLAN_SAMPLE,
+  AE_PROGRESS_SAMPLE,
+} from "./aeProgressSample";
+
+// The open pane with this chat's questions first: the bar's pill counts them, and the tray
+// opens on the newest card with the rest as rows, above the timeline.
+
+const SESSION = "conv_question_story";
+const at = (minutesAgo: number) => AE_PROGRESS_PLAN_NOW_MS / 1000 - minutesAgo * 60;
+
+const BUDGET: AeWaitingItem = {
+  id: "card_budget",
+  kind: "decide",
+  text: "What monthly picture budget? 247 calendar events wait for a picture, 4 a day (about 62 days). December spend is $0.21 of the $5 picture budget.",
+  choices: ["$10 a month", "$20 a month", "Keep $5"],
+  pictures: [],
+  session_id: SESSION,
+  session_title: "Drizzle List",
+  asked_at: at(20),
+  url: `/c/${SESSION}?message=resp_1`,
+};
+const OWNERS: AeWaitingItem = {
+  ...BUDGET,
+  id: "card_owners",
+  kind: "task",
+  text: "Add two CODEOWNERS lines for the picture pin tests",
+  choices: [],
+  asked_at: at(80),
+  url: `/c/${SESSION}?message=resp_2`,
+};
+
+/** The evening plan, its first reachable user step waiting on the budget card, plus notes. */
+const PLAN_WITH_CARD = {
+  ...AE_PROGRESS_PLAN_SAMPLE,
+  asks: AE_PROGRESS_PLAN_SAMPLE.asks.map((ask) => ({
+    ...ask,
+    message_id: ask.id === "r6" ? "item_reply" : ask.message_id,
+    checkpoints: ask.checkpoints.map((step) =>
+      step.id === "s11" ? { ...step, card_id: "card_budget" } : step,
+    ),
+  })),
+  unplaced: AE_PROGRESS_SAMPLE.unplaced,
+};
+
+interface FrameProps {
+  /** What the progress route answers; none is a chat with no record. */
+  answer: object | null;
+  questions: AeWaitingItem[];
+  open: boolean;
+}
+
+function Frame({ answer, questions, open }: FrameProps) {
+  const [real] = useState(() => {
+    const saved = { fetch: window.fetch, now: Date.now };
+    Date.now = () => AE_PROGRESS_PLAN_NOW_MS;
+    window.fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/progress") && !url.endsWith("/seen") && answer) {
+        return Response.json(answer);
+      }
+      return url.includes("/v1/") ? new Response("{}", { status: 404 }) : saved.fetch(input, init);
+    };
+    useChatStore.setState({ conversationId: SESSION, blocks: [] });
+    return saved;
+  });
+  useEffect(
+    () => () => {
+      window.fetch = real.fetch;
+      Date.now = real.now;
+      useChatStore.setState({ conversationId: null, blocks: [] });
+    },
+    [real],
+  );
+  const [client] = useState(() => {
+    const made = new QueryClient();
+    made.setQueryData(AE_WAITING_QUERY_KEY, {
+      items: questions,
+      counts: {},
+      total: questions.length,
+      degraded: [],
+    });
+    return made;
+  });
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(
+      () => document.querySelector<HTMLElement>('[data-testid="ae-progress-track"]')?.click(),
+      1200,
+    );
+    return () => clearTimeout(timer);
+  }, [open]);
+  return (
+    <QueryClientProvider client={client}>
+      <div className="flex h-[820px] w-[min(520px,100vw-2rem)] flex-col justify-end">
+        <MemoryRouter>
+          <ComposerWorkspaceBar data-testid="composer-workspace-controls">
+            <AeActionDock sessionId={SESSION} />
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <span aria-hidden className="size-4 rounded-full border-2 border-muted-foreground" />
+            </div>
+          </ComposerWorkspaceBar>
+        </MemoryRouter>
+        <div className="relative rounded-2xl border border-border bg-card px-3 pt-3 pb-8 text-sm text-muted-foreground">
+          Send a follow-up
+        </div>
+      </div>
+    </QueryClientProvider>
+  );
+}
+
+const meta = {
+  title: "AE/Question pane",
+  component: Frame,
+  args: { answer: PLAN_WITH_CARD, questions: [BUDGET, OWNERS], open: false },
+} satisfies Meta<typeof Frame>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Closed: Story = {};
+export const Open: Story = { args: { open: true } };
+export const NoRecordClosed: Story = { args: { answer: null } };
+export const NoRecordOpen: Story = { args: { answer: null, open: true } };

@@ -1,5 +1,5 @@
-// The timeline in the action dock's tray: what is left, what waits on the
-// user, one line per open ask, and what finished since the user last looked.
+// The timeline in the action dock's tray: this chat's open questions first, then what is left,
+// what else waits on the user, one line per open ask, and what finished since the user looked.
 
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDownIcon, ChevronRightIcon, RotateCwIcon } from "lucide-react";
@@ -35,7 +35,6 @@ import {
   aeStepTime,
   aeUnknownFinishText,
   aeUnplacedText,
-  aeYourMoves,
   aeYourMoveTitle,
   type AeDoneStep,
   type AeProgressAsk,
@@ -45,11 +44,16 @@ import {
   type AeProgressUnplaced,
   type AeProgressView,
 } from "@/lib/aeProgress";
+import { type AeWaitingItem, aeMovesWithoutCard, aeStepMessageUrl } from "@/lib/aeWaitingCards";
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
+import { AeQuestionCards } from "./AeQuestionCards";
 
-const SMALL = "col-span-2 col-start-2 flex min-w-0 gap-1 text-xs whitespace-nowrap";
+// A step's small line sits beside its name where both fit, and wraps under it otherwise.
+const SMALL = "flex min-w-0 max-w-full gap-1 text-xs whitespace-nowrap";
+/** "starts when" names each step it waits on by this many characters at most. */
+const AFTER_CHARS = 24;
 const LINK = "shrink-0 text-foreground underline-offset-2 hover:underline";
 const LABEL = "text-[11.5px] tracking-wider text-muted-foreground uppercase";
 /** Past this many open asks, all but the first five fold away. */
@@ -58,9 +62,10 @@ const ASKS_SHOWN = 6;
 /** The small line under a row, by who runs it. Null when there is nothing to say. */
 function ownerLine(
   step: AeProgressRow,
-  startsAfter: string | null,
+  after: { text: string; title: string } | null,
   later = false,
 ): ReactNode | null {
+  const startsAfter = after?.text ?? null;
   const owner = aeProgressOwner(step.owner);
   const parts: ReactNode[] = [];
   if (later) parts.push("you, later");
@@ -91,7 +96,7 @@ function ownerLine(
   }
   if (startsAfter) {
     parts.push(
-      <span key="after" title={startsAfter} className="min-w-0 truncate">
+      <span key="after" title={after!.title} className="min-w-0 truncate">
         {startsAfter}
       </span>,
     );
@@ -132,13 +137,13 @@ function ChildSteps({ id, sessionId }: { id: string; sessionId: string }) {
   const more = view && !view.hasRecord ? view.hidden : 0;
   if (steps.length === 0) {
     return (
-      <p id={id} className="col-span-3 pl-7 text-xs text-muted-foreground">
+      <p id={id} className="pl-7 text-xs text-muted-foreground">
         {isPending ? "Loading steps" : "No steps to show"}
       </p>
     );
   }
   return (
-    <ul id={id} className="col-span-3 pl-7">
+    <ul id={id} className="pl-7">
       {steps.map((step, index) => (
         <li
           // oxlint-disable-next-line react/no-array-index-key -- rows carry no id of their own
@@ -184,60 +189,71 @@ function StepRow({
   const Chevron = unfolded ? ChevronDownIcon : ChevronRightIcon;
   const muted = step.state === "done" || step.state === "dropped" || step.state === "parked";
   const yours = aeOnYou(step) && !muted && !later;
+  // One line of about 28 px where the name and its small line fit; the small line wraps under
+  // the name otherwise. The mark and the time keep to the first line.
   return (
-    <li className="grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-2 py-1">
-      <AeProgressMark state={step.state} you={yours} />
-      <span className={cn("flex min-w-0 items-center gap-1", !time && "col-span-2")}>
-        {yours && (
+    <li className="py-1">
+      <div className="flex items-start gap-x-2">
+        <span className="flex h-5 w-[18px] shrink-0 items-center justify-center">
+          <AeProgressMark state={step.state} you={yours} />
+        </span>
+        <span
+          data-testid="ae-progress-step"
+          className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5"
+        >
+          <span className="flex min-w-0 max-w-full items-center gap-1">
+            {yours && (
+              <span
+                className={cn(
+                  "shrink-0 rounded-[5px] border border-warning px-1 text-[10px] leading-[15px] font-bold tracking-wider",
+                  AE_PROGRESS_WARN_TEXT,
+                )}
+              >
+                YOU
+              </span>
+            )}
+            <span
+              title={step.name}
+              className={cn(
+                "min-w-0 truncate",
+                muted && "text-muted-foreground",
+                step.state === "dropped" && "line-through",
+              )}
+            >
+              {step.name}
+            </span>
+            {owner.kind === "session" && (
+              <button
+                type="button"
+                aria-expanded={unfolded}
+                aria-controls={unfolded ? childId : undefined}
+                aria-label={`${unfolded ? "Hide" : "Show"} the steps of ${step.ownerLabel ?? "the child chat"}`}
+                onClick={() => setUnfolded((was) => !was)}
+                className="shrink-0 rounded text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Chevron aria-hidden="true" className="size-3.5" />
+              </button>
+            )}
+          </span>
+          {line}
+        </span>
+        {/* One minimum width, so the times line up as a column; only the running one has colour. */}
+        {time && (
           <span
+            data-testid="ae-progress-time"
             className={cn(
-              "shrink-0 rounded-[5px] border border-warning px-1 text-[10px] leading-[15px] font-bold tracking-wider",
-              AE_PROGRESS_WARN_TEXT,
+              "min-w-16 shrink-0 text-right text-xs leading-5 whitespace-nowrap tabular-nums",
+              step.state === "running"
+                ? "font-medium text-brand-accent"
+                : step.state === "next" || step.state === "needs_you"
+                  ? "text-muted-foreground/70"
+                  : "text-muted-foreground",
             )}
           >
-            YOU
+            {time}
           </span>
         )}
-        <span
-          title={step.name}
-          className={cn(
-            "min-w-0 truncate",
-            muted && "text-muted-foreground",
-            step.state === "dropped" && "line-through",
-          )}
-        >
-          {step.name}
-        </span>
-        {owner.kind === "session" && (
-          <button
-            type="button"
-            aria-expanded={unfolded}
-            aria-controls={unfolded ? childId : undefined}
-            aria-label={`${unfolded ? "Hide" : "Show"} the steps of ${step.ownerLabel ?? "the child chat"}`}
-            onClick={() => setUnfolded((was) => !was)}
-            className="shrink-0 rounded text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Chevron aria-hidden="true" className="size-3.5" />
-          </button>
-        )}
-      </span>
-      {/* One minimum width, so the times line up as a column; only the running one has colour. */}
-      {time && (
-        <span
-          data-testid="ae-progress-time"
-          className={cn(
-            "min-w-16 text-right text-xs whitespace-nowrap tabular-nums",
-            step.state === "running"
-              ? "font-medium text-brand-accent"
-              : step.state === "next" || step.state === "needs_you"
-                ? "text-muted-foreground/70"
-                : "text-muted-foreground",
-          )}
-        >
-          {time}
-        </span>
-      )}
-      {line}
+      </div>
       {unfolded && owner.kind === "session" && <ChildSteps id={childId} sessionId={owner.id} />}
     </li>
   );
@@ -418,11 +434,24 @@ function MachineFinish({
   );
 }
 
-/** The amber strip: the waits on the user that can be answered now. */
-function YourMove({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
-  const moves = aeYourMoves(view);
+/**
+ * The amber strip: the waits on the user that can be answered now and that no question card
+ * above covers. A step with no card cannot be answered here: its Jump goes to the message that
+ * set its ask, when the record names one.
+ */
+function YourMove({
+  view,
+  nowMs,
+  questions,
+  sessionId,
+}: {
+  view: AeProgressView;
+  nowMs: number;
+  questions: readonly AeWaitingItem[];
+  sessionId?: string | null;
+}) {
+  const moves = aeMovesWithoutCard(view, questions, sessionId);
   if (moves.length === 0) return null;
-  const plan = view.plan!;
   return (
     <section
       aria-label="Your move"
@@ -430,27 +459,47 @@ function YourMove({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
       className="mt-2.5 mb-1 rounded-xl border border-warning/40 bg-warning/[0.08] px-[11px] py-[7px]"
     >
       <h3 className={cn(LABEL, "mb-0.5 font-normal", AE_PROGRESS_WARN_TEXT)}>
-        {aeYourMoveTitle(Math.max(plan.onYou, moves.length))}
+        {aeYourMoveTitle(moves.length)}
       </h3>
       <ul>
-        {moves.map((step, index) => (
-          <li
-            key={step.id || `move-${index}`}
-            className="flex justify-between gap-2 py-0.5 text-[13px]"
-          >
-            <span title={step.name} className="min-w-0 truncate">
-              {step.name}
-            </span>
-            {step.waitingSince !== null && (
-              <span className={cn("shrink-0 whitespace-nowrap", AE_PROGRESS_WARN_TEXT)}>
-                since {aeClock(step.waitingSince, undefined, nowMs)}
+        {moves.map((step, index) => {
+          const jump = aeStepMessageUrl(view, sessionId, step);
+          return (
+            <li
+              key={step.id || `move-${index}`}
+              className="flex items-baseline gap-2 py-0.5 text-[13px]"
+              data-testid="ae-progress-move"
+            >
+              <span title={step.name} className="min-w-0 flex-1 truncate">
+                {step.name}
               </span>
-            )}
-          </li>
-        ))}
+              {step.waitingSince !== null && (
+                <span className={cn("shrink-0 whitespace-nowrap", AE_PROGRESS_WARN_TEXT)}>
+                  since {aeClock(step.waitingSince, undefined, nowMs)}
+                </span>
+              )}
+              {jump && (
+                <Link
+                  to={jump}
+                  aria-label={`Jump: ${step.name}`}
+                  className="shrink-0 text-[13px] whitespace-nowrap text-link hover:underline focus-visible:underline focus-visible:outline-none"
+                  data-testid="ae-progress-move-jump"
+                >
+                  Jump ›
+                </Link>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
+}
+
+/** "starts when" with short step names, and the whole clause for its title. */
+function startsAfterLine(step: AeProgressCheckpoint, steps: AeProgressCheckpoint[]) {
+  const title = aeStartsAfter(step, steps);
+  return title === null ? null : { text: aeStartsAfter(step, steps, AFTER_CHARS)!, title };
 }
 
 /** One open ask: title, mini bar, "n of m · what runs"; a tap unfolds its open steps. */
@@ -523,7 +572,7 @@ function AskRow({
                   key={step.id || `step-${position}`}
                   step={step}
                   time={aeStepTime(step, nowMs)}
-                  line={ownerLine(step, aeStartsAfter(step, steps), later)}
+                  line={ownerLine(step, startsAfterLine(step, steps), later)}
                   later={later}
                 />
               );
@@ -612,77 +661,86 @@ function Asks({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   );
 }
 
+/**
+ * Messages the record has not placed yet: a note about the record, not work, so a quiet muted
+ * line under the asks (no step mark, no ring); only an overdue one is amber.
+ */
 function Unplaced({ messages }: { messages: AeProgressUnplaced[] }) {
   if (messages.length === 0) return null;
   return (
-    <ul aria-label="Messages not placed yet" className="mt-2 flex flex-col gap-1.5">
+    <ul aria-label="Messages not placed yet" className="mt-1.5 border-t border-border/60 pt-1.5">
       {messages.map((message, index) => (
         <li
           key={message.id || `unplaced-${index}`}
           data-stale={message.stale}
-          className={cn(
-            "grid grid-cols-[18px_minmax(0,1fr)] items-center gap-x-2 rounded-lg border border-dashed px-2 py-1.5",
-            message.stale ? "border-warning" : "border-border",
-          )}
+          data-testid="ae-progress-unplaced"
+          className="flex min-w-0 items-baseline gap-1.5 py-px text-xs text-muted-foreground"
         >
           <span
-            aria-hidden="true"
-            className={cn(
-              "size-4 rounded-full border-[1.5px] border-dashed",
-              message.stale ? "border-warning" : "border-muted-foreground",
-            )}
-          />
-          <span className={cn("min-w-0", message.stale && AE_PROGRESS_WARN_TEXT)}>
+            className={cn("shrink-0 whitespace-nowrap", message.stale && AE_PROGRESS_WARN_TEXT)}
+          >
             {aeUnplacedText(message.at)}
             {message.stale && <span className="sr-only">, overdue</span>}
           </span>
-          <span
-            title={message.text}
-            className="col-start-2 min-w-0 truncate text-xs text-muted-foreground"
-          >
-            {message.text}
-          </span>
+          {message.text && (
+            <span title={message.text} className="min-w-0 truncate italic">
+              <span aria-hidden="true">· </span>
+              {message.text}
+            </span>
+          )}
         </li>
       ))}
     </ul>
   );
 }
 
-/** Draws a view that has a record (`aeProgressShows`). */
+const NO_QUESTIONS: readonly AeWaitingItem[] = [];
+
+/**
+ * This chat's open questions first (`aeChatQuestions`), then a view that has a record
+ * (`aeProgressShows`); with no record, the questions alone.
+ */
 export function AeProgressSheet({
   view,
   nowMs,
   sessionId,
   heading,
+  questions = NO_QUESTIONS,
 }: {
-  view: AeProgressView;
+  view: AeProgressView | null;
   nowMs: number;
   /** The chat whose timeline this is: opening it records a look. */
   sessionId?: string | null;
-  /** The tray's own heading: under the since band, above the rest. */
+  /** The tray's own heading: under the questions and the since band, above the rest. */
   heading?: ReactNode;
+  /** This chat's open question cards, newest first. */
+  questions?: readonly AeWaitingItem[];
 }) {
-  const seen = useAeProgressSeen(view.plan ? sessionId : null);
+  const seen = useAeProgressSeen(view?.plan ? sessionId : null);
   return (
     <div
       role="region"
-      aria-label="Progress timeline"
+      aria-label={view ? "Progress timeline" : "Your questions"}
       data-testid="ae-progress-sheet"
       className="pb-2 text-sm"
     >
-      {view.plan && <SinceBand seen={seen} nowMs={nowMs} />}
-      {heading}
-      {view.plan ? (
-        <>
-          <PlanHeader view={view} nowMs={nowMs} />
-          <MachineFinish view={view} seen={seen} nowMs={nowMs} />
-          <YourMove view={view} nowMs={nowMs} />
-        </>
-      ) : (
-        <OldHeader view={view} nowMs={nowMs} />
+      {sessionId && questions.length > 0 && (
+        <AeQuestionCards items={questions} sessionId={sessionId} />
       )}
-      <Asks view={view} nowMs={nowMs} />
-      <Unplaced messages={view.unplaced} />
+      {view?.plan && <SinceBand seen={seen} nowMs={nowMs} />}
+      {view && heading}
+      {view &&
+        (view.plan ? (
+          <>
+            <PlanHeader view={view} nowMs={nowMs} />
+            <MachineFinish view={view} seen={seen} nowMs={nowMs} />
+            <YourMove view={view} nowMs={nowMs} questions={questions} sessionId={sessionId} />
+          </>
+        ) : (
+          <OldHeader view={view} nowMs={nowMs} />
+        ))}
+      {view && <Asks view={view} nowMs={nowMs} />}
+      {view && <Unplaced messages={view.unplaced} />}
     </div>
   );
 }

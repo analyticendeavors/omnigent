@@ -1,5 +1,7 @@
 // The progress part of the workspace bar's first row; a click opens the
-// action dock's tray at the timeline.
+// action dock's tray at the timeline. Its pill counts what waits on the user in
+// this chat (`aeOnYouCount`), and with open questions but no record it is that
+// pill alone.
 
 import { forwardRef, useEffect, useState } from "react";
 import {
@@ -28,9 +30,32 @@ const LINE_SHOWN = "hidden @max-[200px]:flex";
 const ROW_ABOVE_LINE = "@max-[200px]:pb-1";
 const PILL_GONE = "@max-[110px]:hidden";
 
-function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
+function OnYouPill({ onYou, className }: { onYou: number; className?: string }) {
+  return (
+    <span
+      data-testid="ae-progress-on-you"
+      className={cn(
+        "min-w-0 shrink-0 truncate rounded-full border border-warning px-2 text-[13px] leading-[18px] font-semibold @max-[200px]:shrink",
+        AE_PROGRESS_WARN_TEXT,
+        className,
+      )}
+    >
+      {onYou} on you
+    </span>
+  );
+}
+
+function TrackRow({
+  view,
+  nowMs,
+  onYou,
+}: {
+  view: AeProgressView | null;
+  nowMs: number;
+  onYou: number;
+}) {
+  if (!view) return onYou > 0 ? <OnYouPill onYou={onYou} /> : null;
   const segments = aeLeftSegments(view);
-  const onYou = view.plan?.onYou ?? 0;
   const finish = aeTrackFinish(view, undefined, nowMs);
   return (
     <>
@@ -54,18 +79,7 @@ function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
         <span data-testid="ae-progress-left" className="shrink-0 font-semibold text-foreground">
           {aeLeftText(aeLeft(view))}
         </span>
-        {onYou > 0 && (
-          <span
-            data-testid="ae-progress-on-you"
-            className={cn(
-              "min-w-0 shrink-0 truncate rounded-full border border-warning px-2 text-[13px] leading-[18px] font-semibold @max-[200px]:shrink",
-              AE_PROGRESS_WARN_TEXT,
-              PILL_GONE,
-            )}
-          >
-            {onYou} on you
-          </span>
-        )}
+        {onYou > 0 && <OnYouPill onYou={onYou} className={PILL_GONE} />}
         {finish !== null && (
           <span
             data-testid="ae-progress-finish"
@@ -103,14 +117,17 @@ export function useAeProgressNow(): number {
 export const AeProgressTrack = forwardRef<
   HTMLButtonElement,
   {
-    view: AeProgressView;
+    /** Null when the chat has open questions but no progress record. */
+    view: AeProgressView | null;
     nowMs: number;
+    /** What the pill counts: `aeOnYouCount`. */
+    onYou: number;
     open: boolean;
     /** The tray's id, while it is open. */
     controls?: string;
     onClick: () => void;
   }
->(function AeProgressTrack({ view, nowMs, open, controls, onClick }, ref) {
+>(function AeProgressTrack({ view, nowMs, onYou, open, controls, onClick }, ref) {
   return (
     // type="button": this sits inside the composer's form. The container
     // queries inside measure this button, so its row is a child.
@@ -118,13 +135,13 @@ export const AeProgressTrack = forwardRef<
       ref={ref}
       type="button"
       data-testid="ae-progress-track"
-      aria-label={aeTrackLabel(view, undefined, nowMs, open)}
+      aria-label={aeTrackLabel(view, undefined, nowMs, open, onYou)}
       aria-expanded={open}
       aria-controls={controls}
       onClick={onClick}
       className="@container relative order-first flex h-6 min-w-0 flex-1 cursor-pointer rounded-md text-left text-sm text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <TrackRow view={view} nowMs={nowMs} />
+      <TrackRow view={view} nowMs={nowMs} onYou={onYou} />
     </button>
   );
 });

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 
 import { authenticatedFetch } from "@/lib/identity";
+import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
 import { AeActionDock } from "@/components/AeActionDock";
 import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
 import {
@@ -25,7 +26,11 @@ import {
 
 const fetched = vi.mocked(authenticatedFetch);
 
-function setup(answer: object | null, seen: object | null = null) {
+function setup(
+  answer: object | null,
+  seen: object | null = null,
+  waiting: AeWaitingItem[] | null = null,
+) {
   fetched.mockImplementation(async (input) => {
     if (String(input).includes("conv_builder")) return Response.json(AE_PROGRESS_CHILD_SAMPLE);
     if (String(input).endsWith("/progress/seen")) {
@@ -34,6 +39,15 @@ function setup(answer: object | null, seen: object | null = null) {
     return answer ? Response.json(answer) : new Response("{}", { status: 404 });
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // The list the sidebar polls; the dock only follows its cache.
+  if (waiting) {
+    client.setQueryData(AE_WAITING_QUERY_KEY, {
+      items: waiting,
+      counts: {},
+      total: waiting.length,
+      degraded: [],
+    });
+  }
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -310,8 +324,15 @@ describe("progress sheet from an older server", () => {
     const [fresh, stale] = within(list).getAllByRole("listitem");
     expect(fresh).toHaveTextContent(/New message at .*, not placed yet/);
     expect(fresh).toHaveTextContent("Also sort the export by order date");
-    expect(fresh).not.toHaveClass("border-warning");
-    expect(stale).toHaveClass("border-warning", "border-dashed");
+    // A quiet note line, not a step: no mark, no ring, no box, muted words.
+    for (const line of [fresh, stale]) {
+      expect(line).toHaveClass("text-muted-foreground", "text-xs");
+      expect(line).not.toHaveClass("border", "border-dashed", "rounded-lg");
+      expect(line.querySelector(".rounded-full, svg")).toBeNull();
+    }
+    expect(within(fresh).getByText(/not placed yet/)).not.toHaveClass(...AMBER);
+    expect(within(stale).getByText(/not placed yet/)).toHaveClass(...AMBER);
+    expect(stale).toHaveTextContent(", overdue");
   });
 
   it("keys rows with an empty id apart", async () => {
@@ -615,5 +636,130 @@ describe("progress sheet from a newer server", () => {
     expect(screen.getByTestId("ae-progress-fold")).toHaveTextContent(
       "✓ Finished today · 10 steps, 3 asks",
     );
+  });
+});
+
+describe("questions first in the open pane", () => {
+  const SID = "conv_progress_track";
+  const question = (over: Partial<AeWaitingItem> = {}): AeWaitingItem => ({
+    id: "card_budget",
+    kind: "decide",
+    text: "What monthly picture budget? 247 calendar events wait for a picture.",
+    choices: ["$10 a month", "$20 a month", "Keep $5"],
+    pictures: [],
+    session_id: SID,
+    session_title: "Drizzle List",
+    asked_at: AE_PROGRESS_PLAN_NOW_MS / 1000 - 600,
+    url: `/c/${SID}?message=resp_1`,
+    ...over,
+  });
+  /** The plan sample with step `stepId` naming `cardId`, and an ask's message id. */
+  function plan({
+    cards = {},
+    messages = {},
+  }: {
+    cards?: Record<string, string>;
+    messages?: Record<string, string>;
+  }): object {
+    return {
+      ...AE_PROGRESS_PLAN_SAMPLE,
+      asks: AE_PROGRESS_PLAN_SAMPLE.asks.map((ask) => ({
+        ...ask,
+        message_id: messages[ask.id] ?? ask.message_id,
+        checkpoints: ask.checkpoints.map((step) =>
+          cards[step.id] ? { ...step, card_id: cards[step.id] } : step,
+        ),
+      })),
+    };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_PLAN_NOW_MS);
+  });
+
+  it("counts a card plus a step no card covers, and a covered step once", async () => {
+    // Two reachable steps on the user (s11, s17); s11 waits on the listed card.
+    setup(plan({ cards: { s11: "card_budget" } }), null, [question()]);
+    // The pill shows the card alone until the record arrives.
+    await screen.findByTestId("ae-progress-left");
+    expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent(/^2 on you$/);
+    expect(await track()).toHaveAccessibleName(/^Progress: 15 left, 2 on you,/);
+  });
+
+  it("adds a card no step names to the steps on the user", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE, null, [question()]);
+    await screen.findByTestId("ae-progress-left");
+    expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent(/^3 on you$/);
+  });
+
+  it("counts only this chat's questions", async () => {
+    setup(AE_PROGRESS_PLAN_SAMPLE, null, [
+      question({ session_id: "conv_other" }),
+      question({ id: "step:conv_progress_track:s17", kind: "task" }),
+    ]);
+    await screen.findByTestId("ae-progress-left");
+    expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent(/^2 on you$/);
+  });
+
+  it("shows the pill alone with open questions and no progress record", async () => {
+    setup(null, null, [question(), question({ id: "card_owners", kind: "task", choices: [] })]);
+    const button = await track();
+    expect(within(button).getByTestId("ae-progress-on-you")).toHaveTextContent(/^2 on you$/);
+    expect(within(button).queryByTestId("ae-progress-left")).toBeNull();
+    expect(button).toHaveAccessibleName("Waiting on you: 2. Open your questions");
+    fireEvent.click(button);
+    const sheet = await screen.findByRole("region", { name: "Your questions" });
+    expect(within(sheet).getAllByTestId("ae-q-card")).toHaveLength(1);
+    expect(within(sheet).getAllByTestId("ae-q-row")).toHaveLength(1);
+    expect(within(sheet).queryByRole("heading", { name: "Timeline" })).toBeNull();
+  });
+
+  it("puts the questions above the plan and drops the step a card covers from Your move", async () => {
+    setup(plan({ cards: { s11: "card_budget" } }), null, [question()]);
+    const sheet = await openSheet();
+    const cards = within(sheet).getByTestId("ae-questions");
+    const header = within(sheet).getByRole("heading", { level: 3, name: "15 left" });
+    expect(cards.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const strip = within(screen.getByTestId("ae-progress-your-move"));
+    expect(strip.getByRole("heading")).toHaveTextContent(/^Your move · 1$/);
+    expect(strip.getAllByRole("listitem").map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/^Send the Find the Others reply/),
+    ]);
+  });
+
+  it("hides Your move when every reachable step has its card above", async () => {
+    setup(plan({ cards: { s11: "card_budget", s17: "card_reply" } }), null, [
+      question(),
+      question({ id: "card_reply", kind: "task", text: "Send the reply", choices: [] }),
+    ]);
+    await openSheet();
+    expect(screen.queryByTestId("ae-progress-your-move")).toBeNull();
+    expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent(/^2 on you$/);
+  });
+
+  it("gives a step with no card a Jump to the message that set its ask", async () => {
+    setup(plan({ messages: { r6: "item_reply" } }));
+    await openSheet();
+    const moves = screen.getAllByTestId("ae-progress-move");
+    expect(within(moves[0]!).queryByTestId("ae-progress-move-jump")).toBeNull();
+    const jump = within(moves[1]!).getByTestId("ae-progress-move-jump");
+    expect(jump).toHaveAttribute("href", `/c/${SID}?message=item_reply`);
+    expect(jump).toHaveAccessibleName("Jump: Send the Find the Others reply");
+  });
+
+  it("lays a step and its small line on one row, and names a long wait by a short label", async () => {
+    const long = "Polish audit on the live site and vote page";
+    setup(AE_PROGRESS_PLAN_SAMPLE);
+    await openSheet();
+    unfold("Polish");
+    const row = screen.getByText("Vote on the polish changes").closest("li")!;
+    const clause = within(row).getByText(/^starts when /);
+    expect(clause).toHaveTextContent("starts when Polish audit on the live… is done");
+    expect(clause).toHaveAttribute("title", `starts when ${long} is done`);
+    // The name and its small line share one wrapping line box beside the mark.
+    const line = within(row).getByTestId("ae-progress-step");
+    expect(line).toHaveClass("flex-wrap", "flex-1", "min-w-0");
+    expect(line).toContainElement(clause);
+    expect(line).toContainElement(within(row).getByText("Vote on the polish changes"));
   });
 });

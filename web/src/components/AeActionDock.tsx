@@ -82,6 +82,7 @@ import {
 } from "@/lib/aeCompactSuggestion";
 import { aeLimitGateShort, aeLimitGateText } from "@/lib/aeLimitGate";
 import { aeProgressShows } from "@/lib/aeProgress";
+import { aeChatQuestions, aeOnYouCount, useAeWaitingList } from "@/lib/aeWaitingCards";
 import { AeCompactButton } from "@/components/aeRail/AeCompactButton";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
 import type { AeReceiptTone } from "@/lib/aePrReceipt";
@@ -822,6 +823,12 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const openerRef = useRef<HTMLElement | null>(null);
   const { data: view } = useAeProgress(sessionId ?? null);
   const progress = aeProgressShows(view) ? view : null;
+  // This chat's open questions, from the list the sidebar already polls: they open the tray
+  // first, and with no record they alone make the track and the tray.
+  const waiting = useAeWaitingList().data?.items;
+  const questions = aeChatQuestions(waiting, sessionId);
+  const onYou = aeOnYouCount(progress, waiting, sessionId);
+  const pane = progress !== null || questions.length > 0;
   // One clock for the progress button, its label and the timeline.
   const nowMs = useAeProgressNow();
   const [tray, setTray] = useState<HTMLDivElement | null>(null);
@@ -839,10 +846,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   });
   const now = Date.now();
   const summary = aeDockSummary(items);
-  const timelineOpen = openTray === "timeline" && progress !== null;
-  // "confirm": opened by Merge on the strip. With progress the tray holds only
-  // that confirm; without a record it is the list, the confirm in its line.
-  const confirmOnly = openTray === "confirm" && progress !== null;
+  const timelineOpen = openTray === "timeline" && pane;
+  // "confirm": opened by Merge on the strip. With the track the tray holds only
+  // that confirm; without one it is the list, the confirm in its line.
+  const confirmOnly = openTray === "confirm" && pane;
   // While the strip's confirm is up, the row keeps showing the item it confirms.
   const confirmItem = confirmOnly ? items.find((item) => item.key === confirming) : undefined;
   // Off the render where the confirmed item is gone, so no empty tray paints.
@@ -904,16 +911,15 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     }
   }, [confirming, confirmOpen, confirmOnly]);
   // With nothing left to list, a later item must not reopen the tray by itself.
-  const listEmptied = progress !== null && summary === null;
+  const listEmptied = pane && summary === null;
   useEffect(() => {
     // openTray too: a reveal can ask for the list while it is already empty.
     if (listEmptied && openTray && openTray !== "timeline") setOpenTray(null);
   }, [listEmptied, openTray]);
-  // A timeline left open must not come back by itself with a later record.
-  const hasProgress = progress !== null;
+  // A timeline left open must not come back by itself with a later record or question.
   useEffect(() => {
-    if (!hasProgress) setOpenTray((was) => (was === "timeline" ? null : was));
-  }, [hasProgress]);
+    if (!pane) setOpenTray((was) => (was === "timeline" ? null : was));
+  }, [pane]);
   useAeBadgeCompaction(
     leadRef,
     badgesRef,
@@ -923,7 +929,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       ? `${listOpen}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}`
       : "",
   );
-  if (!summary && !progress) return null;
+  if (!summary && !pane) return null;
   const toggle = (
     next: "timeline" | "list" | null,
     opener: HTMLElement | null = null,
@@ -991,11 +997,12 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       onClick={keepClickInDock}
       onKeyDown={keepEnterInDock}
     >
-      {progress && (
+      {pane && (
         <AeProgressTrack
           ref={trackRef}
           view={progress}
           nowMs={nowMs}
+          onYou={onYou}
           open={timelineOpen}
           controls={timelineOpen ? trayId : undefined}
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
@@ -1064,8 +1071,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
               ))}
             </div>
           )}
-          {/* With progress, row 1's caret is the timeline's, so the list has its own. */}
-          {progress && (
+          {/* With the track, row 1's caret is the timeline's, so the list has its own. */}
+          {pane && (
             <Caret
               open={listOpen}
               total={total}
@@ -1075,17 +1082,17 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           )}
         </div>
       )}
-      {progress || !liveNotice || open || total > 1 ? (
+      {pane || !liveNotice || open || total > 1 ? (
         <span className="order-last flex shrink-0 items-center">
           <Caret
             ref={caretRef}
-            open={progress ? timelineOpen : dockOpen}
-            total={progress ? 0 : total}
-            controls={(progress ? timelineOpen : dockOpen) ? trayId : undefined}
-            testId={progress ? "ae-timeline-caret" : undefined}
+            open={pane ? timelineOpen : dockOpen}
+            total={pane ? 0 : total}
+            controls={(pane ? timelineOpen : dockOpen) ? trayId : undefined}
+            testId={pane ? "ae-timeline-caret" : undefined}
             onClick={(event) => {
-              const closing = open && (!progress || timelineOpen);
-              toggle(closing ? null : progress ? "timeline" : "list", event.currentTarget);
+              const closing = open && (!pane || timelineOpen);
+              toggle(closing ? null : pane ? "timeline" : "list", event.currentTarget);
             }}
           />
         </span>
@@ -1111,8 +1118,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
                   // clear track (the sidebar's colours, always shown) keeps any
                   // track colour off the card.
                   "relative -mx-2 max-h-[60dvh] overflow-x-hidden overflow-y-auto overscroll-contain border-b border-border/60 px-2 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground [&::-webkit-scrollbar-track]:bg-transparent"
-                : // Under a progress record a line parts the list from row 1.
-                  progress
+                : // Under the track a line parts the list from row 1.
+                  pane
                   ? "border-b border-border/60"
                   : "contents"
             }
@@ -1157,9 +1164,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             {timelineOpen && (
               <div>
                 <AeProgressSheet
-                  view={progress!}
+                  view={progress}
                   nowMs={nowMs}
                   sessionId={sessionId}
+                  questions={questions}
                   heading={<h2 className={cn(TRAY_HEADING, "pt-1")}>Timeline</h2>}
                 />
               </div>

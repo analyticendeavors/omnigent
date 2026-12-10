@@ -235,6 +235,7 @@ function TrackAt({ width }: { width: number }) {
       <AeProgressTrack
         view={view}
         nowMs={AE_PROGRESS_PLAN_NOW_MS}
+        onYou={view.plan?.onYou ?? 0}
         open={false}
         onClick={() => {}}
       />
