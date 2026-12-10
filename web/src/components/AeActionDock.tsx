@@ -43,7 +43,8 @@ import { useAeProgress } from "@/hooks/useAeProgress";
 import { useAeSwitchClaudeAccount } from "@/hooks/useAeSwitchClaudeAccount";
 import { useAeUpdateBranch } from "@/hooks/useAeUpdateBranch";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
-import { aeChatHeaderBottom, aeFullPaneHeight } from "@/lib/aeFullPane";
+import { aeChatColumn, aeChatHeaderBottom, aeFullPaneHeight } from "@/lib/aeFullPane";
+import { isAeSplitPane } from "@/lib/aeSplitLayout";
 import {
   type AeBranchUpdate,
   type AeDockDraft,
@@ -747,6 +748,11 @@ function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean, full
     };
     measure();
     window.addEventListener("resize", measure);
+    // A phone keyboard moves the bar with no window resize (iOS sizes the shell from
+    // the visual viewport), so its resize and scroll re-measure too.
+    const visual = window.visualViewport;
+    visual?.addEventListener("resize", measure);
+    visual?.addEventListener("scroll", measure);
     // The bar moves up when it gains its second row or the message box grows.
     let observer: ResizeObserver | undefined;
     if (typeof ResizeObserver !== "undefined") {
@@ -757,11 +763,15 @@ function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean, full
       for (let up = bar?.parentElement; up && !composer; up = up.parentElement) {
         composer = up.querySelector("[data-composer-card]");
       }
-      for (const el of [bar, composer]) if (el) observer.observe(el);
+      // The bar also moves, unresized, when its form or the chat column changes height.
+      const column = aeChatColumn(tray) ?? document.documentElement;
+      for (const el of [bar, composer, tray.closest("form"), column]) if (el) observer.observe(el);
     }
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", measure);
+      visual?.removeEventListener("resize", measure);
+      visual?.removeEventListener("scroll", measure);
       scroller.style.height = "";
       scroller.style.maxHeight = "";
     };
@@ -846,6 +856,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // One clock for the progress button, its label and the timeline.
   const nowMs = useAeProgressNow();
   const [tray, setTray] = useState<HTMLDivElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   useAeDockLift(tray);
   const leadRef = useRef<HTMLDivElement>(null);
   const badgesRef = useRef<HTMLDivElement>(null);
@@ -861,8 +872,9 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const now = Date.now();
   const summary = aeDockSummary(items);
   const timelineOpen = openTray === "timeline" && pane;
-  // The viewport, not the container: split view on a desktop keeps the desktop pane.
-  const full = useIsMobileViewport() && timelineOpen;
+  // A phone's viewport, never a split pane: each pane is a frame that can be narrower
+  // than the phone breakpoint on a desktop, and keeps the desktop tray.
+  const full = useIsMobileViewport() && !isAeSplitPane() && timelineOpen;
   // "confirm": opened by Merge on the strip. With the track the tray holds only
   // that confirm; without one it is the list, the confirm in its line.
   const confirmOnly = openTray === "confirm" && pane;
@@ -876,6 +888,13 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const listOpen = dockOpen && !confirmOnly;
   // Before paint, so the capped height holds from the first frame.
   useAeTrayCap(scrollerRef, timelineOpen, full);
+  // The hidden message box must not keep focus: typing and Enter would go to its draft.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (full && active instanceof HTMLElement && active.closest("[data-composer-card]")) {
+      active.blur();
+    }
+  }, [full]);
   useLayoutEffect(() => {
     const scroller = listRef.current;
     if (!dockOpen || !scrollTo || !scroller) return;
@@ -893,7 +912,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // Focus inside the tray would be lost with it.
-      if (tray?.contains(document.activeElement)) {
+      // The Close row sits under the bar, outside the tray, and goes with it too.
+      if (tray?.contains(document.activeElement) || document.activeElement === closeRef.current) {
         const opener = openerRef.current;
         // A strip button leaves the page when the list opens.
         (opener?.isConnected ? opener : (trackRef.current ?? caretRef.current))?.focus();
@@ -1199,6 +1219,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       {full && (
         // Where the message box was, which comes back (draft kept) when this closes.
         <button
+          ref={closeRef}
           type="button"
           className="absolute inset-x-0 bottom-0 flex h-[34px] items-center justify-center border-t border-border/60 text-[13px] text-muted-foreground hover:text-foreground"
           onClick={() => {

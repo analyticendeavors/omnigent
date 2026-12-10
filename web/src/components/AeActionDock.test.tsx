@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type * as PlanModule from "@/lib/aeCompactPlan";
+import type * as SplitModule from "@/lib/aeSplitLayout";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,8 +19,12 @@ vi.mock("@/lib/aeFamilyRead", () => ({
 }));
 
 // A phone's width opens the timeline as the full pane; the default is a desktop.
-const viewport = vi.hoisted(() => ({ mobile: false }));
+const viewport = vi.hoisted(() => ({ mobile: false, splitPane: false }));
 vi.mock("@/hooks/useIsMobileViewport", () => ({ useIsMobileViewport: () => viewport.mobile }));
+vi.mock("@/lib/aeSplitLayout", async (importOriginal) => ({
+  ...(await importOriginal<typeof SplitModule>()),
+  isAeSplitPane: () => viewport.splitPane,
+}));
 
 import { useAePublishDockQuestions } from "@/hooks/useAeActionDockItems";
 import { AE_FULL_PANE_FORM_CLASS } from "@/lib/aeFullPane";
@@ -212,6 +217,7 @@ beforeEach(() => {
   vi.mocked(authenticatedFetch).mockReset();
   window.localStorage.clear();
   viewport.mobile = false;
+  viewport.splitPane = false;
 });
 
 afterEach(() => {
@@ -1591,7 +1597,11 @@ describe("the dock with the chat's progress", () => {
       box.setSelectionRange(4, 4);
       const form = screen.getByTestId("form");
       // The form's class hides its card while anything in it carries the marker.
-      expect(form).toHaveClass("has-[[data-ae-full]]:[&_[data-composer-card]]:hidden");
+      expect(form).toHaveClass(
+        "has-[[data-ae-full]]:[&_[data-composer-card]]:hidden",
+        // The plan mode line under the card hides with it.
+        "has-[[data-ae-full]]:[&_[data-testid=composer-status-line]]:hidden",
+      );
       expect(form.matches(":has([data-ae-full])")).toBe(false);
       fireEvent.click(track);
       const tray = screen.getByTestId("ae-dock-tray");
@@ -1614,6 +1624,86 @@ describe("the dock with the chat's progress", () => {
       expect(box.value).toBe("half a thought");
       expect(box.selectionStart).toBe(4);
       expect(document.activeElement).toBe(track);
+    });
+
+    it("a split pane keeps the desktop tray, though its frame is phone narrow", async () => {
+      viewport.splitPane = true;
+      const { track } = await renderBoth();
+      fireEvent.click(track);
+      expect(screen.getByTestId("ae-dock-tray")).not.toHaveAttribute("data-ae-full");
+      expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("max-h-[60dvh]");
+      expect(screen.queryByTestId("ae-full-close")).toBeNull();
+    });
+
+    it("takes focus out of the hidden message box, so typing cannot reach its draft", async () => {
+      const { track } = await renderBoth();
+      const box = screen.getByRole("textbox", { name: "Message" });
+      box.focus();
+      expect(document.activeElement).toBe(box);
+      // A phone tap leaves focus where it was; the click here moves none either.
+      fireEvent.click(track);
+      expect(screen.getByTestId("ae-dock-tray")).toHaveAttribute("data-ae-full");
+      expect(document.activeElement).not.toBe(box);
+    });
+
+    it("Escape on the Close row puts focus on the track, not the page", async () => {
+      const { track } = await renderBoth();
+      fireEvent.click(track);
+      const close = screen.getByTestId("ae-full-close");
+      close.focus();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+      expect(document.activeElement).toBe(track);
+    });
+
+    it("re-measures when the bar moves without resizing: keyboard or chat column", async () => {
+      const observers: { fire: () => void; targets: Element[] }[] = [];
+      class StubObserver {
+        targets: Element[] = [];
+        fire: () => void;
+        constructor(fire: () => void) {
+          this.fire = fire;
+          observers.push(this);
+        }
+        observe(target: Element) {
+          this.targets.push(target);
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+      vi.stubGlobal("ResizeObserver", StubObserver);
+      const visual = new EventTarget();
+      vi.stubGlobal("visualViewport", visual);
+      // The bar keeps its size and only its top moves; jsdom lays nothing out.
+      let barTop = 700;
+      const rect = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(() => ({ top: 0, bottom: barTop }) as DOMRect);
+      try {
+        const { track } = await renderBoth();
+        fireEvent.click(track);
+        const scroll = screen.getByTestId("ae-dock-scroll");
+        expect(scroll.style.height).toBe("696px");
+        // A keyboard opens: iOS shrinks the shell, no window resize.
+        barTop = 400;
+        act(() => {
+          visual.dispatchEvent(new Event("resize"));
+        });
+        expect(scroll.style.height).toBe("396px");
+        barTop = 650;
+        act(() => {
+          visual.dispatchEvent(new Event("scroll"));
+        });
+        expect(scroll.style.height).toBe("646px");
+        // The chat column changes height and the bar rides along unresized.
+        const column = observers.find((one) => one.targets.includes(document.documentElement))!;
+        barTop = 500;
+        act(() => column.fire());
+        expect(scroll.style.height).toBe("496px");
+      } finally {
+        rect.mockRestore();
+        vi.unstubAllGlobals();
+      }
     });
 
     it("keeps the dock's list tray as it is", async () => {
@@ -1860,7 +1950,13 @@ describe("the dock with the chat's progress", () => {
       const scroll = screen.getByTestId("ae-dock-scroll");
       expect(scroll.style.maxHeight).toBe("292px");
       const cap = observers.find((one) => one.targets.includes(bar))!;
-      expect(cap.targets).toEqual([bar, composer]);
+      // The form and the chat column too: either can move the bar without resizing it.
+      expect(cap.targets).toEqual([
+        bar,
+        composer,
+        screen.getByTestId("form"),
+        document.documentElement,
+      ]);
       barTop = 200;
       act(() => cap.fire());
       expect(scroll.style.maxHeight).toBe("192px");

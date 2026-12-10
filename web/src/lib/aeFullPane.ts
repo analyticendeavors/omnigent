@@ -19,17 +19,26 @@ export function aeFullPaneHeight(barTop: number, headerBottom: number, chrome: n
   return Math.max(AE_FULL_PANE_MIN, Math.floor(barTop - headerBottom - AE_FULL_PANE_GAP - chrome));
 }
 
-/** The chat header nearest the tray: the full pane stops under it. */
-export function aeChatHeaderBottom(from: Element): number {
+/** The chat column round the tray: the nearest box that also holds the chat header. */
+export function aeChatColumn(from: Element): Element | null {
   for (let up = from.parentElement; up; up = up.parentElement) {
-    const header = up.querySelector(".chat-header");
-    if (header) return header.getBoundingClientRect().bottom;
+    if (up.querySelector(".chat-header")) return up;
   }
-  return 0;
+  return null;
 }
 
-/** The message box's form: its card hides while the full pane is open. */
-export const AE_FULL_PANE_FORM_CLASS = "has-[[data-ae-full]]:[&_[data-composer-card]]:hidden";
+/** The chat header nearest the tray: the full pane stops under it. */
+export function aeChatHeaderBottom(from: Element): number {
+  const header = aeChatColumn(from)?.querySelector(".chat-header");
+  return header ? header.getBoundingClientRect().bottom : 0;
+}
+
+/**
+ * The message box's form: its card, and the plan mode line drawn under it, hide while
+ * the full pane is open.
+ */
+export const AE_FULL_PANE_FORM_CLASS =
+  "has-[[data-ae-full]]:[&_[data-composer-card]]:hidden has-[[data-ae-full]]:[&_[data-testid=composer-status-line]]:hidden";
 
 /**
  * The workspace bar while the full pane is open: one 34 px row more for "Close to
