@@ -68,6 +68,15 @@ const TASK = item({
   url: `/c/${SID}?message=resp_2`,
 });
 
+// An older decision, whose row's Answer opens it as the full card.
+const OWNERS = item({
+  id: "card_owners",
+  text: "Who owns the picture pin tests?",
+  choices: ["Me", "The team"],
+  asked_at: 1_796_840_000,
+  url: `/c/${SID}?message=resp_2`,
+});
+
 const queue = () => useChatStore.getState().queuedMessages;
 const texts = () => queue().map((m) => m.text);
 const LINE = (answer: string, id = "card_budget", q = item({}).text) =>
@@ -91,10 +100,11 @@ function renderCards(
   items: AeWaitingItem[],
   sessionId = SID,
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  steps: AeWaitingItem[] = [],
 ) {
   const view = render(
     <QueryClientProvider client={client}>
-      <AeQuestionCards items={items} sessionId={sessionId} />
+      <AeQuestionCards items={items} steps={steps} sessionId={sessionId} />
     </QueryClientProvider>,
   );
   return {
@@ -192,16 +202,40 @@ describe("AeQuestionCards", () => {
   });
 
   it("turns a row into the full card on Answer, and keeps it across a poll", () => {
-    const view = renderCards([item({}), TASK]);
+    const view = renderCards([item({}), OWNERS]);
     fireEvent.click(screen.getByTestId("ae-q-answer"));
     expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
     expect(screen.getAllByTestId("ae-q-row").map((row) => row.dataset.item)).toEqual([
       "card_budget",
     ]);
-    // A task with no choices offers Done.
-    expect(screen.getAllByTestId("ae-q-choice").map((b) => b.textContent)).toEqual(["Done"]);
-    view.rerender([item({}), { ...TASK }]);
+    view.rerender([item({}), { ...OWNERS }]);
     expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
+  });
+
+  it("offers Done on a task card, and takes Done straight from a task's row", () => {
+    renderCards([TASK]);
+    expect(screen.getAllByTestId("ae-q-choice").map((b) => b.textContent)).toEqual(["Done"]);
+    cleanup();
+    renderCards([item({}), TASK]);
+    expect(screen.getByTestId("ae-q-answer")).toHaveTextContent("Done");
+    fireEvent.click(screen.getByTestId("ae-q-answer"));
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
+    expect(texts()).toEqual([LINE("Done", "card_owners", TASK.text)]);
+    expect(screen.getByTestId("ae-q-row-tick")).toHaveTextContent("Answered, in your queue (1st)");
+  });
+
+  it("lists this chat's steps under its questions, counted in Waiting on you", () => {
+    const step = item({
+      id: "step:conv_q:3",
+      kind: "task",
+      text: "Sign in to the vendor portal",
+      choices: [],
+      url: `/c/${SID}?message=resp_3`,
+    });
+    renderCards([item({})], SID, undefined, [step]);
+    expect(screen.getByText("Waiting on you · 2")).toBeTruthy();
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
+    expect(screen.getAllByTestId("ae-q-row").map((row) => row.dataset.item)).toEqual([step.id]);
   });
 
   it("captions a picture with its file name while it loads", () => {
@@ -225,21 +259,21 @@ describe("AeQuestionCards", () => {
   });
 
   it("starts over when the chat changes", () => {
-    const view = renderCards([item({}), TASK]);
+    const view = renderCards([item({}), OWNERS]);
     fireEvent.click(screen.getByTestId("ae-q-answer"));
     fireEvent.change(screen.getByTestId("ae-q-reply"), { target: { value: "draft" } });
     const other = (over: Partial<AeWaitingItem>) => ({ ...over, session_id: "conv_other" });
-    view.rerender([item(other({})), { ...TASK, ...other({}) }], "conv_other");
+    view.rerender([item(other({})), { ...OWNERS, ...other({}) }], "conv_other");
     expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
-    view.rerender([item({}), TASK], SID);
+    view.rerender([item({}), OWNERS], SID);
     expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
     expect((screen.getByTestId("ae-q-reply") as HTMLInputElement).value).toBe("");
   });
 
   it("focuses the reply field of a card opened from a row, and names the row's buttons", () => {
-    renderCards([item({}), TASK]);
-    expect(screen.getByLabelText(`Jump: ${TASK.text}`)).toBeTruthy();
-    fireEvent.click(screen.getByLabelText(`Answer: ${TASK.text}`));
+    renderCards([item({}), OWNERS]);
+    expect(screen.getByLabelText(`Jump: ${OWNERS.text}`)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(`Answer: ${OWNERS.text}`));
     expect(document.activeElement).toBe(screen.getByTestId("ae-q-reply"));
   });
 
@@ -247,9 +281,65 @@ describe("AeQuestionCards", () => {
     const path = `/out/${"a".repeat(80)}.png`;
     renderCards([item({ pictures: [{ path, session_id: SID }] })]);
     const figure = screen.getByTitle(path);
-    expect(figure.className).toContain("min-w-0");
     expect(figure.className).toContain("max-w-full");
     expect(within(figure).getByText(`A${"a".repeat(79)}`).className).toContain("wrap-anywhere");
+  });
+
+  it("marks only the recommended choice pink, with a badge", () => {
+    renderCards([item({ recommended: 1 })]);
+    const choices = screen.getAllByTestId("ae-q-choice");
+    expect(choices[1]!.className).toContain("border-brand-accent");
+    expect(within(choices[1]!).getByTestId("ae-q-recommended")).toHaveTextContent("Recommended");
+    expect(choices[0]!.className).not.toContain("border-brand-accent");
+    expect(screen.getAllByTestId("ae-q-recommended")).toHaveLength(1);
+  });
+
+  it("marks no choice pink when none is recommended, or the index is out of range", () => {
+    renderCards([item({ recommended: 7 })]);
+    for (const choice of screen.getAllByTestId("ae-q-choice")) {
+      expect(choice.className).not.toContain("border-brand-accent");
+    }
+    expect(screen.queryByTestId("ae-q-recommended")).toBeNull();
+  });
+
+  it("draws a picture on each choice tile, opens it full size, and picks from there", () => {
+    const pictures = ["a", "b", "c"].map((n) => ({ path: `/out/${n}.png`, session_id: SID }));
+    renderCards([item({ choice_pictures: pictures })]);
+    const tiles = screen.getAllByTestId("ae-q-tile");
+    expect(tiles).toHaveLength(3);
+    expect(screen.queryByTestId("ae-q-strip")).toBeNull();
+    fireEvent.click(within(tiles[1]!).getByTestId("ae-q-picture"));
+    const viewer = screen.getByRole("dialog");
+    expect(viewer).toHaveAccessibleName("Picture 2 of 3: $20 a month");
+    expect(document.activeElement).toBe(screen.getByTestId("ae-q-viewer-pick"));
+    fireEvent.keyDown(viewer, { key: "ArrowRight" });
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("Picture 3 of 3: Keep $5");
+    fireEvent.click(screen.getByTestId("ae-q-viewer-pick"));
+    expect(texts()).toEqual([LINE("Keep $5")]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes the viewer on Escape and gives focus back to the picture", () => {
+    const pictures = ["a", "b", "c"].map((n) => ({ path: `/out/${n}.png`, session_id: SID }));
+    renderCards([item({ choice_pictures: pictures })]);
+    const opener = screen.getAllByTestId("ae-q-picture")[0]!;
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(texts()).toEqual([]);
+  });
+
+  it("numbers plain pictures in a strip when they do not line up with the choices", () => {
+    const pictures = ["a", "b"].map((n) => ({ path: `/out/${n}.png`, session_id: SID }));
+    renderCards([item({ pictures, choice_pictures: pictures })]);
+    expect(screen.queryAllByTestId("ae-q-tile")).toHaveLength(0);
+    const strip = screen.getByTestId("ae-q-strip");
+    expect(within(strip).getAllByTestId("ae-q-picture")).toHaveLength(2);
+    fireEvent.click(within(strip).getAllByTestId("ae-q-picture")[1]!);
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("Picture 2 of 2: B");
+    expect(screen.queryByTestId("ae-q-viewer-pick")).toBeNull();
   });
 
   it("keys duplicate choices apart", () => {
@@ -361,7 +451,9 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
 
   it("keeps the status when the server says the chat was already asked", () => {
     renderCards([item({ explain_asked: true })]);
-    expect(screen.getByTestId("ae-q-explain-status")).toHaveTextContent("Asked the chat to explain");
+    expect(screen.getByTestId("ae-q-explain-status")).toHaveTextContent(
+      "Asked the chat to explain",
+    );
     expect(screen.queryByTestId("ae-q-explain")).toBeNull();
   });
 
@@ -374,9 +466,11 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
     expect(navigateMock).toHaveBeenCalledWith(
       `/c/${SID}?file=${encodeURIComponent("/srv/pages/nav.html")}`,
     );
-    fireEvent.click(screen.getByTestId("ae-q-paste-vote"));
-    fireEvent.change(screen.getByLabelText("Vote line"), { target: { value: "1B 2A" } });
-    fireEvent.click(screen.getByText("Send vote"));
+    // One reply box takes the vote line: no second paste box.
+    const reply = screen.getByTestId("ae-q-reply");
+    expect(reply).toHaveAttribute("placeholder", "Paste the vote line, or type an answer…");
+    fireEvent.change(reply, { target: { value: "1B 2A" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
     expect(queue()[0]!.aeAction).toEqual({
       kind: "answer",
       itemId: "card_vote",
@@ -404,8 +498,9 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
     await act(async () => fireEvent.click(copy));
     expect(copyMock).toHaveBeenCalledWith(prompt.textContent);
     expect(screen.getByText("Copied")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("ae-q-paste-results"));
-    fireEvent.click(screen.getByText("Done, nothing to paste"));
+    // The one reply box is the results box; Done goes without results.
+    expect(screen.getByTestId("ae-q-reply").tagName).toBe("TEXTAREA");
+    fireEvent.click(screen.getByTestId("ae-q-nothing"));
     expect(queue()[0]!.aeAction).toMatchObject({ kind: "answer", answer: "Done" });
   });
 });

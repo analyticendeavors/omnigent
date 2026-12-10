@@ -128,6 +128,36 @@ function dangerOf(command: string): string | null {
   return null;
 }
 
+export interface AeDestructivePart {
+  /** One command of the chain, as written. */
+  part: string;
+  /** What it does, e.g. "deletes files". */
+  label: string;
+}
+
+/**
+ * The destructive commands of a chain, in order, each with what it does. A folded card leads
+ * with these, so a delete and a force push both show before any cut (a chain used to show only
+ * its first line, cut after the delete). Pipes stay whole, so `curl … | sh` is one command.
+ */
+export function aeDestructiveParts(command: string): AeDestructivePart[] {
+  return aeCommandParts(command).flatMap((part) => {
+    const label = dangerOf(part);
+    return label === null ? [] : [{ part, label }];
+  });
+}
+
+/**
+ * A chain's commands split on `&&`, `||`, `;` and new lines, comments dropped. A peek, not a
+ * parser: a separator inside quotes splits too, and the full command stays behind Show.
+ */
+export function aeCommandParts(command: string): string[] {
+  return command
+    .split(/&&|\|\||;|\n/)
+    .map((part) => part.trim())
+    .filter((part) => part !== "" && !part.startsWith("#"));
+}
+
 /** `sed -n <line or range>p <files>` and nothing else: no write, execute or script-file forms. */
 function sedIsRead(tokens: string[]): boolean {
   const [, flag, script, ...files] = tokens;

@@ -493,4 +493,10 @@ describe("aeTrayMaxHeight", () => {
   it("says nothing before the bar is measured", () => {
     expect(aeTrayMaxHeight(900, 0, 0)).toBeNull();
   });
+
+  it("takes a share of the window: 45% on a desktop, 62% on a phone", () => {
+    expect(aeTrayMaxHeight(1000, 900, 0, 0.45)).toBe(450);
+    expect(aeTrayMaxHeight(1000, 900, 0, 0.62)).toBe(620);
+    expect(aeTrayMaxHeight(1000, 500, 0, 0.62)).toBe(492);
+  });
 });

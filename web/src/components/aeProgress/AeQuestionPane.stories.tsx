@@ -98,6 +98,77 @@ const ELSEWHERE: AeWaitingItem[] = [
   },
 ];
 
+const LAYOUT_PICS = ["holiday-grid", "holiday-hero", "holiday-list"].map((name) => ({
+  path: `/srv/out/${name}.png`,
+  session_id: SESSION,
+}));
+/** A decision with a picture on each choice and the asker's recommended pick. */
+const LAYOUT: AeWaitingItem = {
+  ...BUDGET,
+  id: "card_layout",
+  text: "Which holiday page layout should ship first?",
+  choices: ["Grid of events", "Hero with three picks", "Plain list by day"],
+  choice_details: [
+    "Shows 12 events above the fold",
+    "Leads with the three best events tonight",
+    "Fastest to read on a phone",
+  ],
+  choice_pictures: LAYOUT_PICS,
+  recommended: 1,
+  asked_at: at(5),
+  url: `/c/${SESSION}?message=resp_0`,
+};
+/** Pictures that do not line up with the choices: a numbered strip. */
+const STRIP: AeWaitingItem = {
+  ...BUDGET,
+  id: "card_strip",
+  text: "Which of these header crops reads best? Say the number.",
+  choices: ["1", "2", "3", "4"],
+  pictures: ["crop-a", "crop-b", "crop-c", "crop-d"].map((name) => ({
+    path: `/srv/out/${name}.png`,
+    session_id: SESSION,
+  })),
+  asked_at: at(6),
+};
+/** A decision from another chat, with every choice and a recommended one on its mini card. */
+const ELSEWHERE_DECIDE: AeWaitingItem = {
+  ...BUDGET,
+  id: "card_other_decide",
+  text: "Keep the 31 events the collector could not date, or drop them from the feed?",
+  choices: ["Keep them undated", "Drop them", "Ask me per venue"],
+  recommended: 0,
+  session_id: "conv_collector",
+  session_title: "Drizzle collector",
+  asked_at: at(25),
+};
+
+/** A drawn stand-in for a picture file: a page layout mock in its own colour. */
+function mockPicture(path: string): string {
+  const name = path.split("/").pop()!.replace(".png", "");
+  const hue = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  const canvas = document.createElement("canvas");
+  canvas.width = 960;
+  canvas.height = 600;
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = `hsl(${hue} 35% 18%)`;
+  g.fillRect(0, 0, 960, 600);
+  g.fillStyle = `hsl(${hue} 60% 55%)`;
+  g.fillRect(40, 36, 880, 70);
+  g.fillStyle = `hsl(${hue} 30% 30%)`;
+  const cols = name.endsWith("grid") ? 4 : name.endsWith("hero") ? 3 : 1;
+  for (let r = 0; r < (cols === 1 ? 6 : 3); r++) {
+    for (let c = 0; c < cols; c++) {
+      const w = (880 - (cols - 1) * 20) / cols;
+      const h = cols === 1 ? 56 : name.endsWith("hero") && r === 0 ? 200 : 120;
+      g.fillRect(40 + c * (w + 20), 130 + r * (h + 20), w, h);
+    }
+  }
+  g.fillStyle = "#f1f1f3";
+  g.font = "bold 44px sans-serif";
+  g.fillText(name, 60, 84);
+  return canvas.toDataURL("image/png").split(",")[1]!;
+}
+
 /** The evening plan, its first reachable user step waiting on the budget card, plus notes. */
 const PLAN_WITH_CARD = {
   ...AE_PROGRESS_PLAN_SAMPLE,
@@ -126,6 +197,18 @@ function Frame({ answer, questions, open, page = false }: FrameProps) {
     Date.now = () => AE_PROGRESS_PLAN_NOW_MS;
     window.fetch = async (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/filesystem/") && url.includes(".png")) {
+        const path = decodeURIComponent(url.split("/filesystem/")[1]!.split("?")[0]!);
+        const content = mockPicture(path);
+        return Response.json({
+          object: "session.environment.filesystem.file_content",
+          path,
+          content_type: "image/png",
+          encoding: "base64",
+          content,
+          bytes: content.length,
+        });
+      }
       if (url.includes("/progress") && !url.endsWith("/seen") && answer) {
         return Response.json(answer);
       }
@@ -231,7 +314,7 @@ export const Closed: Story = {};
 export const Open: Story = { args: { open: true } };
 export const NoRecordClosed: Story = { args: { answer: null } };
 export const NoRecordOpen: Story = { args: { answer: null, open: true } };
-/** The chat page: on a phone the open pane fills it and the message box hides until Close. */
+/** The chat page: the open pane fits what it holds, the message box stays under it. */
 export const PageClosed: Story = { args: { page: true }, parameters: { layout: "fullscreen" } };
 export const PageOpen: Story = {
   args: { page: true, open: true },
@@ -250,5 +333,47 @@ export const QuietChatPill: Story = { args: { answer: null, questions: ELSEWHERE
 /** The pill opens the tray at the inbox, grouped by chat, the stopped chat first. */
 export const QuietChatInbox: Story = {
   args: { answer: null, questions: ELSEWHERE, open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** One list: the newest question open with a picture on each choice, then the other question
+ * and this chat's steps as rows, the timeline folded to one line under them. */
+export const OneListPictures: Story = {
+  args: { questions: [LAYOUT, BUDGET, OWNERS], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** Plain pictures that do not line up with the choices, as a numbered strip. */
+export const PictureStrip: Story = {
+  args: { answer: null, questions: [STRIP], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** The inbox as mini cards: every choice, the recommended one pink, time, clear and Jump. */
+export const InboxMiniCards: Story = {
+  args: { answer: null, questions: [...ELSEWHERE, ELSEWHERE_DECIDE], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** Vote and run cards with one reply box each. */
+export const OneReplyBox: Story = {
+  args: { answer: null, questions: [VOTE_HERE, RUN_HERE], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** Three plain tiles with a line each, on the chat page: one, two or three across by card width. */
+export const ChoiceTilesPage: Story = {
+  args: { answer: null, questions: [BUDGET_DETAILED, RUN_HERE], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** Two plain tiles with a line each: side by side from a 300 px card, stacked below. */
+export const TwoTilesPage: Story = {
+  args: {
+    answer: null,
+    questions: [
+      {
+        ...BUDGET_DETAILED,
+        choices: ["$10 a month", "Keep $5"],
+        choice_details: ["Covers the backlog in about 25 days", "Keeps the 62 day wait"],
+      },
+    ],
+    open: true,
+    page: true,
+  },
   parameters: { layout: "fullscreen" },
 };

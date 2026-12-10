@@ -1,7 +1,8 @@
-// Everything waiting on the user, as one list of rows (omnigent-ae, 2026-12-10). The same row
-// draws in the tray's Your move box for every chat: a kind tag, the buttons that fit its kind
-// (Open page and Paste vote line on a vote, Show and Copy prompt and Paste results on a desktop
-// run, the first choice on a decision, Done on a task), x to clear it with a reason, and Jump.
+// Everything waiting on the user, as one list of mini cards (omnigent-ae, 2026-12-10). The same
+// card draws in the tray's Your move box for every chat: a kind tag, the time, x to clear it with
+// a reason, the question in full, the buttons that fit its kind (Open page and Paste vote line on
+// a vote, Show and Copy prompt and Paste results on a desktop run, every choice on a decision,
+// Done on a task) and Jump.
 // Every line the chat must read is queued in the chat (`aeDeliver`); the server hears of it only
 // when the line sends, so a line deleted from the queue leaves the row answerable.
 
@@ -33,17 +34,23 @@ import { copyText } from "@/lib/clipboard";
 import { Link, useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { useChatStore } from "@/store/chatStore";
+import { aeRecommendedIndex } from "@/lib/aeChoiceLook";
 
 const AMBER = "text-amber-700 dark:text-[#e8a23a]";
 const SMALL_BTN =
-  "inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-[7px] border border-border bg-foreground/5 px-[9px] py-px text-[12.5px] font-semibold text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50 dark:border-[#4a4d57] dark:bg-[#2b2d35] dark:text-[#f1f1f3] dark:hover:bg-[#363944]";
+  "max-md:min-h-11 inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-[7px] border border-border bg-foreground/5 px-[9px] py-px text-[12.5px] font-semibold text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50 dark:border-[#4a4d57] dark:bg-[#2b2d35] dark:text-[#f1f1f3] dark:hover:bg-[#363944]";
 const PRIMARY_BTN =
   "border-brand-accent bg-brand-accent text-white hover:bg-brand-accent/85 dark:border-brand-accent dark:bg-brand-accent dark:text-white dark:hover:bg-brand-accent/85";
 const QUIET_BTN =
   "bg-transparent font-medium text-muted-foreground dark:bg-transparent dark:text-[#c9ccd4]";
 const JUMP =
   "shrink-0 cursor-pointer whitespace-nowrap text-[13px] text-link hover:underline focus-visible:underline focus-visible:outline-none";
-
+// A mini card's buttons: the question card's size, 44 px tall on a phone.
+const ROW_BTN =
+  "inline-flex max-w-full cursor-pointer items-center rounded-lg border border-border bg-foreground/5 px-[11px] py-1 text-left text-[13px] font-semibold wrap-anywhere text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50 max-md:min-h-11 dark:border-[#4a4d57] dark:bg-[#2b2d35] dark:text-[#f1f1f3] dark:hover:bg-[#363944]";
+const RING = "border-brand-accent shadow-[0_0_0_1px_var(--brand-accent)] dark:border-brand-accent";
+const BADGE =
+  "ml-1.5 inline-block rounded-full border border-brand-accent/60 bg-brand-accent/[0.18] px-[7px] align-[1px] text-[10.5px] leading-[17px] font-bold tracking-[0.02em] text-pink-700 dark:text-[#f9a8d4]";
 
 export function AeKindTag({ kind, className }: { kind: string; className?: string }) {
   return (
@@ -81,11 +88,11 @@ function KindButtons({
   if (item.kind === "merge" || item.kind === "stopped") return null;
   if (item.kind === "vote") {
     return (
-      <span className="inline-flex flex-wrap gap-[5px]">
+      <span className="contents">
         {item.page && item.session_id && (
           <button
             type="button"
-            className={SMALL_BTN}
+            className={ROW_BTN}
             onClick={() =>
               navigate(
                 `/c/${encodeURIComponent(item.session_id!)}?file=${encodeURIComponent(item.page!)}`,
@@ -98,7 +105,7 @@ function KindButtons({
         )}
         <button
           type="button"
-          className={SMALL_BTN}
+          className={ROW_BTN}
           onClick={() => onBox("vote")}
           data-testid="ae-row-paste-vote"
         >
@@ -109,12 +116,12 @@ function KindButtons({
   }
   if (item.kind === "run") {
     return (
-      <span className="inline-flex flex-wrap gap-[5px]">
+      <span className="contents">
         {item.more?.trim() && (
           <>
             <button
               type="button"
-              className={cn(SMALL_BTN, QUIET_BTN)}
+              className={cn(ROW_BTN, QUIET_BTN)}
               aria-expanded={promptOpen}
               onClick={() => onPrompt(!promptOpen)}
               data-testid="ae-row-show-prompt"
@@ -123,7 +130,7 @@ function KindButtons({
             </button>
             <AeCopyPrompt
               prompt={item.more.trim()}
-              className={SMALL_BTN}
+              className={ROW_BTN}
               onCopy={() => onPrompt(true)}
               testId="ae-row-copy-prompt"
             />
@@ -131,7 +138,7 @@ function KindButtons({
         )}
         <button
           type="button"
-          className={SMALL_BTN}
+          className={ROW_BTN}
           onClick={() => onBox("results")}
           data-testid="ae-row-paste-results"
         >
@@ -142,10 +149,10 @@ function KindButtons({
   }
   if (isStep) {
     return (
-      <span className="inline-flex flex-wrap gap-[5px]">
+      <span className="contents">
         <button
           type="button"
-          className={SMALL_BTN}
+          className={ROW_BTN}
           onClick={() => onAnswer("Done")}
           data-testid="ae-row-done"
         >
@@ -153,7 +160,7 @@ function KindButtons({
         </button>
         <button
           type="button"
-          className={SMALL_BTN}
+          className={ROW_BTN}
           onClick={() => onBox("results")}
           data-testid="ae-row-paste-results"
         >
@@ -167,7 +174,7 @@ function KindButtons({
       return (
         <button
           type="button"
-          className={SMALL_BTN}
+          className={ROW_BTN}
           onClick={() => onAnswer("Done")}
           data-testid="ae-row-done"
         >
@@ -178,7 +185,7 @@ function KindButtons({
     return (
       <button
         type="button"
-        className={SMALL_BTN}
+        className={ROW_BTN}
         onClick={() => navigate(item.url)}
         data-testid="ae-row-open"
       >
@@ -186,17 +193,25 @@ function KindButtons({
       </button>
     );
   }
-  const first = item.choices[0];
+  // Every choice, as on the chat's own card; only the asker's recommended one is pink.
+  const recommended = aeRecommendedIndex(item, item.choices);
   return (
-    <button
-      type="button"
-      className={cn(SMALL_BTN, PRIMARY_BTN, "max-w-[14rem] truncate")}
-      title={item.choice_details?.[0] || first}
-      onClick={() => onAnswer(first)}
-      data-testid="ae-row-choice"
-    >
-      {first}
-    </button>
+    <>
+      {item.choices.map((choice, index) => (
+        <button
+          // oxlint-disable-next-line no-array-index-key -- the card's own order, never reordered
+          key={index}
+          type="button"
+          className={cn(ROW_BTN, index === recommended && RING)}
+          title={item.choice_details?.[index] || undefined}
+          onClick={() => onAnswer(choice)}
+          data-testid="ae-row-choice"
+        >
+          {choice}
+          {index === recommended && <span className={BADGE}>Recommended</span>}
+        </button>
+      ))}
+    </>
   );
 }
 
@@ -291,7 +306,7 @@ function ReasonChips({
           key={reason}
           ref={index === 0 ? first : undefined}
           type="button"
-          className="cursor-pointer rounded-full border border-border px-2.5 py-px text-[12.5px] whitespace-nowrap text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:border-[#6b6f7a]"
+          className="cursor-pointer rounded-full border border-border px-2.5 py-px max-md:min-h-11 text-[12.5px] whitespace-nowrap text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:border-[#6b6f7a]"
           onClick={() => onPick(reason)}
           data-testid="ae-row-reason"
         >
@@ -407,46 +422,31 @@ export function AeWaitingRow({
   const when = item.asked_at ? aeClock(item.asked_at, undefined, nowMs) : "";
   const prompt = item.kind === "run" ? item.more?.trim() : undefined;
   return (
-    <li
-      className={cn(
-        "flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/60 py-1 text-[13px] first:border-t-0 dark:border-white/[0.07]",
-        tick && "opacity-60",
-      )}
-      data-testid="ae-progress-move"
-      data-item={item.id}
-      data-kind={item.kind}
-    >
-      <span
+    // A mini card: the chat's own question card in small, with every choice, x, time and Jump.
+    <li className="py-1" data-testid="ae-progress-move" data-item={item.id} data-kind={item.kind}>
+      <article
+        aria-label={item.text}
         className={cn(
-          "min-w-[8rem] flex-1 truncate text-foreground dark:text-[#ecebef]",
-          tick && "line-through decoration-foreground/35",
+          "rounded-xl border border-amber-500/40 bg-black/[0.03] px-3 py-2 dark:border-[#e8a23a]/40 dark:bg-black/[0.12]",
+          tick && "opacity-60",
         )}
-        title={item.text}
       >
-        <AeKindTag kind={item.kind} className="mr-1.5 align-[1px]" />
-        {item.text}
-      </span>
-      {tick ? (
-        <span className={cn("text-[12.5px] whitespace-nowrap", AMBER)} data-testid="ae-row-tick">
-          ✓ {tick}
-        </span>
-      ) : (
-        <>
-          {!asking && (
-            <KindButtons
-              item={item}
-              promptOpen={promptOpen}
-              onAnswer={answer}
-              onBox={setBox}
-              onPrompt={setPromptOpen}
-            />
+        <div className="flex items-center gap-2">
+          <AeKindTag kind={item.kind} />
+          {when && (
+            <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground">
+              since {when}
+            </span>
           )}
-          {clearable && !asking && (
+          {clearable && !asking && !tick && (
             <button
               ref={xRef}
               type="button"
               aria-label={`Clear: ${item.text}`}
-              className="shrink-0 cursor-pointer rounded-md px-1 text-[15px] leading-none text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md px-1 text-[15px] leading-none text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-md:min-h-11 max-md:min-w-11",
+                !when && "ml-auto",
+              )}
               onClick={() => {
                 setBox(null);
                 setAsking(true);
@@ -456,28 +456,62 @@ export function AeWaitingRow({
               ×
             </button>
           )}
-          {when && (
-            <span className={cn("text-[13px] whitespace-nowrap", AMBER)}>since {when}</span>
+        </div>
+        <p
+          className={cn(
+            "mt-1.5 mb-0.5 text-sm leading-[1.35] font-semibold wrap-anywhere text-foreground dark:text-[#f1f1f3]",
+            tick && "line-through decoration-foreground/35",
           )}
-          {!asking && item.url && <RowJump item={item} />}
-          {prompt && promptOpen && !asking && (
-            <AePromptBlock prompt={prompt} testId="ae-row-prompt" />
-          )}
-          {asking && (
-            <ReasonChips
-              item={item}
-              onPick={(reason) => {
-                setAsking(false);
-                onClear(reason);
-              }}
-              onKeep={keep}
-            />
-          )}
-          {box && !asking && (
-            <AePasteBox box={box} busy={false} onSend={answer} onClose={() => setBox(null)} />
-          )}
-        </>
-      )}
+          data-testid="ae-row-text"
+        >
+          {item.text}
+        </p>
+        {tick ? (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <span className={cn("text-[12.5px]", AMBER)} data-testid="ae-row-tick">
+              ✓ {tick}
+            </span>
+            <span className="flex-1" />
+            {item.url && <RowJump item={item} />}
+          </div>
+        ) : (
+          <>
+            {!asking && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <KindButtons
+                  item={item}
+                  promptOpen={promptOpen}
+                  onAnswer={answer}
+                  onBox={setBox}
+                  onPrompt={setPromptOpen}
+                />
+                <span className="flex-1" />
+                {item.url && <RowJump item={item} />}
+              </div>
+            )}
+            {prompt && promptOpen && !asking && (
+              <div className="mt-1.5">
+                <AePromptBlock prompt={prompt} testId="ae-row-prompt" />
+              </div>
+            )}
+            {asking && (
+              <div className="mt-1.5 flex">
+                <ReasonChips
+                  item={item}
+                  onPick={(reason) => {
+                    setAsking(false);
+                    onClear(reason);
+                  }}
+                  onKeep={keep}
+                />
+              </div>
+            )}
+            {box && !asking && (
+              <AePasteBox box={box} busy={false} onSend={answer} onClose={() => setBox(null)} />
+            )}
+          </>
+        )}
+      </article>
     </li>
   );
 }
@@ -490,7 +524,7 @@ function RowJump({ item }: { item: AeWaitingItem }) {
       to={item.url}
       {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
       aria-label={`Jump: ${item.text}`}
-      className={JUMP}
+      className={cn(JUMP, "inline-flex items-center max-md:min-h-11")}
       data-testid="ae-progress-move-jump"
     >
       Jump ›

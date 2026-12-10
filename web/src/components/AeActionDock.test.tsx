@@ -1539,6 +1539,18 @@ describe("the dock with the chat's progress", () => {
     pressQuietly(screen.getByTestId("ae-dock-jump"));
   });
 
+  it("a merge confirm shows the pull request's title in full, wrapped to two lines", async () => {
+    const title =
+      "Show what each choice does, add Explain more, and let every waiting item be cleared";
+    serveWithProgress({ 180: card(180, { title }) });
+    renderDock([`Opened ${url(180)}`]);
+    await screen.findByTestId("ae-progress-track");
+    pressQuietly(await screen.findByTestId("ae-dock-merge"));
+    const shown = screen.getByTestId("ae-dock-confirm-title");
+    expect(shown).toHaveTextContent(`#180 ${title}`);
+    expect(shown).toHaveClass("line-clamp-2", "wrap-anywhere");
+  });
+
   it("the confirm tray's buttons never submit the message box", async () => {
     serveWithProgress({ 180: card(180) });
     renderDock([`Opened ${url(180)}`]);
@@ -1569,7 +1581,7 @@ describe("the dock with the chat's progress", () => {
     const tray = screen.getByTestId("ae-dock-tray");
     expect(tray).toHaveAttribute("data-ae-tray", "timeline");
     expect(screen.getByTestId("ae-dock-scroll")).toHaveClass(
-      "max-h-[60dvh]",
+      "max-h-[45dvh]",
       "overflow-y-auto",
       // Up and down only, with a thin bar on a clear track. The 8 px gutter
       // (-mx-2 px-2) is what keeps an open ask's tinted row unclipped.
@@ -1585,75 +1597,25 @@ describe("the dock with the chat's progress", () => {
     expect(screen.getByTestId("ae-dock-row")).toHaveTextContent("Run the inotify fix now");
   });
 
-  describe("on a phone the open timeline fills the screen", () => {
+  describe("on a phone the open timeline fits what it holds", () => {
     beforeEach(() => {
       viewport.mobile = true;
     });
 
-    it("marks the tray full, drops the cap and hides the message box until Close", async () => {
+    it("caps the pane at 62% and keeps the chat's message box and its draft", async () => {
       const { track } = await renderBoth();
       const box = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
       fireEvent.change(box, { target: { value: "half a thought" } });
-      box.setSelectionRange(4, 4);
-      const form = screen.getByTestId("form");
-      // The form's class hides its card while anything in it carries the marker.
-      expect(form).toHaveClass(
-        "has-[[data-ae-full]]:[&_[data-composer-card]]:hidden",
-        // The plan mode line under the card hides with it.
-        "has-[[data-ae-full]]:[&_[data-testid=composer-status-line]]:hidden",
-      );
-      expect(form.matches(":has([data-ae-full])")).toBe(false);
       fireEvent.click(track);
       const tray = screen.getByTestId("ae-dock-tray");
-      expect(tray).toHaveAttribute("data-ae-full");
-      expect(form.matches(":has([data-ae-full])")).toBe(true);
-      expect(screen.getByTestId("ae-dock-scroll")).not.toHaveClass("max-h-[60dvh]");
-      expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("overflow-y-auto");
-      // The dock row moves up for the Close row under it.
-      expect(screen.getByTestId("ae-dock-row")).toHaveClass("bottom-[34px]");
-      const close = screen.getByTestId("ae-full-close");
-      expect(close).toHaveAttribute("type", "button");
-      expect(close).toHaveTextContent("Close to type a message");
-      pressQuietly(close);
-      expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+      expect(tray).not.toHaveAttribute("data-ae-full");
+      expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("max-md:max-h-[62dvh]");
+      // No screen-filling pane: the message box stays, with no Close row to get back to it.
       expect(screen.queryByTestId("ae-full-close")).toBeNull();
-      expect(form.matches(":has([data-ae-full])")).toBe(false);
-      expect(screen.getByTestId("ae-dock-row")).toHaveClass("bottom-0");
-      // Hidden, never unmounted: the same box with its draft and cursor.
+      expect(screen.getByTestId("form").matches(":has([data-ae-full])")).toBe(false);
       expect(screen.getByRole("textbox", { name: "Message" })).toBe(box);
       expect(box.value).toBe("half a thought");
-      expect(box.selectionStart).toBe(4);
-      expect(document.activeElement).toBe(track);
-    });
-
-    it("a split pane keeps the desktop tray, though its frame is phone narrow", async () => {
-      viewport.splitPane = true;
-      const { track } = await renderBoth();
-      fireEvent.click(track);
-      expect(screen.getByTestId("ae-dock-tray")).not.toHaveAttribute("data-ae-full");
-      expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("max-h-[60dvh]");
-      expect(screen.queryByTestId("ae-full-close")).toBeNull();
-    });
-
-    it("takes focus out of the hidden message box, so typing cannot reach its draft", async () => {
-      const { track } = await renderBoth();
-      const box = screen.getByRole("textbox", { name: "Message" });
-      box.focus();
-      expect(document.activeElement).toBe(box);
-      // A phone tap leaves focus where it was; the click here moves none either.
-      fireEvent.click(track);
-      expect(screen.getByTestId("ae-dock-tray")).toHaveAttribute("data-ae-full");
-      expect(document.activeElement).not.toBe(box);
-    });
-
-    it("Escape on the Close row puts focus on the track, not the page", async () => {
-      const { track } = await renderBoth();
-      fireEvent.click(track);
-      const close = screen.getByTestId("ae-full-close");
-      close.focus();
-      fireEvent.keyDown(document, { key: "Escape" });
-      expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
-      expect(document.activeElement).toBe(track);
+      expect(screen.getByTestId("ae-dock-row")).toHaveClass("bottom-0");
     });
 
     it("re-measures when the bar moves without resizing: keyboard or chat column", async () => {
@@ -1683,26 +1645,43 @@ describe("the dock with the chat's progress", () => {
         const { track } = await renderBoth();
         fireEvent.click(track);
         const scroll = screen.getByTestId("ae-dock-scroll");
-        expect(scroll.style.height).toBe("696px");
+        // 62% of jsdom's 768 px window, under the 692 px above the bar.
+        expect(scroll.style.maxHeight).toBe("476px");
+        expect(scroll.style.height).toBe("");
         // A keyboard opens: iOS shrinks the shell, no window resize.
         barTop = 400;
         act(() => {
           visual.dispatchEvent(new Event("resize"));
         });
-        expect(scroll.style.height).toBe("396px");
+        expect(scroll.style.maxHeight).toBe("392px");
         barTop = 650;
         act(() => {
           visual.dispatchEvent(new Event("scroll"));
         });
-        expect(scroll.style.height).toBe("646px");
+        expect(scroll.style.maxHeight).toBe("476px");
         // The chat column changes height and the bar rides along unresized.
         const column = observers.find((one) => one.targets.includes(document.documentElement))!;
-        barTop = 500;
+        barTop = 300;
         act(() => column.fire());
-        expect(scroll.style.height).toBe("496px");
+        expect(scroll.style.maxHeight).toBe("292px");
       } finally {
         rect.mockRestore();
         vi.unstubAllGlobals();
+      }
+    });
+
+    it("a split pane keeps the desktop cap, though its frame is phone narrow", async () => {
+      viewport.splitPane = true;
+      const rect = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(() => ({ top: 0, bottom: 700 }) as DOMRect);
+      try {
+        const { track } = await renderBoth();
+        fireEvent.click(track);
+        // 45% of the 768 px window.
+        expect(screen.getByTestId("ae-dock-scroll").style.maxHeight).toBe("345px");
+      } finally {
+        rect.mockRestore();
       }
     });
 
@@ -1714,11 +1693,10 @@ describe("the dock with the chat's progress", () => {
     });
   });
 
-  it("on a desktop the timeline keeps its cap and the message box", async () => {
+  it("on a desktop the timeline caps at 45% and keeps the message box", async () => {
     const { track } = await renderBoth();
     fireEvent.click(track);
-    expect(screen.getByTestId("ae-dock-tray")).not.toHaveAttribute("data-ae-full");
-    expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("max-h-[60dvh]");
+    expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("max-h-[45dvh]");
     expect(screen.queryByTestId("ae-full-close")).toBeNull();
     expect(screen.getByTestId("form").matches(":has([data-ae-full])")).toBe(false);
   });
@@ -2058,7 +2036,7 @@ describe("the dock with this chat's open questions", () => {
     })),
   };
 
-  it("opens the tray on the questions, with the Timeline heading after them", async () => {
+  it("opens the tray on the questions and the chat's steps, the Timeline fold after them", async () => {
     renderWithQuestions(PLAN_WITH_CARD, [ask(), OWNERS]);
     await screen.findByTestId("ae-progress-left");
     const track = screen.getByTestId("ae-progress-track");
@@ -2066,23 +2044,22 @@ describe("the dock with this chat's open questions", () => {
     pressQuietly(track);
     const tray = within(screen.getByTestId("ae-dock-tray"));
     const questions = tray.getByTestId("ae-questions");
-    const heading = tray.getByRole("heading", { level: 2, name: "Timeline" });
+    const heading = tray.getByRole("heading", { level: 2, name: /^Timeline/ });
     expect(questions.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(within(questions).getByTestId("ae-q-card")).toHaveAttribute("data-item", "card_budget");
-    expect(within(questions).getByTestId("ae-q-row")).toHaveAttribute("data-item", "card_owners");
-    // The budget step shows as its card only; the step with no card stays in Your move.
-    const moves = within(tray.getByTestId("ae-progress-your-move")).getAllByRole("listitem");
-    expect(moves.map((one) => one.textContent)).toEqual([
+    // The budget step shows as its card only; the step with no card joins the list.
+    const rows = within(questions).getAllByTestId("ae-q-row");
+    expect(rows[0]).toHaveAttribute("data-item", "card_owners");
+    expect(rows.map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/^TASKAdd two CODEOWNERS/),
       expect.stringMatching(/^TASKSend the Find the Others reply/),
     ]);
-    expect(within(tray.getByTestId("ae-progress-your-move")).queryByText(/Vote on Follow/)).toBe(
-      null,
-    );
+    expect(within(questions).queryByText(/Vote on Follow/)).toBeNull();
+    expect(tray.queryByTestId("ae-progress-your-move")).toBeNull();
     // Nothing in the cards submits the message box around the dock.
     expectNoSubmitButtons();
-    pressQuietly(within(questions).getByTestId("ae-q-answer"));
     const reply = within(questions).getByTestId("ae-q-reply");
     fireEvent.change(reply, { target: { value: "on it" } });
     composerSubmit.mockClear();
@@ -2156,7 +2133,10 @@ describe("the dock with this chat's open questions", () => {
     pressQuietly(pill);
     const tray = within(screen.getByTestId("ae-dock-tray"));
     const inbox = tray.getByTestId("ae-progress-your-move");
-    expect(within(inbox).getByTestId("ae-progress-move")).toHaveAttribute("data-item", "card_budget");
+    expect(within(inbox).getByTestId("ae-progress-move")).toHaveAttribute(
+      "data-item",
+      "card_budget",
+    );
     expect(within(inbox).queryByTestId("ae-questions")).toBeNull();
     expect(pill).toHaveAttribute("aria-expanded", "true");
   });

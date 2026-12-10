@@ -1,13 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -476,8 +468,8 @@ describe("progress sheet from a newer server", () => {
     expect(strip.getByRole("heading")).toHaveTextContent(/^Your move · 2$/);
     const moves = strip.getAllByRole("listitem");
     expect(moves.map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^TASKVote on Follow, On-sale, Access.*since 8:59/),
-      expect.stringMatching(/^TASKSend the Find the Others reply.*since 9:41/),
+      expect.stringMatching(/^TASKsince 8:59.*Vote on Follow, On-sale, Access/),
+      expect.stringMatching(/^TASKsince 9:41.*Send the Find the Others reply/),
     ]);
   });
 
@@ -745,17 +737,26 @@ describe("questions first in the open pane", () => {
     expect(within(sheet).queryByRole("heading", { name: "Timeline" })).toBeNull();
   });
 
-  it("puts the questions above the plan and drops the step a card covers from Your move", async () => {
+  it("lists the chat's uncovered steps under its questions, the timeline folded below", async () => {
     setup(plan({ cards: { s11: "card_budget" } }), null, [question()]);
     const sheet = await openSheet();
     const cards = within(sheet).getByTestId("ae-questions");
+    // The step a card covers drops; the other joins the list, not a Your move box.
+    expect(
+      within(cards)
+        .getAllByTestId("ae-q-row")
+        .map((row) => row.textContent),
+    ).toEqual([expect.stringMatching(/^TASKSend the Find the Others reply/)]);
+    expect(screen.queryByTestId("ae-progress-your-move")).toBeNull();
+    // The timeline folds to one line under the list; Show opens it there.
+    const fold = within(sheet).getByTestId("ae-timeline-fold");
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(fold).toHaveTextContent(/^Timeline15 left.*Show ›$/);
+    expect(within(sheet).queryByRole("heading", { level: 3, name: "15 left" })).toBeNull();
+    fireEvent.click(fold);
     const header = within(sheet).getByRole("heading", { level: 3, name: "15 left" });
     expect(cards.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const strip = within(screen.getByTestId("ae-progress-your-move"));
-    expect(strip.getByRole("heading")).toHaveTextContent(/^Your move · 1$/);
-    expect(strip.getAllByRole("listitem").map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^TASKSend the Find the Others reply/),
-    ]);
+    expect(fold).toHaveTextContent(/Hide ‹$/);
   });
 
   it("hides Your move when every reachable step has its card above", async () => {

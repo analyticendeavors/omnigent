@@ -26,7 +26,7 @@ import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import type { ApprovalSummary } from "@/lib/aeApprovalSummary";
+import { aeCommandParts, aeDestructiveParts, type ApprovalSummary } from "@/lib/aeApprovalSummary";
 import { scrub } from "@/lib/aeApprovalSummaryTools";
 import { useAeAiSummary } from "@/hooks/useAeAiSummary";
 import { aePermissionQuestion, type AePermissionTileSpec } from "@/lib/aePermissionActions";
@@ -97,10 +97,25 @@ export function AeApprovalSummary({
   const isEdit = kind === "edit";
   // The first line of the command stays visible, so the agent's own words are never the only
   // thing on a card whose code is folded.
-  const peek = kind === "command" && code ? firstLine(code) : null;
+  // A destructive chain leads with its destructive commands (two lines at most), a tag each.
+  const parts =
+    risk === "destructive" && kind === "command" && code ? aeDestructiveParts(code) : [];
+  const dangers =
+    parts.length > 0 ? [...new Set(parts.map((p) => p.label))] : danger ? [danger] : [];
+  const peek =
+    kind === "command" && code
+      ? parts.length > 0
+        ? aeDestructivePeek(code, parts)
+        : firstLine(code)
+      : null;
   const peekLine = peek ? (
     <code
-      className="block w-0 min-w-full truncate font-mono text-xs whitespace-nowrap text-muted-foreground"
+      className={cn(
+        "block w-0 min-w-full font-mono text-xs text-muted-foreground",
+        parts.length > 0
+          ? "line-clamp-2 break-all whitespace-normal"
+          : "truncate whitespace-nowrap",
+      )}
       data-testid="approval-command-peek"
     >
       {peek}
@@ -309,16 +324,18 @@ export function AeApprovalSummary({
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2">
         {requester}
-        {((destructive && danger) || truncated) && (
+        {((destructive && dangers.length > 0) || truncated) && (
           <span className="flex flex-wrap items-center gap-2 text-sm">
-            {destructive && danger && (
-              <span
-                className="rounded bg-destructive/10 px-1.5 py-0.5 font-semibold text-destructive"
-                data-testid="approval-danger-tag"
-              >
-                {danger}
-              </span>
-            )}
+            {destructive &&
+              dangers.map((label) => (
+                <span
+                  key={label}
+                  className="rounded bg-destructive/10 px-1.5 py-0.5 font-semibold text-destructive"
+                  data-testid="approval-danger-tag"
+                >
+                  {label}
+                </span>
+              ))}
             {truncated && (
               <span
                 className="rounded bg-muted px-1.5 py-0.5 font-semibold text-foreground"
@@ -489,6 +506,20 @@ function TileTip({
       </TooltipContent>
     </Tooltip>
   );
+}
+
+/**
+ * The destructive commands first, each cut at the peek's length, joined with " · ", and how many
+ * other commands run with them. One destructive command on the first line peeks as before.
+ */
+function aeDestructivePeek(code: string, parts: readonly { part: string }[]): string {
+  const first = firstLine(code);
+  if (parts.length === 1 && first.startsWith(parts[0]!.part.slice(0, PEEK_CHARS - 1))) return first;
+  const cut = (part: string) =>
+    part.length > PEEK_CHARS ? `${part.slice(0, PEEK_CHARS - 1)}…` : part;
+  const lead = parts.map((p) => cut(p.part)).join(" · ");
+  const others = aeCommandParts(code).length - parts.length;
+  return others > 0 ? `${lead} (+${others} more)` : lead;
 }
 
 function firstLine(code: string): string {

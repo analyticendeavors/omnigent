@@ -138,9 +138,11 @@ describe("the inbox", () => {
     expect(run.getByTestId("ae-kind-tag")).toHaveTextContent("DESKTOP");
     expect(run.getByText("Show prompt")).toBeTruthy();
     expect(within(row("step:conv_b:s4")).getByText("Done")).toBeTruthy();
-    const decide = within(row("card_x")).getByTestId("ae-row-choice");
-    expect(decide).toHaveTextContent("Add top 6");
-    expect(decide).toHaveAttribute("title", "Reads these 6 tonight");
+    // A mini card shows the question in full and every choice; none is pink unless recommended.
+    const choices = within(row("card_x")).getAllByTestId("ae-row-choice");
+    expect(choices.map((b) => b.textContent)).toEqual(["Add top 6", "Hold"]);
+    expect(choices[0]).toHaveAttribute("title", "Reads these 6 tonight");
+    expect(choices[0]!.className).not.toContain("border-brand-accent");
     fireEvent.click(vote.getByText("Open page"));
     expect(navigateMock).toHaveBeenCalledWith(
       `/c/conv_a?file=${encodeURIComponent("/home/u/pages/nav.html")}`,
@@ -183,11 +185,19 @@ describe("the inbox", () => {
 
   it("makes the row answerable again when its queued line is deleted", () => {
     renderInbox([item({})]);
-    fireEvent.click(within(row("card_x")).getByTestId("ae-row-choice"));
+    fireEvent.click(within(row("card_x")).getAllByTestId("ae-row-choice")[0]!);
     expect(within(row("card_x")).getByTestId("ae-row-tick")).toBeTruthy();
     setQueue([]);
     expect(within(row("card_x")).queryByTestId("ae-row-tick")).toBeNull();
-    expect(within(row("card_x")).getByTestId("ae-row-choice")).toBeTruthy();
+    expect(within(row("card_x")).getAllByTestId("ae-row-choice")).toHaveLength(2);
+  });
+
+  it("marks the recommended choice on a mini card", () => {
+    renderInbox([item({ recommended: 1 })]);
+    const choices = within(row("card_x")).getAllByTestId("ae-row-choice");
+    expect(choices[1]!.className).toContain("border-brand-accent");
+    expect(choices[1]).toHaveTextContent("HoldRecommended");
+    expect(choices[0]!.className).not.toContain("border-brand-accent");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

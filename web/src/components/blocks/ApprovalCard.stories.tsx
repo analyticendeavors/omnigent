@@ -42,6 +42,20 @@ export const DestructiveLongCommand: Story = {
   },
 };
 
+/** A chain with two kinds of destructive command: the folded line leads with both, a tag each. */
+export const DestructiveChain: Story = {
+  args: {
+    message: "Claude wants to call **Bash**",
+    phase: "pre_tool_use",
+    policyName: "claude_native_permission",
+    contentPreview: `Bash(${JSON.stringify({
+      command:
+        "cd ~/repos/site && git fetch origin && git reset --hard origin/main && rm -rf dist .cache && git push --force origin main",
+      description: "Reset the site to main and republish",
+    })})`,
+  },
+};
+
 export const NativeEditPermission: Story = {
   args: {
     message: "Claude wants to update the authentication callback.",

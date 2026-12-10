@@ -635,9 +635,30 @@ function Unplaced({ messages }: { messages: AeProgressUnplaced[] }) {
 
 const NO_QUESTIONS: readonly AeWaitingItem[] = [];
 
+/** The folded timeline's one line: "5 left · 1 running · about 12:06 PM", or done of total. */
+function FoldedSummary({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
+  if (!view.plan) return `${aeCountText(view)} done`;
+  const { running } = aeBucketCounts(view.plan);
+  const finish = aeMachineFinishText(view, undefined, nowMs);
+  return (
+    <>
+      {aeLeftText(view.plan.left)}
+      {running > 0 && (
+        <>
+          {" · "}
+          <span className="text-brand-accent">{running} running</span>
+        </>
+      )}
+      {finish !== null && finish !== "unknown" && ` · ${finish}`}
+    </>
+  );
+}
+
 /**
- * This chat's open questions first (`aeChatQuestions`), then a view that has a record
- * (`aeProgressShows`); with no record, the questions alone.
+ * This chat's open questions and its steps on the user in one list (`aeChatQuestions`, then
+ * the steps), then a view that has a record (`aeProgressShows`); with no record, the questions
+ * alone. While the list shows, the timeline folds to one line under it (Show opens it), and the
+ * Your move box keeps only the other chats' waits.
  */
 export function AeProgressSheet({
   view,
@@ -655,14 +676,41 @@ export function AeProgressSheet({
   /** This chat's open question cards, newest first. */
   questions?: readonly AeWaitingItem[];
 }) {
+  const [unfolded, setUnfolded] = useState(false);
+  const foldId = useId();
   const seen = useAeProgressSeen(view?.plan ? sessionId : null);
   // A card the list dropped while held (a typed reply) keeps the section open.
   const hold = useAeCardHold(sessionId);
   // Everything else waiting on the user, every chat's, in the Your move box.
   const waiting = useAeWaitingList().data?.items;
   const inbox = aeInboxItems(waiting, view, sessionId);
-  const inboxBox = inbox.length > 0 && (
-    <AeWaitingInbox items={inbox} sessionId={sessionId} nowMs={nowMs} />
+  const list = Boolean(sessionId) && (questions.length > 0 || hold !== null);
+  // This chat's steps join its questions' list; a stopped chat's line stays in the box.
+  const ownStep = (item: AeWaitingItem) =>
+    list && item.session_id === sessionId && item.kind !== "stopped";
+  const steps = inbox.filter(ownStep);
+  const others = inbox.filter((item) => !ownStep(item));
+  const inboxBox = others.length > 0 && (
+    <AeWaitingInbox items={others} sessionId={sessionId} nowMs={nowMs} />
+  );
+  const folded = list && view !== null && !unfolded;
+  const timeline = view && (
+    <>
+      {view.plan && <SinceBand seen={seen} nowMs={nowMs} />}
+      {!list && heading}
+      {view.plan ? (
+        <>
+          <PlanHeader view={view} nowMs={nowMs} />
+          <MachineFinish view={view} seen={seen} nowMs={nowMs} />
+          {inboxBox}
+        </>
+      ) : (
+        <OldHeader view={view} nowMs={nowMs} />
+      )}
+      {!view.plan && inboxBox}
+      <Asks view={view} nowMs={nowMs} />
+      <Unplaced messages={view.unplaced} />
+    </>
   );
   return (
     <div
@@ -671,24 +719,40 @@ export function AeProgressSheet({
       data-testid="ae-progress-sheet"
       className="pb-2 text-sm"
     >
-      {sessionId && (questions.length > 0 || hold !== null) && (
-        <AeQuestionCards items={questions} sessionId={sessionId} />
+      {list && sessionId && (
+        <AeQuestionCards items={questions} steps={steps} sessionId={sessionId} />
       )}
-      {view?.plan && <SinceBand seen={seen} nowMs={nowMs} />}
-      {view && heading}
-      {view &&
-        (view.plan ? (
-          <>
-            <PlanHeader view={view} nowMs={nowMs} />
-            <MachineFinish view={view} seen={seen} nowMs={nowMs} />
-            {inboxBox}
-          </>
-        ) : (
-          <OldHeader view={view} nowMs={nowMs} />
-        ))}
-      {!view?.plan && inboxBox}
-      {view && <Asks view={view} nowMs={nowMs} />}
-      {view && <Unplaced messages={view.unplaced} />}
+      {list && view && (
+        // The tray's heading, as a fold: one line under the list, Show opens the timeline.
+        <h2 className="mt-2 border-t border-border/60 pt-2">
+          <button
+            type="button"
+            aria-expanded={!folded}
+            aria-controls={folded ? undefined : foldId}
+            onClick={() => setUnfolded((was) => !was)}
+            className="flex w-full cursor-pointer items-baseline justify-between gap-3 rounded text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:min-h-11 max-md:items-center"
+            data-testid="ae-timeline-fold"
+          >
+            <span className={cn(LABEL, "shrink-0")}>Timeline</span>
+            <span className="min-w-0 flex-1 truncate text-right text-[13px] font-normal text-muted-foreground">
+              {folded && <FoldedSummary view={view} nowMs={nowMs} />}
+            </span>
+            <span className="shrink-0 text-[13px] font-normal text-link">
+              {folded ? "Show ›" : "Hide ‹"}
+            </span>
+          </button>
+        </h2>
+      )}
+      {folded ? (
+        inboxBox
+      ) : list && view ? (
+        <div id={foldId}>{timeline}</div>
+      ) : (
+        <>
+          {timeline}
+          {!view && inboxBox}
+        </>
+      )}
     </div>
   );
 }

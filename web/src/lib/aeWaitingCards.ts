@@ -47,6 +47,10 @@ export interface AeWaitingItem {
   session_stopped?: boolean;
   /** A step's own id and chat, apart from the prefixed `id`. */
   step_id?: string;
+  /** The recommended choice's index; null or missing when the asker recommends none. */
+  recommended?: number | null;
+  /** One picture per choice, aligned to `choices`; missing or empty when none. */
+  choice_pictures?: AeWaitingPicture[];
 }
 
 export interface AeWaitingList {
