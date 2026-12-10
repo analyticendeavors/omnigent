@@ -281,7 +281,21 @@ import {
   AE_LEAD_SPINNER_SLOT,
   AE_LEAD_TIME_SLOT,
   aeLeadRowGeometry,
+  aeSlotMarkerWidth,
+  AE_LEAD_AWAITING_SLOT,
+  AE_LEAD_ACTIONS_RESERVE_AWAITING,
+  AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING,
+  AE_ROW_AWAITING_RESERVE,
+  AE_ROW_AWAITING_RESERVE_SHARED,
+  AE_ROW_AWAITING_SLOT,
+  AE_ROW_AWAITING_ACTIONS_RESERVE,
+  AE_ROW_AWAITING_ACTIONS_RESERVE_MENU,
+  AE_ROW_TIME_RESERVE,
+  AE_ROW_TIME_RESERVE_SHARED,
+  AE_ROW_TIME_SHARED_RIGHT,
+  aeTimeWidthStyle,
 } from "@/lib/aeLeadRowSlots";
+import { useAeElementWidth } from "@/lib/aeElementWidth";
 import { useAeFamilyClosed } from "@/lib/aeFamilyClosed";
 import { AeFamilyDot, AeFamilyFilterBar } from "@/shell/AeFamilyDot";
 import * as AeTree from "@/shell/AeFamilyTree";
@@ -353,14 +367,13 @@ import { ALT_KEY, ARIA_MOD_KEY, CompactShortcutKeys, MOD_KEY } from "@/component
 const SESSION_STATE_SLOT_CLASS =
   "-translate-y-1/2 pointer-events-none absolute flex h-5 items-center transition-opacity md:group-hover:opacity-0 md:group-has-[:focus-visible]:opacity-0 md:group-has-[[aria-expanded=true]]:opacity-0";
 
-// Small markers (running/starting/unseen dot, or the draft pencil when there's
-// no session state) get a fixed size-6 centered box so their glyph lands 16px
-// from the right edge — lining up vertically with the desktop kebab and the
-// size-6 section-header icons above (the marker column) in every viewport. The
-// "awaiting" pill keeps its natural width — a fixed box would clip its "Needs
-// response" label.
+// Small markers (running/starting/unseen dot, the 20px "Needs response" bubble,
+// or the draft pencil when there's no session state) get a fixed size-6 centered
+// box so their glyph lands 16px from the right edge, lining up vertically with
+// the desktop kebab and the size-6 section-header icons above (the marker column)
+// in every viewport. Wide activity badges keep their natural width.
 function isDotMarker(state: SessionState | null): boolean {
-  return state === null || (state.kind !== "awaiting" && !aeIsWideMarker(state));
+  return state === null || !aeIsWideMarker(state);
 }
 const SESSION_STATE_DOT_SLOT_CLASS = "w-6 justify-center";
 
@@ -3507,9 +3520,8 @@ function SectionHeader({
               : hasPersistentAction
                 ? "mr-7"
                 : clusterRestMargin,
-            // Dot/spinner markers get the fixed size-6 centered box (center
-            // lands 16px from the edge, matching the rows). The "awaiting"
-            // pill keeps its natural width so its label isn't clipped.
+            // Dot/spinner/bubble markers get the fixed size-6 centered box
+            // (center lands 16px from the edge, matching the rows).
             isDotMarker(marker) && "w-6",
             // Fade out so the revealed kebab takes the marker's place,
             // mirroring a row's time/marker slot.
@@ -5091,17 +5103,22 @@ function ConversationRowImpl({
   const hasSessionIndicator = (sessionState !== null || showDraftIndicator) && !leadSpinner;
   // The "Show → Updated" timestamp takes the indicator slot only when it's free.
   const show = useContext(SidebarShowContext);
+  // The time text's rendered width: the title runs up to it, not to the 34px column.
+  const [timeRef, timeWidth] = useAeElementWidth<HTMLSpanElement>();
+  const awaiting = sessionState?.kind === "awaiting";
   const leadGeometry = aeLeadRowGeometry({
     shared: showSharedIndicator,
-    wide:
-      sessionState?.kind === "awaiting"
-        ? "pill"
-        : aeIsWideMarker(sessionState)
-          ? sessionState?.kind === "scheduled"
-            ? "scheduled"
-            : "badge"
-          : null,
+    wide: aeIsWideMarker(sessionState)
+      ? sessionState?.kind === "scheduled"
+        ? "scheduled"
+        : "badge"
+      : null,
     marker: hasSessionIndicator,
+    slotWidth: hasSessionIndicator
+      ? aeSlotMarkerWidth(sessionState?.kind ?? null)
+      : show.includes("updated")
+        ? timeWidth
+        : 0,
     spinner: leadSlots.slots && (leadSpinner || leadSlots.foldedRunning),
   });
   // A lead's spinner in the time slot replaces the time.
@@ -5344,16 +5361,16 @@ function ConversationRowImpl({
         !selectionMode &&
           (leadSlots.slots
             ? undefined // paddingRight below, from aeLeadRowGeometry
-            : sessionState?.kind === "awaiting"
+            : awaiting
               ? showSharedIndicator
-                ? "pr-36"
-                : "pr-29"
+                ? AE_ROW_AWAITING_RESERVE_SHARED
+                : AE_ROW_AWAITING_RESERVE
               : aeIsWideMarker(sessionState)
                 ? aeWideMarkerReserve(sessionState, showSharedIndicator)
                 : showUpdated
                   ? showSharedIndicator
-                    ? "pr-18"
-                    : "pr-11"
+                    ? AE_ROW_TIME_RESERVE_SHARED
+                    : AE_ROW_TIME_RESERVE
                   : hasSessionIndicator && showSharedIndicator
                     ? "pr-14"
                     : hasTrailingIndicator
@@ -5368,18 +5385,34 @@ function ConversationRowImpl({
         // the title ends at their left edge.
         !selectionMode &&
           (leadSlots.slots
-            ? AE_LEAD_ACTIONS_RESERVE
-            : "md:group-hover:pr-20 md:group-has-[:focus-visible]:pr-20"),
+            ? awaiting
+              ? AE_LEAD_ACTIONS_RESERVE_AWAITING
+              : AE_LEAD_ACTIONS_RESERVE
+            : awaiting
+              ? AE_ROW_AWAITING_ACTIONS_RESERVE
+              : "md:group-hover:pr-20 md:group-has-[:focus-visible]:pr-20"),
         !selectionMode &&
           menuOpen &&
-          (leadSlots.slots ? AE_LEAD_ACTIONS_RESERVE_MENU : "md:pr-20"),
+          (leadSlots.slots
+            ? awaiting
+              ? AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING
+              : AE_LEAD_ACTIONS_RESERVE_MENU
+            : awaiting
+              ? AE_ROW_AWAITING_ACTIONS_RESERVE_MENU
+              : "md:pr-20"),
         // An open menu drops :hover (it is portaled), so keep the row lit.
         !selectionMode && leadSlots.slots && menuOpen && !isActive && "bg-muted dark:bg-muted/50",
         selectionMode && "pr-2 pl-8",
         !selectionMode && isActive && SIDEBAR_ACTIVE_HIGHLIGHT,
         selectionMode && isSelected && SIDEBAR_ACTIVE_HIGHLIGHT,
       )}
-      style={!selectionMode && leadSlots.slots ? { paddingRight: leadGeometry.reserve } : undefined}
+      style={
+        selectionMode
+          ? undefined
+          : leadSlots.slots
+            ? { paddingRight: leadGeometry.reserve }
+            : aeTimeWidthStyle(timeWidth)
+      }
       onClick={(e) => {
         recentClickTimesRef.current = [...recentClickTimesRef.current.slice(-1), performance.now()];
         // Swallow the click that trails a drag so it doesn't navigate.
@@ -5590,12 +5623,20 @@ function ConversationRowImpl({
       ) : hasSessionIndicator ? (
         <span
           className={cn(
-            leadSlots.slots ? AE_LEAD_SLOT_FADE_OUT : SESSION_STATE_SLOT_CLASS,
+            // The "Needs response" bubble stays in view, left of the actions, while
+            // they show; every other marker fades for them.
+            awaiting
+              ? leadSlots.slots
+                ? AE_LEAD_AWAITING_SLOT
+                : AE_ROW_AWAITING_SLOT
+              : leadSlots.slots
+                ? AE_LEAD_SLOT_FADE_OUT
+                : SESSION_STATE_SLOT_CLASS,
             overlayTop,
             leadSlots.slots ? AE_LEAD_TIME_SLOT : "right-1",
-            // The wide "awaiting" pill keeps its natural width; every other
-            // marker (running/starting/unseen dot, or the draft pencil) sits in
-            // the fixed centered box so it lines up under the kebab.
+            // A wide activity badge keeps its natural width; every other marker
+            // (running/starting/unseen dot, the bubble, or the draft pencil) sits
+            // in the fixed centered box so it lines up under the kebab.
             isDotMarker(sessionState) && !leadSlots.slots && SESSION_STATE_DOT_SLOT_CLASS,
           )}
           data-testid={leadSlots.slots ? "ae-lead-time" : undefined}
@@ -5626,7 +5667,9 @@ function ConversationRowImpl({
           )}
           style={leadSlots.slots ? { right: leadGeometry.markerRight } : undefined}
         >
-          <SessionUpdatedLabel updatedAt={conversation.updated_at} />
+          <span ref={timeRef} className="inline-block">
+            <SessionUpdatedLabel updatedAt={conversation.updated_at} />
+          </span>
         </span>
       ) : null}
       {!selectionMode && leadSlots.slots && leadGeometry.spinnerRight !== null && (
@@ -5664,13 +5707,15 @@ function ConversationRowImpl({
               : hasSessionIndicator
                 ? "right-8"
                 : showUpdated
-                  ? "right-11"
+                  ? AE_ROW_TIME_SHARED_RIGHT
                   : "right-1",
           )}
           style={
-            leadSlots.slots && leadGeometry.sharedRight !== null
-              ? { right: leadGeometry.sharedRight }
-              : undefined
+            leadSlots.slots
+              ? leadGeometry.sharedRight !== null
+                ? { right: leadGeometry.sharedRight }
+                : undefined
+              : aeTimeWidthStyle(timeWidth)
           }
         >
           <UsersIcon className="size-3.5" aria-hidden="true" />

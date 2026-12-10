@@ -639,11 +639,12 @@ describe("Sidebar session list", () => {
     expect(row.className).not.toMatch(/(?:^|\s)md:pr-20(?:\s|$)/);
   });
 
-  it("narrows the awaiting row's reserve on the same trigger that fades its tag", () => {
-    // The "Needs response" tag is absolutely positioned, so the row's right
-    // padding is the only thing keeping the title clear of it. If the padding
-    // narrows on a trigger the tag's fade doesn't share, the title slides under
-    // a still-visible tag — which is what a plain click did via `focus-within`.
+  it("keeps the awaiting bubble in view, left of the actions, on the trigger that widens the reserve", () => {
+    // The bubble is absolutely positioned, so the row's right padding is the only
+    // thing keeping the title clear of it. On hover and keyboard focus the actions
+    // show and the bubble moves left of them (right-20) instead of fading, so its
+    // tooltip can be reached; the reserve widens by the bubble on the same
+    // triggers (pr-26), so the title never slides under it.
     mockConversations([
       conv("conv_awaiting", "Claude Code", {
         title: "Awaiting row title",
@@ -655,16 +656,17 @@ describe("Sidebar session list", () => {
     const row = screen.getByText("Awaiting row title").closest("a")!;
     const tag = screen.getByTestId("session-state-badge");
     expect(tag).toHaveAttribute("data-state", "awaiting");
+    expect(tag).toHaveAttribute("aria-label", "1 approval prompt waiting");
+    expect(row).toHaveClass("pr-[34px]");
 
-    // Every state that narrows the reserve must also fade the tag, and vice
-    // versa, so the two can never disagree about whether the space is free.
     for (const trigger of ["md:group-hover:", "md:group-has-[:focus-visible]:"]) {
-      expect(row.className).toContain(`${trigger}pr-20`);
-      expect(tag.parentElement!.className).toContain(`${trigger}opacity-0`);
+      expect(row.className).toContain(`${trigger}pr-26`);
+      expect(row.className).not.toContain(`${trigger}pr-20`);
+      expect(tag.parentElement!.className).toContain(`${trigger}right-20`);
+      expect(tag.parentElement!.className).not.toContain(`${trigger}opacity-0`);
     }
-    // `focus-within` fires for a plain mouse click, which the tag's fade does
-    // not react to — the mismatch that put the title under the selected row's
-    // tag.
+    // `focus-within` fires for a plain mouse click, which the bubble does not
+    // react to.
     expect(row.className).not.toContain("focus-within");
   });
 
@@ -685,9 +687,9 @@ describe("Sidebar session list", () => {
     expect(slot).toHaveClass("right-1", "w-6", "justify-center");
   });
 
-  it("does not constrain a row's awaiting pill to the dot slot", () => {
-    // The "Needs response" pill is wider than the dot markers; the size-6 box
-    // would clip its label, so the pill keeps its natural width.
+  it("centers a row's awaiting bubble in the dot slot, under the kebab", () => {
+    // The 20px "Needs response" bubble fits the size-6 box, so it lines up with
+    // the dot markers.
     mockConversations([
       conv("conv_awaiting", "Claude Code", {
         title: "Awaiting row",
@@ -697,8 +699,7 @@ describe("Sidebar session list", () => {
     renderSidebar();
 
     const slot = screen.getByTestId("session-state-badge").parentElement!;
-    expect(slot).toHaveClass("right-1");
-    expect(slot).not.toHaveClass("w-6");
+    expect(slot).toHaveClass("right-1", "w-6", "justify-center");
   });
 
   it("offers the four display filters and defaults to My sessions", () => {
@@ -1332,7 +1333,7 @@ describe("Sidebar session list", () => {
     );
     expect(within(workingRow).queryByText("now")).toBeNull();
 
-    // Awaiting rows keep the "Needs response" badge without a timestamp.
+    // Awaiting rows keep the "Needs response" bubble without a timestamp.
     const awaitingRow = screen.getByRole("link", { name: /conv_awaiting/ }).closest("li")!;
     expect(within(awaitingRow).getByTestId("session-state-badge")).toHaveAttribute(
       "data-state",
@@ -2669,7 +2670,7 @@ describe("Sidebar collapsed project marker", () => {
     // marker surfaces on the project header.
     const header = screen.getByRole("button", { name: /^Customer X/ });
     expect(header).toHaveAttribute("aria-expanded", "false");
-    expect(within(header).getByText("Needs response")).toBeInTheDocument();
+    expect(within(header).getByTestId("ae-awaiting-marker")).toBeInTheDocument();
   });
 
   it("drops the header marker once the project is expanded", () => {
@@ -2686,7 +2687,7 @@ describe("Sidebar collapsed project marker", () => {
     const header = screen.getByRole("button", { name: /^Customer X/ });
     expect(header).toHaveAttribute("aria-expanded", "true");
     // The visible row now owns the badge; the header no longer carries it.
-    expect(within(header).queryByText("Needs response")).toBeNull();
+    expect(within(header).queryByTestId("ae-awaiting-marker")).toBeNull();
   });
 
   it("shows no header marker when no filed row has one", () => {
@@ -2697,7 +2698,7 @@ describe("Sidebar collapsed project marker", () => {
     renderSidebar();
 
     const header = screen.getByRole("button", { name: /^Customer X/ });
-    expect(within(header).queryByText("Needs response")).toBeNull();
+    expect(within(header).queryByTestId("ae-awaiting-marker")).toBeNull();
   });
 
   // A dot/spinner marker on a collapsed project must sit in the same size-6
@@ -2732,10 +2733,9 @@ describe("Sidebar collapsed project marker", () => {
     );
   });
 
-  // The "awaiting" pill is wider than the dot markers; constraining it to the
-  // size-6 box would clip its "Needs response" label, so it keeps its natural
-  // width.
-  it("does not constrain the collapsed-project awaiting pill to the dot slot", () => {
+  // The 20px "Needs response" bubble fits the size-6 box, so it lines up with
+  // the dot markers down the sidebar.
+  it("centers the collapsed-project awaiting bubble in the dot slot", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_awaiting", "Claude Code", {
@@ -2746,7 +2746,7 @@ describe("Sidebar collapsed project marker", () => {
     renderSidebar();
 
     const slot = screen.getByTestId("session-state-badge").parentElement!;
-    expect(slot).not.toHaveClass("w-6");
+    expect(slot).toHaveClass("w-6");
   });
 });
 

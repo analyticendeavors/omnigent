@@ -1,9 +1,8 @@
-// Sidebar status indicator. Approval surfaces as a "Needs response" tag so
+// Sidebar status indicator. Approval surfaces as a pink speech-bubble marker so
 // it reads at a glance; other states stay compact. Verbose copy
 // (incl. the approval count) lives in the tooltip.
 
 import { RunningDot } from "@/components/RunningDot";
-import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SessionState } from "@/hooks/useSessionState";
 import { cn } from "@/lib/utils";
@@ -12,6 +11,7 @@ import { CircleAlertIcon } from "lucide-react";
 import { aeDescribeSessionState } from "@/components/AeSessionActivity";
 import { isAeSessionState } from "@/lib/aeSessionActivity";
 import { aeAwaitingTooltip } from "@/lib/aeAwaiting";
+import { AeAwaitingMarker } from "@/components/AeAwaitingMarker";
 
 export interface SessionStateBadgeProps {
   state: SessionState;
@@ -22,6 +22,8 @@ interface Visual {
   ariaLabel: string;
   tooltip: string;
   render: () => ReactElement;
+  /** Where the tooltip opens; left unless set. */
+  side?: "top" | "left";
 }
 
 function describe(state: SessionState): Visual {
@@ -33,11 +35,11 @@ function describe(state: SessionState): Visual {
         kind: state.kind,
         ariaLabel: tooltip,
         tooltip,
-        render: () => (
-          <Badge className="border-transparent bg-brand-accent/15 text-brand-accent">
-            Needs response
-          </Badge>
-        ),
+        render: () => <AeAwaitingMarker />,
+        // Above the bubble (the mockup's spot): on hover a lead's bubble sits left
+        // of the row actions, too far in for a left tooltip, which then flipped
+        // right over the actions.
+        side: "top",
       };
     }
     case "running":
@@ -109,7 +111,7 @@ export function SessionStateBadge({ state }: SessionStateBadgeProps) {
       </TooltipTrigger>
       {/* Opens left: the badge sits at the right edge of the narrow
           sidebar, so a right-opening tooltip would overflow the panel. */}
-      <TooltipContent side="left">{visual.tooltip}</TooltipContent>
+      <TooltipContent side={visual.side ?? "left"}>{visual.tooltip}</TooltipContent>
     </Tooltip>
   );
 }

@@ -382,7 +382,7 @@ describe("open question card marker", () => {
     const [card] = badgeOf("c");
     expect(card).toHaveAttribute("data-state", "awaiting");
     expect(card).toHaveAccessibleName("1 question waiting");
-    expect(within(card).getByText("Needs response")).toBeInTheDocument();
+    expect(within(card).getByTestId("ae-awaiting-marker")).toBeInTheDocument();
     expect(badgeOf("p")[0]).toHaveAccessibleName("1 approval prompt waiting");
     expect(badgeOf("s")).toHaveLength(0);
   });
@@ -393,7 +393,7 @@ describe("open question card marker", () => {
     const badges = badgeOf("b");
     expect(badges).toHaveLength(1);
     expect(badges[0]).toHaveAccessibleName("1 approval prompt and 2 questions waiting");
-    expect(screen.getAllByText("Needs response")).toHaveLength(1);
+    expect(screen.getAllByTestId("ae-awaiting-marker")).toHaveLength(1);
   });
 });
 

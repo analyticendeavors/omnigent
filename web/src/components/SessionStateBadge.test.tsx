@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SessionStateBadge } from "./SessionStateBadge";
@@ -15,14 +15,25 @@ function renderBadge(state: SessionState) {
 afterEach(cleanup);
 
 describe("SessionStateBadge — per-state rendering", () => {
-  it("renders awaiting as a 'Needs response' tag with a count-aware accessible label", () => {
+  it("renders awaiting as a 20px speech-bubble marker with a count-aware accessible label", () => {
     renderBadge({ kind: "awaiting", count: 3 });
     const badge = screen.getByTestId("session-state-badge");
     expect(badge).toHaveAttribute("data-state", "awaiting");
     expect(badge).toHaveAttribute("aria-label", "3 approval prompts waiting");
-    // The approval indicator is a visible text tag (not an icon-only dot), so
-    // it reads as "Needs response" at a glance in the row.
-    expect(badge).toHaveTextContent("Needs response");
+    // A round pink marker in place of the 104px "Needs response" pill, so the
+    // title keeps its room; the wording lives in the tooltip and label.
+    const marker = within(badge).getByTestId("ae-awaiting-marker");
+    expect(marker).toHaveClass("size-5", "rounded-full", "bg-brand-accent/20", "text-brand-accent");
+    expect(marker.querySelector("svg")).toHaveClass("size-3!");
+    expect(badge).not.toHaveTextContent("Needs response");
+  });
+
+  it("keeps the awaiting tooltip text unchanged", async () => {
+    renderBadge({ kind: "awaiting", count: 2, cards: 1 });
+    const badge = screen.getByTestId("session-state-badge");
+    fireEvent.focus(badge);
+    const tips = await screen.findAllByText("2 approval prompts and 1 question waiting");
+    expect(tips.length).toBeGreaterThan(0);
   });
 
   it("uses singular wording when only one prompt is pending", () => {
@@ -37,7 +48,7 @@ describe("SessionStateBadge — per-state rendering", () => {
     renderBadge({ kind: "awaiting", count: 0, cards: 1 });
     const badge = screen.getByTestId("session-state-badge");
     expect(badge).toHaveAttribute("aria-label", "1 question waiting");
-    expect(badge).toHaveTextContent("Needs response");
+    expect(within(badge).getByTestId("ae-awaiting-marker")).toBeInTheDocument();
     cleanup();
     renderBadge({ kind: "awaiting", count: 2, cards: 3 });
     expect(screen.getByTestId("session-state-badge")).toHaveAttribute(

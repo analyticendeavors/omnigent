@@ -184,10 +184,11 @@ describe("lead row slots", () => {
     ).toBe(idle);
   });
 
-  it("keeps no room for a spinner on an idle lead, so the title runs to the time", () => {
+  it("keeps no room for a spinner on an idle lead, so the title runs to what the slot holds", () => {
     renderSidebar();
     expect(within(lead()).queryByTestId("ae-lead-spinner")).toBeNull();
-    expect(link().style.paddingRight).toBe("70px");
+    // No time shown here, so the slot is empty: 28 + the 8px title gap.
+    expect(link().style.paddingRight).toBe("36px");
   });
 
   it("puts a thinking lead's spinner in the time slot, in place of the time", () => {
@@ -198,8 +199,8 @@ describe("lead row slots", () => {
     expect(spinner.getAttribute("data-in-time")).toBe("true");
     expect(within(lead()).queryByTestId("ae-lead-time")).toBeNull();
     expect(within(lead()).queryByTestId("session-row-updated")).toBeNull();
-    // Same reserve as idle: the title does not move when thinking starts.
-    expect(link().style.paddingRight).toBe("70px");
+    // The slot is as wide as the 14px spinner: 28 + 14 + the 8px title gap.
+    expect(link().style.paddingRight).toBe("50px");
   });
 
   it("shows the folded-running spinner in the time slot", () => {
@@ -210,27 +211,49 @@ describe("lead row slots", () => {
     expect(within(lead()).queryByTestId("ae-family-fold-running")).toBeNull();
   });
 
-  it("reserves a wide pill's width for a shared lead and puts the icon clear of it", () => {
+  it("reserves the 20px bubble for a shared lead and puts the icon clear of it", () => {
     useRows(ROWS.map((c) => (c.id === sid("Lead") ? { ...c, owner: "other@example.com" } : c)));
     mocks.states.set(sid("Lead"), { kind: "awaiting", count: 1 });
     renderSidebar();
-    expect(link().style.paddingRight).toBe("168px");
-    expect(within(lead()).getByRole("img", { name: "Shared session" }).style.right).toBe("136px");
+    // Bubble 28..48, icon 52..76, then the 8px title gap.
+    expect(link().style.paddingRight).toBe("84px");
+    expect(within(lead()).getByRole("img", { name: "Shared session" }).style.right).toBe("52px");
   });
 
-  it("puts the folded-running spinner left of a wide marker in the time slot", () => {
+  it("sizes an idle lead's slot to its unseen dot, not the 34px column", () => {
+    mocks.states.set(sid("Lead"), { kind: "unseen" });
+    renderSidebar();
+    expect(link().style.paddingRight).toBe(`${28 + 7 + 8}px`);
+  });
+
+  it("keeps the bubble in view left of the actions on hover, and widens only that row's reserve", () => {
+    mocks.states.set(sid("Lead"), { kind: "awaiting", count: 1 });
+    renderSidebar();
+    const slot = within(lead()).getByTestId("ae-lead-time");
+    expect(slot.className).toContain("md:group-hover:right-[110px]!");
+    expect(slot.className).not.toContain("md:group-hover:opacity-0");
+    expect(link().className).toContain("md:group-hover:pr-[130px]!");
+    expect(link().className).not.toContain("md:group-hover:pr-[106px]!");
+    // The tooltip text is unchanged.
+    expect(
+      within(slot).getByRole("img", { name: "1 approval prompt waiting" }),
+    ).toBeInTheDocument();
+    expect(within(slot).getByTestId("ae-awaiting-marker")).toBeInTheDocument();
+  });
+
+  it("puts the folded-running spinner left of the bubble in the time slot", () => {
     mocks.states.set(sid("Lead"), { kind: "awaiting", count: 1 });
     useRows(ROWS.map((c) => (c.id === sid("Child A") ? { ...c, status: "running" as const } : c)));
     renderSidebar();
     fireEvent.click(chevron());
-    const pill = within(lead()).getByTestId("ae-lead-time");
-    expect(pill.style.right).toBe("28px");
-    expect(within(lead()).getByTestId("ae-lead-spinner").style.right).toBe("136px");
-    expect(link().style.paddingRight).toBe("160px");
+    const marker = within(lead()).getByTestId("ae-lead-time");
+    expect(marker.style.right).toBe("28px");
+    expect(within(lead()).getByTestId("ae-lead-spinner").style.right).toBe("52px");
+    expect(link().style.paddingRight).toBe("76px");
   });
 
   it("lets focus on the chevron leave the time and spinner alone, but not focus in the actions", () => {
-    mocks.states.set(sid("Lead"), { kind: "awaiting", count: 1 });
+    mocks.states.set(sid("Lead"), { kind: "unseen" });
     renderSidebar();
     const hide = within(lead()).getByTestId("ae-lead-time").className;
     expect(hide).toContain(
