@@ -15,6 +15,8 @@ import {
   aeAcquireWaitingPicture,
   aeCardAnswerPending,
   aeQuestionParts,
+  aeCardHoldOf,
+  aeSetCardHold,
   aeSetCardOutcome,
   aeWaitingKindLabel,
   aeWaitingPictureName,
@@ -66,7 +68,9 @@ function choicesOf(item: AeWaitingItem): string[] {
  * The "Waiting on you" section: `items` are one chat's open questions, newest first
  * (`aeChatQuestions`). The open card, typed replies and kept refusals belong to `sessionId`'s
  * chat and start over when the chat changes; an answer's outcome is kept by card id
- * (`useAeCardOutcome`), so it outlives the pane and a chat switch.
+ * (`useAeCardOutcome`), so it outlives the pane and a chat switch. A card answered elsewhere
+ * under a typed reply, or kept with a refusal, is held for the chat (`useAeCardHold`), so the
+ * pane stays open on it after the list drops it.
  */
 export function AeQuestionCards({
   items,
@@ -75,24 +79,29 @@ export function AeQuestionCards({
   items: readonly AeWaitingItem[];
   sessionId: string;
 }) {
-  return <Section key={sessionId} items={items} />;
+  return <Section key={sessionId} items={items} sessionId={sessionId} />;
 }
 
 /**
  * The card opened in full is pinned, so a poll never swaps it under the reader; a card answered
  * elsewhere stays, read-only, while a reply is typed for it, until Dismiss.
  */
-function Section({ items }: { items: readonly AeWaitingItem[] }) {
+function Section({ items, sessionId }: { items: readonly AeWaitingItem[]; sessionId: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [selected, setSelected] = useState<string | null>(items[0]?.id ?? null);
+  // Read once: a section opened again over a held card starts on it.
+  const [held] = useState(() => aeCardHoldOf(queryClient, sessionId));
+  // Only a kept refusal comes back: a typed reply does not outlive the section.
+  const [selected, setSelected] = useState<string | null>(
+    (held?.kept ? held.item.id : null) ?? items[0]?.id ?? null,
+  );
   // Typed replies by card id, kept across polls and card switches.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // The last full card shown live: kept read-only when answered elsewhere under a typed reply.
-  const lastShown = useRef<AeWaitingItem | null>(null);
+  const lastShown = useRef<AeWaitingItem | null>(held?.kept ? held.item : null);
   // A card kept on screen after the server refused its answer (a parked or archived chat), so
   // the refusal stays readable once the refetch drops the card.
-  const [kept, setKept] = useState<string | null>(null);
+  const [kept, setKept] = useState<string | null>(held?.kept ? held.item.id : null);
   // The card opened from a row's Answer: its reply field takes the focus.
   const [focusId, setFocusId] = useState<string | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -106,11 +115,30 @@ function Section({ items }: { items: readonly AeWaitingItem[] }) {
     (Boolean(drafts[selected]?.trim()) || kept === selected);
   const full = live ?? (gone ? stale : (items[0] ?? null));
   const rest = items.filter((item) => item.id !== full?.id);
+  const holding = Boolean(full && (gone || drafts[full.id]?.trim() || kept === full.id));
   useEffect(() => {
     if (live) lastShown.current = live;
     // Pin the card the section moved to, so the next poll keeps it.
     if (full && !gone && full.id !== selected) setSelected(full.id);
   }, [live, full, gone, selected]);
+  // Hold the full card for the chat while a reply is typed for it or it is kept, before the
+  // list can drop it: the pane and the dock's tray then stay open on it until Dismiss.
+  useEffect(() => {
+    aeSetCardHold(
+      queryClient,
+      sessionId,
+      holding && full ? { item: full, kept: kept === full.id } : null,
+    );
+  }, [queryClient, sessionId, holding, full, kept]);
+  // A typed reply goes with the section (a closed tray, another chat), so its hold goes too.
+  useEffect(
+    () => () => {
+      if (aeCardHoldOf(queryClient, sessionId)?.kept === false) {
+        aeSetCardHold(queryClient, sessionId, null);
+      }
+    },
+    [queryClient, sessionId],
+  );
 
   if (!full) return null;
   const count = items.length + (gone ? 1 : 0);

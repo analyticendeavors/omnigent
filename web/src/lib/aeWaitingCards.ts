@@ -398,6 +398,46 @@ export function aeSetCardOutcome(
   queryClient.setQueryData(outcomeKey(cardId), outcome);
 }
 
+/**
+ * A chat's question card kept on screen after it left the waiting list: its reply was being
+ * typed when it was answered elsewhere, or the server refused its answer (`kept`). The pane
+ * and the dock's tray stay open on it until Dismiss clears it.
+ */
+export interface AeCardHold {
+  item: AeWaitingItem;
+  kept: boolean;
+}
+
+const holdKey = (sessionId: string) => ["ae", "card-hold", sessionId] as const;
+
+/** This chat's held card, kept in the query cache so the pane and the dock both see it. */
+export function useAeCardHold(sessionId: string | null | undefined): AeCardHold | null {
+  return (
+    useQuery({
+      queryKey: holdKey(sessionId ?? ""),
+      queryFn: () => null as AeCardHold | null,
+      enabled: false,
+      staleTime: Infinity,
+    }).data ?? null
+  );
+}
+
+/** This chat's held card as the cache has it now, read once without following it. */
+export function aeCardHoldOf(queryClient: QueryClient, sessionId: string): AeCardHold | null {
+  return queryClient.getQueryData<AeCardHold | null>(holdKey(sessionId)) ?? null;
+}
+
+export function aeSetCardHold(
+  queryClient: QueryClient,
+  sessionId: string,
+  hold: AeCardHold | null,
+): void {
+  const was = aeCardHoldOf(queryClient, sessionId);
+  // A keystroke rewrites the same hold: skip it, so the dock does not render again for it.
+  if (was?.item === hold?.item && was?.kept === hold?.kept) return;
+  queryClient.setQueryData(holdKey(sessionId), hold);
+}
+
 /** True while an answer to this card is out. */
 export function aeCardAnswerPending(cardId: string): boolean {
   return answering.has(cardId);

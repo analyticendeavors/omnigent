@@ -82,7 +82,12 @@ import {
 } from "@/lib/aeCompactSuggestion";
 import { aeLimitGateShort, aeLimitGateText } from "@/lib/aeLimitGate";
 import { aeProgressShows } from "@/lib/aeProgress";
-import { aeChatQuestions, aeOnYouCount, useAeWaitingList } from "@/lib/aeWaitingCards";
+import {
+  aeChatQuestions,
+  aeOnYouCount,
+  useAeCardHold,
+  useAeWaitingList,
+} from "@/lib/aeWaitingCards";
 import { AeCompactButton } from "@/components/aeRail/AeCompactButton";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
 import type { AeReceiptTone } from "@/lib/aePrReceipt";
@@ -828,7 +833,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const waiting = useAeWaitingList().data?.items;
   const questions = aeChatQuestions(waiting, sessionId);
   const onYou = aeOnYouCount(progress, waiting, sessionId);
-  const pane = progress !== null || questions.length > 0;
+  // A card held after the list dropped it (answered elsewhere under a typed reply, or kept with
+  // a refusal) keeps the pane, and the tray, open on it until Dismiss.
+  const hold = useAeCardHold(sessionId);
+  const pane = progress !== null || questions.length > 0 || hold !== null;
   // One clock for the progress button, its label and the timeline.
   const nowMs = useAeProgressNow();
   const [tray, setTray] = useState<HTMLDivElement | null>(null);

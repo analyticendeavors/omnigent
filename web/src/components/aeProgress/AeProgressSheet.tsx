@@ -44,7 +44,12 @@ import {
   type AeProgressUnplaced,
   type AeProgressView,
 } from "@/lib/aeProgress";
-import { type AeWaitingItem, aeMovesWithoutCard, aeStepMessageUrl } from "@/lib/aeWaitingCards";
+import {
+  type AeWaitingItem,
+  aeMovesWithoutCard,
+  aeStepMessageUrl,
+  useAeCardHold,
+} from "@/lib/aeWaitingCards";
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
@@ -717,6 +722,8 @@ export function AeProgressSheet({
   questions?: readonly AeWaitingItem[];
 }) {
   const seen = useAeProgressSeen(view?.plan ? sessionId : null);
+  // A card the list dropped while held (a typed reply, a kept refusal) keeps the section open.
+  const hold = useAeCardHold(sessionId);
   return (
     <div
       role="region"
@@ -724,7 +731,7 @@ export function AeProgressSheet({
       data-testid="ae-progress-sheet"
       className="pb-2 text-sm"
     >
-      {sessionId && questions.length > 0 && (
+      {sessionId && (questions.length > 0 || hold !== null) && (
         <AeQuestionCards items={questions} sessionId={sessionId} />
       )}
       {view?.plan && <SinceBand seen={seen} nowMs={nowMs} />}

@@ -1,5 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,13 +56,14 @@ function setup(
       degraded: [],
     });
   }
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <AeActionDock sessionId="conv_progress_track" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 const track = () => screen.findByTestId("ae-progress-track");
@@ -675,6 +684,26 @@ describe("questions first in the open pane", () => {
 
   beforeEach(() => {
     vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_PLAN_NOW_MS);
+  });
+
+  it("keeps a card answered elsewhere under a typed reply after the list's last card leaves", async () => {
+    const { client } = setup(plan({}), null, [question()]);
+    await screen.findByTestId("ae-progress-left");
+    const sheet = await openSheet();
+    fireEvent.change(within(sheet).getByTestId("ae-q-reply"), { target: { value: "half typed" } });
+    // Another tab answers it; the poll drops the chat's only card.
+    act(() => {
+      client.setQueryData(AE_WAITING_QUERY_KEY, { items: [], counts: {}, total: 0, degraded: [] });
+    });
+    const questions = within(sheet).getByTestId("ae-questions");
+    await waitFor(() =>
+      expect(within(questions).getByTestId("ae-q-note")).toHaveTextContent("Answered elsewhere"),
+    );
+    expect(within(questions).getByTestId("ae-q-reply")).toHaveValue("half typed");
+    fireEvent.click(within(questions).getByTestId("ae-q-dismiss"));
+    expect(within(sheet).queryByTestId("ae-questions")).toBeNull();
+    // The timeline itself stays open.
+    expect(screen.getByRole("region", { name: "Progress timeline" })).toBeTruthy();
   });
 
   it("counts a card plus a step no card covers, and a covered step once", async () => {

@@ -1945,6 +1945,33 @@ describe("the dock with this chat's open questions", () => {
     expect(within(sheet).queryAllByTestId("ae-progress-ask")).toEqual([]);
   });
 
+  it("with no progress record, keeps the tray open on a refused card until Dismiss", async () => {
+    // Every route the dock does not know, the answer route included, says 404 (card removed).
+    const view = renderWithQuestions(null, [ask()]);
+    pressQuietly(await screen.findByTestId("ae-progress-track"));
+    const tray = within(screen.getByTestId("ae-dock-tray"));
+    pressQuietly(tray.getAllByTestId("ae-q-choice")[0]);
+    await waitFor(() =>
+      expect(tray.getByTestId("ae-q-note")).toHaveTextContent("This question is gone"),
+    );
+    // The refetch drops the card: the refusal stays readable in the open tray.
+    act(() => {
+      view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
+        items: [],
+        counts: {},
+        total: 0,
+        degraded: [],
+      });
+    });
+    // Dismiss shows only once the list has dropped the card.
+    const dismiss = await screen.findByTestId("ae-q-dismiss");
+    const still = within(screen.getByTestId("ae-dock-tray"));
+    expect(still.getByTestId("ae-q-note")).toHaveTextContent("This question is gone");
+    expect(still.getByText("Waiting on you · 1")).toBeTruthy();
+    pressQuietly(dismiss);
+    await waitFor(() => expect(screen.queryByTestId("ae-action-dock")).toBeNull());
+  });
+
   it("draws nothing for another chat's questions", async () => {
     renderWithQuestions(null, [ask({ session_id: "s2" })]);
     await waitFor(() => expect(vi.mocked(authenticatedFetch)).toHaveBeenCalled());
