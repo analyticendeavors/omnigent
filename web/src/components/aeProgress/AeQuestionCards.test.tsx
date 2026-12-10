@@ -50,6 +50,7 @@ vi.mock("@/hooks/useFileContent", () => ({
 }));
 
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import { FileViewerContext } from "@/shell/FileViewerContext";
 import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
 import { useChatStore } from "@/store/chatStore";
 import { AeQuestionCards } from "./AeQuestionCards";
@@ -245,9 +246,11 @@ describe("AeQuestionCards", () => {
     expect(screen.getByText("Also waiting · 1")).toBeTruthy();
     expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
     const steps = screen.getByTestId("ae-q-steps");
-    expect(within(steps).getAllByTestId("ae-progress-move").map((row) => row.dataset.item)).toEqual(
-      [step.id],
-    );
+    expect(
+      within(steps)
+        .getAllByTestId("ae-progress-move")
+        .map((row) => row.dataset.item),
+    ).toEqual([step.id]);
     expect(screen.queryByTestId("ae-progress-your-move")).toBeNull();
   });
 
@@ -573,6 +576,38 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
       sessionId: SID,
       answer: "1B 2A",
     });
+  });
+
+  const viewerFor = (openFile: unknown, conversationId: string) =>
+    ({ openFile, conversationId }) as never;
+  /** The cards inside a chat's file viewer, focused on `here`. */
+  function renderInViewer(items: AeWaitingItem[], openFile: (path: string) => void, here = SID) {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        {/* oxlint-disable-next-line react/jsx-no-constructed-context-values -- a test renders it once */}
+        <FileViewerContext.Provider value={viewerFor(openFile, here)}>
+          <AeQuestionCards items={items} sessionId={SID} />
+        </FileViewerContext.Provider>
+      </QueryClientProvider>,
+    );
+  }
+  const PAGE = "/srv/pages/nav.html";
+  const vote = (id: string) => item({ id, kind: "vote", choices: [], page: PAGE, tag: "nav" });
+
+  it("opens a vote card's page in the viewer of the chat you are on", () => {
+    const openFile = vi.fn();
+    renderInViewer([vote("card_vote")], openFile);
+    fireEvent.click(screen.getByTestId("ae-q-open-page"));
+    expect(openFile).toHaveBeenCalledWith(PAGE);
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("opens an Also waiting row's page in the viewer of the chat you are on", () => {
+    const openFile = vi.fn();
+    renderInViewer([item({}), vote("card_vote_old")], openFile);
+    fireEvent.click(within(screen.getByTestId("ae-q-row")).getByTestId("ae-q-open-page"));
+    expect(openFile).toHaveBeenCalledWith(PAGE);
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 
   it("shows a desktop run card's prompt above Copy prompt, and copies only those words", async () => {

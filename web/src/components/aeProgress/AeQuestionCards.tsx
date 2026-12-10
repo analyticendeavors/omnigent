@@ -39,6 +39,7 @@ import { aeAnswerItem, aeExplainItem } from "@/lib/aeWaitingInbox";
 import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
 import { useChatStore } from "@/store/chatStore";
 import { useNavigate } from "@/lib/routing";
+import { useAeOpenPage } from "@/components/aeProgress/useAeOpenPage";
 import { cn } from "@/lib/utils";
 
 const AMBER_TEXT = "text-amber-700 dark:text-[#e8a23a]";
@@ -259,7 +260,7 @@ export function QuestionCard({
 }) {
   const queued = useChatStore((st) => st.queuedMessages);
   useAeActionsInFlight();
-  const navigate = useNavigate();
+  const openPage = useAeOpenPage();
   const replyRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const answerRow = useRef<HTMLDivElement>(null);
   const pinFits = useAePinRoom(answerRow);
@@ -435,11 +436,7 @@ export function QuestionCard({
           <button
             type="button"
             className={cn(BTN, T44)}
-            onClick={() =>
-              navigate(
-                `/c/${encodeURIComponent(item.session_id!)}?file=${encodeURIComponent(item.page!)}`,
-              )
-            }
+            onClick={() => openPage(item.session_id!, item.page!)}
             data-testid="ae-q-open-page"
           >
             Open page
@@ -648,7 +645,7 @@ export function AlsoWaitingRow({
   onAnswer: () => void;
   onJump: () => void;
 }) {
-  const navigate = useNavigate();
+  const showPage = useAeOpenPage();
   const queued = useChatStore((st) => st.queuedMessages);
   useAeActionsInFlight();
   const when = aeWaitingWhen(item.asked_at);
@@ -671,7 +668,7 @@ export function AlsoWaitingRow({
       return;
     }
     if (openPage) {
-      navigate(`/c/${encodeURIComponent(item.session_id!)}?file=${encodeURIComponent(item.page!)}`);
+      showPage(item.session_id!, item.page!);
       return;
     }
     onAnswer();

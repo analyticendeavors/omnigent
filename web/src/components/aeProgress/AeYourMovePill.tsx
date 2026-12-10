@@ -10,11 +10,18 @@ import { cn } from "@/lib/utils";
 
 export const AeYourMovePill = forwardRef<
   HTMLButtonElement,
-  { count: number; open: boolean; controls?: string; onClick: () => void }
->(function AeYourMovePill({ count, open, controls, onClick }, ref) {
+  {
+    count: number;
+    open: boolean;
+    controls?: string;
+    onClick: () => void;
+    /** The track holds the row's free width, so the pill takes only its own. */
+    besideTrack?: boolean;
+  }
+>(function AeYourMovePill({ count, open, controls, onClick, besideTrack }, ref) {
   if (count <= 0) return null;
   return (
-    <span className="order-first flex min-w-0 flex-1 items-center">
+    <span className={cn("order-first flex min-w-0 items-center", !besideTrack && "flex-1")}>
       <button
         ref={ref}
         type="button"

@@ -657,8 +657,10 @@ function FoldedSummary({ view, nowMs }: { view: AeProgressView; nowMs: number })
 /**
  * This chat's open questions and its steps on the user in one list (`aeChatQuestions`, then
  * the steps), then a view that has a record (`aeProgressShows`); with no record, the questions
- * alone. While the list shows, the timeline folds to one line under it (Show opens it), and the
- * Your move box keeps only the other chats' waits.
+ * alone. While the list shows, the timeline folds to one line under it (Show opens it).
+ * A chat with a pane of its own (a record or questions) lists only its own waits. Every
+ * chat's show only where it has neither, or as the others the Your move pill opens
+ * (`othersOnly`).
  */
 export function AeProgressSheet({
   view,
@@ -666,6 +668,7 @@ export function AeProgressSheet({
   sessionId,
   heading,
   questions = NO_QUESTIONS,
+  othersOnly = false,
 }: {
   view: AeProgressView | null;
   nowMs: number;
@@ -675,16 +678,23 @@ export function AeProgressSheet({
   heading?: ReactNode;
   /** This chat's open question cards, newest first. */
   questions?: readonly AeWaitingItem[];
+  /** Only the other chats' waits: what the Your move pill opens beside the track. */
+  othersOnly?: boolean;
 }) {
   const [unfolded, setUnfolded] = useState(false);
   const foldId = useId();
   const seen = useAeProgressSeen(view?.plan ? sessionId : null);
   // A card the list dropped while held (a typed reply) keeps the section open.
   const hold = useAeCardHold(sessionId);
-  // Everything else waiting on the user, every chat's, in the Your move box.
   const waiting = useAeWaitingList().data?.items;
-  const inbox = aeInboxItems(waiting, view, sessionId);
-  const list = Boolean(sessionId) && (questions.length > 0 || hold !== null);
+  const list = !othersOnly && Boolean(sessionId) && (questions.length > 0 || hold !== null);
+  const ownPane = view !== null || list;
+  const all = aeInboxItems(waiting, view, sessionId);
+  const inbox = othersOnly
+    ? all.filter((item) => item.session_id !== sessionId)
+    : ownPane
+      ? all.filter((item) => item.session_id === sessionId)
+      : all;
   // This chat's steps join its questions' list; a stopped chat's line stays in the box.
   const ownStep = (item: AeWaitingItem) =>
     list && item.session_id === sessionId && item.kind !== "stopped";

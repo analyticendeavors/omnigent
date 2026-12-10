@@ -866,6 +866,9 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const scrollerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLButtonElement>(null);
   const caretRef = useRef<HTMLButtonElement>(null);
+  // The Your move pill beside the track, and whether its tray (every other chat) is the one up.
+  const pillRef = useRef<HTMLButtonElement>(null);
+  const [othersPicked, setOthersPicked] = useState(false);
   const trayId = useId();
   // What opened the tray: Escape hands focus back to it.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -880,9 +883,12 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
   const pane = progress !== null || questions.length > 0 || hold !== null;
-  // A chat with nothing of its own shows only a "Your move · N" pill for the other chats' waits,
-  // which opens the same tray at the inbox; no strip.
-  const othersWaiting = pane ? 0 : aeInboxItems(waiting, null, sessionId).length;
+  // A chat with nothing on the user shows a "Your move · N" pill for the other chats' waits.
+  // With no pane of its own it is the only control and opens the tray at the inbox; no strip.
+  const inbox = aeInboxItems(waiting, null, sessionId);
+  const othersWaiting = pane
+    ? inbox.filter((item) => item.session_id !== sessionId).length
+    : inbox.length;
   const sheet = pane || othersWaiting > 0;
   // One clock for the progress button, its label and the timeline.
   const nowMs = useAeProgressNow();
@@ -902,6 +908,11 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const now = Date.now();
   const summary = aeDockSummary(items);
   const timelineOpen = openTray === "timeline" && sheet;
+  const othersOpen = timelineOpen && pane && othersPicked && othersWaiting > 0;
+  // The open timeline is this chat's own, not the others'.
+  const ownOpen = timelineOpen && !othersOpen;
+  // An open box stays under its pill when a question lands here; the pill goes once it shuts.
+  const pill = othersWaiting > 0 && (!pane || othersOpen || (onYou === 0 && hold === null));
   // A phone's viewport, never a split pane: each pane is a frame that can be narrower
   // than the phone breakpoint on a desktop, and keeps the desktop tray's cap.
   const phone = useIsMobileViewport() && !isAeSplitPane();
@@ -995,6 +1006,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   ) => {
     openerRef.current = opener;
     setConfirming(null);
+    setOthersPicked(false);
     setOpenTray(next);
     setScrollTo(kind);
   };
@@ -1061,18 +1073,24 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           view={progress}
           nowMs={nowMs}
           onYou={onYou}
-          open={timelineOpen}
-          controls={timelineOpen ? trayId : undefined}
-          onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
+          open={ownOpen}
+          controls={ownOpen ? trayId : undefined}
+          onClick={() => toggle(ownOpen ? null : "timeline", trackRef.current)}
         />
       )}
-      {!pane && othersWaiting > 0 && (
+      {pill && (
         <AeYourMovePill
-          ref={trackRef}
+          ref={pane ? pillRef : trackRef}
           count={othersWaiting}
-          open={timelineOpen}
-          controls={timelineOpen ? trayId : undefined}
-          onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
+          besideTrack={pane}
+          open={pane ? othersOpen : timelineOpen}
+          controls={(pane ? othersOpen : timelineOpen) ? trayId : undefined}
+          onClick={() => {
+            const closing = pane ? othersOpen : timelineOpen;
+            const opener = pane ? pillRef.current : trackRef.current;
+            toggle(closing ? null : "timeline", opener);
+            if (pane && !closing) setOthersPicked(true);
+          }}
         />
       )}
       {summary && lead && (
@@ -1154,12 +1172,12 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
         <span className="order-last flex shrink-0 items-center">
           <Caret
             ref={caretRef}
-            open={pane ? timelineOpen : dockOpen}
+            open={pane ? ownOpen : dockOpen}
             total={pane ? 0 : total}
-            controls={(pane ? timelineOpen : dockOpen) ? trayId : undefined}
+            controls={(pane ? ownOpen : dockOpen) ? trayId : undefined}
             testId={pane ? "ae-timeline-caret" : undefined}
             onClick={(event) => {
-              const closing = open && (!pane || timelineOpen);
+              const closing = open && (!pane || ownOpen);
               toggle(closing ? null : pane ? "timeline" : "list", event.currentTarget);
             }}
           />
@@ -1240,10 +1258,11 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             {timelineOpen && (
               <div>
                 <AeProgressSheet
-                  view={progress}
+                  view={othersOpen ? null : progress}
+                  othersOnly={othersOpen}
                   nowMs={nowMs}
                   sessionId={sessionId}
-                  questions={questions}
+                  questions={othersOpen ? undefined : questions}
                   heading={<h2 className={cn(TRAY_HEADING, "pt-1")}>Timeline</h2>}
                 />
               </div>

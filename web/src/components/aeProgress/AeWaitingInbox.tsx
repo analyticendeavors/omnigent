@@ -32,6 +32,7 @@ import {
 } from "@/lib/aeWaitingInbox";
 import { copyText } from "@/lib/clipboard";
 import { Link, useNavigate } from "@/lib/routing";
+import { useAeOpenPage } from "@/components/aeProgress/useAeOpenPage";
 import { cn } from "@/lib/utils";
 import { useChatStore } from "@/store/chatStore";
 import { aeRecommendedIndex } from "@/lib/aeChoiceLook";
@@ -85,6 +86,7 @@ function KindButtons({
   onPrompt: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
+  const openPage = useAeOpenPage();
   const isStep = item.id.startsWith("step:");
   if (item.kind === "merge" || item.kind === "stopped") return null;
   if (item.kind === "vote") {
@@ -94,11 +96,7 @@ function KindButtons({
           <button
             type="button"
             className={ROW_BTN}
-            onClick={() =>
-              navigate(
-                `/c/${encodeURIComponent(item.session_id!)}?file=${encodeURIComponent(item.page!)}`,
-              )
-            }
+            onClick={() => openPage(item.session_id!, item.page!)}
             data-testid="ae-row-open-page"
           >
             Open page

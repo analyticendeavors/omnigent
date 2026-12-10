@@ -42,6 +42,7 @@ vi.mock("@/store/chatStore", async () => {
   return { useChatStore };
 });
 
+import { FileViewerContext } from "@/shell/FileViewerContext";
 import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
 import { aeInboxGroups, aeInboxItems } from "@/lib/aeWaitingInbox";
@@ -147,6 +148,26 @@ describe("the inbox", () => {
     expect(navigateMock).toHaveBeenCalledWith(
       `/c/conv_a?file=${encodeURIComponent("/home/u/pages/nav.html")}`,
     );
+  });
+
+  it("opens a row's page in the viewer in its own chat, and navigates for another chat", () => {
+    const openFile = vi.fn();
+    const other = { ...VOTE, id: "card_vote_b", session_id: "conv_b", session_title: "B" };
+    const viewerFor = (conversationId: string) => ({ openFile, conversationId }) as never;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        {/* oxlint-disable-next-line react/jsx-no-constructed-context-values -- a test renders it once */}
+        <FileViewerContext.Provider value={viewerFor("conv_a")}>
+          <AeWaitingInbox items={[VOTE, other]} sessionId="conv_a" nowMs={0} />
+        </FileViewerContext.Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(within(row("card_vote")).getByText("Open page"));
+    expect(openFile).toHaveBeenCalledWith(VOTE.page);
+    expect(navigateMock).not.toHaveBeenCalled();
+    fireEvent.click(within(row("card_vote_b")).getByText("Open page"));
+    expect(navigateMock).toHaveBeenCalledWith(`/c/conv_b?file=${encodeURIComponent(VOTE.page!)}`);
+    expect(openFile).toHaveBeenCalledTimes(1);
   });
 
   it("shows a run's prompt before it is copied, and copies only the words on screen", async () => {
