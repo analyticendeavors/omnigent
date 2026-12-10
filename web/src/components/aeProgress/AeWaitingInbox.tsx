@@ -43,8 +43,9 @@ const PRIMARY_BTN =
   "border-brand-accent bg-brand-accent text-white hover:bg-brand-accent/85 dark:border-brand-accent dark:bg-brand-accent dark:text-white dark:hover:bg-brand-accent/85";
 const QUIET_BTN =
   "bg-transparent font-medium text-muted-foreground dark:bg-transparent dark:text-[#c9ccd4]";
+// A phone gives Jump a 44 px square to tap, the words centred in it.
 const JUMP =
-  "shrink-0 cursor-pointer whitespace-nowrap text-[13px] text-link hover:underline focus-visible:underline focus-visible:outline-none";
+  "shrink-0 cursor-pointer whitespace-nowrap text-[13px] text-link hover:underline focus-visible:underline focus-visible:outline-none max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center";
 // A mini card's buttons: the question card's size, 44 px tall on a phone.
 const ROW_BTN =
   "inline-flex max-w-full cursor-pointer items-center rounded-lg border border-border bg-foreground/5 px-[11px] py-1 text-left text-[13px] font-semibold wrap-anywhere text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50 max-md:min-h-11 dark:border-[#4a4d57] dark:bg-[#2b2d35] dark:text-[#f1f1f3] dark:hover:bg-[#363944]";

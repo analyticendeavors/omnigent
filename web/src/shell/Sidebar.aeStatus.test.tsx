@@ -24,6 +24,7 @@ vi.mock("@/hooks/useScopeCache", () => import("@/test/mockScopeCache"));
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type * as IdentityModule from "@/lib/identity";
@@ -385,6 +386,30 @@ describe("open question card marker", () => {
     expect(within(card).getByTestId("ae-awaiting-marker")).toBeInTheDocument();
     expect(badgeOf("p")[0]).toHaveAccessibleName("1 approval prompt waiting");
     expect(badgeOf("s")).toHaveLength(0);
+  });
+
+  it("opens the marker's own tooltip on a pointer hover, after the row's card", async () => {
+    const user = userEvent.setup();
+    mockConversations([conv("h")]);
+    renderSidebar([], [waitingItem("card_1", "h"), waitingItem("card_2", "h")]);
+    const link = screen.getByRole("link", { name: /Session h/ });
+    // The pointer crosses the row first, so its session card opens.
+    await user.hover(link);
+    expect(await screen.findByRole("tooltip", {}, { timeout: 2000 })).not.toHaveTextContent(
+      "2 questions waiting",
+    );
+    // Then onto the marker: its own tooltip takes over, the row's card closes.
+    await user.hover(within(link.closest("li")!).getByTestId("session-state-badge"));
+    expect(
+      await screen.findByRole("tooltip", { name: "2 questions waiting" }, { timeout: 2000 }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+    // Back on the row, its card comes back.
+    await user.hover(link);
+    await vi.waitFor(
+      () => expect(screen.getByRole("tooltip")).not.toHaveTextContent("2 questions waiting"),
+      { timeout: 2000 },
+    );
   });
 
   it("gives a chat with a pop-up and a card one marker", () => {

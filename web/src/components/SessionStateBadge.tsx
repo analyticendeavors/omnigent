@@ -100,7 +100,9 @@ function Dot({ tone }: { tone: string }) {
 export function SessionStateBadge({ state }: SessionStateBadgeProps) {
   const visual = describe(state);
   return (
-    <Tooltip>
+    // Plain words, nothing to reach into: no grace area, so the row's own card can open
+    // again as soon as the pointer moves back onto the row.
+    <Tooltip disableHoverableContent>
       <TooltipTrigger asChild>
         <span
           data-testid="session-state-badge"

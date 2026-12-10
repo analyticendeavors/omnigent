@@ -5540,7 +5540,10 @@ function ConversationRowImpl({
         ) : isMobile ? (
           rowLink
         ) : (
-          <Tooltip>
+          <Tooltip
+            // ae: no grace area on an awaiting row, so the marker's own tooltip opens on hover.
+            disableHoverableContent={awaiting}
+          >
             <TooltipTrigger asChild>{rowLink}</TooltipTrigger>
             <SessionTooltipContent
               conversation={conversation}
@@ -5584,7 +5587,10 @@ function ConversationRowImpl({
           </ContextMenuContent>
         </ContextMenu>
       ) : (
-        <Tooltip>
+        <Tooltip
+          // ae: no grace area on an awaiting row, so the marker's own tooltip opens on hover.
+          disableHoverableContent={awaiting}
+        >
           <ContextMenu>
             <ContextMenuTrigger asChild>
               <div className="w-full">
