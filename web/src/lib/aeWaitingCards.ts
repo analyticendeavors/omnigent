@@ -1,10 +1,13 @@
 // Everything that waits on the owner, one list (omnigent-ae, 2026-12-09): `GET /v1/ae/cards/waiting`
 // answers question cards (`ask_later`), the progress steps on the owner, pull requests ready to
 // merge and stopped chats. The sidebar marks a chat with an open question card from it, and a
-// turn-end notification says the chat's card. A step, a merge or a stopped chat carries a
-// prefixed id; only the rest are question cards.
+// turn-end notification says the chat's card, and a chat's own question cards are answered in
+// place through `POST /v1/ae/cards/{id}/answer`, which posts the answer into the asking chat. A
+// step, a merge or a stopped chat carries a prefixed id; only the rest are question cards.
 
 import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { fetchFileContent, fileContentToBlob } from "@/hooks/useFileContent";
+import { acquireChatImage, type ChatImageResult } from "@/lib/aeChatImageCache";
 import { authenticatedFetch } from "@/lib/identity";
 
 export type AeWaitingKind = "decide" | "task" | "look" | "merge" | "stopped";
@@ -41,7 +44,27 @@ export const AE_WAITING_QUERY_KEY = ["ae", "cards-waiting"] as const;
 export const AE_WAITING_POLL_MS = 30_000;
 /** A notification's body is cut here, like the approval toast's line. */
 export const AE_WAITING_NOTIFY_CHARS = 120;
+/**
+ * Longest answer the server takes: `cards.ANSWER_MAX` in ae_omni_policies, checked by
+ * `answer_card` (the `CardAnswer.answer` field's own bound, 20000, is looser).
+ */
+export const AE_CARD_ANSWER_MAX = 2000;
+/** Largest picture drawn in a card, the chat's inline image bound. */
+const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
 
+export const AE_WAITING_KIND_LABEL: Record<AeWaitingKind, string> = {
+  decide: "DECIDE",
+  task: "TASK",
+  look: "LOOK",
+  merge: "MERGE",
+  stopped: "STOPPED",
+};
+
+export function aeWaitingKindLabel(kind: string): string {
+  return AE_WAITING_KIND_LABEL[kind as AeWaitingKind] ?? kind.toUpperCase();
+}
+
+const CARD_KINDS: ReadonlySet<string> = new Set(["decide", "task", "look"]);
 const CARD_ORDER: Record<string, number> = { decide: 0, task: 1, look: 2 };
 const PREFIXES = ["step:", "merge:", "stopped:"];
 
@@ -65,6 +88,70 @@ export function aeWaitingOrder(items: readonly AeWaitingItem[]): AeWaitingItem[]
   return [...cards, ...items.filter((item) => !aeWaitingIsCard(item))];
 }
 
+const sameDay = (a: Date, b: Date) =>
+  a.getFullYear() === b.getFullYear() &&
+  a.getMonth() === b.getMonth() &&
+  a.getDate() === b.getDate();
+
+/** "8:51 AM" today, "Dec 7" before; empty when the time is unknown. */
+export function aeWaitingWhen(askedAt: number, nowMs = Date.now(), locale?: string): string {
+  if (!askedAt) return "";
+  const at = new Date(askedAt * 1000);
+  return sameDay(at, new Date(nowMs))
+    ? at.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
+    : at.toLocaleDateString(locale, { month: "short", day: "numeric" });
+}
+
+/** A picture's caption: its file name without the extension. */
+export function aeWaitingPictureName(path: string): string {
+  const base = path.split("/").pop() ?? path;
+  const name = base.replace(/\.[^.]+$/, "");
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : base;
+}
+
+/** The waiting item a timeline step names: its card, or the step itself. */
+export function aeWaitingForStep(
+  items: readonly AeWaitingItem[] | undefined,
+  sessionId: string | null | undefined,
+  step: { id: string; cardId?: string | null },
+): AeWaitingItem | null {
+  if (!items || !sessionId) return null;
+  return (
+    items.find(
+      (item) =>
+        item.session_id === sessionId &&
+        ((step.cardId && item.id === step.cardId) || item.id === `step:${sessionId}:${step.id}`),
+    ) ?? null
+  );
+}
+
+/**
+ * One chat's open question cards (`decide`, `task`, `look`; never a step, a merge or a stopped
+ * chat), newest first: the newest is the card shown in full.
+ */
+export function aeChatQuestions(
+  items: readonly AeWaitingItem[] | undefined,
+  sessionId: string | null | undefined,
+): AeWaitingItem[] {
+  if (!items || !sessionId) return [];
+  return items
+    .filter(
+      (item) => item.session_id === sessionId && CARD_KINDS.has(item.kind) && aeWaitingIsCard(item),
+    )
+    .sort((a, b) => b.asked_at - a.asked_at);
+}
+
+/**
+ * A card's words as a bold question and a muted detail: the server stores one line, so the
+ * split is after the first "?" that more words follow; otherwise it is all question.
+ */
+export function aeQuestionParts(text: string): { question: string; detail: string } {
+  const at = text.indexOf("? ");
+  if (at < 0) return { question: text, detail: "" };
+  const detail = text.slice(at + 2).trim();
+  return detail ? { question: text.slice(0, at + 1), detail } : { question: text, detail: "" };
+}
+
 async function readJson(res: Response): Promise<unknown> {
   try {
     return await res.json();
@@ -85,8 +172,6 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
     degraded: Array.isArray(body?.degraded) ? body.degraded : [],
   };
 }
-
-const CARD_KINDS: ReadonlySet<string> = new Set(["decide", "task", "look"]);
 
 /** Open question cards by chat id: real cards of kind `decide`, `task` or `look`. */
 export function aeOpenCardCounts(items: readonly AeWaitingItem[]): Map<string, number> {
@@ -148,6 +233,11 @@ export function useAeOpenCards(sessionId: string): number {
   );
 }
 
+/** The whole list, following the sidebar's poller (this hook never reads the list itself). */
+export function useAeWaitingList() {
+  return useQuery(WAITING_CACHE);
+}
+
 /**
  * Rereads the waiting list when a chat that has an open card changes, so an answered or closed
  * card's mark clears without waiting for the poll: at once, then at most once per `gapMs`. A
@@ -188,6 +278,62 @@ export function aeWaitingRefresher(queryClient: QueryClient, gapMs = 5_000) {
   };
 }
 
+/** Why an answer did not post: 409 is "already answered", 404 "gone". */
+export class AeCardAnswerError extends Error {
+  readonly status: number;
+  /** True only when the card itself was already answered or closed. */
+  readonly answered: boolean;
+
+  constructor(status: number, message: string, answered = false) {
+    super(message);
+    this.status = status;
+    this.answered = answered;
+  }
+}
+
+// `answer_card` answers 409 for a settled card with these words, and for an archived or parked
+// chat with its own sentence (nothing posted), whose agent-facing tail is dropped here.
+const SETTLED_409 = "already answered or closed";
+const AGENT_TAIL = / Tell the user\b.*$/s;
+
+export async function answerAeCard(cardId: string, answer: string): Promise<void> {
+  const res = await authenticatedFetch(`/v1/ae/cards/${encodeURIComponent(cardId)}/answer`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ answer }),
+  });
+  if (res.ok) return;
+  const body = (await readJson(res)) as { error?: { message?: string }; detail?: unknown } | null;
+  const said = body?.error?.message ?? (typeof body?.detail === "string" ? body.detail : null);
+  if (res.status === 409 && (!said || said.includes(SETTLED_409))) {
+    throw new AeCardAnswerError(409, "Already answered", true);
+  }
+  throw new AeCardAnswerError(
+    res.status,
+    res.status === 404
+      ? "This question is gone"
+      : (said?.replace(AGENT_TAIL, "") ?? `Could not post the answer (${res.status}); try again.`),
+  );
+}
+
+// Answers in flight, by card id: one post per card however often its card view remounts.
+const answering = new Set<string>();
+
+/** True while an answer to this card is out. */
+export function aeCardAnswerPending(cardId: string): boolean {
+  return answering.has(cardId);
+}
+
+/**
+ * Post an answer unless one to the same card is already out; null when skipped. The guard is
+ * module wide, so closing and reopening the pane or switching cards cannot post twice.
+ */
+export function answerAeCardOnce(cardId: string, answer: string): Promise<void> | null {
+  if (answering.has(cardId)) return null;
+  answering.add(cardId);
+  return answerAeCard(cardId, answer).finally(() => answering.delete(cardId));
+}
+
 /**
  * The open question card of a chat whose turn just ended, for its notification: the first in
  * card order, asked at or after `sinceMs` (when the chat last started running), so an
@@ -220,4 +366,29 @@ export async function aeWaitingCardFor(
 export function aeNotifyText(text: string, max = AE_WAITING_NOTIFY_CHARS): string {
   const clean = text.trim().replace(/\s+/g, " ");
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function rasterType(path: string): string | null {
+  const ext = /\.(png|jpe?g|gif|webp)$/i.exec(path)?.[1].toLowerCase();
+  return ext ? `image/${ext === "jpg" ? "jpeg" : ext}` : null;
+}
+
+/**
+ * A card's picture through the bounded file read the chat's inline images use (never a
+ * download URL), shared with them through the image cache.
+ */
+export function aeAcquireWaitingPicture(picture: AeWaitingPicture): {
+  promise: Promise<ChatImageResult>;
+  release: () => void;
+} {
+  return acquireChatImage(picture.session_id, picture.path, async () => {
+    const data = await fetchFileContent(picture.session_id, picture.path);
+    if (data.truncated || data.bytes > MAX_PICTURE_BYTES) return { kind: "too-large" };
+    const type = rasterType(picture.path);
+    if (!type) return { kind: "failed" };
+    return {
+      kind: "ready",
+      src: URL.createObjectURL(fileContentToBlob({ ...data, content_type: type })),
+    };
+  });
 }
