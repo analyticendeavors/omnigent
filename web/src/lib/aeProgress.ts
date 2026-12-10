@@ -29,6 +29,8 @@ export interface AeProgressRow {
   startedAt: number | null;
   endedAt: number | null;
   count: [number, number] | null;
+  /** Held for the user with no question behind it (the server's mark): it only waits. */
+  unasked?: boolean;
 }
 
 export interface AeProgressCheckpoint extends AeProgressRow {
@@ -134,6 +136,7 @@ function parseRow(raw: Json): AeProgressRow {
     startedAt: num(raw.started_at),
     endedAt: num(raw.ended_at),
     count: at != null && of != null ? [at, of] : null,
+    ...(raw.unasked === true ? { unasked: true } : {}),
   };
 }
 
@@ -299,6 +302,7 @@ export function aeStepTime(
     case "needs_you":
       return "yours";
     case "next":
+      if (step.unasked) return "waiting";
       if (left !== null) return `~${left} min`;
       // A wait on the user or a pull request has no length: name what ends it.
       if (step.kind === "wait" && step.owner === "user") return "yours";
@@ -430,11 +434,15 @@ export type AeProgressSegment = "done" | "running" | "you" | "waiting";
 
 const SEGMENT_ORDER: AeProgressSegment[] = ["done", "running", "you", "waiting"];
 
-/** A step the user ends: theirs, marked as theirs, or a wait on a pull request's merge. */
+/**
+ * A step the user ends: theirs, marked as theirs, or a wait on a pull request's merge. One
+ * the server marks `unasked` has no question behind it, so there is nothing to end yet.
+ */
 export const aeOnYou = (step: AeProgressRow) =>
-  step.owner === "user" ||
-  step.state === "needs_you" ||
-  (step.kind === "wait" && step.owner.startsWith("pr:"));
+  !step.unasked &&
+  (step.owner === "user" ||
+    step.state === "needs_you" ||
+    (step.kind === "wait" && step.owner.startsWith("pr:")));
 
 const isOpen = (step: AeProgressRow) => isCounted(step) && step.state !== "done";
 

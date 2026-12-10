@@ -25,6 +25,7 @@ import {
   aeMovedText,
   aeOwnerRole,
   aeProgressOwner,
+  aeOnYou,
   aeLeftSegments,
   aeCapSegments,
   AE_SEGMENT_CAP,
@@ -540,5 +541,41 @@ describe("the questions-first pane's words", () => {
     expect(aeTrackLabel(null, undefined, EVENING, true, 1)).toBe(
       "Waiting on you: 1. Close your questions",
     );
+  });
+});
+
+describe("a step with no question behind it", () => {
+  const raw = (id: string, state: string, more: Record<string, unknown> = {}) => ({
+    id,
+    name: `Step ${id}`,
+    kind: "wait",
+    owner: "user",
+    state,
+    ...more,
+  });
+  const view = parseAeProgress({
+    has_record: true,
+    counts: { done: 0, total: 2, left: 2, on_you: 1, waiting: 1, running: 0 },
+    machine_unknown: 0,
+    asks: [
+      {
+        id: "a1",
+        title: "T",
+        checkpoints: [raw("asked", "needs_you"), raw("quiet", "next", { unasked: true })],
+      },
+    ],
+  })!;
+  const [asked, quiet] = aeProgressSteps(view);
+
+  it("is not the user's, though the user owns it", () => {
+    expect(aeOnYou(asked!)).toBe(true);
+    expect(aeOnYou(quiet!)).toBe(false);
+    expect(aeYourMoves(view).map((step) => step.id)).toEqual(["asked"]);
+    expect(aeLeftSegments(view)).toEqual(["you", "waiting"]);
+  });
+
+  it("reads as waiting where a user's step reads as yours", () => {
+    expect(aeStepTime(asked!, EVENING)).toBe("yours");
+    expect(aeStepTime(quiet!, EVENING)).toBe("waiting");
   });
 });
