@@ -346,17 +346,24 @@ export function aeProgressOwner(owner: string): AeProgressOwner {
 
 export const aeCountText = (view: AeProgressView) => `${view.counts.done} of ${view.counts.total}`;
 
-/** The track's finish: the machine finish on a newer server, else the one finish. */
+/**
+ * The track's short finish, "~3:24 PM" (the weekday only on another day): the
+ * machine finish on a newer server, else the one finish. The label says it in full.
+ */
 export function aeTrackFinish(
   view: AeProgressView,
   locale?: string,
   nowMs?: number,
 ): string | null {
-  if (!view.plan) return aeFinishText(view, locale, nowMs);
+  if (!view.plan) {
+    if (aeNeedsYou(view, nowMs)) return null;
+    if (view.finishUnknown) return "finish unknown";
+    return view.finishAt === null ? null : `~${aeClock(view.finishAt, locale, nowMs)}`;
+  }
   const at = view.plan.machineFinishAt;
   // "+": steps with no measured time come on top of the measured finish.
   const more = (view.plan.machineUnknown ?? 0) > 0 ? "+" : "";
-  if (at !== null) return `machine ~${aeClock(at, locale, nowMs)}${more}`;
+  if (at !== null) return `~${aeClock(at, locale, nowMs)}${more}`;
   return view.finishUnknown && view.plan.left > 0 ? "finish unknown" : null;
 }
 
@@ -490,6 +497,17 @@ export function aeProgressSegments(view: AeProgressView, nowMs: number): AeProgr
     ...repeat("you", plan.onYou),
     ...repeat("waiting", plan.waiting),
   ];
+}
+
+/**
+ * What is left, one block per open step: running, on the user, then waiting.
+ * The closed track and the sheet's plan header both draw it; done steps stay words.
+ */
+export function aeLeftSegments(view: AeProgressView): AeProgressSegment[] {
+  const { plan } = view;
+  if (!plan) return sortSegments(aeProgressSteps(view).filter(isOpen).map(bucket));
+  const { running, onYou, waiting } = aeBucketCounts(plan);
+  return [...repeat("running", running), ...repeat("you", onYou), ...repeat("waiting", waiting)];
 }
 
 /** Open steps, from the server's count when it sends one. */

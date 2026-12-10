@@ -16,6 +16,7 @@ import {
   aeDoneToday,
   aeFinishedAsks,
   aeFinishText,
+  aeLeftSegments,
   aeMachineFinishText,
   aeMachineUnknownText,
   aeMovedSince,
@@ -291,7 +292,7 @@ function SinceBand({ seen, nowMs }: { seen: AeProgressSeen | null; nowMs: number
   );
 }
 
-/** "15 left", "10 done today", the buckets and the sorted bar. */
+/** "15 left", "10 done today", the buckets and a block per open step, as the track draws. */
 function PlanHeader({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   const plan = view.plan!;
   const done = aeDoneToday(view, nowMs).length;
@@ -321,7 +322,11 @@ function PlanHeader({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
           ))}
         </p>
       )}
-      <AeProgressBar segments={aeProgressSegments(view, nowMs)} className="mt-2.5" />
+      <AeProgressBar
+        segments={aeLeftSegments(view)}
+        look="blocks"
+        className="mt-2.5 gap-[3px] [&>span]:h-2.5"
+      />
     </>
   );
 }

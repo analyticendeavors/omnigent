@@ -6,10 +6,13 @@ import { AeActionDock } from "@/components/AeActionDock";
 import { ComposerWorkspaceBar } from "@/components/composer/ComposerControls";
 import { ComposerPrLink } from "@/components/composer/ComposerPrLink";
 import { ComposerWorkspaceStatus } from "@/components/composer/ComposerWorkspaceStatus";
+import { parseAeProgress } from "@/lib/aeProgress";
 import type { AePrCard } from "@/lib/aePrs";
 import { useChatStore } from "@/store/chatStore";
+import { AeProgressTrack } from "./AeProgressTrack";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
+  AE_PROGRESS_LEFT_SAMPLE,
   AE_PROGRESS_LONG_ASK_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
@@ -223,3 +226,24 @@ export const PlanFirstLookOpen: Story = {
 export const PlanLongAskOpen: Story = {
   args: { ...PLAN, answer: AE_PROGRESS_LONG_ASK_SAMPLE, open: "timeline" },
 };
+
+/** The track alone at a measured width: 309 px at a 1210 px window, 144 px on a phone. */
+function TrackAt({ width }: { width: number }) {
+  const view = parseAeProgress(AE_PROGRESS_LEFT_SAMPLE)!;
+  return (
+    <div style={{ width }} className="flex rounded-lg bg-card">
+      <AeProgressTrack
+        view={view}
+        nowMs={AE_PROGRESS_PLAN_NOW_MS}
+        open={false}
+        onClick={() => {}}
+      />
+    </div>
+  );
+}
+export const TrackDesktop309: Story = { render: () => <TrackAt width={309} /> };
+export const TrackPhone144: Story = { render: () => <TrackAt width={144} /> };
+export const PlanLeft: Story = {
+  args: { ...PLAN, answer: AE_PROGRESS_LEFT_SAMPLE, prs: [draft(594)] },
+};
+export const PlanLeftOpen: Story = { args: { ...PlanLeft.args, open: "timeline" } };

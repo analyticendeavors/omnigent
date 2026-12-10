@@ -524,3 +524,10 @@ export const AE_PROGRESS_LONG_ASK_SAMPLE = {
     ...AE_PROGRESS_PLAN_SAMPLE.asks.slice(1),
   ],
 };
+
+/** The closed bar's shape: 14 left (5 running, 2 on you, 7 waiting), machine work done today. */
+export const AE_PROGRESS_LEFT_SAMPLE = {
+  ...AE_PROGRESS_PLAN_SAMPLE,
+  counts: { ...AE_PROGRESS_PLAN_SAMPLE.counts, left: 14, waiting: 7 },
+  machine_finish_at: pm(23, 24),
+};

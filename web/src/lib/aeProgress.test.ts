@@ -25,6 +25,7 @@ import {
   aeMovedText,
   aeOwnerRole,
   aeProgressOwner,
+  aeLeftSegments,
   aeProgressSegments,
   aeProgressShows,
   aeProgressSteps,
@@ -140,12 +141,15 @@ describe("progress words", () => {
   it("names the weekday of a time that is not today", () => {
     const afterMidnight = { ...full, finishAt: epoch(25, 0) };
     expect(plain(aeFinishText(afterMidnight, "en-US", NOW))).toBe("about 1:00 AM Tue");
+    expect(plain(aeTrackFinish(afterMidnight, "en-US", NOW))).toBe("~1:00 AM Tue");
     const yesterday = { ...byId("c1"), endedAt: epoch(-1, 12) };
     expect(plain(aeStepTime(yesterday, NOW, "en-US"))).toBe("11:12 PM Sun");
   });
 
   it("tells the finish, or nothing", () => {
     expect(plain(aeFinishText(full, "en-US", NOW))).toBe("about 2:30 PM");
+    // The track's short finish carries no weekday today.
+    expect(plain(aeTrackFinish(full, "en-US", NOW))).toBe("~2:30 PM");
     expect(aeFinishText(bare)).toBeNull();
   });
 
@@ -214,6 +218,9 @@ describe("progress words", () => {
       checkpoints: [...ask.checkpoints, { ...byId("c1"), state: "dropped" as const }],
     };
     expect(aeProgressSegments({ ...full, asks: [dropped] }, NOW)).toHaveLength(5);
+    // What is left: the open steps alone, a dropped one not among them.
+    expect(aeLeftSegments({ ...full, asks: [dropped] })).not.toContain("done");
+    expect(aeLeftSegments(full)).toEqual(["running", "running", "you", "waiting", "waiting"]);
     expect(aeAskLine(dropped, steps)).toMatchObject({ done: 2, total: 5, open: true });
   });
 
@@ -313,6 +320,15 @@ describe("the plan from a newer server", () => {
     expect(aeFinishedAsks(withFresh, aeDoneToday(withFresh, EVENING))).toBe(4);
   });
 
+  it("draws what is left as one block per open step, with no done block", () => {
+    expect(aeLeftSegments(view)).toEqual([
+      ...Array(5).fill("running"),
+      ...Array(2).fill("you"),
+      ...Array(8).fill("waiting"),
+    ]);
+    expect(aeLeftSegments(view)).toEqual(aeProgressSegments(view, EVENING).slice(10));
+  });
+
   it("sorts the bar: done today, running, on you, waiting", () => {
     const segments = aeProgressSegments(view, EVENING);
     expect(segments).toHaveLength(25);
@@ -332,7 +348,8 @@ describe("the plan from a newer server", () => {
 
   it("tells the machine finish and what each answer starts", () => {
     expect(plain(aeMachineFinishText(view, "en-US", EVENING))).toBe("about 1:10 AM Wed");
-    expect(plain(aeTrackFinish(view, "en-US", EVENING))).toBe("machine ~1:10 AM Wed");
+    // The track's short finish: the weekday only because 1:10 AM is tomorrow.
+    expect(plain(aeTrackFinish(view, "en-US", EVENING))).toBe("~1:10 AM Wed");
     expect(aeAnswerStarts(view, EVENING)).toBe("~45 min more");
     const none = live.map((s) => ({ ...s, unlocksAt: s.unlocksAt === null ? null : 0 }));
     const flat = { ...view, asks: [{ ...view.asks[0]!, checkpoints: none }] };
@@ -345,7 +362,7 @@ describe("the plan from a newer server", () => {
     expect(aeMachineFinishText(unmeasured)).toBe("unknown");
     expect(aeTrackFinish(unmeasured)).toBe("finish unknown");
     const more = { ...view, plan: { ...view.plan!, machineUnknown: 2 } };
-    expect(plain(aeTrackFinish(more, "en-US", EVENING))).toBe("machine ~1:10 AM Wed+");
+    expect(plain(aeTrackFinish(more, "en-US", EVENING))).toBe("~1:10 AM Wed+");
     expect(plain(aeTrackLabel(more, "en-US", EVENING))).toBe(
       "Progress: 15 left, 2 on you, machine work done about 1:10 AM Wed, plus 2 steps with no time yet. Open the timeline",
     );

@@ -70,18 +70,19 @@ afterEach(() => {
 });
 
 describe("progress track", () => {
-  it("shows the sorted bar, what is left and the finish", async () => {
+  it("shows a block per open step, what is left and the short finish", async () => {
     setup(AE_PROGRESS_SAMPLE);
     const row = await track();
     expect(screen.getByTestId("ae-progress-left")).toHaveTextContent("5 left");
     expect(row).not.toHaveTextContent("Now:");
     // An older server sends no buckets: no pill, and the one finish.
     expect(screen.queryByTestId("ae-progress-on-you")).toBeNull();
-    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^about /);
+    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^~\d/);
     const segments = [...screen.getByTestId("ae-progress-bar").children].map((one) =>
       one.getAttribute("data-segment"),
     );
-    expect(segments).toEqual(["done", "done", "running", "running", "you", "waiting", "waiting"]);
+    // Done steps are words in the sheet, never blocks.
+    expect(segments).toEqual(["running", "running", "you", "waiting", "waiting"]);
     expect(row).toHaveAccessibleName(/^Progress: 5 left, about .*\. Open the timeline$/);
     expect(row).toHaveAttribute("type", "button");
     expect(row).toHaveAttribute("aria-expanded", "false");
@@ -95,22 +96,38 @@ describe("progress track", () => {
     const pill = screen.getByTestId("ae-progress-on-you");
     expect(pill).toHaveTextContent("2 on you");
     expect(pill).toHaveClass("border-warning", ...AMBER);
-    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^machine ~1:10/);
-    expect(screen.getByTestId("ae-progress-bar").children).toHaveLength(25);
+    // The short finish: "~1:10 AM Wed", no "machine"; the label keeps the full words.
+    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^~1:10 AM Wed$/);
+    const bar = screen.getByTestId("ae-progress-bar");
+    expect(bar).toHaveAttribute("data-look", "blocks");
+    expect([...bar.children].map((one) => one.getAttribute("data-segment"))).toEqual([
+      ...Array(5).fill("running"),
+      ...Array(2).fill("you"),
+      ...Array(8).fill("waiting"),
+    ]);
     expect(row).toHaveAccessibleName(/^Progress: 15 left, 2 on you, machine work done about /);
   });
 
-  it("gives way by the row's own width: the finish, the bar, then the pill", async () => {
+  it("gives way by the row's own width: the blocks narrow, the finish goes, the line takes over", async () => {
     vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_PLAN_NOW_MS);
     setup(AE_PROGRESS_PLAN_SAMPLE);
-    await track();
-    expect(screen.getByTestId("ae-progress-finish").className).toContain("@max-[400px]:hidden");
-    const bar = screen.getByTestId("ae-progress-bar").className;
-    expect(bar).toContain("@max-[250px]:w-16");
-    // Beside a pill the bar goes first, so what waits on the user stays in view.
-    expect(bar).toContain("@max-[200px]:hidden");
-    expect(bar).not.toContain("@max-[110px]:hidden");
-    expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[140px]:hidden");
+    const row = await track();
+    // jsdom has no container queries, so the tiers are read from the classes.
+    expect(row.className).toContain("@container");
+    expect(screen.getByTestId("ae-progress-finish").className).toContain("@max-[260px]:hidden");
+    const blocks = screen.getByTestId("ae-progress-bar").className;
+    // The blocks take what the words leave, so the words never give way first.
+    expect(blocks).toContain("grow");
+    expect(blocks).toContain("max-w-30");
+    expect(blocks).toContain("@max-[200px]:hidden");
+    const line = screen.getByTestId("ae-progress-line");
+    expect(line).toHaveAttribute("data-look", "line");
+    expect(line.className).toContain("hidden");
+    expect(line.className).toContain("@max-[200px]:flex");
+    expect(line.className).toContain("absolute");
+    expect(line.children).toHaveLength(15);
+    expect(line.firstElementChild!.className).toContain("h-[3px]");
+    expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[110px]:hidden");
   });
 
   it("hides the pill when nothing is on the user", async () => {
@@ -118,17 +135,24 @@ describe("progress track", () => {
     setup({ ...plan, counts: { ...plan.counts, on_you: 0, on_you_now: 0, waiting: 10 } });
     await track();
     expect(screen.queryByTestId("ae-progress-on-you")).toBeNull();
-    // With no pill to make room for, the bar keeps its place down to 110 px.
-    const bar = screen.getByTestId("ae-progress-bar").className;
-    expect(bar).toContain("@max-[110px]:hidden");
-    expect(bar).not.toContain("@max-[200px]:hidden");
+    const segments = [...screen.getByTestId("ae-progress-line").children];
+    expect(segments.map((one) => one.getAttribute("data-segment"))).not.toContain("you");
+  });
+
+  it("draws no blocks and no line once nothing is left", async () => {
+    const plan = AE_PROGRESS_PLAN_SAMPLE;
+    setup({ ...plan, counts: { ...plan.counts, left: 0, on_you: 0, on_you_now: 0, waiting: 0 } });
+    await track();
+    expect(screen.getByTestId("ae-progress-left")).toHaveTextContent("All done");
+    expect(screen.queryByTestId("ae-progress-bar")).toBeNull();
+    expect(screen.queryByTestId("ae-progress-line")).toBeNull();
   });
 
   it("keeps the clock time while the wait on the user is ahead", async () => {
     setup(AE_PROGRESS_WAIT_AHEAD_SAMPLE);
     const row = await track();
     const finish = screen.getByTestId("ae-progress-finish");
-    expect(finish).toHaveTextContent(/^about /);
+    expect(finish).toHaveTextContent(/^~\d/);
     expect(finish).not.toHaveClass("text-amber-700");
     expect(row).toHaveAccessibleName(/, about .*\. Open the timeline$/);
     const sheet = await openSheet();
@@ -324,6 +348,12 @@ describe("progress sheet from a newer server", () => {
     expect(sheet).toHaveTextContent("5 running · 2 on you · 8 waiting to start");
     expect(within(sheet).getByText("5 running")).toHaveClass("text-brand-accent");
     expect(within(sheet).getByText("2 on you")).toHaveClass(...AMBER);
+    // The header's blocks are the track's: what is left, no done block.
+    const [, header] = screen.getAllByTestId("ae-progress-bar");
+    expect(sheet).toContainElement(header!);
+    const segments = [...header!.children].map((one) => one.getAttribute("data-segment"));
+    expect(segments).toHaveLength(15);
+    expect(segments).not.toContain("done");
   });
 
   it("tells the machine finish, the waits and what each answer starts", async () => {
@@ -359,7 +389,7 @@ describe("progress sheet from a newer server", () => {
   it("marks the slim bar's machine finish when steps have no time yet", async () => {
     setup(AE_PROGRESS_PLAN_UNMEASURED_SAMPLE);
     const row = await track();
-    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^machine ~1:10 AM Wed\+$/);
+    expect(screen.getByTestId("ae-progress-finish")).toHaveTextContent(/^~1:10 AM Wed\+$/);
     expect(row).toHaveAccessibleName(/about 1:10 AM Wed, plus 1 step with no time yet\. Open/);
   });
 

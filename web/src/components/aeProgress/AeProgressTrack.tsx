@@ -6,7 +6,7 @@ import {
   AE_PROGRESS_WARN_TEXT,
   aeLeft,
   aeLeftText,
-  aeProgressSegments,
+  aeLeftSegments,
   aeTrackFinish,
   aeTrackLabel,
   type AeProgressView,
@@ -14,57 +14,72 @@ import {
 import { cn } from "@/lib/utils";
 import { AeProgressBar } from "./AeProgressMarks";
 
-// Each tier is the row's own content at its widest: the bar, "15 left", the
-// "4 on you" pill and "machine ~12:30 PM Tue", plus the gaps. The finish goes
-// first, then the bar narrows. With a pill, the bar goes next and the pill last:
-// what waits on the user outranks the bar (measured 2026-12-09 on a phone, where
-// the row had 144 px: "15 left" 39 px, "1 on you" 73 px, gaps 8 px).
-const FINISH_GONE = "@max-[400px]:hidden";
-const BAR_NARROW = "@max-[250px]:w-16";
-const BAR_GONE_BESIDE_PILL = "@max-[200px]:hidden";
-// 140 px holds the widest pair, "120 left" and "12 on you" (135 px), with room to spare.
-const PILL_GONE = "@max-[140px]:hidden";
-const BAR_GONE = "@max-[110px]:hidden";
+// Each tier is the track button's own width (measured 2026-12-09: 309 px at a
+// 1210 px window, 131 to 144 px on a 390 px phone). The blocks take the room
+// the words leave, 48 to 120 px, then the finish goes. Under 200 px the blocks
+// become a thin line under the words, so "14 left" (39 px) and "2 on you"
+// (73 px) keep the row. The widest pair, "120 left" and "12 on you", needs
+// 133 px; under that the pill ends in an ellipsis, and it goes under 110 px.
+const FINISH_GONE = "@max-[260px]:hidden";
+const BLOCKS_GONE = "@max-[200px]:hidden";
+const LINE_SHOWN = "hidden @max-[200px]:flex";
+const ROW_ABOVE_LINE = "@max-[200px]:pb-1";
+const PILL_GONE = "@max-[110px]:hidden";
 
 function TrackRow({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
-  const segments = aeProgressSegments(view, nowMs);
+  const segments = aeLeftSegments(view);
   const onYou = view.plan?.onYou ?? 0;
   const finish = aeTrackFinish(view, undefined, nowMs);
   return (
     <>
+      <span
+        className={cn(
+          "flex h-full w-full min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap @max-[160px]:gap-1.5",
+          segments.length > 0 && ROW_ABOVE_LINE,
+        )}
+      >
+        {segments.length > 0 && (
+          <AeProgressBar
+            segments={segments}
+            look="blocks"
+            className={cn(
+              "max-w-30 min-w-12 grow basis-0 overflow-hidden",
+              segments.length > 20 && "gap-px",
+              BLOCKS_GONE,
+            )}
+          />
+        )}
+        <span data-testid="ae-progress-left" className="shrink-0 font-semibold text-foreground">
+          {aeLeftText(aeLeft(view))}
+        </span>
+        {onYou > 0 && (
+          <span
+            data-testid="ae-progress-on-you"
+            className={cn(
+              "min-w-0 shrink-0 truncate rounded-full border border-warning px-2 text-[13px] leading-[18px] font-semibold @max-[200px]:shrink",
+              AE_PROGRESS_WARN_TEXT,
+              PILL_GONE,
+            )}
+          >
+            {onYou} on you
+          </span>
+        )}
+        {finish !== null && (
+          <span
+            data-testid="ae-progress-finish"
+            className={cn("min-w-0 truncate text-muted-foreground", FINISH_GONE)}
+          >
+            {finish}
+          </span>
+        )}
+      </span>
       {segments.length > 0 && (
         <AeProgressBar
           segments={segments}
-          thin
-          className={cn(
-            "w-30 min-w-0 shrink gap-px overflow-hidden",
-            BAR_NARROW,
-            onYou > 0 ? BAR_GONE_BESIDE_PILL : BAR_GONE,
-          )}
+          look="line"
+          testId="ae-progress-line"
+          className={cn("pointer-events-none absolute inset-x-1 bottom-px", LINE_SHOWN)}
         />
-      )}
-      <span data-testid="ae-progress-left" className="shrink-0 font-semibold text-foreground">
-        {aeLeftText(aeLeft(view))}
-      </span>
-      {onYou > 0 && (
-        <span
-          data-testid="ae-progress-on-you"
-          className={cn(
-            "shrink-0 rounded-full border border-warning px-2 text-[13px] leading-[18px] font-semibold",
-            AE_PROGRESS_WARN_TEXT,
-            PILL_GONE,
-          )}
-        >
-          {onYou} on you
-        </span>
-      )}
-      {finish !== null && (
-        <span
-          data-testid="ae-progress-finish"
-          className={cn("min-w-0 truncate text-muted-foreground", FINISH_GONE)}
-        >
-          {finish}
-        </span>
       )}
     </>
   );
@@ -102,11 +117,9 @@ export const AeProgressTrack = forwardRef<
       aria-expanded={open}
       aria-controls={controls}
       onClick={onClick}
-      className="@container order-first flex h-6 min-w-0 flex-1 cursor-pointer rounded-md text-left text-sm text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+      className="@container relative order-first flex h-6 min-w-0 flex-1 cursor-pointer rounded-md text-left text-sm text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className="flex w-full min-w-0 items-center gap-2.5 overflow-hidden whitespace-nowrap @max-[300px]:gap-2">
-        <TrackRow view={view} nowMs={nowMs} />
-      </span>
+      <TrackRow view={view} nowMs={nowMs} />
     </button>
   );
 });

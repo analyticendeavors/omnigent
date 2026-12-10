@@ -65,29 +65,45 @@ const SEGMENT: Record<AeProgressSegment, string> = {
   waiting: "bg-muted-foreground/25",
 };
 
-/** Segments in the order given (the callers sort them); `thin` is the track's. */
+/** How the bar draws: the sheet's bar, the track's blocks, or the phone's line under the words. */
+export type AeProgressBarLook = "bar" | "blocks" | "line";
+
+// The blocks and the line hold only open steps, so waiting reads a shade stronger.
+const LOOK: Record<AeProgressBarLook, { bar: string; segment: string; waiting?: string }> = {
+  bar: { bar: "gap-0.5", segment: "h-1.5 rounded-full" },
+  blocks: { bar: "gap-0.5", segment: "h-2 rounded-[1.5px]", waiting: "bg-muted-foreground/40" },
+  line: { bar: "gap-[1.5px]", segment: "h-[3px] rounded-[1px]", waiting: "bg-muted-foreground/40" },
+};
+
+/** Segments in the order given (the callers sort them). */
 export function AeProgressBar({
   segments,
   className,
-  thin = false,
+  look = "bar",
   testId = "ae-progress-bar",
 }: {
   segments: AeProgressSegment[];
   className?: string;
-  thin?: boolean;
+  look?: AeProgressBarLook;
   testId?: string;
 }) {
   return (
-    <span aria-hidden="true" data-testid={testId} className={cn("flex gap-0.5", className)}>
+    <span
+      aria-hidden="true"
+      data-testid={testId}
+      data-look={look}
+      className={cn("flex", LOOK[look].bar, className)}
+    >
       {segments.map((segment, index) => (
         <span
           // oxlint-disable-next-line react/no-array-index-key -- positional, never reordered in place
           key={index}
           data-segment={segment}
           className={cn(
-            "min-w-0 flex-1 rounded-full",
-            thin ? "h-[5px] rounded-xs" : "h-1.5",
+            "min-w-0 flex-1",
+            LOOK[look].segment,
             SEGMENT[segment],
+            segment === "waiting" && LOOK[look].waiting,
           )}
         />
       ))}
