@@ -6,7 +6,8 @@
 
 import type * as ActivityHooksModule from "@/hooks/aeSessionActivityHooks";
 import type * as IdentityModule from "@/lib/identity";
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/useScopeCache", () => import("@/test/mockScopeCache"));
@@ -93,25 +94,28 @@ function setView(view: Record<string, unknown>) {
   );
 }
 
-function renderSidebar() {
+function renderSidebar({ strict = false }: { strict?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Wrap = strict ? StrictMode : "div";
   return render(
-    <QueryClientProvider client={qc}>
-      <SidebarDataProvider>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={["/"]}>
-            <CapabilitiesProvider
-              info={{
-                ...FALLBACK_SERVER_INFO,
-                features: { ...FALLBACK_SERVER_INFO.features, sidebar_grouping_ui: true },
-              }}
-            >
-              <Sidebar open={true} onClose={vi.fn()} />
-            </CapabilitiesProvider>
-          </MemoryRouter>
-        </TooltipProvider>
-      </SidebarDataProvider>
-    </QueryClientProvider>,
+    <Wrap>
+      <QueryClientProvider client={qc}>
+        <SidebarDataProvider>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={["/"]}>
+              <CapabilitiesProvider
+                info={{
+                  ...FALLBACK_SERVER_INFO,
+                  features: { ...FALLBACK_SERVER_INFO.features, sidebar_grouping_ui: true },
+                }}
+              >
+                <Sidebar open={true} onClose={vi.fn()} />
+              </CapabilitiesProvider>
+            </MemoryRouter>
+          </TooltipProvider>
+        </SidebarDataProvider>
+      </QueryClientProvider>
+    </Wrap>,
   );
 }
 
@@ -141,6 +145,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useConvMock.mockReset();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("lead row slots", () => {
@@ -232,7 +238,7 @@ describe("lead row slots", () => {
     const slot = within(lead()).getByTestId("ae-lead-time");
     expect(slot.className).toContain("md:group-hover:right-[110px]!");
     expect(slot.className).not.toContain("md:group-hover:opacity-0");
-    expect(link().className).toContain("md:group-hover:pr-[130px]!");
+    expect(link().className).toContain("md:group-hover:pr-[138px]!");
     expect(link().className).not.toContain("md:group-hover:pr-[106px]!");
     // The tooltip text is unchanged.
     expect(
@@ -276,5 +282,50 @@ describe("lead row slots", () => {
     const cls = within(lead()).getByTestId("conversation-actions").parentElement!.className;
     expect(cls).not.toContain("--ae-fade-color");
     expect(cls).not.toContain("bg-[");
+  });
+});
+
+describe("measured time text", () => {
+  it("keeps following the time's width under StrictMode, on lead and standalone rows", () => {
+    // Review round 1 (2026-12-10): StrictMode's mount, unmount and remount left the
+    // ResizeObserver disconnected, so "5m" changing to "12h" kept the 15px reserve.
+    let timeW = 15;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const w = this.parentElement?.dataset.testid === "session-row-updated" ? timeW : 0;
+      return { width: w, height: 0, top: 0, left: 0, right: w, bottom: 0, x: 0, y: 0 } as DOMRect;
+    });
+    const live = new Set<{ cb: () => void }>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private entry: { cb: () => void };
+        constructor(cb: () => void) {
+          this.entry = { cb };
+        }
+        observe() {
+          live.add(this.entry);
+        }
+        unobserve() {}
+        disconnect() {
+          live.delete(this.entry);
+        }
+      },
+    );
+    useRows([...ROWS, row("Solo", 20, {})]);
+    setView({ show: ["updated"] });
+    renderSidebar({ strict: true });
+    const solo = () => document.querySelector<HTMLElement>(`a[href="/c/${sid("Solo")}"]`)!;
+    // The lead's slot: 28 + the text + the 8px title gap.
+    expect(link().style.paddingRight).toBe("51px");
+    expect(solo().style.getPropertyValue("--ae-time-w")).toBe("15px");
+
+    timeW = 24;
+    act(() => {
+      for (const o of live) o.cb();
+    });
+    expect(link().style.paddingRight).toBe("60px");
+    expect(solo().style.getPropertyValue("--ae-time-w")).toBe("24px");
   });
 });

@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SessionStateBadge } from "./SessionStateBadge";
@@ -31,7 +32,11 @@ describe("SessionStateBadge — per-state rendering", () => {
   it("keeps the awaiting tooltip text unchanged", async () => {
     renderBadge({ kind: "awaiting", count: 2, cards: 1 });
     const badge = screen.getByTestId("session-state-badge");
-    fireEvent.focus(badge);
+    // The bubble has no words, so a keyboard user Tabs to it and the tooltip opens.
+    expect(badge).toHaveAttribute("tabindex", "0");
+    expect(badge).toHaveClass("focus-visible:ring-2");
+    await userEvent.tab();
+    expect(badge).toHaveFocus();
     const tips = await screen.findAllByText("2 approval prompts and 1 question waiting");
     expect(tips.length).toBeGreaterThan(0);
   });

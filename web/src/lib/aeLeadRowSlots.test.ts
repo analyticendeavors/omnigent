@@ -164,10 +164,10 @@ describe("lead row slots", () => {
     it("grows a lead's hover reserve by the bubble and a 4px gap, only for that row", () => {
       // 106 (actions) + 4 + 20.
       expect(classes(AE_LEAD_ACTIONS_RESERVE_AWAITING)).toEqual([
-        "md:group-hover:pr-[130px]!",
-        "md:group-has-[:focus-visible:not([data-testid=ae-family-fold])]:pr-[130px]!",
+        "md:group-hover:pr-[138px]!",
+        "md:group-has-[:focus-visible:not([data-testid=ae-family-fold])]:pr-[138px]!",
       ]);
-      expect(AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING).toBe("md:pr-[130px]!");
+      expect(AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING).toBe("md:pr-[138px]!");
     });
     it("does the same on a row outside a family", () => {
       expect(AE_ROW_AWAITING_RESERVE).toBe("pr-[34px]");
@@ -175,16 +175,16 @@ describe("lead row slots", () => {
       expect(classes(AE_ROW_AWAITING_SLOT)).toContain("md:group-hover:right-20");
       expect(AE_ROW_AWAITING_SLOT).not.toContain("opacity-0");
       expect(AE_ROW_AWAITING_ACTIONS_RESERVE).toBe(
-        "md:group-hover:pr-26 md:group-has-[:focus-visible]:pr-26",
+        "md:group-hover:pr-[110px] md:group-has-[:focus-visible]:pr-[110px]",
       );
-      expect(AE_ROW_AWAITING_ACTIONS_RESERVE_MENU).toBe("md:pr-26");
+      expect(AE_ROW_AWAITING_ACTIONS_RESERVE_MENU).toBe("md:pr-[110px]");
     });
   });
 
   describe("time text on a row outside a family", () => {
     it("reserves the measured width plus the gap, 34px until measured", () => {
       expect(AE_ROW_TIME_RESERVE).toBe("pr-[calc(var(--ae-time-w,34px)+16px)]");
-      expect(AE_ROW_TIME_RESERVE_SHARED).toBe("pr-[calc(var(--ae-time-w,34px)+44px)]");
+      expect(AE_ROW_TIME_RESERVE_SHARED).toBe("pr-[calc(var(--ae-time-w,34px)+36px)]");
       expect(AE_ROW_TIME_SHARED_RIGHT).toBe("right-[calc(var(--ae-time-w,34px)+12px)]");
       expect(aeTimeWidthStyle(null)).toBeUndefined();
       expect(aeTimeWidthStyle(17)).toEqual({ "--ae-time-w": "17px" });

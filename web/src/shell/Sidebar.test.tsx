@@ -644,7 +644,7 @@ describe("Sidebar session list", () => {
     // thing keeping the title clear of it. On hover and keyboard focus the actions
     // show and the bubble moves left of them (right-20) instead of fading, so its
     // tooltip can be reached; the reserve widens by the bubble on the same
-    // triggers (pr-26), so the title never slides under it.
+    // triggers (pr-[110px], 8px clear of it), so the title never slides under it.
     mockConversations([
       conv("conv_awaiting", "Claude Code", {
         title: "Awaiting row title",
@@ -660,7 +660,7 @@ describe("Sidebar session list", () => {
     expect(row).toHaveClass("pr-[34px]");
 
     for (const trigger of ["md:group-hover:", "md:group-has-[:focus-visible]:"]) {
-      expect(row.className).toContain(`${trigger}pr-26`);
+      expect(row.className).toContain(`${trigger}pr-[110px]`);
       expect(row.className).not.toContain(`${trigger}pr-20`);
       expect(tag.parentElement!.className).toContain(`${trigger}right-20`);
       expect(tag.parentElement!.className).not.toContain(`${trigger}opacity-0`);

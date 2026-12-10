@@ -24,6 +24,8 @@ interface Visual {
   render: () => ReactElement;
   /** Where the tooltip opens; left unless set. */
   side?: "top" | "left";
+  /** Icon-only, so its meaning lives in the tooltip: take keyboard focus to open it. */
+  focusable?: boolean;
 }
 
 function describe(state: SessionState): Visual {
@@ -40,6 +42,7 @@ function describe(state: SessionState): Visual {
         // of the row actions, too far in for a left tooltip, which then flipped
         // right over the actions.
         side: "top",
+        focusable: true,
       };
     }
     case "running":
@@ -104,7 +107,14 @@ export function SessionStateBadge({ state }: SessionStateBadgeProps) {
           data-state={visual.kind}
           role="img"
           aria-label={visual.ariaLabel}
-          className="inline-flex h-5 shrink-0 items-center justify-center"
+          // The awaiting bubble carries no words, so Tab reaches it and its
+          // tooltip opens on focus (review round 1, 2026-12-10).
+          tabIndex={visual.focusable ? 0 : undefined}
+          className={cn(
+            "inline-flex h-5 shrink-0 items-center justify-center",
+            visual.focusable &&
+              "rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          )}
         >
           {visual.render()}
         </span>

@@ -143,8 +143,7 @@ export const AE_LEAD_ACTIONS_RESERVE_MENU = "md:pr-[106px]!";
 // The "Needs response" bubble stays in view while the actions show, 4px left of
 // them (106 + 4 = 110), and takes the pointer (its own box only, `*:`, so the rest
 // of the slot still clicks through to the row) so its tooltip can be reached; the
-// title then ends at
-// the bubble: 110 + 20 = 130. `!` beats the slot's inline right offset and the row's
+// title then ends TITLE_GAP short of the bubble: 110 + 20 + 8 = 138. `!` beats the slot's inline right offset and the row's
 // inline padding. Written out in full for Tailwind.
 export const AE_LEAD_AWAITING_SLOT = [
   "-translate-y-1/2 pointer-events-none absolute flex h-5 items-center",
@@ -153,16 +152,16 @@ export const AE_LEAD_AWAITING_SLOT = [
   "md:group-has-[[aria-expanded=true]]:right-[110px]!",
 ].join(" ");
 export const AE_LEAD_ACTIONS_RESERVE_AWAITING = [
-  "md:group-hover:pr-[130px]!",
-  "md:group-has-[:focus-visible:not([data-testid=ae-family-fold])]:pr-[130px]!",
+  "md:group-hover:pr-[138px]!",
+  "md:group-has-[:focus-visible:not([data-testid=ae-family-fold])]:pr-[138px]!",
 ].join(" ");
-export const AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING = "md:pr-[130px]!";
+export const AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING = "md:pr-[138px]!";
 
 // A row outside a family puts its marker in a 24px box at right-1 (center 16px from
 // the edge, under the kebab), so the bubble's left edge is 4 + 2 + 20 = 26 and the
 // title keeps the 8px gap: 34. With the shared icon it keeps the dot rows' pr-14.
-// While its pin, archive and kebab show (pr-20, 80px), the box moves 80px in and the
-// title ends at it: 80 + 24 = 104 (pr-26).
+// While its pin, archive and kebab show (pr-20, 80px), the box moves 80px in, the
+// bubble's left edge is 80 + 2 + 20 = 102, and the title keeps the 8px gap: 110.
 export const AE_ROW_AWAITING_RESERVE = "pr-[34px]";
 export const AE_ROW_AWAITING_RESERVE_SHARED = "pr-14";
 export const AE_ROW_AWAITING_SLOT = [
@@ -171,14 +170,15 @@ export const AE_ROW_AWAITING_SLOT = [
   "md:group-has-[:focus-visible]:right-20 md:group-has-[[aria-expanded=true]]:right-20",
 ].join(" ");
 export const AE_ROW_AWAITING_ACTIONS_RESERVE =
-  "md:group-hover:pr-26 md:group-has-[:focus-visible]:pr-26";
-export const AE_ROW_AWAITING_ACTIONS_RESERVE_MENU = "md:pr-26";
+  "md:group-hover:pr-[110px] md:group-has-[:focus-visible]:pr-[110px]";
+export const AE_ROW_AWAITING_ACTIONS_RESERVE_MENU = "md:pr-[110px]";
 
 // A row outside a family puts its time right-2, right-aligned in the 34px column; the
 // title ends 8px before the text's rendered width (the --ae-time-w style the row
-// sets), and the shared icon sits 4px left of it.
+// sets), and the shared icon sits 4px left of it (its left edge at w + 28), with the
+// title the same 8px short of the icon as on the marker rows: w + 36.
 export const AE_ROW_TIME_RESERVE = "pr-[calc(var(--ae-time-w,34px)+16px)]";
-export const AE_ROW_TIME_RESERVE_SHARED = "pr-[calc(var(--ae-time-w,34px)+44px)]";
+export const AE_ROW_TIME_RESERVE_SHARED = "pr-[calc(var(--ae-time-w,34px)+36px)]";
 export const AE_ROW_TIME_SHARED_RIGHT = "right-[calc(var(--ae-time-w,34px)+12px)]";
 
 /** The --ae-time-w style for a measured time text; nothing while unmeasured. */
