@@ -702,6 +702,8 @@ describe("questions first in the open pane", () => {
     expect(within(questions).getByTestId("ae-q-reply")).toHaveValue("half typed");
     fireEvent.click(within(questions).getByTestId("ae-q-dismiss"));
     expect(within(sheet).queryByTestId("ae-questions")).toBeNull();
+    // Dismiss releases the hold itself, not only the card on screen.
+    expect(client.getQueryData(["ae", "card-hold", SID]) ?? null).toBeNull();
     // The timeline itself stays open.
     expect(screen.getByRole("region", { name: "Progress timeline" })).toBeTruthy();
   });

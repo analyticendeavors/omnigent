@@ -1972,6 +1972,28 @@ describe("the dock with this chat's open questions", () => {
     await waitFor(() => expect(screen.queryByTestId("ae-action-dock")).toBeNull());
   });
 
+  it("with no progress record, closing the tray on a kept refusal leaves no empty bar", async () => {
+    const view = renderWithQuestions(null, [ask()]);
+    pressQuietly(await screen.findByTestId("ae-progress-track"));
+    const tray = within(screen.getByTestId("ae-dock-tray"));
+    pressQuietly(tray.getAllByTestId("ae-q-choice")[0]);
+    await waitFor(() =>
+      expect(tray.getByTestId("ae-q-note")).toHaveTextContent("This question is gone"),
+    );
+    act(() => {
+      view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
+        items: [],
+        counts: {},
+        total: 0,
+        degraded: [],
+      });
+    });
+    await screen.findByTestId("ae-q-dismiss");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("ae-action-dock")).toBeNull());
+    expect(screen.queryByTestId("ae-progress-track")).toBeNull();
+  });
+
   it("draws nothing for another chat's questions", async () => {
     renderWithQuestions(null, [ask({ session_id: "s2" })]);
     await waitFor(() => expect(vi.mocked(authenticatedFetch)).toHaveBeenCalled());
