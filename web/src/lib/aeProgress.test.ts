@@ -31,6 +31,7 @@ import {
   aeProgressSegments,
   aeProgressShows,
   aeProgressSteps,
+  aeShortStepName,
   aeStartsAfter,
   aeSinceLines,
   aeStepTime,
@@ -488,5 +489,56 @@ describe("since the user looked", () => {
     expect(aeMovedSince(noFrom)?.label).toBe("Moved since you looked");
     expect(aeMovedSince({ ...seen, since: { ...seen.since!, movedMin: 0 } })).toBeNull();
     expect(aeMovedSince(null)).toBeNull();
+  });
+});
+
+describe("the questions-first pane's words", () => {
+  const plan = parseAeProgress(AE_PROGRESS_PLAN_SAMPLE)!;
+
+  it("reads a step's card and an ask's message, null when absent", () => {
+    const raw = {
+      ...AE_PROGRESS_PLAN_SAMPLE,
+      asks: AE_PROGRESS_PLAN_SAMPLE.asks.map((ask) => ({
+        ...ask,
+        message_id: ask.id === "r6" ? "item_reply" : ask.message_id,
+        checkpoints: ask.checkpoints.map((step) =>
+          step.id === "s17" ? { ...step, card_id: "card_reply" } : step,
+        ),
+      })),
+    };
+    const view = parseAeProgress(raw)!;
+    expect(view.asks.find((ask) => ask.id === "r6")!.messageId).toBe("item_reply");
+    expect(byId("s17", view).cardId).toBe("card_reply");
+    expect(plan.asks.find((ask) => ask.id === "r6")!.messageId).toBeNull();
+    expect(byId("s17", plan).cardId).toBeNull();
+  });
+
+  it("cuts a long step name to 24 characters with an ellipsis", () => {
+    expect(aeShortStepName("Button and menu built")).toBe("Button and menu built");
+    expect(aeShortStepName("Polish audit on the live site and vote page")).toBe(
+      "Polish audit on the live…",
+    );
+    expect(aeShortStepName("A".repeat(24))).toBe("A".repeat(24));
+  });
+
+  it("names the steps a wait follows by short labels when asked", () => {
+    expect(aeStartsAfter(byId("s15", plan), aeProgressSteps(plan), 24)).toBe(
+      "starts when Polish audit on the live… is done",
+    );
+    expect(aeStartsAfter(byId("s15", plan), aeProgressSteps(plan))).toBe(
+      "starts when Polish audit on the live site and vote page is done",
+    );
+  });
+
+  it("names the track by its pill's count, and the pill alone with no record", () => {
+    expect(aeTrackLabel(plan, undefined, EVENING, false, 3)).toMatch(
+      /^Progress: 15 left, 3 on you,/,
+    );
+    expect(aeTrackLabel(null, undefined, EVENING, false, 2)).toBe(
+      "Waiting on you: 2. Open your questions",
+    );
+    expect(aeTrackLabel(null, undefined, EVENING, true, 1)).toBe(
+      "Waiting on you: 1. Close your questions",
+    );
   });
 });

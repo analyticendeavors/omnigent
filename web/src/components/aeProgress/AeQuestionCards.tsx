@@ -8,16 +8,19 @@ import type { ChatImageResult } from "@/lib/aeChatImageCache";
 import {
   AE_CARD_ANSWER_MAX,
   AE_WAITING_QUERY_KEY,
+  type AeCardOutcome,
   type AeWaitingItem,
   type AeWaitingPicture,
   AeCardAnswerError,
   aeAcquireWaitingPicture,
   aeCardAnswerPending,
   aeQuestionParts,
+  aeSetCardOutcome,
   aeWaitingKindLabel,
   aeWaitingPictureName,
   aeWaitingWhen,
   answerAeCardOnce,
+  useAeCardOutcome,
 } from "@/lib/aeWaitingCards";
 import { useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
@@ -59,20 +62,11 @@ function choicesOf(item: AeWaitingItem): string[] {
   return item.choices.length === 0 && item.kind === "task" ? [TASK_DONE] : item.choices;
 }
 
-/** What became of a card's answer; held by the section, so a card remount keeps it. */
-export interface AeCardOutcome {
-  /** The answer posted from here. */
-  sent?: boolean;
-  /** The note under the card: a refusal or an error. */
-  note?: string;
-  /** The server says the card was already answered or closed: nothing more can post. */
-  answered?: boolean;
-}
-
 /**
  * The "Waiting on you" section: `items` are one chat's open questions, newest first
- * (`aeChatQuestions`). Every per-card state belongs to `sessionId`'s chat and starts over when
- * the chat changes.
+ * (`aeChatQuestions`). The open card, typed replies and kept refusals belong to `sessionId`'s
+ * chat and start over when the chat changes; an answer's outcome is kept by card id
+ * (`useAeCardOutcome`), so it outlives the pane and a chat switch.
  */
 export function AeQuestionCards({
   items,
@@ -90,11 +84,10 @@ export function AeQuestionCards({
  */
 function Section({ items }: { items: readonly AeWaitingItem[] }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [selected, setSelected] = useState<string | null>(items[0]?.id ?? null);
   // Typed replies by card id, kept across polls and card switches.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  // Answer outcomes by card id, so leaving a card while its answer is out keeps the result.
-  const [outcomes, setOutcomes] = useState<Record<string, AeCardOutcome>>({});
   // The last full card shown live: kept read-only when answered elsewhere under a typed reply.
   const lastShown = useRef<AeWaitingItem | null>(null);
   // A card kept on screen after the server refused its answer (a parked or archived chat), so
@@ -127,15 +120,9 @@ function Section({ items }: { items: readonly AeWaitingItem[] }) {
       const { [id]: _dropped, ...others } = was;
       return others;
     });
-  const setOutcome = (id: string, outcome: AeCardOutcome | null) =>
-    setOutcomes((was) => {
-      if (outcome) return { ...was, [id]: outcome };
-      const { [id]: _dropped, ...others } = was;
-      return others;
-    });
   const dismiss = (id: string) => {
     setDraft(id, "");
-    setOutcome(id, null);
+    aeSetCardOutcome(queryClient, id, null);
     setKept(null);
     lastShown.current = null;
     setSelected(items[0]?.id ?? null);
@@ -156,8 +143,6 @@ function Section({ items }: { items: readonly AeWaitingItem[] }) {
         focus={focusId === full.id}
         reply={drafts[full.id] ?? ""}
         onReply={(text) => setDraft(full.id, text)}
-        outcome={outcomes[full.id] ?? null}
-        onOutcome={(outcome) => setOutcome(full.id, outcome)}
         onKeep={() => setKept(full.id)}
         onDismiss={() => dismiss(full.id)}
         onJump={() => navigate(full.url)}
@@ -193,8 +178,6 @@ export function QuestionCard({
   focus = false,
   reply,
   onReply,
-  outcome,
-  onOutcome,
   onKeep,
   onDismiss,
   onJump,
@@ -206,8 +189,6 @@ export function QuestionCard({
   focus?: boolean;
   reply: string;
   onReply: (text: string) => void;
-  outcome: AeCardOutcome | null;
-  onOutcome: (outcome: AeCardOutcome | null) => void;
   /** Keep this card on screen with its refusal after the list drops it. */
   onKeep: () => void;
   /** Drop a gone card and its typed reply. */
@@ -215,6 +196,9 @@ export function QuestionCard({
   onJump: () => void;
 }) {
   const queryClient = useQueryClient();
+  const outcome = useAeCardOutcome(item.id);
+  // Written to the cache, not to this card, which may be gone when the answer settles.
+  const onOutcome = (next: AeCardOutcome | null) => aeSetCardOutcome(queryClient, item.id, next);
   const replyRef = useRef<HTMLInputElement>(null);
   // Set on the tap itself: a second tap before the next render must not start a second post.
   const sending = useRef(false);
@@ -222,7 +206,7 @@ export function QuestionCard({
     if (focus) replyRef.current?.focus();
   }, [focus]);
   // Skipped posts resolve as "skipped" so they neither clear the reply nor show an error. The
-  // callbacks write to the section, which outlives this card if the reader moves to another.
+  // callbacks write to the section and the cache, which outlive this card.
   const answer = useMutation({
     mutationKey: ["ae-card-answer", item.id],
     mutationFn: async (text: string) => {
@@ -381,6 +365,7 @@ export function AlsoWaitingRow({
   onJump: () => void;
 }) {
   const when = aeWaitingWhen(item.asked_at);
+  const action = item.kind === "look" ? "Open" : "Answer";
   return (
     // Stacks on a narrow pane: the buttons go under the words, at the right.
     <li
@@ -403,10 +388,10 @@ export function AlsoWaitingRow({
             type="button"
             className={cn(BTN, "px-[9px] py-px text-[12.5px] whitespace-nowrap")}
             onClick={onAnswer}
-            aria-label={`Answer: ${item.text}`}
+            aria-label={`${action}: ${item.text}`}
             data-testid="ae-q-answer"
           >
-            {item.kind === "look" ? "Open" : "Answer"}
+            {action}
           </button>
           <button
             type="button"

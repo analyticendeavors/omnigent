@@ -8,6 +8,7 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { fetchFileContent, fileContentToBlob } from "@/hooks/useFileContent";
 import { acquireChatImage, type ChatImageResult } from "@/lib/aeChatImageCache";
+import { aeYourMoves, type AeProgressCheckpoint, type AeProgressView } from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
 
 export type AeWaitingKind = "decide" | "task" | "look" | "merge" | "stopped";
@@ -139,6 +140,49 @@ export function aeChatQuestions(
       (item) => item.session_id === sessionId && CARD_KINDS.has(item.kind) && aeWaitingIsCard(item),
     )
     .sort((a, b) => b.asked_at - a.asked_at);
+}
+
+/**
+ * The waits on the user that can be answered now and that no open question card covers: a
+ * step whose card is listed shows as that card, so it is left out here.
+ */
+export function aeMovesWithoutCard(
+  view: AeProgressView | null | undefined,
+  questions: readonly AeWaitingItem[],
+  sessionId: string | null | undefined,
+): AeProgressCheckpoint[] {
+  if (!view?.plan) return [];
+  return aeYourMoves(view).filter((step) => !aeWaitingForStep(questions, sessionId, step));
+}
+
+/**
+ * The track's "N on you": this chat's open questions plus the server's reachable steps on the
+ * user less those a listed question covers, so a step and its card count once.
+ */
+export function aeOnYouCount(
+  view: AeProgressView | null | undefined,
+  items: readonly AeWaitingItem[] | undefined,
+  sessionId: string | null | undefined,
+): number {
+  const questions = aeChatQuestions(items, sessionId);
+  if (!view?.plan) return questions.length;
+  const covered = aeYourMoves(view).filter((step) =>
+    aeWaitingForStep(questions, sessionId, step),
+  ).length;
+  return questions.length + Math.max(0, view.plan.onYou - covered);
+}
+
+/** Where a step's Jump goes: the message that set its ask; null when none is named. */
+export function aeStepMessageUrl(
+  view: AeProgressView,
+  sessionId: string | null | undefined,
+  step: AeProgressCheckpoint,
+): string | null {
+  if (!sessionId) return null;
+  const messageId = view.asks.find((ask) => ask.checkpoints.includes(step))?.messageId;
+  return messageId
+    ? `/c/${encodeURIComponent(sessionId)}?message=${encodeURIComponent(messageId)}`
+    : null;
 }
 
 /**
@@ -318,6 +362,41 @@ export async function answerAeCard(cardId: string, answer: string): Promise<void
 
 // Answers in flight, by card id: one post per card however often its card view remounts.
 const answering = new Set<string>();
+
+/** What became of a card's answer, from any card view of it. */
+export interface AeCardOutcome {
+  /** The answer posted from here. */
+  sent?: boolean;
+  /** The note under the card: a refusal or an error. */
+  note?: string;
+  /** The server says the card was already answered or closed: nothing more can post. */
+  answered?: boolean;
+}
+
+const outcomeKey = (cardId: string) => ["ae", "card-outcome", cardId] as const;
+
+/**
+ * A card's answer outcome, kept in the query cache by card id rather than in a card view, so
+ * closing the pane or switching chats while an answer posts keeps "Sent" and the choices off.
+ */
+export function useAeCardOutcome(cardId: string): AeCardOutcome | null {
+  return (
+    useQuery({
+      queryKey: outcomeKey(cardId),
+      queryFn: () => null as AeCardOutcome | null,
+      enabled: false,
+      staleTime: Infinity,
+    }).data ?? null
+  );
+}
+
+export function aeSetCardOutcome(
+  queryClient: QueryClient,
+  cardId: string,
+  outcome: AeCardOutcome | null,
+): void {
+  queryClient.setQueryData(outcomeKey(cardId), outcome);
+}
 
 /** True while an answer to this card is out. */
 export function aeCardAnswerPending(cardId: string): boolean {

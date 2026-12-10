@@ -40,6 +40,8 @@ export interface AeProgressCheckpoint extends AeProgressRow {
   unlocksAt: number | null;
   /** A wait on the user: when it became reachable. */
   waitingSince: number | null;
+  /** The question card this user step waits on; null when it names none. */
+  cardId: string | null;
 }
 
 export interface AeProgressAsk {
@@ -51,6 +53,8 @@ export interface AeProgressAsk {
   finishAt: number | null;
   /** An open step of the user's in this ask is reachable now. */
   waitsOnYou: boolean;
+  /** The chat message that set this ask; null when the server names none. */
+  messageId: string | null;
   checkpoints: AeProgressCheckpoint[];
 }
 
@@ -142,6 +146,7 @@ function parseCheckpoint(raw: Json): AeProgressCheckpoint {
     after: Array.isArray(raw.after) ? raw.after.filter((v) => typeof v === "string") : [],
     unlocksAt: num(raw.unlocks_at),
     waitingSince: num(raw.waiting_since),
+    cardId: text(raw.card_id) || null,
   };
 }
 
@@ -175,6 +180,7 @@ export function parseAeProgress(raw: unknown): AeProgressView | null {
     addedMin: num(ask.added_min),
     finishAt: num(ask.finish_at),
     waitsOnYou: ask.waits_on_you === true,
+    messageId: text(ask.message_id) || null,
     checkpoints: objects(ask.checkpoints).map(parseCheckpoint),
   }));
   const rows = objects(raw.rows).map(parseRow);
@@ -309,16 +315,26 @@ export function aeRunningFor(step: AeProgressRow, nowMs: number): string | null 
     : null;
 }
 
-/** "starts when <step> is done", for a waiting step that names what it follows. */
+/** A step's name cut to `max` characters with an ellipsis, for a line that names it again. */
+export function aeShortStepName(name: string, max = 24): string {
+  const clean = name.trim();
+  return clean.length > max ? `${clean.slice(0, max).trimEnd()}…` : clean;
+}
+
+/**
+ * "starts when <step> is done", for a waiting step that names what it follows; with `max`,
+ * each name is cut to that many characters (`aeShortStepName`).
+ */
 export function aeStartsAfter(
   step: AeProgressCheckpoint,
   steps: AeProgressCheckpoint[],
+  max?: number,
 ): string | null {
   if (step.state !== "next") return null;
   const names = step.after
     .map((id) => steps.find((other) => other.id === id))
     .filter((other) => other !== undefined && other.state !== "done")
-    .map((other) => other!.name);
+    .map((other) => (max === undefined ? other!.name : aeShortStepName(other!.name, max)));
   if (names.length === 0) return null;
   return `starts when ${names.join(" and ")} ${names.length === 1 ? "is" : "are"} done`;
 }
@@ -367,13 +383,18 @@ export function aeTrackFinish(
   return view.finishUnknown && view.plan.left > 0 ? "finish unknown" : null;
 }
 
+/**
+ * The track button's name. `onYou` is what its pill counts (`aeOnYouCount`: this chat's open
+ * questions and the steps on the user no question covers); with no view, the pill is alone.
+ */
 export function aeTrackLabel(
-  view: AeProgressView,
+  view: AeProgressView | null,
   locale?: string,
   nowMs?: number,
   open = false,
+  onYou = view?.plan?.onYou ?? 0,
 ): string {
-  const onYou = view.plan?.onYou ?? 0;
+  if (!view) return `Waiting on you: ${onYou}. ${open ? "Close" : "Open"} your questions`;
   const at = view.plan?.machineFinishAt ?? null;
   const finish = view.plan
     ? at === null

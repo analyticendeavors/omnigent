@@ -78,8 +78,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderCards(items: AeWaitingItem[], sessionId = SID) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderCards(
+  items: AeWaitingItem[],
+  sessionId = SID,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const view = render(
     <QueryClientProvider client={client}>
       <AeQuestionCards items={items} sessionId={sessionId} />
@@ -290,5 +293,55 @@ describe("AeQuestionCards", () => {
     expect(screen.getAllByTestId("ae-q-choice")).toHaveLength(2);
     expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
     errors.mockRestore();
+  });
+  it("names a row's button by its visible word", () => {
+    const LOOK = item({
+      id: "card_look",
+      kind: "look",
+      text: "Look at the new header",
+      asked_at: 1,
+    });
+    renderCards([item({}), LOOK]);
+    const open = screen.getByTestId("ae-q-answer");
+    expect(open.textContent).toBe("Open");
+    expect(open).toHaveAccessibleName(`Open: ${LOOK.text}`);
+  });
+
+  it("never answers from a row: Answer opens the whole question first", () => {
+    const long = `${"Which of the three picture vendors should the calendar use ".repeat(4)}?`;
+    renderCards([item({}), { ...TASK, text: long, choices: ["Vendor A", "Vendor B"] }]);
+    const row = screen.getByTestId("ae-q-row");
+    expect(within(row).queryAllByTestId("ae-q-choice")).toEqual([]);
+    expect(within(row).queryByTestId("ae-q-reply")).toBeNull();
+    expect(within(row).getByTitle(long).className).toContain("line-clamp-2");
+    fireEvent.click(within(row).getByTestId("ae-q-answer"));
+    const card = screen.getByTestId("ae-q-card");
+    expect(card.dataset.item).toBe("card_owners");
+    expect(within(card).getByTestId("ae-q-text").textContent).toBe(long);
+    expect(within(card).getByTestId("ae-q-text").className).not.toContain("line-clamp");
+    expect(answers).toHaveLength(0);
+  });
+
+  it("keeps Sent and the choices off when the pane closes or the chat changes while posting", async () => {
+    let open!: () => void;
+    answerGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = renderCards([item({}), TASK], SID, client);
+    fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    // The pane closes while the answer is out, and the answer lands with no card on screen.
+    first.unmount();
+    await act(async () => open());
+    const again = renderCards([item({}), TASK], SID, client);
+    expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent");
+    for (const choice of screen.getAllByTestId("ae-q-choice")) expect(choice).toBeDisabled();
+    // Off to another chat and back: the outcome is kept by card id, not by chat.
+    again.rerender([item({ id: "card_elsewhere", session_id: "conv_other" })], "conv_other");
+    again.rerender([item({}), TASK], SID);
+    expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent");
+    fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
+    expect(answers).toHaveLength(1);
   });
 });

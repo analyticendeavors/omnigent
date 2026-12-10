@@ -8,6 +8,9 @@ import {
   type AeWaitingItem,
   aeCardAnswerPending,
   aeChatQuestions,
+  aeMovesWithoutCard,
+  aeOnYouCount,
+  aeStepMessageUrl,
   aeNotifyText,
   aeOpenCardCounts,
   aeQuestionParts,
@@ -32,6 +35,9 @@ const item = (over: Partial<AeWaitingItem>): AeWaitingItem => ({
   url: "/c/s1?message=m1",
   ...over,
 });
+
+import { AE_PROGRESS_PLAN_SAMPLE } from "@/components/aeProgress/aeProgressSample";
+import { aeProgressSteps, parseAeProgress } from "@/lib/aeProgress";
 
 beforeEach(() => fetchMock.mockReset());
 
@@ -212,5 +218,62 @@ describe("answerAeCardOnce", () => {
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) } as Response);
     await answerAeCardOnce("card_g", "Ship all");
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("what is on the user in one chat", () => {
+  /** The plan sample (reachable user steps s11 and s17, server on_you 2) with cards and messages. */
+  function view(cards: Record<string, string> = {}, messages: Record<string, string> = {}) {
+    return parseAeProgress({
+      ...AE_PROGRESS_PLAN_SAMPLE,
+      asks: AE_PROGRESS_PLAN_SAMPLE.asks.map((ask) => ({
+        ...ask,
+        message_id: messages[ask.id] ?? ask.message_id,
+        checkpoints: ask.checkpoints.map((step) =>
+          cards[step.id] ? { ...step, card_id: cards[step.id] } : step,
+        ),
+      })),
+    })!;
+  }
+  const budget = item({ id: "card_budget", asked_at: 200 });
+
+  it("counts each question once and each step no question covers", () => {
+    expect(aeOnYouCount(view(), [budget], "s1")).toBe(3);
+    expect(aeOnYouCount(view({ s11: "card_budget" }), [budget], "s1")).toBe(2);
+    expect(aeOnYouCount(view({ s11: "card_budget", s17: "card_x" }), [budget], "s1")).toBe(2);
+    // Another chat's card, a step item and a merge are not this chat's questions.
+    const others = [
+      item({ id: "card_budget", session_id: "s2" }),
+      item({ id: "step:s1:s17", kind: "task" }),
+      item({ id: "merge:o/r#1", kind: "merge" }),
+    ];
+    expect(aeOnYouCount(view({ s11: "card_budget" }), others, "s1")).toBe(2);
+  });
+
+  it("counts the questions alone with no record or an older server's view", () => {
+    expect(aeOnYouCount(null, [budget], "s1")).toBe(1);
+    expect(aeOnYouCount(undefined, undefined, "s1")).toBe(0);
+    expect(aeOnYouCount(view(), [budget], null)).toBe(0 + 2);
+  });
+
+  it("leaves out of Your move the steps whose card is listed", () => {
+    const names = (moves: { name: string }[]) => moves.map((step) => step.name);
+    expect(names(aeMovesWithoutCard(view(), [budget], "s1"))).toEqual([
+      "Vote on Follow, On-sale, Access",
+      "Send the Find the Others reply",
+    ]);
+    expect(names(aeMovesWithoutCard(view({ s11: "card_budget" }), [budget], "s1"))).toEqual([
+      "Send the Find the Others reply",
+    ]);
+    // A card that is not open any more covers nothing.
+    expect(names(aeMovesWithoutCard(view({ s11: "card_gone" }), [budget], "s1"))).toHaveLength(2);
+  });
+
+  it("jumps a step to the message that set its ask, when the record names one", () => {
+    const named = view({}, { r6: "item 7" });
+    const step = (id: string) => aeProgressSteps(named).find((one) => one.id === id)!;
+    expect(aeStepMessageUrl(named, "s1", step("s17"))).toBe("/c/s1?message=item%207");
+    expect(aeStepMessageUrl(named, "s1", step("s11"))).toBeNull();
+    expect(aeStepMessageUrl(named, null, step("s17"))).toBeNull();
   });
 });
