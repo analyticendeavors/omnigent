@@ -42,6 +42,8 @@ import { useAeMarkReady } from "@/hooks/useAeMarkReady";
 import { useAeProgress } from "@/hooks/useAeProgress";
 import { useAeSwitchClaudeAccount } from "@/hooks/useAeSwitchClaudeAccount";
 import { useAeUpdateBranch } from "@/hooks/useAeUpdateBranch";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
+import { aeChatHeaderBottom, aeFullPaneHeight } from "@/lib/aeFullPane";
 import {
   type AeBranchUpdate,
   type AeDockDraft,
@@ -727,7 +729,7 @@ function useAeBadgeCompaction(
  * The timeline tray also stops short of the viewport's top. The
  * cap is written to the element, so it holds before the scroll to the timeline.
  */
-function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean) {
+function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean, full = false) {
   useLayoutEffect(() => {
     const scroller = ref.current;
     const tray = scroller?.parentElement;
@@ -737,7 +739,10 @@ function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean) {
       // The tray sits on the bar, so its bottom is the bar's top. Its own
       // padding and border take room above the scroll area.
       const chrome = scroller.getBoundingClientRect().top - box.top;
-      const cap = aeTrayMaxHeight(window.innerHeight, box.bottom, chrome);
+      // On a phone the pane fills the chat down from its header: a set height, no cap.
+      const fill = full ? aeFullPaneHeight(box.bottom, aeChatHeaderBottom(tray), chrome) : null;
+      const cap = full ? null : aeTrayMaxHeight(window.innerHeight, box.bottom, chrome);
+      scroller.style.height = fill === null ? "" : `${fill}px`;
       scroller.style.maxHeight = cap === null ? "" : `${cap}px`;
     };
     measure();
@@ -757,9 +762,10 @@ function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean) {
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", measure);
+      scroller.style.height = "";
       scroller.style.maxHeight = "";
     };
-  }, [ref, open]);
+  }, [ref, open, full]);
 }
 
 /** Nothing outside a query client (isolated composer tests render without one). */
@@ -855,6 +861,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const now = Date.now();
   const summary = aeDockSummary(items);
   const timelineOpen = openTray === "timeline" && pane;
+  // The viewport, not the container: split view on a desktop keeps the desktop pane.
+  const full = useIsMobileViewport() && timelineOpen;
   // "confirm": opened by Merge on the strip. With the track the tray holds only
   // that confirm; without one it is the list, the confirm in its line.
   const confirmOnly = openTray === "confirm" && pane;
@@ -867,7 +875,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const open = timelineOpen || dockOpen;
   const listOpen = dockOpen && !confirmOnly;
   // Before paint, so the capped height holds from the first frame.
-  useAeTrayCap(scrollerRef, timelineOpen);
+  useAeTrayCap(scrollerRef, timelineOpen, full);
   useLayoutEffect(() => {
     const scroller = listRef.current;
     if (!dockOpen || !scrollTo || !scroller) return;
@@ -1021,7 +1029,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           data-ae-dock-row=""
           data-testid="ae-dock-row"
           className={cn(
-            "absolute inset-x-0 bottom-0 flex h-7 items-center gap-1.5 border-t border-border/60 md:h-[30px] md:gap-2",
+            "absolute inset-x-0 flex h-7 items-center gap-1.5 border-t border-border/60 md:h-[30px] md:gap-2",
+            full ? "bottom-[34px]" : "bottom-0",
             COMPOSER_CONTENT_INSET_CLASS,
           )}
         >
@@ -1115,6 +1124,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           ref={setTray}
           data-testid="ae-dock-tray"
           data-ae-tray={timelineOpen ? "timeline" : "dock"}
+          data-ae-full={full ? "" : undefined}
         >
           <div
             ref={scrollerRef}
@@ -1125,7 +1135,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
                   // when it reached past the scroller (2026-12-09). A thin bar on a
                   // clear track (the sidebar's colours, always shown) keeps any
                   // track colour off the card.
-                  "relative -mx-2 max-h-[60dvh] overflow-x-hidden overflow-y-auto overscroll-contain border-b border-border/60 px-2 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground [&::-webkit-scrollbar-track]:bg-transparent"
+                  cn(
+                    "relative -mx-2 overflow-x-hidden overflow-y-auto overscroll-contain border-b border-border/60 px-2 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground [&::-webkit-scrollbar-track]:bg-transparent",
+                    !full && "max-h-[60dvh]",
+                  )
                 : // Under the track a line parts the list from row 1.
                   pane
                   ? "border-b border-border/60"
@@ -1182,6 +1195,21 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             )}
           </div>
         </div>
+      )}
+      {full && (
+        // Where the message box was, which comes back (draft kept) when this closes.
+        <button
+          type="button"
+          className="absolute inset-x-0 bottom-0 flex h-[34px] items-center justify-center border-t border-border/60 text-[13px] text-muted-foreground hover:text-foreground"
+          onClick={() => {
+            toggle(null);
+            // The button goes with the pane: focus lands on the track that opened it.
+            trackRef.current?.focus();
+          }}
+          data-testid="ae-full-close"
+        >
+          Close to type a message
+        </button>
       )}
     </div>
   );

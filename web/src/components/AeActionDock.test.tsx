@@ -17,7 +17,12 @@ vi.mock("@/lib/aeFamilyRead", () => ({
   aeFamilyOf: () => [],
 }));
 
+// A phone's width opens the timeline as the full pane; the default is a desktop.
+const viewport = vi.hoisted(() => ({ mobile: false }));
+vi.mock("@/hooks/useIsMobileViewport", () => ({ useIsMobileViewport: () => viewport.mobile }));
+
 import { useAePublishDockQuestions } from "@/hooks/useAeActionDockItems";
+import { AE_FULL_PANE_FORM_CLASS } from "@/lib/aeFullPane";
 import type { AnyBlock } from "@/lib/blocks";
 import { authenticatedFetch } from "@/lib/identity";
 import { dismissAeSwitchFamily, useAeSwitchFamilyRequest } from "@/lib/aeSwitchFamily";
@@ -119,12 +124,15 @@ function renderDock(texts: string[], pending: Question[] = [], labels?: Record<s
       <MemoryRouter>
         <Questions pending={pending} />
         {/* Mounted where ChatPage mounts it: in the workspace bar, inside the form. */}
-        <form onSubmit={composerSubmit}>
+        <form onSubmit={composerSubmit} className={AE_FULL_PANE_FORM_CLASS} data-testid="form">
           <ComposerWorkspaceBar data-testid="composer-workspace-controls">
             <ComposerPrLink state="ready" prCount={7} prNumber={180} onOpen={() => {}} />
             <AeActionDock sessionId="s1" />
             <div className="ml-auto" data-testid="bar-right-cluster" />
           </ComposerWorkspaceBar>
+          <div data-composer-card="" data-testid="composer-card">
+            <textarea aria-label="Message" defaultValue="" />
+          </div>
         </form>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -203,6 +211,7 @@ const question: Question = {
 beforeEach(() => {
   vi.mocked(authenticatedFetch).mockReset();
   window.localStorage.clear();
+  viewport.mobile = false;
 });
 
 afterEach(() => {
@@ -1568,6 +1577,60 @@ describe("the dock with the chat's progress", () => {
     expect(screen.queryByTestId("ae-dock-list")).toBeNull();
     // The row keeps its lead item while the timeline is open.
     expect(screen.getByTestId("ae-dock-row")).toHaveTextContent("Run the inotify fix now");
+  });
+
+  describe("on a phone the open timeline fills the screen", () => {
+    beforeEach(() => {
+      viewport.mobile = true;
+    });
+
+    it("marks the tray full, drops the cap and hides the message box until Close", async () => {
+      const { track } = await renderBoth();
+      const box = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+      fireEvent.change(box, { target: { value: "half a thought" } });
+      box.setSelectionRange(4, 4);
+      const form = screen.getByTestId("form");
+      // The form's class hides its card while anything in it carries the marker.
+      expect(form).toHaveClass("has-[[data-ae-full]]:[&_[data-composer-card]]:hidden");
+      expect(form.matches(":has([data-ae-full])")).toBe(false);
+      fireEvent.click(track);
+      const tray = screen.getByTestId("ae-dock-tray");
+      expect(tray).toHaveAttribute("data-ae-full");
+      expect(form.matches(":has([data-ae-full])")).toBe(true);
+      expect(screen.getByTestId("ae-dock-scroll")).not.toHaveClass("max-h-[60dvh]");
+      expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("overflow-y-auto");
+      // The dock row moves up for the Close row under it.
+      expect(screen.getByTestId("ae-dock-row")).toHaveClass("bottom-[34px]");
+      const close = screen.getByTestId("ae-full-close");
+      expect(close).toHaveAttribute("type", "button");
+      expect(close).toHaveTextContent("Close to type a message");
+      pressQuietly(close);
+      expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+      expect(screen.queryByTestId("ae-full-close")).toBeNull();
+      expect(form.matches(":has([data-ae-full])")).toBe(false);
+      expect(screen.getByTestId("ae-dock-row")).toHaveClass("bottom-0");
+      // Hidden, never unmounted: the same box with its draft and cursor.
+      expect(screen.getByRole("textbox", { name: "Message" })).toBe(box);
+      expect(box.value).toBe("half a thought");
+      expect(box.selectionStart).toBe(4);
+      expect(document.activeElement).toBe(track);
+    });
+
+    it("keeps the dock's list tray as it is", async () => {
+      const { listCaret } = await renderBoth();
+      fireEvent.click(listCaret);
+      expect(screen.getByTestId("ae-dock-tray")).not.toHaveAttribute("data-ae-full");
+      expect(screen.queryByTestId("ae-full-close")).toBeNull();
+    });
+  });
+
+  it("on a desktop the timeline keeps its cap and the message box", async () => {
+    const { track } = await renderBoth();
+    fireEvent.click(track);
+    expect(screen.getByTestId("ae-dock-tray")).not.toHaveAttribute("data-ae-full");
+    expect(screen.getByTestId("ae-dock-scroll")).toHaveClass("max-h-[60dvh]");
+    expect(screen.queryByTestId("ae-full-close")).toBeNull();
+    expect(screen.getByTestId("form").matches(":has([data-ae-full])")).toBe(false);
   });
 
   it("the dock tray never renders the timeline", async () => {

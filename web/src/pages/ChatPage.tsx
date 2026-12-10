@@ -74,6 +74,7 @@ import { AE_MENU_NOTE_CLASS, AE_MENU_WIDTH_CLASS } from "@/lib/aeMenuRow";
 import { aeModelRowForDigit } from "@/lib/aeModelShortcut";
 import { AePlanLimitsPopover } from "@/components/AePlanLimits";
 import { AeActionDock } from "@/components/AeActionDock";
+import { AE_FULL_PANE_FORM_CLASS } from "@/lib/aeFullPane";
 import { AeTokenDefrag } from "@/components/AeTokenDefrag";
 import { SessionTeamControl } from "@/components/AeTeamControl";
 import { aeNoteStartOn } from "@/hooks/useAeSessionPreset";
@@ -3659,7 +3660,10 @@ function ComposerImpl(
   return (
     <form
       onSubmit={handleSubmit}
-      className="chat-composer-form relative px-6 pb-[max(20px,env(safe-area-inset-bottom))]"
+      className={cn(
+        "chat-composer-form relative px-6 pb-[max(20px,env(safe-area-inset-bottom))]",
+        AE_FULL_PANE_FORM_CLASS,
+      )}
     >
       {/* Hidden file input for the attach button */}
       <input

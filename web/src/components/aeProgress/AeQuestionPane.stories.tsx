@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { AeActionDock } from "@/components/AeActionDock";
 import { ComposerWorkspaceBar } from "@/components/composer/ComposerControls";
+import { AE_FULL_PANE_FORM_CLASS } from "@/lib/aeFullPane";
 import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
+import { cn } from "@/lib/utils";
 import { useChatStore } from "@/store/chatStore";
 import {
   AE_PROGRESS_PLAN_NOW_MS,
@@ -57,9 +59,11 @@ interface FrameProps {
   answer: object | null;
   questions: AeWaitingItem[];
   open: boolean;
+  /** Drawn as the chat page draws it: header on top, the dock and message box in a form. */
+  page?: boolean;
 }
 
-function Frame({ answer, questions, open }: FrameProps) {
+function Frame({ answer, questions, open, page = false }: FrameProps) {
   const [real] = useState(() => {
     const saved = { fetch: window.fetch, now: Date.now };
     Date.now = () => AE_PROGRESS_PLAN_NOW_MS;
@@ -99,17 +103,51 @@ function Frame({ answer, questions, open }: FrameProps) {
     );
     return () => clearTimeout(timer);
   }, [open]);
+  const bar = (
+    <MemoryRouter>
+      <ComposerWorkspaceBar data-testid="composer-workspace-controls">
+        <AeActionDock sessionId={SESSION} />
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <span aria-hidden className="size-4 rounded-full border-2 border-muted-foreground" />
+        </div>
+      </ComposerWorkspaceBar>
+    </MemoryRouter>
+  );
+  if (page) {
+    return (
+      <QueryClientProvider client={client}>
+        <div className="fixed inset-0 flex flex-col bg-background">
+          <header className="chat-header absolute inset-x-0 top-0 z-30 flex h-14 items-center px-4 text-base md:h-12">
+            Drizzle List
+          </header>
+          <div className="flex-1 space-y-3 overflow-y-auto px-6 pt-16 text-sm text-muted-foreground">
+            <p>Checked the queue: three builds are on their final test runs.</p>
+            <p>The holiday template and the event dates build both have commits in.</p>
+          </div>
+          <form
+            className={cn("relative px-6 pb-5", AE_FULL_PANE_FORM_CLASS)}
+            onSubmit={(event) => event.preventDefault()}
+          >
+            <div className="mx-auto w-full max-w-[44rem]">{bar}</div>
+            <div
+              data-composer-card=""
+              className="mx-auto w-full max-w-[44rem] rounded-2xl border border-border bg-card px-3 pt-3 pb-8"
+            >
+              <textarea
+                aria-label="Message"
+                className="w-full resize-none bg-transparent text-sm outline-none"
+                placeholder="Send a follow-up"
+              />
+            </div>
+          </form>
+        </div>
+      </QueryClientProvider>
+    );
+  }
   return (
     <QueryClientProvider client={client}>
       <div className="flex h-[820px] w-[min(520px,100vw-2rem)] flex-col justify-end">
-        <MemoryRouter>
-          <ComposerWorkspaceBar data-testid="composer-workspace-controls">
-            <AeActionDock sessionId={SESSION} />
-            <div className="ml-auto flex shrink-0 items-center gap-1">
-              <span aria-hidden className="size-4 rounded-full border-2 border-muted-foreground" />
-            </div>
-          </ComposerWorkspaceBar>
-        </MemoryRouter>
+        {bar}
         <div className="relative rounded-2xl border border-border bg-card px-3 pt-3 pb-8 text-sm text-muted-foreground">
           Send a follow-up
         </div>
@@ -131,3 +169,9 @@ export const Closed: Story = {};
 export const Open: Story = { args: { open: true } };
 export const NoRecordClosed: Story = { args: { answer: null } };
 export const NoRecordOpen: Story = { args: { answer: null, open: true } };
+/** The chat page: on a phone the open pane fills it and the message box hides until Close. */
+export const PageClosed: Story = { args: { page: true }, parameters: { layout: "fullscreen" } };
+export const PageOpen: Story = {
+  args: { page: true, open: true },
+  parameters: { layout: "fullscreen" },
+};
