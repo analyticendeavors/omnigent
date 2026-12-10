@@ -13,11 +13,9 @@ import {
   aeAcquireWaitingPicture,
   aeQuestionParts,
   aeSetCardHold,
-  aeSetCardOutcome,
   aeWaitingKindLabel,
   aeWaitingPictureName,
   aeWaitingWhen,
-  useAeCardOutcome,
 } from "@/lib/aeWaitingCards";
 import { showToast } from "@/components/ui/toast";
 import {
@@ -80,11 +78,11 @@ function choicesOf(item: AeWaitingItem): string[] {
 
 /**
  * The "Waiting on you" section: `items` are one chat's open questions, newest first
- * (`aeChatQuestions`). The open card, typed replies and kept refusals belong to `sessionId`'s
- * chat and start over when the chat changes; an answer's outcome is kept by card id
- * (`useAeCardOutcome`), so it outlives the pane and a chat switch. A card answered elsewhere
- * under a typed reply, or kept with a refusal, is held for the chat (`useAeCardHold`) while the
- * section is open, so the pane stays open on it after the list drops it.
+ * (`aeChatQuestions`). The open card and typed replies belong to `sessionId`'s chat and start
+ * over when the chat changes; an answer's state comes from the chat's queue and the server, so
+ * it outlives the pane and a chat switch. A card answered elsewhere under a typed reply is held
+ * for the chat (`useAeCardHold`) while the section is open, so the pane stays open on it after
+ * the list drops it.
  */
 export function AeQuestionCards({
   items,
@@ -108,9 +106,6 @@ function Section({ items, sessionId }: { items: readonly AeWaitingItem[]; sessio
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // The last full card shown live: kept read-only when answered elsewhere under a typed reply.
   const lastShown = useRef<AeWaitingItem | null>(null);
-  // A card kept on screen after the server refused its answer (a parked or archived chat), so
-  // the refusal stays readable once the refetch drops the card.
-  const [kept, setKept] = useState<string | null>(null);
   // The card opened from a row's Answer: its reply field takes the focus.
   const [focusId, setFocusId] = useState<string | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -121,26 +116,21 @@ function Section({ items, sessionId }: { items: readonly AeWaitingItem[]; sessio
     !live &&
     selected !== null &&
     stale?.id === selected &&
-    (Boolean(drafts[selected]?.trim()) || kept === selected);
+    Boolean(drafts[selected]?.trim());
   const full = live ?? (gone ? stale : (items[0] ?? null));
   const rest = items.filter((item) => item.id !== full?.id);
-  const holding = Boolean(full && (gone || drafts[full.id]?.trim() || kept === full.id));
+  const holding = Boolean(full && (gone || drafts[full.id]?.trim()));
   useEffect(() => {
     if (live) lastShown.current = live;
     // Pin the card the section moved to, so the next poll keeps it.
     if (full && !gone && full.id !== selected) setSelected(full.id);
   }, [live, full, gone, selected]);
-  // Hold the full card for the chat while a reply is typed for it or it is kept, before the
-  // list can drop it: the pane and the dock's tray then stay open on it until Dismiss.
+  // Hold the full card for the chat while a reply is typed for it, before the list can drop
+  // it: the pane and the dock's tray then stay open on it until Dismiss.
   useEffect(() => {
-    aeSetCardHold(
-      queryClient,
-      sessionId,
-      holding && full ? { item: full, kept: kept === full.id } : null,
-    );
-  }, [queryClient, sessionId, holding, full, kept]);
-  // The hold goes with the section (a closed tray, another chat): a typed reply is lost with
-  // it, and a refusal read is the end of that card.
+    aeSetCardHold(queryClient, sessionId, holding && full ? { item: full } : null);
+  }, [queryClient, sessionId, holding, full]);
+  // The hold goes with the section (a closed tray, another chat): a typed reply is lost with it.
   useEffect(
     () => () => aeSetCardHold(queryClient, sessionId, null),
     [queryClient, sessionId],
@@ -156,8 +146,6 @@ function Section({ items, sessionId }: { items: readonly AeWaitingItem[]; sessio
     });
   const dismiss = (id: string) => {
     setDraft(id, "");
-    aeSetCardOutcome(queryClient, id, null);
-    setKept(null);
     lastShown.current = null;
     setSelected(items[0]?.id ?? null);
   };
@@ -190,7 +178,6 @@ function Section({ items, sessionId }: { items: readonly AeWaitingItem[]; sessio
                 item={item}
                 onAnswer={() => {
                   setSelected(item.id);
-                  setKept(null);
                   setFocusId(item.id);
                   sectionRef.current?.scrollIntoView?.({ block: "nearest" });
                 }}
@@ -227,7 +214,6 @@ export function QuestionCard({
 }) {
   const queued = useChatStore((st) => st.queuedMessages);
   useAeActionsInFlight();
-  const outcome = useAeCardOutcome(item.id);
   const replyRef = useRef<HTMLInputElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
@@ -237,9 +223,7 @@ export function QuestionCard({
   // sending, or once the server reports the chat has it; deleting the queued line undoes it.
   const queuedAt = aeQueuedPosition(item, queued);
   const sending = aeActionInFlight(item.id);
-  const done = Boolean(
-    queuedAt || item.answered_pending || sending?.kind === "answer" || outcome?.answered,
-  );
+  const done = Boolean(queuedAt || item.answered_pending || sending?.kind === "answer");
   // Set on the tap itself, so a second tap before the queue re-renders the card queues nothing;
   // cleared once the card is answerable again (its queued line deleted).
   const queuedRef = useRef(false);
@@ -258,7 +242,6 @@ export function QuestionCard({
     }
   };
   const busy = gone || done;
-  const note = outcome?.note ?? null;
   const when = aeWaitingWhen(item.asked_at);
   const words = aeQuestionParts(item.text);
   const choices = choicesOf(item);
@@ -428,18 +411,17 @@ export function QuestionCard({
           Jump ›
         </button>
       </div>
-      {(gone || note || busy) && (
+      {busy && (
         <p
           role="status"
-          className={cn("mt-1.5 text-xs", gone || note ? AMBER_TEXT : "text-muted-foreground")}
+          className={cn("mt-1.5 text-xs", gone ? AMBER_TEXT : "text-muted-foreground")}
           data-testid="ae-q-note"
         >
-          {note ??
-            (gone
-              ? "Answered elsewhere"
-              : queuedAt
-                ? `Answered, in your queue (${aeOrdinal(queuedAt)})`
-                : "Answered, the chat reads it next")}
+          {gone
+            ? "Answered elsewhere"
+            : queuedAt
+              ? `Answered, in your queue (${aeOrdinal(queuedAt)})`
+              : "Answered, the chat reads it next"}
         </p>
       )}
     </article>

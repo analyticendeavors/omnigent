@@ -656,7 +656,7 @@ export function AeProgressSheet({
   questions?: readonly AeWaitingItem[];
 }) {
   const seen = useAeProgressSeen(view?.plan ? sessionId : null);
-  // A card the list dropped while held (a typed reply, a kept refusal) keeps the section open.
+  // A card the list dropped while held (a typed reply) keeps the section open.
   const hold = useAeCardHold(sessionId);
   // Everything else waiting on the user, every chat's, in the Your move box.
   const waiting = useAeWaitingList().data?.items;

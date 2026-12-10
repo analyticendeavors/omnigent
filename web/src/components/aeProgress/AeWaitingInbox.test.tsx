@@ -75,7 +75,7 @@ const RUN = item({
   kind: "run",
   text: "Run the desktop prompt and paste the EverOut list",
   choices: [],
-  more: "Open EverOut\u200B and list Jan 16\u202E",
+  more: "  Open EverOut\u200B and list Jan 16\u202E\n",
   session_id: "conv_b",
   session_title: "Drizzle collector",
 });
@@ -291,11 +291,43 @@ describe("clearing a row", () => {
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(queue()).toHaveLength(1);
     expect(screen.queryByRole("status")).toBeNull();
+    // Undo went with the toast: the focus is on the row drawn next to the cleared one.
+    expect(document.activeElement).toBe(within(row("card_vote")).getByTestId("ae-row-x"));
     // Hidden while its clear waits in the queue; deleting that line brings the row back.
     expect(findRow("step:conv_b:s4")).toBeNull();
     setQueue([]);
     expect(findRow("step:conv_b:s4")).not.toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("moves the focus to the heading when the toast ends and its neighbour row is gone", async () => {
+    vi.useFakeTimers();
+    renderInbox([STEP, VOTE, item({})]);
+    fireEvent.click(within(row("step:conv_b:s4")).getByTestId("ae-row-x"));
+    fireEvent.click(screen.getByText("Not needed"));
+    expect(document.activeElement).toBe(screen.getByText("Undo"));
+    // The neighbour is cleared from its chat's queue while the toast is up.
+    setQueue([
+      {
+        queueId: "q_n",
+        conversationId: "conv_a",
+        text: 'The user cleared your question "Add the top 6 missing venues?": not needed. [card card_x]',
+      },
+    ]);
+    expect(findRow("card_x")).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(9_000));
+    expect(document.activeElement).toBe(screen.getByRole("heading"));
+  });
+
+  it("leaves the focus alone when the toast ends with the focus elsewhere", async () => {
+    vi.useFakeTimers();
+    renderInbox([STEP, VOTE]);
+    fireEvent.click(within(row("step:conv_b:s4")).getByTestId("ae-row-x"));
+    fireEvent.click(screen.getByText("Not needed"));
+    const open = within(row("card_vote")).getByText("Open page");
+    open.focus();
+    await act(async () => vi.advanceTimersByTimeAsync(9_000));
+    expect(document.activeElement).toBe(open);
   });
 
   it("queues an earlier clear once when a second clear replaces its toast", async () => {

@@ -341,90 +341,13 @@ export function aeWaitingRefresher(queryClient: QueryClient, gapMs = 5_000) {
   };
 }
 
-/** Why an answer did not post: 409 is "already answered", 404 "gone". */
-export class AeCardAnswerError extends Error {
-  readonly status: number;
-  /** True only when the card itself was already answered or closed. */
-  readonly answered: boolean;
-
-  constructor(status: number, message: string, answered = false) {
-    super(message);
-    this.status = status;
-    this.answered = answered;
-  }
-}
-
-// `answer_card` answers 409 for a settled card with these words, and for an archived or parked
-// chat with its own sentence (nothing posted), whose agent-facing tail is dropped here.
-const SETTLED_409 = "already answered or closed";
-const AGENT_TAIL = / Tell the user\b.*$/s;
-
-export async function answerAeCard(cardId: string, answer: string): Promise<void> {
-  const res = await authenticatedFetch(`/v1/ae/cards/${encodeURIComponent(cardId)}/answer`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ answer }),
-  });
-  if (res.ok) return;
-  const body = (await readJson(res)) as { error?: { message?: string }; detail?: unknown } | null;
-  const said = body?.error?.message ?? (typeof body?.detail === "string" ? body.detail : null);
-  if (res.status === 409 && (!said || said.includes(SETTLED_409))) {
-    throw new AeCardAnswerError(409, "Already answered", true);
-  }
-  throw new AeCardAnswerError(
-    res.status,
-    res.status === 404
-      ? "This question is gone"
-      : (said?.replace(AGENT_TAIL, "") ?? `Could not post the answer (${res.status}); try again.`),
-  );
-}
-
-// Answers in flight, by card id: one post per card however often its card view remounts.
-const answering = new Set<string>();
-
-/** What became of a card's answer, from any card view of it. */
-export interface AeCardOutcome {
-  /** The answer posted from here. */
-  sent?: boolean;
-  /** The note under the card: a refusal or an error. */
-  note?: string;
-  /** The server says the card was already answered or closed: nothing more can post. */
-  answered?: boolean;
-}
-
-const outcomeKey = (cardId: string) => ["ae", "card-outcome", cardId] as const;
-
-/**
- * A card's answer outcome, kept in the query cache by card id rather than in a card view, so
- * closing the pane or switching chats while an answer posts keeps "Sent" and the choices off.
- */
-export function useAeCardOutcome(cardId: string): AeCardOutcome | null {
-  return (
-    useQuery({
-      queryKey: outcomeKey(cardId),
-      queryFn: () => null as AeCardOutcome | null,
-      enabled: false,
-      staleTime: Infinity,
-    }).data ?? null
-  );
-}
-
-export function aeSetCardOutcome(
-  queryClient: QueryClient,
-  cardId: string,
-  outcome: AeCardOutcome | null,
-): void {
-  queryClient.setQueryData(outcomeKey(cardId), outcome);
-}
-
 /**
  * A chat's question card kept on screen after it left the waiting list: its reply was being
- * typed when it was answered elsewhere, or the server refused its answer (`kept`). The pane
- * and the dock's tray stay open on it until Dismiss clears it.
+ * typed when it was answered elsewhere. The pane and the dock's tray stay open on it until
+ * Dismiss clears it.
  */
 export interface AeCardHold {
   item: AeWaitingItem;
-  kept: boolean;
 }
 
 const holdKey = (sessionId: string) => ["ae", "card-hold", sessionId] as const;
@@ -453,27 +376,8 @@ export function aeSetCardHold(
 ): void {
   const was = aeCardHoldOf(queryClient, sessionId);
   // A keystroke rewrites the same hold: skip it, so the dock does not render again for it.
-  if (was?.item === hold?.item && was?.kept === hold?.kept) return;
+  if (was?.item === hold?.item) return;
   queryClient.setQueryData(holdKey(sessionId), hold);
-}
-
-/** True while an answer to this card is out. */
-export function aeCardAnswerPending(cardId: string): boolean {
-  return answering.has(cardId);
-}
-
-/**
- * Post an answer unless one to the same card is already out; null when skipped. The guard is
- * module wide, so closing and reopening the pane or switching cards cannot post twice.
- */
-export function answerAeCardOnce(
-  cardId: string,
-  answer: string,
-  post: (cardId: string, answer: string) => Promise<void> = answerAeCard,
-): Promise<void> | null {
-  if (answering.has(cardId)) return null;
-  answering.add(cardId);
-  return post(cardId, answer).finally(() => answering.delete(cardId));
 }
 
 /**

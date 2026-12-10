@@ -851,8 +851,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const waiting = useAeWaitingList().data?.items;
   const questions = aeChatQuestions(waiting, sessionId);
   const onYou = aeOnYouCount(progress, waiting, sessionId);
-  // A card held after the list dropped it (answered elsewhere under a typed reply, or kept with
-  // a refusal) keeps the pane, and the tray, open on it until Dismiss.
+  // A card held after the list dropped it (answered elsewhere under a typed reply) keeps the
+  // pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
   const pane = progress !== null || questions.length > 0 || hold !== null;
   // A chat with nothing of its own shows only a "Your move · N" pill for the other chats' waits,

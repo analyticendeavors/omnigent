@@ -70,7 +70,13 @@ function routeOf(action: AeQueuedAction): { path: string; body: unknown } {
 /** How long a send may hold its item before the hold lapses (a send that never reports). */
 const SENDING_MAX_MS = 120_000;
 
-const inFlight = new Map<string, AeQueuedAction>();
+interface Held {
+  action: AeQueuedAction;
+  /** One per send, so an earlier send's lapse timer never ends a later retry's hold. */
+  token: number;
+}
+const inFlight = new Map<string, Held>();
+let nextToken = 0;
 const listeners = new Set<() => void>();
 let version = 0;
 
@@ -81,7 +87,7 @@ function changed() {
 
 /** The action of a line the queue took for sending, until the list has been read again. */
 export function aeActionInFlight(itemId: string): AeQueuedAction | null {
-  return inFlight.get(itemId) ?? null;
+  return inFlight.get(itemId)?.action ?? null;
 }
 
 function subscribe(listener: () => void) {
@@ -102,14 +108,19 @@ export function aeResetActionsInFlight(): void {
 
 /** The queue took the line carrying *action* to send it: its row stays answered meanwhile. */
 export function aeActionSending(action: AeQueuedAction): void {
-  inFlight.set(action.itemId, action);
+  const token = ++nextToken;
+  inFlight.set(action.itemId, { action, token });
   changed();
-  setTimeout(() => aeActionNotSent(action), SENDING_MAX_MS);
+  setTimeout(() => {
+    if (inFlight.get(action.itemId)?.token !== token) return;
+    inFlight.delete(action.itemId);
+    changed();
+  }, SENDING_MAX_MS);
 }
 
 /** The send failed or was refused: the row is answerable again (the line may wait to retry). */
 export function aeActionNotSent(action: AeQueuedAction): void {
-  if (inFlight.get(action.itemId) !== action) return;
+  if (inFlight.get(action.itemId)?.action !== action) return;
   inFlight.delete(action.itemId);
   changed();
 }
@@ -133,7 +144,7 @@ export async function aeQueuedSent(
   action: AeQueuedAction,
   queryClient: QueryClient | null,
 ): Promise<void> {
-  inFlight.set(action.itemId, action);
+  inFlight.set(action.itemId, { action, token: ++nextToken });
   changed();
   try {
     const attempt = async () => {
@@ -152,7 +163,7 @@ export async function aeQueuedSent(
     }
     await queryClient?.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
   } finally {
-    if (inFlight.get(action.itemId) === action) inFlight.delete(action.itemId);
+    if (inFlight.get(action.itemId)?.action === action) inFlight.delete(action.itemId);
     changed();
   }
 }

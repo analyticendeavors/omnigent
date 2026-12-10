@@ -94,6 +94,25 @@ describe("the write a sent line carries", () => {
     aeActionNotSent(ANSWER);
     expect(aeActionInFlight("c1")).toBeNull();
   });
+
+  it("lets an earlier send's lapse never end a later retry's hold", () => {
+    vi.useFakeTimers();
+    try {
+      // The first send fails and the line waits on Retry; the retry goes out a minute later.
+      aeActionSending(ANSWER);
+      aeActionNotSent(ANSWER);
+      vi.advanceTimersByTime(60_000);
+      aeActionSending(ANSWER);
+      // The first send's 120 s timer fires here: the retry's hold stays.
+      vi.advanceTimersByTime(60_000);
+      expect(aeActionInFlight("c1")).toBe(ANSWER);
+      // The retry's own timer still lapses it.
+      vi.advanceTimersByTime(60_000);
+      expect(aeActionInFlight("c1")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("a stored action", () => {

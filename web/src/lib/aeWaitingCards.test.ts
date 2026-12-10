@@ -6,7 +6,6 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 
 import {
   type AeWaitingItem,
-  aeCardAnswerPending,
   aeChatQuestions,
   aeMovesWithoutCard,
   aeOnYouCount,
@@ -19,8 +18,6 @@ import {
   aeWaitingIsCard,
   aeWaitingOrder,
   aeWaitingPictureName,
-  answerAeCard,
-  answerAeCardOnce,
 } from "./aeWaitingCards";
 
 const item = (over: Partial<AeWaitingItem>): AeWaitingItem => ({
@@ -160,64 +157,6 @@ describe("aeWaitingCards", () => {
     });
     expect(aeQuestionParts("Add two lines")).toEqual({ question: "Add two lines", detail: "" });
     expect(aeQuestionParts("Ship it?")).toEqual({ question: "Ship it?", detail: "" });
-  });
-
-  it("says Already answered only for a settled card; other 409s keep the server's words", async () => {
-    const refuse = (message: string) =>
-      fetchMock.mockResolvedValueOnce({
-        ok: false,
-        status: 409,
-        json: async () => ({ error: { code: "conflict", message } }),
-      });
-    refuse("that question was already answered or closed");
-    await expect(answerAeCard("card_1", "x")).rejects.toMatchObject({
-      status: 409,
-      message: "Already answered",
-      answered: true,
-    });
-    refuse(
-      "Wall deploy is archived, so it takes no new messages from you; nothing was posted. Tell the user, who can reopen it from its own page.",
-    );
-    await expect(answerAeCard("card_1", "x")).rejects.toMatchObject({
-      status: 409,
-      message: "Wall deploy is archived, so it takes no new messages from you; nothing was posted.",
-      answered: false,
-    });
-  });
-});
-
-describe("answerAeCardOnce", () => {
-  it("sends one post per card while the first is out, and allows a new one once it settles", async () => {
-    let finish!: (response: Response) => void;
-    fetchMock.mockReturnValueOnce(
-      new Promise<Response>((resolve) => {
-        finish = resolve;
-      }),
-    );
-    const first = answerAeCardOnce("card_g", "Ship all");
-    expect(first).not.toBeNull();
-    expect(answerAeCardOnce("card_g", "Ship all")).toBeNull();
-    expect(aeCardAnswerPending("card_g")).toBe(true);
-    // Another card is not held up by it.
-    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) } as Response);
-    await answerAeCardOnce("card_other", "Yes");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-
-    finish({ ok: true, status: 200, json: async () => ({}) } as Response);
-    await first;
-    expect(aeCardAnswerPending("card_g")).toBe(false);
-
-    // After an error the card is free again too.
-    fetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 500,
-      json: async () => ({ error: { message: "boom" } }),
-    } as Response);
-    await expect(answerAeCardOnce("card_g", "Ship all")).rejects.toThrow("boom");
-    expect(aeCardAnswerPending("card_g")).toBe(false);
-    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) } as Response);
-    await answerAeCardOnce("card_g", "Ship all");
-    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
 

@@ -122,7 +122,7 @@ function KindButtons({
               {promptOpen ? "Hide prompt" : "Show prompt"}
             </button>
             <AeCopyPrompt
-              prompt={item.more}
+              prompt={item.more.trim()}
               className={SMALL_BTN}
               onCopy={() => onPrompt(true)}
               testId="ae-row-copy-prompt"
@@ -504,13 +504,17 @@ interface PendingClear {
   timer: number;
   /** Set once the clear is queued, so a late timer or a second commit cannot queue it twice. */
   done: boolean;
+  /** The row drawn after it (or before it, when last): the focus goes there when Undo ends. */
+  nextId: string | null;
 }
 
-/** Focus a row's x, found by its item id (the row was drawn again after Undo). */
-function focusRowX(root: HTMLElement | null, itemId: string) {
+/** Focus a row's x, found by its item id; false when that row is not drawn. */
+function focusRowX(root: HTMLElement | null, itemId: string): boolean {
   const rows = root?.querySelectorAll<HTMLElement>('[data-testid="ae-progress-move"]') ?? [];
   const row = [...rows].find((el) => el.dataset.item === itemId);
-  row?.querySelector<HTMLButtonElement>('[data-testid="ae-row-x"]')?.focus();
+  const x = row?.querySelector<HTMLButtonElement>('[data-testid="ae-row-x"]');
+  x?.focus();
+  return Boolean(x);
 }
 
 /**
@@ -533,6 +537,8 @@ export function AeWaitingInbox({
   const pendingRef = useRef<PendingClear | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  /** A row id whose x takes the focus, or "" for the heading. */
   const [refocus, setRefocus] = useState<string | null>(null);
   const commit = (clear: PendingClear | null) => {
     if (!clear || clear.done) return;
@@ -561,10 +567,11 @@ export function AeWaitingInbox({
   useEffect(() => {
     if (pending) undoRef.current?.focus();
   }, [pending]);
-  // Undo hands the focus to the restored row's x.
+  // Undo hands the focus to the restored row's x; a timed-out toast to the next row's x, else
+  // the heading.
   useEffect(() => {
-    if (!refocus) return;
-    focusRowX(sectionRef.current, refocus);
+    if (refocus === null) return;
+    if (!refocus || !focusRowX(sectionRef.current, refocus)) headingRef.current?.focus();
     setRefocus(null);
   }, [refocus]);
   const visible = items.filter(
@@ -576,15 +583,21 @@ export function AeWaitingInbox({
   const groups = aeInboxGroups(visible, sessionId);
   const clear = (item: AeWaitingItem, reason: AeDismissReason) => {
     commit(pendingRef.current);
+    const order = groups.flatMap((g) => g.items.map((i) => i.id));
+    const at = order.indexOf(item.id);
     const next: PendingClear = {
       item,
       reason,
       done: false,
+      nextId: order[at + 1] ?? order[at - 1] ?? null,
       timer: window.setTimeout(() => {
         commit(next);
         if (pendingRef.current === next) {
+          // The Undo button goes with the toast: its focus moves on rather than to the page.
+          const hadFocus = document.activeElement === undoRef.current;
           pendingRef.current = null;
           setPending(null);
+          if (hadFocus) setRefocus(next.nextId ?? "");
         }
       }, AE_UNDO_MS),
     };
@@ -611,8 +624,10 @@ export function AeWaitingInbox({
     >
       {visible.length > 0 && (
         <h3
+          ref={headingRef}
+          tabIndex={-1}
           className={cn(
-            "mb-0.5 text-[11.5px] font-normal tracking-wider uppercase",
+            "mb-0.5 text-[11.5px] font-normal tracking-wider uppercase focus:outline-none",
             AMBER,
           )}
         >
