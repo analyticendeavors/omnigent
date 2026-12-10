@@ -59,21 +59,49 @@ function choicesOf(item: AeWaitingItem): string[] {
   return item.choices.length === 0 && item.kind === "task" ? [TASK_DONE] : item.choices;
 }
 
+/** What became of a card's answer; held by the section, so a card remount keeps it. */
+export interface AeCardOutcome {
+  /** The answer posted from here. */
+  sent?: boolean;
+  /** The note under the card: a refusal or an error. */
+  note?: string;
+  /** The server says the card was already answered or closed: nothing more can post. */
+  answered?: boolean;
+}
+
 /**
- * The "Waiting on you" section: `items` are this chat's open questions, newest first
- * (`aeChatQuestions`). The card opened in full is pinned, so a poll never swaps it under the
- * reader; a card answered elsewhere stays, read-only, while a reply is typed for it.
+ * The "Waiting on you" section: `items` are one chat's open questions, newest first
+ * (`aeChatQuestions`). Every per-card state belongs to `sessionId`'s chat and starts over when
+ * the chat changes.
  */
-export function AeQuestionCards({ items }: { items: readonly AeWaitingItem[] }) {
+export function AeQuestionCards({
+  items,
+  sessionId,
+}: {
+  items: readonly AeWaitingItem[];
+  sessionId: string;
+}) {
+  return <Section key={sessionId} items={items} />;
+}
+
+/**
+ * The card opened in full is pinned, so a poll never swaps it under the reader; a card answered
+ * elsewhere stays, read-only, while a reply is typed for it, until Dismiss.
+ */
+function Section({ items }: { items: readonly AeWaitingItem[] }) {
   const navigate = useNavigate();
   const [selected, setSelected] = useState<string | null>(items[0]?.id ?? null);
-  // Typed replies by card id, kept while the section is mounted, across polls.
+  // Typed replies by card id, kept across polls and card switches.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Answer outcomes by card id, so leaving a card while its answer is out keeps the result.
+  const [outcomes, setOutcomes] = useState<Record<string, AeCardOutcome>>({});
   // The last full card shown live: kept read-only when answered elsewhere under a typed reply.
   const lastShown = useRef<AeWaitingItem | null>(null);
   // A card kept on screen after the server refused its answer (a parked or archived chat), so
   // the refusal stays readable once the refetch drops the card.
   const [kept, setKept] = useState<string | null>(null);
+  // The card opened from a row's Answer: its reply field takes the focus.
+  const [focusId, setFocusId] = useState<string | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
 
   const live = items.find((c) => c.id === selected) ?? null;
@@ -99,6 +127,19 @@ export function AeQuestionCards({ items }: { items: readonly AeWaitingItem[] }) 
       const { [id]: _dropped, ...others } = was;
       return others;
     });
+  const setOutcome = (id: string, outcome: AeCardOutcome | null) =>
+    setOutcomes((was) => {
+      if (outcome) return { ...was, [id]: outcome };
+      const { [id]: _dropped, ...others } = was;
+      return others;
+    });
+  const dismiss = (id: string) => {
+    setDraft(id, "");
+    setOutcome(id, null);
+    setKept(null);
+    lastShown.current = null;
+    setSelected(items[0]?.id ?? null);
+  };
 
   return (
     <section
@@ -112,9 +153,13 @@ export function AeQuestionCards({ items }: { items: readonly AeWaitingItem[] }) 
         key={full.id}
         item={full}
         gone={gone}
+        focus={focusId === full.id}
         reply={drafts[full.id] ?? ""}
         onReply={(text) => setDraft(full.id, text)}
+        outcome={outcomes[full.id] ?? null}
+        onOutcome={(outcome) => setOutcome(full.id, outcome)}
         onKeep={() => setKept(full.id)}
+        onDismiss={() => dismiss(full.id)}
         onJump={() => navigate(full.url)}
       />
       {rest.length > 0 && (
@@ -128,6 +173,7 @@ export function AeQuestionCards({ items }: { items: readonly AeWaitingItem[] }) 
                 onAnswer={() => {
                   setSelected(item.id);
                   setKept(null);
+                  setFocusId(item.id);
                   sectionRef.current?.scrollIntoView?.({ block: "nearest" });
                 }}
                 onJump={() => navigate(item.url)}
@@ -144,25 +190,39 @@ export function AeQuestionCards({ items }: { items: readonly AeWaitingItem[] }) 
 export function QuestionCard({
   item,
   gone = false,
+  focus = false,
   reply,
   onReply,
+  outcome,
+  onOutcome,
   onKeep,
+  onDismiss,
   onJump,
 }: {
   item: AeWaitingItem;
   /** Answered elsewhere: shown read-only under the reply typed for it. */
   gone?: boolean;
+  /** Focus the reply field on mount (the card was opened from a row's Answer). */
+  focus?: boolean;
   reply: string;
   onReply: (text: string) => void;
+  outcome: AeCardOutcome | null;
+  onOutcome: (outcome: AeCardOutcome | null) => void;
   /** Keep this card on screen with its refusal after the list drops it. */
   onKeep: () => void;
+  /** Drop a gone card and its typed reply. */
+  onDismiss: () => void;
   onJump: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [note, setNote] = useState<string | null>(null);
+  const replyRef = useRef<HTMLInputElement>(null);
   // Set on the tap itself: a second tap before the next render must not start a second post.
   const sending = useRef(false);
-  // Skipped posts resolve as "skipped" so they neither clear the reply nor show an error.
+  useEffect(() => {
+    if (focus) replyRef.current?.focus();
+  }, [focus]);
+  // Skipped posts resolve as "skipped" so they neither clear the reply nor show an error. The
+  // callbacks write to the section, which outlives this card if the reader moves to another.
   const answer = useMutation({
     mutationKey: ["ae-card-answer", item.id],
     mutationFn: async (text: string) => {
@@ -174,16 +234,19 @@ export function QuestionCard({
     onSuccess: (result) => {
       if (result !== "posted") return;
       onReply("");
+      onOutcome({ sent: true });
       void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
     },
     onError: (error) => {
       const refused =
         error instanceof AeCardAnswerError && (error.status === 409 || error.status === 404);
-      setNote(
-        error instanceof AeCardAnswerError
-          ? error.message
-          : "Could not post the answer; try again.",
-      );
+      onOutcome({
+        note:
+          error instanceof AeCardAnswerError
+            ? error.message
+            : "Could not post the answer; try again.",
+        answered: error instanceof AeCardAnswerError && error.answered,
+      });
       // Keep the card only for a refusal that stands (a parked or archived chat, a removed
       // card); a server or network error may be retried and must not pin it.
       if (refused && !error.answered) onKeep();
@@ -195,18 +258,20 @@ export function QuestionCard({
   });
   // An answer to this card still out from an earlier mount keeps this one busy too.
   const elsewhere = useIsMutating({ mutationKey: ["ae-card-answer", item.id] }) > 0;
+  const done = Boolean(outcome?.sent || outcome?.answered);
   const send = (text: string) => {
     const clean = text.trim();
-    if (!clean || gone || sending.current || aeCardAnswerPending(item.id)) return;
-    if (answer.data === "posted") return;
+    if (!clean || gone || done || sending.current || aeCardAnswerPending(item.id)) return;
     sending.current = true;
-    setNote(null);
+    onOutcome(null);
     answer.mutate(clean);
   };
-  const busy = gone || elsewhere || answer.isPending || answer.data === "posted";
+  const busy = gone || done || elsewhere || answer.isPending;
+  const note = outcome?.note ?? null;
   const when = aeWaitingWhen(item.asked_at);
   const words = aeQuestionParts(item.text);
   const choices = choicesOf(item);
+  const choiceKeys = repeatKeys(choices);
   return (
     <article
       className="mt-1.5 rounded-xl border border-amber-500/60 bg-amber-500/[0.07] px-3 py-2.5 dark:border-[#e8a23a]/60 dark:bg-[#e8a23a]/[0.07]"
@@ -244,7 +309,7 @@ export function QuestionCard({
         <div className="mt-1.5 mb-2 flex flex-wrap gap-1.5">
           {choices.map((choice, index) => (
             <button
-              key={choice}
+              key={choiceKeys[index]}
               type="button"
               disabled={busy}
               className={cn(BTN, index === 0 && PRIMARY)}
@@ -258,6 +323,7 @@ export function QuestionCard({
       )}
       <div className="mt-1.5 flex items-center gap-2">
         <input
+          ref={replyRef}
           type="text"
           value={reply}
           disabled={busy && !gone}
@@ -276,6 +342,16 @@ export function QuestionCard({
           }}
           data-testid="ae-q-reply"
         />
+        {gone && (
+          <button
+            type="button"
+            className={cn(BTN, "px-[9px] py-px text-[12.5px] whitespace-nowrap")}
+            onClick={onDismiss}
+            data-testid="ae-q-dismiss"
+          >
+            Dismiss
+          </button>
+        )}
         <button type="button" className={JUMP} onClick={onJump} data-testid="ae-q-jump">
           Jump ›
         </button>
@@ -286,7 +362,7 @@ export function QuestionCard({
           className={cn("mt-1.5 text-xs", gone || note ? AMBER_TEXT : "text-muted-foreground")}
           data-testid="ae-q-note"
         >
-          {note ?? (gone ? "Answered elsewhere" : answer.data === "posted" ? "Sent" : "Sending…")}
+          {note ?? (gone ? "Answered elsewhere" : outcome?.sent ? "Sent" : "Sending…")}
         </p>
       )}
     </article>
@@ -327,11 +403,18 @@ export function AlsoWaitingRow({
             type="button"
             className={cn(BTN, "px-[9px] py-px text-[12.5px] whitespace-nowrap")}
             onClick={onAnswer}
+            aria-label={`Answer: ${item.text}`}
             data-testid="ae-q-answer"
           >
             {item.kind === "look" ? "Open" : "Answer"}
           </button>
-          <button type="button" className={JUMP} onClick={onJump} data-testid="ae-q-row-jump">
+          <button
+            type="button"
+            className={JUMP}
+            onClick={onJump}
+            aria-label={`Jump: ${item.text}`}
+            data-testid="ae-q-row-jump"
+          >
             Jump ›
           </button>
         </div>
@@ -340,14 +423,20 @@ export function AlsoWaitingRow({
   );
 }
 
+/** A key per value that stays unique when the same value comes twice. */
+function repeatKeys(values: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return values.map((value) => {
+    const n = seen.get(value) ?? 0;
+    seen.set(value, n + 1);
+    return `${n}:${value}`;
+  });
+}
+
 /** A key per picture that stays unique when a card names the same file twice. */
 function pictureKeys(pictures: readonly AeWaitingPicture[]): [string, AeWaitingPicture][] {
-  const seen = new Map<string, number>();
-  return pictures.map((picture) => {
-    const n = seen.get(picture.path) ?? 0;
-    seen.set(picture.path, n + 1);
-    return [`${n}:${picture.path}`, picture];
-  });
+  const keys = repeatKeys(pictures.map((picture) => picture.path));
+  return pictures.map((picture, index) => [keys[index], picture]);
 }
 
 /** A picture read through the chat's image cache; its entry is released on unmount. */
@@ -368,19 +457,22 @@ function Picture({ picture }: { picture: AeWaitingPicture }) {
   }, [sessionId, path]);
   const name = aeWaitingPictureName(picture.path);
   return (
-    <figure className="m-0 text-center text-[11px] text-muted-foreground" title={picture.path}>
+    <figure
+      className="m-0 max-w-full min-w-0 text-center text-[11px] text-muted-foreground"
+      title={picture.path}
+    >
       {state?.kind === "ready" ? (
         <img
           src={state.src}
           alt={name}
-          className="block h-16 rounded-md border border-border md:h-[84px]"
+          className="block h-16 max-w-full rounded-md border border-border object-contain md:h-[84px]"
         />
       ) : (
         <span className="flex h-16 min-w-12 items-center justify-center rounded-md border border-border bg-muted/40 px-1.5 md:h-[84px]">
           {state === null ? "…" : "No preview"}
         </span>
       )}
-      <figcaption>{name}</figcaption>
+      <figcaption className="wrap-anywhere">{name}</figcaption>
     </figure>
   );
 }

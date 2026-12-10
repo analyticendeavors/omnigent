@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -8,12 +8,18 @@ const navigateMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/routing", () => ({ useNavigate: () => navigateMock }));
 // A picture read that never settles: the card shows its caption while it loads.
 const fileReads = vi.hoisted(() => vi.fn());
+// Counts the card's own calls; the module's guard would hide a second one from the route.
+vi.mock("@/lib/aeWaitingCards", async (importOriginal) => {
+  const real = await importOriginal<typeof waitingCards>();
+  return { ...real, answerAeCardOnce: vi.fn(real.answerAeCardOnce) };
+});
 vi.mock("@/hooks/useFileContent", () => ({
   fetchFileContent: fileReads,
   fileContentToBlob: vi.fn(),
 }));
 
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import * as waitingCards from "@/lib/aeWaitingCards";
 import { AeQuestionCards } from "./AeQuestionCards";
 
 const SID = "conv_q";
@@ -40,6 +46,8 @@ const TASK = item({
 
 let answerStatus = 200;
 let answerMessage = "that question was already answered or closed";
+// A gate the answer route waits on, for an answer still in flight.
+let answerGate: Promise<void> | null = null;
 const answers: { url: string; body: string }[] = [];
 
 function respond(body: unknown, status = 200) {
@@ -49,7 +57,9 @@ function respond(body: unknown, status = 200) {
 beforeEach(() => {
   answerStatus = 200;
   answerMessage = "that question was already answered or closed";
+  answerGate = null;
   answers.length = 0;
+  vi.mocked(waitingCards.answerAeCardOnce).mockClear();
   navigateMock.mockReset();
   fileReads.mockReset();
   fileReads.mockReturnValue(new Promise(() => {}));
@@ -57,6 +67,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/answer")) {
       answers.push({ url, body: String(init?.body) });
+      if (answerGate) await answerGate;
       return respond(
         answerStatus === 200 ? { ok: true } : { error: { message: answerMessage } },
         answerStatus,
@@ -67,19 +78,19 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderCards(items: AeWaitingItem[]) {
+function renderCards(items: AeWaitingItem[], sessionId = SID) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
-      <AeQuestionCards items={items} />
+      <AeQuestionCards items={items} sessionId={sessionId} />
     </QueryClientProvider>,
   );
   return {
     ...view,
-    rerender: (next: AeWaitingItem[]) =>
+    rerender: (next: AeWaitingItem[], nextSession = sessionId) =>
       view.rerender(
         <QueryClientProvider client={client}>
-          <AeQuestionCards items={next} />
+          <AeQuestionCards items={next} sessionId={nextSession} />
         </QueryClientProvider>,
       ),
   };
@@ -100,9 +111,7 @@ describe("AeQuestionCards", () => {
 
   it("posts a choice once and disables the card", async () => {
     renderCards([item({})]);
-    const [first] = screen.getAllByTestId("ae-q-choice");
-    fireEvent.click(first);
-    fireEvent.click(first);
+    fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
     await waitFor(() => expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent"));
     expect(answers).toEqual([
       { url: "/v1/ae/cards/card_budget/answer", body: JSON.stringify({ answer: "$10 a month" }) },
@@ -110,6 +119,19 @@ describe("AeQuestionCards", () => {
     for (const choice of screen.getAllByTestId("ae-q-choice")) {
       expect((choice as HTMLButtonElement).disabled).toBe(true);
     }
+  });
+
+  it("posts once for two Enters in the same tick", async () => {
+    renderCards([item({})]);
+    const reply = screen.getByTestId("ae-q-reply");
+    fireEvent.change(reply, { target: { value: "Keep $5" } });
+    act(() => {
+      fireEvent.keyDown(reply, { key: "Enter" });
+      fireEvent.keyDown(reply, { key: "Enter" });
+    });
+    await waitFor(() => expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent"));
+    expect(waitingCards.answerAeCardOnce).toHaveBeenCalledTimes(1);
+    expect(answers).toHaveLength(1);
   });
 
   it("posts the reply box's text on Enter", async () => {
@@ -175,5 +197,98 @@ describe("AeQuestionCards", () => {
     expect(within(figure).getByText("Happy")).toBeTruthy();
     expect(within(figure).getByText("…")).toBeTruthy();
     expect(fileReads).toHaveBeenCalledWith(SID, "/home/u/out/happy.png");
+  });
+  it("keeps a card answered elsewhere under a typed reply until Dismiss", () => {
+    const view = renderCards([item({}), TASK]);
+    fireEvent.change(screen.getByTestId("ae-q-reply"), { target: { value: "half typed" } });
+    view.rerender([TASK]);
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
+    expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered elsewhere");
+    expect(screen.getByText("Waiting on you · 2")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("ae-q-dismiss"));
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
+    expect(screen.getByText("Waiting on you · 1")).toBeTruthy();
+    expect(screen.queryByTestId("ae-q-dismiss")).toBeNull();
+  });
+
+  it("drops a kept refusal on Dismiss once the list no longer has it", async () => {
+    answerStatus = 404;
+    const view = renderCards([item({})]);
+    fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
+    await waitFor(() =>
+      expect(screen.getByTestId("ae-q-note").textContent).toBe("This question is gone"),
+    );
+    view.rerender([]);
+    fireEvent.click(screen.getByTestId("ae-q-dismiss"));
+    expect(screen.queryByTestId("ae-questions")).toBeNull();
+  });
+
+  it("keeps a settled card's controls off after Already answered", async () => {
+    answerStatus = 409;
+    renderCards([item({})]);
+    fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
+    await waitFor(() =>
+      expect(screen.getByTestId("ae-q-note").textContent).toBe("Already answered"),
+    );
+    for (const choice of screen.getAllByTestId("ae-q-choice")) {
+      expect((choice as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect((screen.getByTestId("ae-q-reply") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
+    expect(answers).toHaveLength(1);
+  });
+
+  it("keeps an answer's result when the reader leaves the card while it is out", async () => {
+    let open!: () => void;
+    answerGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    renderCards([item({}), TASK]);
+    fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    fireEvent.click(screen.getByTestId("ae-q-answer"));
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
+    await act(async () => open());
+    fireEvent.click(screen.getByTestId("ae-q-answer"));
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
+    await waitFor(() => expect(screen.getByTestId("ae-q-note").textContent).toBe("Sent"));
+    fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
+    expect(answers).toHaveLength(1);
+  });
+
+  it("starts over when the chat changes", () => {
+    const view = renderCards([item({}), TASK]);
+    fireEvent.click(screen.getByTestId("ae-q-answer"));
+    fireEvent.change(screen.getByTestId("ae-q-reply"), { target: { value: "draft" } });
+    const other = (over: Partial<AeWaitingItem>) => ({ ...over, session_id: "conv_other" });
+    view.rerender([item(other({})), { ...TASK, ...other({}) }], "conv_other");
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
+    view.rerender([item({}), TASK], SID);
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
+    expect((screen.getByTestId("ae-q-reply") as HTMLInputElement).value).toBe("");
+  });
+
+  it("focuses the reply field of a card opened from a row, and names the row's buttons", () => {
+    renderCards([item({}), TASK]);
+    expect(screen.getByLabelText(`Jump: ${TASK.text}`)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(`Answer: ${TASK.text}`));
+    expect(document.activeElement).toBe(screen.getByTestId("ae-q-reply"));
+  });
+
+  it("wraps a long picture name inside the card", () => {
+    const path = `/out/${"a".repeat(80)}.png`;
+    renderCards([item({ pictures: [{ path, session_id: SID }] })]);
+    const figure = screen.getByTitle(path);
+    expect(figure.className).toContain("min-w-0");
+    expect(figure.className).toContain("max-w-full");
+    expect(within(figure).getByText(`A${"a".repeat(79)}`).className).toContain("wrap-anywhere");
+  });
+
+  it("keys duplicate choices apart", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderCards([item({ choices: ["Yes", "Yes"] })]);
+    expect(screen.getAllByTestId("ae-q-choice")).toHaveLength(2);
+    expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
+    errors.mockRestore();
   });
 });
