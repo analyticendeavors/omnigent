@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { Profiler, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserMessageBlock } from "@/lib/blocks";
+import { ScrollToBottomOnSend } from "@/components/chat/chatBubbleParts";
 import { TRANSCRIPT_SCROLLBAR_DRAG_EVENT } from "@/pages/TranscriptScrollbar";
 import { useChatStore } from "@/store/chatStore";
 import {
@@ -253,6 +254,18 @@ function fingerDragUpAndSettle(el: HTMLElement) {
     vi.advanceTimersByTime(200);
   });
 }
+
+describe("ScrollToBottomOnSend", () => {
+  it("returns to the bottom on each send without any reserved space", () => {
+    stickContext.scrollToBottom.mockReset();
+    const { rerender } = render(<ScrollToBottomOnSend nonce={0} />);
+    expect(stickContext.scrollToBottom).not.toHaveBeenCalled();
+
+    rerender(<ScrollToBottomOnSend nonce={1} />);
+
+    expect(stickContext.scrollToBottom).toHaveBeenCalledWith("instant");
+  });
+});
 
 describe("HistoryAutoLoader", () => {
   beforeEach(() => {
@@ -941,10 +954,10 @@ describe("HistoryAutoLoader", () => {
     expect(loadMoreHistory).not.toHaveBeenCalled();
   });
 
-  it("does not page a short window for viewport fill (the spacer handles reachability)", () => {
+  it("pages a short window only once the reader scrolls up", () => {
     const loadMoreHistory = vi.fn(async () => {});
-    // Two prompts already loaded → prompt boundary met. A window too short to
-    // scroll must NOT trigger a fetch: the spacer keeps it reachable instead.
+    // Two prompts loaded and nothing reserved under them, so the window is too
+    // short to scroll: it must not fetch on its own, and a drag must still reach.
     useChatStore.setState({
       blocks: [userBlock("user_1"), userBlock("user_2")],
       hasMoreHistory: true,
@@ -955,8 +968,13 @@ describe("HistoryAutoLoader", () => {
     stickContext.scrollRef.current = scrollRoot;
 
     render(<HistoryAutoLoader rowCount={1} />);
-
     expect(loadMoreHistory).not.toHaveBeenCalled();
+
+    fireEvent.touchStart(scrollRoot, { touches: [{ clientY: 100 }] });
+    fireEvent.touchMove(scrollRoot, { touches: [{ clientY: 200 }] });
+    fireEvent.touchEnd(scrollRoot);
+
+    expect(loadMoreHistory).toHaveBeenCalledTimes(1);
   });
 
   it("does not auto-load a short window once history is exhausted", () => {

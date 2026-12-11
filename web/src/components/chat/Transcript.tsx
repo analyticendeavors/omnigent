@@ -49,7 +49,6 @@ import {
   HistoryLoadingIndicator,
   JumpToTopButton,
   KeepBottomOnViewportResize,
-  LatestTurnSpacer,
   ScrollToBottomOnSend,
   bubbleKey,
   buildPendingBubbles,
@@ -132,7 +131,6 @@ function TranscriptImpl({
   showsWorking,
   agentsError,
   sandboxLaunching,
-  spacerMeasureRef,
 }: TranscriptProps) {
   const storeBlocks = useChatStore((s) => s.blocks);
   // A family child's prompt lives in the action dock, not in this feed (omnigent-ae).
@@ -450,18 +448,9 @@ function TranscriptImpl({
                 <McpStartupIndicator />
               </>
             )}
-            {/* Frames the initially loaded turn at the top of the viewport. */}
-            <LatestTurnSpacer
-              key={display.conversationId ?? "landing"}
-              scrollElement={scroller?.el ?? null}
-              conversationId={display.conversationId}
-              blockCount={display.blockCount}
-              committedUserIds={display.committedUserIds}
-              hasCommittedAnchor={display.hasCommittedAnchor}
-              topGapPx={display.hasTasks ? 16 : undefined}
-              measureRef={spacerMeasureRef}
-              remeasureNonce={spacerMeasureNonce}
-            />
+            {/* omnigent-ae: no LatestTurnSpacer here. It reserved up to a third of the
+            viewport as blank space under the last turn; the last line now sits
+            right on the composer. */}
           </ConversationContent>
           <ConversationScrollButton />
         </Conversation>
