@@ -12,6 +12,7 @@ import {
   aeMovesWithoutCard,
   aeStepMessageUrl,
   aeWaitingIsCard,
+  aeWaitingIsOwn,
 } from "@/lib/aeWaitingCards";
 import type { AeQueuedAction } from "@/lib/aeQueuedActions";
 import {
@@ -22,8 +23,6 @@ import {
   aeExplainLine,
   aeStepClearedLine,
   aeStepDoneLine,
-  aeItemMarkers,
-  aeMarkerText,
   aeStepIdOf,
 } from "@/lib/aeWaitingActions";
 import { aeHideAnswered } from "@/lib/aeAnsweredHere";
@@ -78,6 +77,25 @@ export function aeInboxItems(
     .map((step) => aeStepAsItem(view, sessionId, step))
     .filter((item) => !ids.has(item.id));
   return [...listed, ...steps];
+}
+
+/**
+ * The rows the track's "N on you" adds to the cards: this chat's and its family's. With a plan the
+ * server's count already holds this chat's own plan steps, so those are left out; its conflict
+ * and stopped rows are not plan steps and always count. The master chat counts none here.
+ */
+export function aeOwnRowsOnYou(
+  inbox: readonly AeWaitingItem[],
+  sessionId: string | null | undefined,
+  family: ReadonlySet<string> | undefined,
+  { plan, master }: { plan: boolean; master: boolean },
+): number {
+  if (master || !sessionId) return 0;
+  return inbox.filter(
+    (item) =>
+      aeWaitingIsOwn(item, sessionId, family) &&
+      (item.session_id !== sessionId || !plan || !item.id.startsWith("step:")),
+  ).length;
 }
 
 export interface AeInboxGroup {
@@ -166,9 +184,10 @@ export function aeAnswerItem(item: AeWaitingItem, text: string): void {
   }
   const line = aeAnswerLine(item, text);
   // Hidden here at once: the line may wait in the queue while the chat works.
-  aeHideAnswered(item.id, aeItemMarkers(item).map(aeMarkerText));
+  aeHideAnswered(item.id);
   if (text.length > AE_CARD_ANSWER_MAX) {
-    aeDeliver(sessionId, line);
+    // The line alone carries it; the action only reports a failed send, so the card comes back.
+    aeDeliver(sessionId, line, { kind: "answer", itemId: item.id, sessionId, lineOnly: true });
     return;
   }
   aeDeliver(sessionId, line, { kind: "answer", itemId: item.id, sessionId, answer: text });
@@ -218,7 +237,8 @@ export function aeComposerAnswer(
   if (!said || !items || !sessionId) return null;
   const hits: { item: AeWaitingItem; choice: string }[] = [];
   for (const item of items) {
-    if (item.session_id !== sessionId || !aeWaitingIsCard(item)) continue;
+    // A card whose answer the server already has is not answered twice.
+    if (item.session_id !== sessionId || !aeWaitingIsCard(item) || item.answered_pending) continue;
     const choice = item.choices.find((c) => c.trim().toLowerCase() === said);
     if (choice !== undefined) hits.push({ item, choice });
   }

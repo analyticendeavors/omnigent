@@ -21,6 +21,8 @@ export interface AeQueuedAction {
   stepName?: string;
   reason?: AeDismissReason;
   answer?: string;
+  /** An answer too long for the answer route: the line carries it and nothing is posted. */
+  lineOnly?: boolean;
 }
 
 const KINDS = new Set(["answer", "dismiss", "explain", "step-dismiss"]);
@@ -43,10 +45,11 @@ export function aeReadQueuedAction(raw: unknown): AeQueuedAction | undefined {
     action.reason = r.reason as AeDismissReason;
   }
   if (typeof r.answer === "string") action.answer = r.answer;
+  if (r.lineOnly === true && action.kind === "answer") action.lineOnly = true;
   if ((action.kind === "dismiss" || action.kind === "step-dismiss") && !action.reason)
     return undefined;
   if (action.kind === "step-dismiss" && !action.stepId) return undefined;
-  if (action.kind === "answer" && !action.answer) return undefined;
+  if (action.kind === "answer" && !action.answer && !action.lineOnly) return undefined;
   return action;
 }
 
@@ -148,6 +151,14 @@ export async function aeQueuedSent(
   action: AeQueuedAction,
   queryClient: QueryClient | null,
 ): Promise<void> {
+  if (action.lineOnly) {
+    if (inFlight.get(action.itemId)?.action === action) {
+      inFlight.delete(action.itemId);
+      changed();
+    }
+    await queryClient?.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+    return;
+  }
   inFlight.set(action.itemId, { action, token: ++nextToken });
   changed();
   try {

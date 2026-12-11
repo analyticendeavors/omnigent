@@ -26,9 +26,9 @@ export const AE_TILE_MAIN =
 export const AE_BADGE =
   "ml-1.5 inline-block rounded-full border border-brand-accent/60 bg-brand-accent/[0.18] px-[7px] align-[1px] text-[10.5px] leading-[17px] font-bold tracking-[0.02em] text-pink-700 dark:text-[#f9a8d4]";
 
-/** The Recommended badge on a filled button: dark primary in light, light primary in dark. */
+/** The Recommended badge on a filled button: an opaque pink chip, so it passes on every palette's fill. */
 export const AE_BADGE_ON_FILL =
-  "ml-1.5 inline-block rounded-full border border-[rgba(249,168,212,.7)] bg-white/10 px-[7px] align-[1px] text-[10.5px] leading-[17px] font-bold tracking-[0.02em] text-[#ffd1e5] dark:border-[rgba(190,24,93,.6)] dark:bg-[rgba(223,60,133,.12)] dark:text-[#9d174d]";
+  "ml-1.5 inline-block rounded-full border border-[#f9a8d4] bg-[#fdf2f8] px-[7px] align-[1px] text-[10.5px] leading-[17px] font-bold tracking-[0.02em] text-[#9d174d] dark:border-[#be185d] dark:bg-[#fdf2f8] dark:text-[#9d174d]";
 
 /** Explain more as words, with a circled "?". */
 export const AE_EXPLAIN =

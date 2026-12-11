@@ -529,6 +529,16 @@ describe("AeActionDock", () => {
     expect(within(confirm).getByRole("button", { name: "Squash into main" })).not.toBeDisabled();
   });
 
+  it("draws the dock's merge confirm on the same card background as the other cards", async () => {
+    serve({ 180: card(180) });
+    renderDock([`Opened ${url(180)}`]);
+    fireEvent.click(await screen.findByTestId("ae-dock-merge"));
+    const confirm = await screen.findByTestId("ae-dock-confirm");
+    expect(confirm.className).toContain("bg-background");
+    expect(confirm.className).toContain("border-border");
+    expect(confirm.className).toContain("rounded-xl");
+  });
+
   it("a failed Mark ready says so on the button", async () => {
     serve({ 180: card(180, { draft: true, mergeable: { state: "draft", detail: "" } }) });
     renderDock([`Opened ${url(180)}`]);

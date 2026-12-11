@@ -36,6 +36,7 @@ const item = (over: Partial<AeWaitingItem>): AeWaitingItem => ({
 import { AE_PROGRESS_PLAN_SAMPLE } from "@/components/aeProgress/aeProgressSample";
 import { aeProgressSteps, parseAeProgress } from "@/lib/aeProgress";
 import { aeInboxItems } from "@/lib/aeWaitingInbox";
+import { aeHideAnswered, aeResetAnsweredHere } from "@/lib/aeAnsweredHere";
 
 beforeEach(() => fetchMock.mockReset());
 
@@ -188,6 +189,18 @@ describe("what is on the user in one chat", () => {
       item({ id: "merge:o/r#1", kind: "merge" }),
     ];
     expect(aeOnYouCount(view({ s11: "card_budget" }), others, "s1")).toBe(2);
+  });
+
+  it("counts a step whose card was answered here as covered: the count drops and no step row shows", () => {
+    aeResetAnsweredHere();
+    const linked = view({ s11: "card_budget" });
+    expect(aeOnYouCount(linked, [budget], "s1")).toBe(2);
+    aeHideAnswered("card_budget");
+    // The shown list no longer has the card; its step must not come back as a row or a count.
+    expect(aeOnYouCount(linked, [], "s1")).toBe(1);
+    expect(aeMovesWithoutCard(linked, [], "s1").map((step) => step.id)).toEqual(["s17"]);
+    expect(aeInboxItems([], linked, "s1").map((one) => one.id)).toEqual(["step:s1:s17"]);
+    aeResetAnsweredHere();
   });
 
   it("counts the questions alone with no record or an older server's view", () => {

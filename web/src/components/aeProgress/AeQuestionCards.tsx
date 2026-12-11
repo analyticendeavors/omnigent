@@ -5,6 +5,7 @@
 // when the line sends, and the waiting list then refetches.
 
 import { useQueryClient } from "@tanstack/react-query";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   AE_CARD_ANSWER_MAX,
@@ -606,7 +607,7 @@ export function QuestionCard({
                 key={choiceKeys[index]}
                 type="button"
                 disabled={busy}
-                className={cn(index === recommended ? AE_TILE_MAIN : TILE, "max-md:min-h-11")}
+                className={cn(TILE, index === recommended && AE_TILE_MAIN, "max-md:min-h-11")}
                 onClick={() => send(choice)}
                 data-testid="ae-q-choice"
               >
@@ -761,13 +762,15 @@ function ReplacedLine({ item }: { item: AeWaitingItem }) {
   // Read once a render; the line drops out on the next poll after the window closes.
   const [nowMs] = useState(() => Date.now());
   const rows = useAeReplacedBy(item.id, nowMs);
+  const queryClient = useQueryClient();
+  // Stays set after a restore, so a second press cannot send the restore line again.
   const [busy, setBusy] = useState(false);
   const row = rows[0];
   if (!row || !item.session_id) return null;
   const undo = () => {
     setBusy(true);
     aeRestoreCard(row.id, item.session_id!).then(
-      () => setBusy(false),
+      () => void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY }),
       (error: unknown) => {
         setBusy(false);
         showToast(

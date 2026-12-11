@@ -474,8 +474,58 @@ describe("a conflict in the inbox", () => {
     expect(within(r).getByTestId("ae-fix-conflicts")).toBeDisabled();
   });
 
+  it("has no Open chat in the pane of the chat it belongs to", () => {
+    renderInbox([CONFLICT], "conv_a");
+    expect(within(row("conflict:o/r#377")).queryByTestId("ae-row-open-chat")).toBeNull();
+  });
+
   it("has no Fix conflicts for a pull request its chat may not fix", () => {
     renderInbox([{ ...CONFLICT, can_fix: false }]);
     expect(within(row("conflict:o/r#377")).queryByTestId("ae-fix-conflicts")).toBeNull();
+  });
+});
+
+describe("the grouped inbox across the 720 px switch", () => {
+  it("keeps the same row elements across 720 px, so typed text and open states survive", () => {
+    let width = 600;
+    const watchers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          watchers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => width);
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={client}>
+          <AeWaitingInbox
+            items={[
+              item({ id: "card_a", session_id: "conv_b", choices: [] }),
+              item({ id: "card_c", session_id: "conv_c", session_title: "Other", choices: [] }),
+            ]}
+            sessionId="conv_master"
+            nowMs={0}
+            byChat
+          />
+        </QueryClientProvider>,
+      );
+      const before = row("card_a");
+      expect(screen.getByTestId("ae-inbox-by-chat").dataset.wide).toBeUndefined();
+      width = 900;
+      act(() => watchers.forEach((watch) => watch()));
+      expect(screen.getByTestId("ae-inbox-by-chat").dataset.wide).toBe("");
+      expect(row("card_a")).toBe(before);
+    } finally {
+      spy.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

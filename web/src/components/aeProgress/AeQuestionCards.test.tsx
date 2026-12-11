@@ -762,5 +762,27 @@ describe("AeQuestionCards round 3", () => {
     await act(async () => {});
     expect(fetchMock).toHaveBeenCalledWith("/v1/ae/cards/card_old/restore", expect.anything());
     expect(texts()).toEqual(["The user restored your question Old [card card_old]"]);
+    // Done once: a second press cannot send the restore line again, and the list is read again.
+    expect(screen.getByTestId("ae-q-replaced-undo")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("ae-q-replaced-undo"));
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(AE_WAITING_QUERY_KEY)?.isInvalidated).toBe(true);
+  });
+
+  it("draws the recommended text tile with the tile's base classes", () => {
+    renderCards(
+      [
+        item({
+          choices: ["Ten a month", "Twenty a month"],
+          choice_details: ["Covers half", "Covers all"],
+          recommended: 0,
+        }),
+      ],
+      SID,
+    );
+    const tile = screen.getAllByTestId("ae-q-choice")[0];
+    expect(tile.className).toContain("rounded-lg");
+    expect(tile.className).toContain("bg-primary");
   });
 });

@@ -16,7 +16,7 @@ import {
 } from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
-import { aeShownItems, useAeAnsweredHere } from "@/lib/aeAnsweredHere";
+import { aeAnsweredHidden, aeShownItems, useAeAnsweredHere } from "@/lib/aeAnsweredHere";
 
 export type AeWaitingKind =
   "decide" | "task" | "look" | "vote" | "run" | "merge" | "conflict" | "stopped";
@@ -224,8 +224,19 @@ export function aeMovesWithoutCard(
 ): AeProgressCheckpoint[] {
   if (!view?.plan) return [];
   return aeYourMoves(view).filter(
-    (step) => !onMerge(step) && !aeWaitingForStep(questions, sessionId, step, family),
+    (step) => !onMerge(step) && !coveredBy(questions, sessionId, step, family),
   );
+}
+
+/** A listed card covers its step, and so does its card answered in this tab (hidden, not gone). */
+function coveredBy(
+  questions: readonly AeWaitingItem[],
+  sessionId: string | null | undefined,
+  step: AeProgressCheckpoint,
+  family?: ReadonlySet<string>,
+): boolean {
+  if (step.cardId && aeAnsweredHidden(step.cardId)) return true;
+  return aeWaitingForStep(questions, sessionId, step, family) !== null;
 }
 
 const onMerge = (step: AeProgressCheckpoint) => step.owner.startsWith("pr:");
@@ -256,7 +267,7 @@ export function aeOnYouCount(
   const questions = aeChatQuestions(items, sessionId, family);
   if (!view?.plan) return questions.length;
   const covered = aeYourMoves(view).filter((step) =>
-    aeWaitingForStep(questions, sessionId, step, family),
+    coveredBy(questions, sessionId, step, family),
   ).length;
   return questions.length + Math.max(0, view.plan.onYou - covered);
 }
@@ -325,7 +336,7 @@ const countsByList = new WeakMap<readonly AeWaitingItem[], Map<string, number>>(
 
 function countsOf(list: AeWaitingList | undefined): ReadonlyMap<string, number> {
   if (!list) return NO_CARDS;
-  const shown = aeShownItems(list.items);
+  const shown = aeShownItems(list.items, list.degraded.length === 0);
   let counts = countsByList.get(shown);
   if (!counts) {
     counts = aeOpenCardCounts(shown);
@@ -382,8 +393,8 @@ export function useAeOpenCards(sessionId: string): number {
  */
 export function useAeWaitingShown(): readonly AeWaitingItem[] | undefined {
   useAeAnsweredHere();
-  const items = useAeWaitingList().data?.items;
-  return items ? aeShownItems(items) : undefined;
+  const list = useAeWaitingList().data;
+  return list ? aeShownItems(list.items, list.degraded.length === 0) : undefined;
 }
 
 /** The older cards `cardId` replaced that can still be put back, as of `nowSec`. */

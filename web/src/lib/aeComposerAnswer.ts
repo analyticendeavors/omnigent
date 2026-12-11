@@ -17,7 +17,8 @@ export function useAeComposerAnswer(sessionId: string | null | undefined) {
     (text: string, files?: readonly File[]): boolean => {
       if (files && files.length > 0) return false;
       const list = queryClient.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY);
-      const hit = aeComposerAnswer(text, list ? aeShownItems(list.items) : undefined, sessionId);
+      const shown = list ? aeShownItems(list.items, list.degraded.length === 0) : undefined;
+      const hit = aeComposerAnswer(text, shown, sessionId);
       if (!hit) return false;
       try {
         aeAnswerItem(hit.item, hit.choice);

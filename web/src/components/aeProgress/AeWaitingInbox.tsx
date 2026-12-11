@@ -7,7 +7,15 @@
 // when the line sends, so a line deleted from the queue leaves the row answerable.
 
 import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { showToast } from "@/components/ui/toast";
 import { aeClock } from "@/lib/aeProgress";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
@@ -86,6 +94,9 @@ export function AeKindTag({ kind, className }: { kind: string; className?: strin
 export type Box = "vote" | "results" | null;
 
 /** The buttons a row's kind takes, before its x and Jump: the main action filled, the rest outlined. */
+/** The chat whose pane draws the inbox. */
+const HereChat = createContext<string | null>(null);
+
 function KindButtons({
   item,
   promptOpen,
@@ -103,6 +114,8 @@ function KindButtons({
 }) {
   const navigate = useNavigate();
   const openPage = useAeOpenPage();
+  // The chat whose pane draws the list: a row of its own needs no Open chat.
+  const here = useContext(HereChat);
   const isStep = item.id.startsWith("step:");
   if (item.kind === "merge" || item.kind === "stopped") return null;
   if (item.kind === "conflict") {
@@ -116,7 +129,7 @@ function KindButtons({
             nowMs={nowMs}
           />
         )}
-        {item.session_id && (
+        {item.session_id && item.session_id !== here && (
           <button
             type="button"
             className={OTHER_BTN}
@@ -814,61 +827,63 @@ export function AeWaitingInbox({
   if (visible.length === 0 && !pending) return null;
   const many = !embedded && (groups.length > 1 || groups.some((g) => !g.current));
   return (
-    <section
-      ref={sectionRef}
-      aria-label={embedded ? "Steps on you" : "Your move"}
-      data-testid={embedded ? "ae-q-steps" : "ae-progress-your-move"}
-      className={
-        embedded
-          ? "mt-1"
-          : "mt-2.5 mb-1 rounded-xl border border-warning/40 bg-warning/[0.08] px-[11px] py-[6px] dark:border-[#e8a23a]/50 dark:bg-[#e8a23a]/[0.07]"
-      }
-    >
-      {visible.length > 0 && !embedded && (
-        <h3
-          ref={headingRef}
-          tabIndex={-1}
-          className={cn(
-            "mb-0.5 text-[11.5px] font-normal tracking-wider uppercase focus:outline-none",
-            AMBER,
-          )}
-        >
-          {aeInboxTitle(visible.length, groups.length)}
-        </h3>
-      )}
-      {byChat && !embedded ? (
-        <ByChat groups={groups} queued={queued} nowMs={nowMs} onClear={clear} />
-      ) : (
-        groups.map((group) => (
-          <Group
-            key={group.sessionId}
-            group={group}
-            heading={many}
-            queued={queued}
-            nowMs={nowMs}
-            onClear={clear}
-          />
-        ))
-      )}
-      {pending && (
-        <div
-          role="status"
-          className="mt-1.5 flex items-center gap-3 rounded-[9px] border border-border bg-background px-3 py-1.5 text-[13px] dark:border-[#4a4d57] dark:bg-[#1f2026]"
-          data-testid="ae-inbox-toast"
-        >
-          <span className="flex-1">{aeClearedText(pending.reason)}</span>
-          <button
-            ref={undoRef}
-            type="button"
-            className="cursor-pointer font-semibold text-link hover:underline focus-visible:underline focus-visible:outline-none"
-            onClick={undo}
-            data-testid="ae-inbox-undo"
+    <HereChat.Provider value={sessionId ?? null}>
+      <section
+        ref={sectionRef}
+        aria-label={embedded ? "Steps on you" : "Your move"}
+        data-testid={embedded ? "ae-q-steps" : "ae-progress-your-move"}
+        className={
+          embedded
+            ? "mt-1"
+            : "mt-2.5 mb-1 rounded-xl border border-warning/40 bg-warning/[0.08] px-[11px] py-[6px] dark:border-[#e8a23a]/50 dark:bg-[#e8a23a]/[0.07]"
+        }
+      >
+        {visible.length > 0 && !embedded && (
+          <h3
+            ref={headingRef}
+            tabIndex={-1}
+            className={cn(
+              "mb-0.5 text-[11.5px] font-normal tracking-wider uppercase focus:outline-none",
+              AMBER,
+            )}
           >
-            Undo
-          </button>
-        </div>
-      )}
-    </section>
+            {aeInboxTitle(visible.length, groups.length)}
+          </h3>
+        )}
+        {byChat && !embedded ? (
+          <ByChat groups={groups} queued={queued} nowMs={nowMs} onClear={clear} />
+        ) : (
+          groups.map((group) => (
+            <Group
+              key={group.sessionId}
+              group={group}
+              heading={many}
+              queued={queued}
+              nowMs={nowMs}
+              onClear={clear}
+            />
+          ))
+        )}
+        {pending && (
+          <div
+            role="status"
+            className="mt-1.5 flex items-center gap-3 rounded-[9px] border border-border bg-background px-3 py-1.5 text-[13px] dark:border-[#4a4d57] dark:bg-[#1f2026]"
+            data-testid="ae-inbox-toast"
+          >
+            <span className="flex-1">{aeClearedText(pending.reason)}</span>
+            <button
+              ref={undoRef}
+              type="button"
+              className="cursor-pointer font-semibold text-link hover:underline focus-visible:underline focus-visible:outline-none"
+              onClick={undo}
+              data-testid="ae-inbox-undo"
+            >
+              Undo
+            </button>
+          </div>
+        )}
+      </section>
+    </HereChat.Provider>
   );
 }
 
@@ -985,55 +1000,53 @@ function ByChat({
       />
     );
   };
-  if (wide) {
-    return (
-      <div
-        ref={ref}
-        className="grid grid-cols-[300px_1fr] items-start gap-[14px]"
-        data-testid="ae-inbox-by-chat"
-        data-wide=""
-      >
-        <div>{groups.map(line)}</div>
-        {open && (
-          <div id={detailId} data-testid="ae-inbox-chat-detail">
-            <div className="flex items-baseline justify-between gap-2 pt-2">
-              <b className="min-w-0 truncate text-[13.5px] font-semibold">{open.title}</b>
-              {open.sessionId && (
-                <Link
-                  to={`/c/${encodeURIComponent(open.sessionId)}`}
-                  className="shrink-0 text-[13px] text-link hover:underline focus-visible:underline focus-visible:outline-none max-md:inline-flex max-md:min-h-11 max-md:items-center"
-                  data-testid="ae-inbox-open-chat"
-                >
-                  Open chat ›
-                </Link>
-              )}
-            </div>
-            <ul>{rows(open)}</ul>
-          </div>
-        )}
-      </div>
-    );
-  }
+  // One tree at every width, so rows keep their state across 720 px: narrow, each chat's items
+  // open under its line; wide, the lines fill column one and the open chat's items column two.
+  // The last row takes the detail's spare height, so the lines stay packed at the top.
   return (
-    <div ref={ref} data-testid="ae-inbox-by-chat">
-      {groups.map((group, index) => (
-        <div
-          key={group.sessionId}
-          data-testid="ae-inbox-group"
-          data-stopped={group.stopped ? "" : undefined}
-        >
-          {line(group, index)}
-          {open?.sessionId === group.sessionId && (
-            <ul
-              id={detailId}
-              className="mb-1.5 ml-[9px] border-l-2 border-[#d4972a] pl-4"
-              data-testid="ae-inbox-chat-detail"
-            >
-              {rows(group)}
-            </ul>
-          )}
-        </div>
-      ))}
+    <div
+      ref={ref}
+      className="@container/bychat"
+      data-testid="ae-inbox-by-chat"
+      data-wide={wide ? "" : undefined}
+    >
+      <div
+        className="@min-[720px]/bychat:grid @min-[720px]/bychat:grid-cols-[300px_1fr] @min-[720px]/bychat:gap-x-[14px]"
+        style={{ gridTemplateRows: `repeat(${groups.length}, auto) 1fr` }}
+      >
+        {groups.map((group, index) => (
+          <div
+            key={group.sessionId}
+            className="@min-[720px]/bychat:contents"
+            data-testid="ae-inbox-group"
+            data-stopped={group.stopped ? "" : undefined}
+          >
+            <div className="@min-[720px]/bychat:col-start-1">{line(group, index)}</div>
+            {open?.sessionId === group.sessionId && (
+              <div
+                id={detailId}
+                style={{ gridRow: `1 / span ${groups.length + 1}` }}
+                className="mb-1.5 ml-[9px] border-l-2 border-[#d4972a] pl-4 @min-[720px]/bychat:col-start-2 @min-[720px]/bychat:m-0 @min-[720px]/bychat:border-0 @min-[720px]/bychat:p-0"
+                data-testid="ae-inbox-chat-detail"
+              >
+                <div className="hidden items-baseline justify-between gap-2 pt-2 @min-[720px]/bychat:flex">
+                  <b className="min-w-0 truncate text-[13.5px] font-semibold">{group.title}</b>
+                  {group.sessionId && (
+                    <Link
+                      to={`/c/${encodeURIComponent(group.sessionId)}`}
+                      className="shrink-0 text-[13px] text-link hover:underline focus-visible:underline focus-visible:outline-none max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                      data-testid="ae-inbox-open-chat"
+                    >
+                      Open chat ›
+                    </Link>
+                  )}
+                </div>
+                <ul>{rows(group)}</ul>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

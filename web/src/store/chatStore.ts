@@ -2013,7 +2013,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
 
   dequeueMessage: (queueId) => {
     const gone = get().queuedMessages.find((m) => m.queueId === queueId);
-    if (gone) aeAnsweredDequeued(gone.text, gone.aeAction?.itemId);
+    if (gone) aeAnsweredDequeued(gone.aeAction);
     setActive((s) => ({
       queuedMessages: s.queuedMessages.filter((m) => m.queueId !== queueId),
     }));

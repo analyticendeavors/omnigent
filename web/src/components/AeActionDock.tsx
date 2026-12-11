@@ -97,11 +97,10 @@ import {
   aeOnYouCount,
   useAeCardHold,
   useAeWaitingShown,
-  aeWaitingIsOwn,
 } from "@/lib/aeWaitingCards";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
 import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
-import { aeConflictItemFor, aeInboxItems } from "@/lib/aeWaitingInbox";
+import { aeConflictItemFor, aeInboxItems, aeOwnRowsOnYou } from "@/lib/aeWaitingInbox";
 import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
 import { AeCompactButton } from "@/components/aeRail/AeCompactButton";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
@@ -665,7 +664,7 @@ function DockConfirm({
   onDone,
 }: {
   item: Extract<AeDockItem, { kind: "merge" }>;
-  /** Its own tray: no line above it, so no divider. */
+  /** Its own tray: the strip above cuts the title, so the card shows it in full. */
   alone: boolean;
   sessionId?: string;
   onDone: () => void;
@@ -683,7 +682,8 @@ function DockConfirm({
     );
   return (
     <div
-      className={cn("@container/aepr pb-2", alone && "pt-1 [&>[role=group]]:border-t-0")}
+      // The merge card takes the card background every other card and pop-up has.
+      className="@container/aepr mb-2 rounded-xl border border-border bg-background px-3 py-2.5 [&>[role=group]]:border-t-0 [&>[role=group]]:pt-0"
       data-testid="ae-dock-confirm"
     >
       {/* Its own tray, under a strip that cuts the title: the title in full, two lines at most. */}
@@ -921,16 +921,13 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const hold = useAeCardHold(sessionId);
   const inbox = aeInboxItems(waiting, progress, sessionId, family);
   const hasCards = progress !== null || questions.length > 0 || hold !== null;
-  // This chat's own and its family's stopped and step lines make a pane too, and count. With a
-  // plan the server's count above already holds this chat's own, so only the family's are added.
+  // This chat's own and its family's rows make a pane too, and count (aeOwnRowsOnYou: with a plan
+  // the server's count above already holds this chat's own plan steps).
   // The master chat reaches these through the Your move pill with the rest.
-  const rowsOnYou = isMaster
-    ? 0
-    : inbox.filter(
-        (item) =>
-          aeWaitingIsOwn(item, sessionId, family) &&
-          (item.session_id !== sessionId || !progress?.plan),
-      ).length;
+  const rowsOnYou = aeOwnRowsOnYou(inbox, sessionId, family, {
+    plan: Boolean(progress?.plan),
+    master: isMaster,
+  });
   // A chat paused on a pop-up gets the track and tray with no cards: its band and paused pill.
   const pane = hasCards || rowsOnYou > 0 || popups.length > 0;
   const onYou = cardsOnYou + rowsOnYou;

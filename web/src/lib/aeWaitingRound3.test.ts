@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 
-import { aeAnsweredHidden, aeResetAnsweredHere } from "@/lib/aeAnsweredHere";
+import { aeAnsweredHidden, aeAnswerFailed, aeResetAnsweredHere } from "@/lib/aeAnsweredHere";
+import { aeActionNotSent, aeQueuedSent } from "@/lib/aeQueuedActions";
 import { type AePrCard, aePrConflicts } from "@/lib/aePrs";
 import { type AeWaitingItem, aeReplacedBy } from "@/lib/aeWaitingCards";
 import {
@@ -11,6 +12,7 @@ import {
   aeChatSummary,
   aeComposerAnswer,
   aeConflictItemFor,
+  aeOwnRowsOnYou,
   aeFixConflicts,
   aeRestoreCard,
 } from "@/lib/aeWaitingInbox";
@@ -65,6 +67,42 @@ describe("composer text as a card's answer", () => {
     aeAnswerItem(item(), "Build as drawn");
     expect(aeAnsweredHidden("card_a")).toBe(true);
     expect(queued()).toEqual([expect.stringMatching(/\[card card_a\]$/)]);
+  });
+});
+
+describe("round 3 review fixes", () => {
+  it("does not answer a card whose answer the server already has", () => {
+    expect(aeComposerAnswer("Build as drawn", [item({ answered_pending: true })], "s1")).toBeNull();
+  });
+
+  it("gives an answer too long for the answer route a line-only action, so a failed send shows the card again", async () => {
+    const long = "x".repeat(2001);
+    aeAnswerItem(item({ choices: [] }), long);
+    const queuedLine = useChatStore.getState().queuedMessages[0];
+    expect(queuedLine.aeAction).toEqual({
+      kind: "answer",
+      itemId: "card_a",
+      sessionId: "s1",
+      lineOnly: true,
+    });
+    expect(aeAnsweredHidden("card_a")).toBe(true);
+    aeActionNotSent(queuedLine.aeAction!);
+    expect(aeAnswerFailed("card_a")).toBe(true);
+    // Sent, it posts nothing: the line alone carries the answer.
+    await aeQueuedSent(queuedLine.aeAction!, null);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("counts this chat's conflict rows on the track with or without a plan, and its plan steps only without", () => {
+    const rows = [
+      item({ id: "conflict:o/r#5", kind: "conflict", choices: [] }),
+      item({ id: "step:s1:a", kind: "task", choices: [] }),
+      item({ id: "step:s2:b", kind: "task", choices: [], session_id: "s2" }),
+    ];
+    const family = new Set(["s2"]);
+    expect(aeOwnRowsOnYou(rows, "s1", family, { plan: true, master: false })).toBe(2);
+    expect(aeOwnRowsOnYou(rows, "s1", family, { plan: false, master: false })).toBe(3);
+    expect(aeOwnRowsOnYou(rows, "s1", family, { plan: false, master: true })).toBe(0);
   });
 });
 
