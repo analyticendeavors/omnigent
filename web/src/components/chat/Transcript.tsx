@@ -86,7 +86,7 @@ export interface TranscriptProps {
   agentsError: unknown;
   /** True while a managed-sandbox launch is in flight (cold-launch spinner). */
   sandboxLaunching: boolean;
-  /** Pub/sub ref for the LatestTurnSpacer's synchronous re-measure handle. */
+  /** Composer growth re-measure handle; unused here since omnigent-ae dropped the spacer. */
   spacerMeasureRef: React.RefObject<(() => void) | null>;
 }
 
@@ -201,7 +201,7 @@ function TranscriptImpl({
     return ids;
   }, [blocks]);
   // Keep every bubble-derived surface on one coherent model so the
-  // rail/spacer/indicators always describe the rows being rendered.
+  // rail/indicators always describe the rows being rendered.
   const display = useMemo(
     () => ({
       conversationId,
@@ -250,7 +250,7 @@ function TranscriptImpl({
 
   // Virtualizer-derived geometry (scroll handle, active turn, range nonce),
   // published by VirtualBubbleList. The rail reads the active turn and the
-  // spacer the range nonce, all from the virtualizer's model rather than the
+  // message deep link the range nonce, all from the virtualizer's model rather than the
   // windowed DOM. `scrollToItem` is held in a ref so `ensureItemVisible` keeps a
   // stable identity; the reactive fields are lifted to state.
   const scrollToItemRef = useRef<((itemId: string) => boolean) | null>(null);
@@ -363,6 +363,8 @@ function TranscriptImpl({
               hasPinnedBanner ? "pt-4" : "pt-20",
               showArcaBanner && "chat-content-under-arca-banner",
               CHAT_COLUMN_WIDTH,
+              // omnigent-ae: a chat shorter than its viewport rests on the composer.
+              display.bubbles.length > 0 && "min-h-full justify-end",
             )}
           >
             {/* Scroll helpers — must live inside StickToBottom to access context. */}
@@ -508,14 +510,14 @@ export function activeTurnIdAtBubbleIndex(bubbles: Bubble[], midIndex: number): 
  * The window is one flex child of the content div, sized to the full measured
  * height (`getTotalSize`) with each row absolutely positioned. Keeping the
  * wrapper at full height preserves `scrollHeight`, so StickToBottom's
- * at-bottom math, the TranscriptScrollbar, and the LatestTurnSpacer all keep
+ * at-bottom math and the TranscriptScrollbar keep
  * measuring the whole transcript even though most rows are unmounted. Rows are
  * keyed by `bubbleKey` so measured heights follow a bubble across a streaming
  * rebuild or a history prepend.
  */
 /**
  * Transcript geometry derived from the virtualizer's model (all items, mounted
- * or not) — the single source of truth the rail and spacer read instead of
+ * or not) — the single source of truth the rail reads instead of
  * scanning the windowed DOM.
  */
 export interface TranscriptGeometry {
@@ -523,8 +525,8 @@ export interface TranscriptGeometry {
   scrollToItem: (itemId: string) => boolean;
   /** itemId of the user turn owning the viewport midpoint, or null. */
   activeTurnId: string | null;
-  /** Bumps whenever the mounted range changes, so the spacer can re-measure a
-   *  windowed-out anchor that has since remounted. */
+  /** Bumps whenever the mounted range changes, so a message deep link can retry
+   *  a row that has since mounted. */
   rangeNonce: number;
 }
 
@@ -604,7 +606,7 @@ export function VirtualBubbleList({
   hasTasks: boolean;
   disableVirtualization: boolean;
   messageId?: string | null;
-  /** Publishes virtualizer-derived geometry up to the rail/spacer. */
+  /** Publishes virtualizer-derived geometry up to the rail and deep link. */
   onGeometryChange: (geometry: TranscriptGeometry) => void;
 }) {
   const ctx = useStickToBottomContext() as ReturnType<typeof useStickToBottomContext> & {
@@ -692,6 +694,7 @@ export function VirtualBubbleList({
     const observer = new ResizeObserver(() => measure(true));
     observer.observe(scrollEl); // viewport height changes
     if (wrapper.parentElement) observer.observe(wrapper.parentElement); // content reflow above
+    observer.observe(wrapper); // a bottom-aligned list moves as it grows
     return () => observer.disconnect();
   }, [scrollEl, bubbles.length, hasTasks, disableVirtualization]);
 
@@ -878,7 +881,7 @@ export function VirtualBubbleList({
         void c.scrollToBottom("instant");
       };
       pinBottom();
-      // Runs after sibling layout effects (notably LatestTurnSpacer) but before
+      // Runs after sibling layout effects but before
       // the browser's next paint.
       queueMicrotask(() => {
         if (!done && restoringRef.current === conversationId) pinBottom();
@@ -1033,8 +1036,7 @@ export function VirtualBubbleList({
   }, [bubbles, scrollEl, virtualizer]);
 
   // Publish geometry (scroll handle, active turn, range nonce) up to the rail
-  // and spacer. rangeNonce bumps on any mounted-range change so a windowed-out
-  // spacer anchor that has remounted gets a fresh measure.
+  // and deep link. rangeNonce bumps on any mounted-range change.
   const rangeNonce = (range?.startIndex ?? -1) * 100003 + (range?.endIndex ?? -1);
   useEffect(() => {
     onGeometryChange({ scrollToItem, activeTurnId, rangeNonce });
