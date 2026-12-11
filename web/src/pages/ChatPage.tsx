@@ -80,6 +80,8 @@ import { SessionTeamControl } from "@/components/AeTeamControl";
 import { aeNoteStartOn } from "@/hooks/useAeSessionPreset";
 import { AeClaudeAccountSubmenu } from "@/shell/AeClaudeAccountSubmenu";
 import { AeCompactSessionChoices } from "@/components/composer/AeCompactSessionChoices";
+import { AeComposerModeSplit } from "@/components/composer/AeGitModeChip";
+import { aeSplitPermissionProps } from "@/lib/aeGitMode";
 import { agentDisplayLabel } from "@/components/AgentInfo";
 import {
   BRAIN_HARNESS_LABELS,
@@ -4056,19 +4058,26 @@ function ComposerImpl(
                   />
                 </span>
               )}
-              {(showClaudePermissionMode || showCodexApprovalMode) && (
-                <ComposerPermissionPicker
-                  label="Permission mode"
-                  value={permissionLabel || "Permission mode"}
-                  harness={sessionHarness}
-                  selectedValue={
-                    showClaudePermissionMode ? claudePermissionMode : codexApprovalMode
-                  }
-                  options={permissionOptions}
-                  disabled={isReadOnly || unreachable || configBusy}
-                  onSelect={(mode) => void changePermission(mode)}
-                />
-              )}
+              <AeComposerModeSplit
+                sessionId={subAgentLabel ? null : composerSessionId}
+                permissionWords={permissionLabel || null}
+                renderPermission={(inSplit) =>
+                  (showClaudePermissionMode || showCodexApprovalMode) && (
+                    <ComposerPermissionPicker
+                      label="Permission mode"
+                      value={permissionLabel || "Permission mode"}
+                      harness={sessionHarness}
+                      selectedValue={
+                        showClaudePermissionMode ? claudePermissionMode : codexApprovalMode
+                      }
+                      options={permissionOptions}
+                      disabled={isReadOnly || unreachable || configBusy}
+                      onSelect={(mode) => void changePermission(mode)}
+                      {...(inSplit ? aeSplitPermissionProps(permissionLabel) : {})}
+                    />
+                  )
+                }
+              />
             </>
           ),
           trailing: (

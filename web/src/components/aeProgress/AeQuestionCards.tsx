@@ -56,6 +56,8 @@ import { useAeOpenPage } from "@/components/aeProgress/useAeOpenPage";
 import { cn } from "@/lib/utils";
 import { AeAwaitingMarker } from "@/components/AeAwaitingMarker";
 import { AePausedBand } from "@/components/aeProgress/AePausedBand";
+import { AeLookApprove } from "@/components/aeProgress/AeLookApprove";
+import { aeLookBinding } from "@/lib/aeLookApprove";
 import type { AeDockQuestion } from "@/lib/aeActionDock";
 import { AE_AWAITING_TITLE } from "@/lib/aeAwaiting";
 
@@ -327,6 +329,7 @@ export function QuestionCard({
   const answerRow = useRef<HTMLDivElement>(null);
   const pinFits = useAePinRoom(answerRow);
   const [moreOpen, setMoreOpen] = useState(false);
+  const lookBinding = item.kind === "look" ? aeLookBinding(item.merge_pr) : null;
   // The full-size viewer: a choice's picture (with Pick) or one of the plain pictures.
   const [viewer, setViewer] = useState<{ index: number; pick: boolean } | null>(null);
   useEffect(() => {
@@ -556,6 +559,9 @@ export function QuestionCard({
             Open page
           </button>
         </div>
+      )}
+      {item.kind === "look" && lookBinding && !gone && (
+        <AeLookApprove cardId={item.id} binding={lookBinding} />
       )}
       {prompt && (
         <div className="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5" data-testid="ae-q-run">

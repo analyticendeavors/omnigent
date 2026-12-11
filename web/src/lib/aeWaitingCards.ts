@@ -64,6 +64,8 @@ export interface AeWaitingItem {
   fix_sent_at?: number | null;
   /** The ids of the replaced cards this card now carries. */
   replaces?: string[];
+  /** A look card's bound pull request as the server read it: {repo, number, sha, title}. */
+  merge_pr?: unknown;
 }
 
 /** A card a newer one replaced, restorable until `undo_until` (epoch seconds). */

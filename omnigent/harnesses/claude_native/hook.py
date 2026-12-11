@@ -1136,6 +1136,9 @@ _LEAD_LINE = re.compile(r"^- Lead: .*$\n?", re.MULTILINE)
 _PROGRESS_LINE = re.compile(
     r"^- (Progress: \d+ new messages? (?:is|are) not placed in the record; .*)$\n?", re.MULTILINE
 )
+_GIT_MODE_LINE = re.compile(
+    r"^- (Git mode: (?:Ask me to merge|Merge when ready|Through to main)\.)$\n?", re.MULTILINE
+)
 _INTERRUPT_MARK = b"[Request interrupted by user"
 NOTICE_WITHDRAWN = "Omnigent notice withdrawn: auto collaboration is off for this chat."
 # A full send older than this no longer counts as "this turn" (Stop never fired).
@@ -1161,9 +1164,9 @@ def _split_notice(text: str) -> tuple[str, str]:
 
 
 def _notice_hash(notice: str) -> str:
-    """Hash of *notice* without its per-turn lines: ``- Lead:`` (routing changes that one)
-    and ``- Progress:`` (the count of unplaced messages)."""
-    stable = _PROGRESS_LINE.sub("", _LEAD_LINE.sub("", notice))
+    """Hash of *notice* without its per-turn lines: ``- Lead:`` (routing changes that one),
+    ``- Progress:`` (the count of unplaced messages) and ``- Git mode:`` (the owner's setting)."""
+    stable = _GIT_MODE_LINE.sub("", _PROGRESS_LINE.sub("", _LEAD_LINE.sub("", notice)))
     return hashlib.sha256(stable.encode("utf-8")).hexdigest()
 
 
@@ -1185,7 +1188,12 @@ def _notice_marker(notice: str, digest: str) -> str:
     lead_part = f"; Lead: {lead.group(1)}." if lead else "."
     progress = _PROGRESS_LINE.search(notice)
     progress_part = f" {progress.group(1)}" if progress else ""
-    return f"Omnigent notice v{digest[:8]} still in force{preset_part}{lead_part}{progress_part}"
+    git_mode = _GIT_MODE_LINE.search(notice)
+    git_part = f" {git_mode.group(1)}" if git_mode else ""
+    return (
+        f"Omnigent notice v{digest[:8]} still in force{preset_part}{lead_part}{git_part}"
+        f"{progress_part}"
+    )
 
 
 def _read_framework_state(bridge_dir: Path) -> dict[str, object]:
@@ -1307,9 +1315,9 @@ def _gate_notice(
     refresh = since + 1 >= FRAMEWORK_REFRESH_EVERY and not in_turn
     if changed or rewound or refresh or not locked:
         with contextlib.suppress(OSError):
-            # A resend must not repeat an old count; the next prompt carries the new one.
+            # A resend must not repeat an old count or mode; the next prompt carries the new one.
             (bridge_dir / CLAUDE_FRAMEWORK_LAST_FILE).write_text(
-                _PROGRESS_LINE.sub("", notice), encoding="utf-8"
+                _GIT_MODE_LINE.sub("", _PROGRESS_LINE.sub("", notice)), encoding="utf-8"
             )
         _write_framework_state(
             bridge_dir,

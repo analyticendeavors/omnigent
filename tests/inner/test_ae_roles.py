@@ -1306,6 +1306,33 @@ def test_unplaced_messages_add_one_progress_line_for_a_lead_only(
     assert expected not in block(1, labels={"ae.orch": "conv_lead"})
 
 
+def test_the_git_mode_line_follows_the_lead_line_for_a_lead_only(
+    prefs: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        ae_roles, "_git_mode_line", lambda store, sid: "Git mode: Merge when ready"
+    )
+
+    def block(labels: dict[str, str] | None = None) -> list[str]:
+        notice = team_notice(conversation(labels), owner_store())
+        return (render_team_notice(notice) or "").splitlines()
+
+    lines = block()
+    assert lines[lines.index("- Git mode: Merge when ready.") - 1].startswith("- Lead:")
+    picks = block(team_label(roles={"preset": "lead-picks"}))
+    assert "- Git mode: Merge when ready." in picks
+    assert picks[-1] != "- Git mode: Merge when ready."
+    assert not [ln for ln in block({"ae.orch": "conv_lead"}) if "Git mode" in ln]
+
+
+def test_a_missing_or_odd_git_mode_store_adds_no_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.undo()
+    monkeypatch.setitem(sys.modules, "ae_omni_policies", None)
+    assert ae_roles._git_mode_line(owner_store(), "conv") is None
+    assert ae_roles._git_mode_text("Away") is None
+    assert ae_roles._git_mode_text("Git mode: Ask me to merge") == "- Git mode: Ask me to merge."
+
+
 def test_a_broken_progress_module_never_blocks_the_notice(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "ae_omni_policies", None)
     assert ae_roles._progress_unplaced(owner_store(), "conv") == 0

@@ -145,6 +145,9 @@ export function ComposerPermissionPicker({
   interactiveWhileLoading = false,
   onSelect,
   testIdPrefix = "composer",
+  chipText,
+  chipClassName,
+  hideTitle = false,
 }: {
   label: string;
   value: string;
@@ -158,6 +161,11 @@ export function ComposerPermissionPicker({
   interactiveWhileLoading?: boolean;
   onSelect: (value: string) => void;
   testIdPrefix?: string;
+  /** The visible word when it differs from `value` (a shorter one); `value` stays the name. */
+  chipText?: string;
+  chipClassName?: string;
+  /** Drop the native title when a wrapping tooltip already says it. */
+  hideTitle?: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -169,9 +177,10 @@ export function ComposerPermissionPicker({
           className={cn(
             "flex h-8 min-w-0 w-auto cursor-pointer items-center justify-center gap-1 rounded-lg bg-transparent px-2 text-foreground transition-colors hover:bg-muted/70 dark:hover:bg-muted/50 disabled:cursor-default disabled:opacity-50 md:h-7",
             loading && "disabled:opacity-100",
+            chipClassName,
           )}
           aria-label={`${label}: ${value}`}
-          title={`${label}: ${value}`}
+          title={hideTitle ? undefined : `${label}: ${value}`}
           data-testid={`${testIdPrefix}-permission-chip`}
           data-permission-concept={permissionModeConcept(harness, selectedValue)}
         >
@@ -180,7 +189,7 @@ export function ComposerPermissionPicker({
             <span
               className={cn("min-w-0 truncate text-ui font-normal", COMPOSER_COLLAPSED_LABEL_CLASS)}
             >
-              {value}
+              {chipText ?? value}
             </span>
           )}
           <ChevronDownIcon className="size-4 shrink-0 opacity-60" />

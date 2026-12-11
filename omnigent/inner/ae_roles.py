@@ -348,6 +348,9 @@ def with_roles(
     unplaced = _progress_unplaced(store, conv.id)
     if unplaced > 0:
         roles["progress_unplaced"] = unplaced
+    git_mode = _git_mode_line(store, conv.id)
+    if git_mode:
+        roles["git_mode"] = git_mode
     return {**effective_mode(notice, roles), "ae_roles": roles}
 
 
@@ -587,6 +590,24 @@ def _progress_unplaced(store: ConversationStore, session_id: str) -> int:
         return 0
 
 
+def _git_mode_line(store: ConversationStore, session_id: str) -> str | None:
+    """``Git mode: <words>`` for the lead's notice, or ``None`` without the omnigent-ae store."""
+    try:
+        from ae_omni_policies import git_mode
+
+        line = git_mode.notice_line(session_id, store)
+    except Exception:  # noqa: BLE001 (a missing or broken store must never block a turn)
+        return None
+    return line if isinstance(line, str) and line.startswith("Git mode: ") else None
+
+
+def _git_mode_text(line: object) -> str | None:
+    """The per-turn ``- Git mode:`` line; the hook leaves it out of the notice hash."""
+    if not isinstance(line, str) or not line.startswith("Git mode: "):
+        return None
+    return f"- {line[:60]}."
+
+
 def _progress_line(count: object) -> str | None:
     """The per-turn reminder line; the hook leaves it out of the notice hash."""
     if not isinstance(count, int) or isinstance(count, bool) or count < 1:
@@ -643,7 +664,8 @@ def _tools(roles: dict[str, Any]) -> str:
 def render_roles(roles: object) -> str | None:
     """The lead's roles block for ``ae_roles`` metadata, or ``None``.
 
-    At most 12 lines, counting the ``- Progress:`` line shown while messages are unplaced.
+    At most 13 lines, counting the ``- Git mode:`` line and the ``- Progress:`` line shown
+    while messages are unplaced.
     """
     if not isinstance(roles, dict):
         return None
@@ -651,6 +673,8 @@ def render_roles(roles: object) -> str | None:
     tools = _tools(roles)
     # Never the block's last line: stripping it must leave the hashed text unchanged.
     progress = _progress_line(roles.get("progress_unplaced"))
+    git_mode = _git_mode_text(roles.get("git_mode"))
+    progress = "\n".join(line for line in (progress, git_mode) if line) or None
     if roles.get("lead_picks") is True:
         presets = [p for p in roles.get("presets") or [] if isinstance(p, dict)]
         if not presets:
