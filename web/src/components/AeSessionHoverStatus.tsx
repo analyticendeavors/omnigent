@@ -21,7 +21,6 @@ import { AeFamilyContext } from "@/lib/aeFamilyView";
 import { fetchAeSessionPeek } from "@/lib/aeSessionPeek";
 import { aeDuration, aeScheduledTooltip, aeWaitingLabel } from "@/lib/aeSessionActivity";
 import { cn } from "@/lib/utils";
-import { aeCardsShown } from "@/lib/aeAwaiting";
 import { useAeOpenCardCounts } from "@/lib/aeWaitingCards";
 import { agentModelLabel, isChildFinished } from "@/shell/aeAgentsPaneModel";
 import { childPrimaryLabel } from "@/shell/subagentLabel";
@@ -205,8 +204,8 @@ type MemberState = "waiting" | "working" | "idle";
 function memberState(c: Conversation, cards = 0): MemberState {
   if ((c.pending_elicitations_count ?? 0) > 0) return "waiting";
   if (c.turn_active === true || c.status === "running") return "working";
-  // An open question card waits on you once the chat stops, as its sidebar row says.
-  return aeCardsShown(c.status, cards) > 0 ? "waiting" : "idle";
+  // An open question card waits on you, as its sidebar row's marker says.
+  return cards > 0 ? "waiting" : "idle";
 }
 
 const STATE_TEXT: Record<MemberState, string> = {

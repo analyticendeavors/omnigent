@@ -45,16 +45,40 @@ function OnYouPill({ onYou, className }: { onYou: number; className?: string }) 
   );
 }
 
+/** The chat's pop-ups hold it (vote 3A): a filled pink pill, before the on-you pill. */
+function PausedPill({ paused, className }: { paused: number; className?: string }) {
+  return (
+    <span
+      data-testid="ae-progress-paused"
+      className={cn(
+        "shrink-0 rounded-full border border-brand-accent bg-brand-accent px-2 text-[13px] leading-[18px] font-semibold whitespace-nowrap text-white",
+        className,
+      )}
+    >
+      {paused} paused
+    </span>
+  );
+}
+
 function TrackRow({
   view,
   nowMs,
   onYou,
+  paused,
 }: {
   view: AeProgressView | null;
   nowMs: number;
   onYou: number;
+  paused: number;
 }) {
-  if (!view) return onYou > 0 ? <OnYouPill onYou={onYou} /> : null;
+  if (!view) {
+    return (
+      <span className="flex h-full min-w-0 items-center gap-2 whitespace-nowrap">
+        {paused > 0 && <PausedPill paused={paused} />}
+        {onYou > 0 && <OnYouPill onYou={onYou} />}
+      </span>
+    );
+  }
   const segments = aeLeftSegments(view);
   const finish = aeTrackFinish(view, undefined, nowMs);
   return (
@@ -79,6 +103,7 @@ function TrackRow({
         <span data-testid="ae-progress-left" className="shrink-0 font-semibold text-foreground">
           {aeLeftText(aeLeft(view))}
         </span>
+        {paused > 0 && <PausedPill paused={paused} className={PILL_GONE} />}
         {onYou > 0 && <OnYouPill onYou={onYou} className={PILL_GONE} />}
         {finish !== null && (
           <span
@@ -122,12 +147,14 @@ export const AeProgressTrack = forwardRef<
     nowMs: number;
     /** What the pill counts: `aeOnYouCount`. */
     onYou: number;
+    /** This chat's pop-ups, which pause it: the pink pill's count. */
+    paused?: number;
     open: boolean;
     /** The tray's id, while it is open. */
     controls?: string;
     onClick: () => void;
   }
->(function AeProgressTrack({ view, nowMs, onYou, open, controls, onClick }, ref) {
+>(function AeProgressTrack({ view, nowMs, onYou, paused = 0, open, controls, onClick }, ref) {
   return (
     // type="button": this sits inside the composer's form. The container
     // queries inside measure this button, so its row is a child.
@@ -135,13 +162,13 @@ export const AeProgressTrack = forwardRef<
       ref={ref}
       type="button"
       data-testid="ae-progress-track"
-      aria-label={aeTrackLabel(view, undefined, nowMs, open, onYou)}
+      aria-label={aeTrackLabel(view, undefined, nowMs, open, onYou, paused)}
       aria-expanded={open}
       aria-controls={controls}
       onClick={onClick}
       className="@container relative order-first flex h-6 min-w-0 flex-1 cursor-pointer rounded-md text-left text-sm text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <TrackRow view={view} nowMs={nowMs} onYou={onYou} />
+      <TrackRow view={view} nowMs={nowMs} onYou={onYou} paused={paused} />
     </button>
   );
 });

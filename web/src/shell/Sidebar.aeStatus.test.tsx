@@ -382,9 +382,9 @@ describe("open question card marker", () => {
     renderSidebar([], [waitingItem("card_1", "c"), waitingItem("step:s:t1", "s", "task")]);
     const [card] = badgeOf("c");
     expect(card).toHaveAttribute("data-state", "awaiting");
-    expect(card).toHaveAccessibleName("1 question waiting");
+    expect(card).toHaveAccessibleName("Waiting on you, chat keeps working. 1 question");
     expect(within(card).getByTestId("ae-awaiting-marker")).toBeInTheDocument();
-    expect(badgeOf("p")[0]).toHaveAccessibleName("1 approval prompt waiting");
+    expect(badgeOf("p")[0]).toHaveAccessibleName("Paused until you answer. 1 approval prompt");
     expect(badgeOf("s")).toHaveLength(0);
   });
 
@@ -395,19 +395,17 @@ describe("open question card marker", () => {
     const link = screen.getByRole("link", { name: /Session h/ });
     // The pointer crosses the row first, so its session card opens.
     await user.hover(link);
-    expect(await screen.findByRole("tooltip", {}, { timeout: 2000 })).not.toHaveTextContent(
-      "2 questions waiting",
-    );
+    expect(await screen.findByRole("tooltip", {}, { timeout: 2000 })).not.toHaveTextContent("2 questions");
     // Then onto the marker: its own tooltip takes over, the row's card closes.
     await user.hover(within(link.closest("li")!).getByTestId("session-state-badge"));
     expect(
-      await screen.findByRole("tooltip", { name: "2 questions waiting" }, { timeout: 2000 }),
+      await screen.findByRole("tooltip", { name: /2 questions/ }, { timeout: 2000 }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("tooltip")).toHaveLength(1);
     // Back on the row, its card comes back.
     await user.hover(link);
     await vi.waitFor(
-      () => expect(screen.getByRole("tooltip")).not.toHaveTextContent("2 questions waiting"),
+      () => expect(screen.getByRole("tooltip")).not.toHaveTextContent("2 questions"),
       { timeout: 2000 },
     );
   });
@@ -417,8 +415,57 @@ describe("open question card marker", () => {
     renderSidebar([], [waitingItem("card_1", "b"), waitingItem("card_2", "b", "look")]);
     const badges = badgeOf("b");
     expect(badges).toHaveLength(1);
-    expect(badges[0]).toHaveAccessibleName("1 approval prompt and 2 questions waiting");
+    expect(badges[0]).toHaveAccessibleName(
+      "Paused until you answer. 1 approval prompt and 2 questions",
+    );
     expect(screen.getAllByTestId("ae-awaiting-marker")).toHaveLength(1);
+  });
+
+  // Two levels (needs-levels vote 1A, 2026-12-10): a pop-up pauses the chat, a card waits
+  // while it keeps working, and both show beside the running spinner.
+  const rowOf = (id: string) =>
+    screen.getByRole("link", { name: new RegExp(`Session ${id}`) }).closest("li")!;
+
+  it("marks a running chat with open cards as waiting, beside its spinner", () => {
+    mockConversations([conv("r", { status: "running" })]);
+    renderSidebar([], [waitingItem("card_1", "r"), waitingItem("card_2", "r")]);
+    const [badge] = badgeOf("r");
+    expect(badge).toHaveAttribute("data-state", "awaiting");
+    expect(badge).toHaveAccessibleName("Waiting on you, chat keeps working. 2 questions");
+    expect(within(badge).getByTestId("ae-awaiting-marker")).toHaveAttribute(
+      "data-level",
+      "waiting",
+    );
+    expect(within(rowOf("r")).getByTestId("ae-awaiting-spinner")).toBeInTheDocument();
+    // 14px, the mockup's spinner beside a marker.
+    expect(within(rowOf("r")).getByTestId("running-dot")).toHaveClass("size-3.5");
+  });
+
+  it("lets a pop-up outrank the cards: paused, still beside the spinner", () => {
+    mockConversations([conv("q", { status: "running", pending_elicitations_count: 1 })]);
+    renderSidebar([], [waitingItem("card_1", "q")]);
+    const [badge] = badgeOf("q");
+    expect(within(badge).getByTestId("ae-awaiting-marker")).toHaveAttribute(
+      "data-level",
+      "paused",
+    );
+    expect(within(rowOf("q")).getByTestId("ae-awaiting-spinner")).toBeInTheDocument();
+  });
+
+  it("shows no spinner beside the marker of a chat that stopped", () => {
+    mockConversations([conv("i")]);
+    renderSidebar([], [waitingItem("card_1", "i")]);
+    expect(within(rowOf("i")).queryByTestId("ae-awaiting-spinner")).toBeNull();
+  });
+
+  it("names the level in the marker's tooltip, with the count under it", async () => {
+    const user = userEvent.setup();
+    mockConversations([conv("t", { pending_elicitations_count: 1 })]);
+    renderSidebar([], []);
+    await user.hover(within(rowOf("t")).getByTestId("session-state-badge"));
+    const tip = await screen.findByRole("tooltip", {}, { timeout: 2000 });
+    expect(tip).toHaveTextContent("Paused until you answer");
+    expect(tip).toHaveTextContent("1 approval prompt");
   });
 });
 

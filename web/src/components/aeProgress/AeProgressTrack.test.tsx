@@ -11,6 +11,7 @@ import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
 import { AeActionDock } from "@/components/AeActionDock";
 import { useChatStore } from "@/store/chatStore";
 import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
+import { AeProgressTrack } from "@/components/aeProgress/AeProgressTrack";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_LONG_ASK_SAMPLE,
@@ -983,5 +984,26 @@ describe("questions first in the open pane", () => {
     expect(line).toHaveClass("flex-wrap", "flex-1", "min-w-0");
     expect(line).toContainElement(clause);
     expect(line).toContainElement(within(row).getByText("Vote on the polish changes"));
+  });
+});
+
+describe("AeProgressTrack paused pill", () => {
+  it("adds a filled pink pill for the chat's pop-ups before the on-you pill", () => {
+    render(
+      <AeProgressTrack view={null} nowMs={0} onYou={2} paused={1} open={false} onClick={() => {}} />,
+    );
+    const pill = screen.getByTestId("ae-progress-paused");
+    expect(pill.textContent).toBe("1 paused");
+    expect(pill.className).toContain("bg-brand-accent");
+    expect(pill.className).toContain("text-white");
+    expect(screen.getByTestId("ae-progress-on-you").textContent).toBe("2 on you");
+    expect(screen.getByTestId("ae-progress-track").getAttribute("aria-label")).toBe(
+      "Waiting on you: 1 paused, 2. Open your questions",
+    );
+  });
+
+  it("draws no paused pill without a pop-up", () => {
+    render(<AeProgressTrack view={null} nowMs={0} onYou={2} open={false} onClick={() => {}} />);
+    expect(screen.queryByTestId("ae-progress-paused")).toBeNull();
   });
 });

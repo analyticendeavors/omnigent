@@ -13,6 +13,7 @@ import {
   type AeDockChildPromptSource,
   type AeDockItem,
   type AeDockPr,
+  type AeDockQuestion,
   type AeDockQuestionSource,
   AE_DOCK_LIVE_MS,
   aeDeployTrack,
@@ -87,6 +88,12 @@ export function useAePublishDockQuestions(
 function useDockQuestions(conversationId: string | undefined) {
   const current = useSyncExternalStore(subscribe, () => published);
   return (conversationId && current.get(conversationId)) || NONE;
+}
+
+/** This chat's pending pop-ups, on screen or not: they pause it (the tray's paused band). */
+export function useAeChatPopups(conversationId: string | undefined): AeDockQuestion[] {
+  const questions = useDockQuestions(conversationId);
+  return useMemo(() => aeDockQuestions(questions), [questions]);
 }
 
 // ── prompts of sessions this chat started ──────────────────────────────

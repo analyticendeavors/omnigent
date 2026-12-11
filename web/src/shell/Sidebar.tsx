@@ -193,6 +193,7 @@ import { AeCreateProjectRow } from "./AeCreateProjectRow";
 import { EmojiPicker } from "@/components/ProjectIconPicker";
 import { AeProjectIconGlyph } from "@/lib/aeTablerIcon";
 import { SessionStateBadge } from "@/components/SessionStateBadge";
+import { RunningDot } from "@/components/RunningDot";
 import { AeSessionHoverStatus } from "@/components/AeSessionHoverStatus";
 import { useSessionRunnerOnline } from "@/hooks/RunnerHealthProvider";
 import { useActiveRootSessionId } from "@/hooks/useSession";
@@ -202,7 +203,7 @@ import { hasSessionDraft, useHasSessionDraft, useSessionDraftIds } from "@/lib/s
 import { useNow } from "@/hooks/useNow";
 import { useOptimisticTitle } from "@/lib/optimisticTitles";
 import { getSessionState, type SessionState } from "@/hooks/useSessionState";
-import { aeAwaitingState } from "@/lib/aeAwaiting";
+import { aeAwaitingState, aeFamilyAwaiting } from "@/lib/aeAwaiting";
 import { useSessionErrorStates } from "@/hooks/useSessionErrors";
 import type { LatestSessionError } from "@/lib/sessionError";
 import { useChatStore } from "@/store/chatStore";
@@ -285,6 +286,12 @@ import {
   AE_LEAD_AWAITING_SLOT,
   AE_LEAD_ACTIONS_RESERVE_AWAITING,
   AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING,
+  AE_LEAD_ACTIONS_RESERVE_AWAITING_COUNTED,
+  AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING_COUNTED,
+  AE_ROW_AWAITING_RUNNING_RESERVE,
+  AE_ROW_AWAITING_RUNNING_RESERVE_SHARED,
+  AE_ROW_AWAITING_RUNNING_SHARED_RIGHT,
+  AE_ROW_AWAITING_SPINNER_RIGHT,
   AE_ROW_AWAITING_RESERVE,
   AE_ROW_AWAITING_RESERVE_SHARED,
   AE_ROW_AWAITING_SLOT,
@@ -2028,10 +2035,7 @@ function ConversationList({
     // Merge the server pinned set in, so a pinned session outside the loaded
     // paginated window still renders. Dedupe by id: a pinned session is usually
     // also present in the paginated list, and merging both would render it twice.
-    const allWithPinned = dedupeConversationsById([
-      ...allConversations,
-      ...pinnedConversations,
-    ])
+    const allWithPinned = dedupeConversationsById([...allConversations, ...pinnedConversations])
       .filter((c) => !isAeMasterChat(c, masterId))
       .filter((c) => !familyFilter || families.byRow.get(c.id)?.family.root === familyFilter);
     const notArchived = allWithPinned.filter((c) => c.archived !== true);
@@ -5069,7 +5073,8 @@ function ConversationRowImpl({
     conversation,
     getSessionState(conversation, latestError, openCards),
   );
-  const derivedState = aeState.state;
+  // A folded lead shows the strongest level in its family, with a count (omnigent-ae).
+  const derivedState = aeFamilyAwaiting(aeState.state, AeTree.useAeFamilyWaiting(conversation.id));
   // The bound session's launch/relaunch window: a send is in flight (local
   // status "streaming") or the runner is auto-creating the PTY
   // (`terminalPending`), but the server hasn't confirmed `running` yet — a
@@ -5106,6 +5111,9 @@ function ConversationRowImpl({
   // The time text's rendered width: the title runs up to it, not to the 34px column.
   const [timeRef, timeWidth] = useAeElementWidth<HTMLSpanElement>();
   const awaiting = sessionState?.kind === "awaiting";
+  // A waiting chat that also runs keeps its spinner beside the marker (omnigent-ae).
+  const awaitingRunning = sessionState?.kind === "awaiting" && sessionState.running === true;
+  const counted = sessionState?.kind === "awaiting" && sessionState.family === true;
   const leadGeometry = aeLeadRowGeometry({
     shared: showSharedIndicator,
     wide: aeIsWideMarker(sessionState)
@@ -5115,11 +5123,11 @@ function ConversationRowImpl({
       : null,
     marker: hasSessionIndicator,
     slotWidth: hasSessionIndicator
-      ? aeSlotMarkerWidth(sessionState?.kind ?? null)
+      ? aeSlotMarkerWidth(sessionState?.kind ?? null, counted)
       : show.includes("updated")
         ? timeWidth
         : 0,
-    spinner: leadSlots.slots && (leadSpinner || leadSlots.foldedRunning),
+    spinner: leadSlots.slots && (leadSpinner || leadSlots.foldedRunning || awaitingRunning),
   });
   // A lead's spinner in the time slot replaces the time.
   const showUpdated =
@@ -5363,8 +5371,12 @@ function ConversationRowImpl({
             ? undefined // paddingRight below, from aeLeadRowGeometry
             : awaiting
               ? showSharedIndicator
-                ? AE_ROW_AWAITING_RESERVE_SHARED
-                : AE_ROW_AWAITING_RESERVE
+                ? awaitingRunning
+                  ? AE_ROW_AWAITING_RUNNING_RESERVE_SHARED
+                  : AE_ROW_AWAITING_RESERVE_SHARED
+                : awaitingRunning
+                  ? AE_ROW_AWAITING_RUNNING_RESERVE
+                  : AE_ROW_AWAITING_RESERVE
               : aeIsWideMarker(sessionState)
                 ? aeWideMarkerReserve(sessionState, showSharedIndicator)
                 : showUpdated
@@ -5386,7 +5398,9 @@ function ConversationRowImpl({
         !selectionMode &&
           (leadSlots.slots
             ? awaiting
-              ? AE_LEAD_ACTIONS_RESERVE_AWAITING
+              ? counted
+                ? AE_LEAD_ACTIONS_RESERVE_AWAITING_COUNTED
+                : AE_LEAD_ACTIONS_RESERVE_AWAITING
               : AE_LEAD_ACTIONS_RESERVE
             : awaiting
               ? AE_ROW_AWAITING_ACTIONS_RESERVE
@@ -5395,7 +5409,9 @@ function ConversationRowImpl({
           menuOpen &&
           (leadSlots.slots
             ? awaiting
-              ? AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING
+              ? counted
+                ? AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING_COUNTED
+                : AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING
               : AE_LEAD_ACTIONS_RESERVE_MENU
             : awaiting
               ? AE_ROW_AWAITING_ACTIONS_RESERVE_MENU
@@ -5678,6 +5694,15 @@ function ConversationRowImpl({
           </span>
         </span>
       ) : null}
+      {!selectionMode && awaitingRunning && !leadSlots.slots && (
+        <span
+          data-testid="ae-awaiting-spinner"
+          className={cn(SESSION_STATE_SLOT_CLASS, overlayTop, AE_ROW_AWAITING_SPINNER_RIGHT)}
+        >
+          {/* 14px beside the marker, the needs-levels mockup's spinner. */}
+          <RunningDot className="size-3.5" />
+        </span>
+      )}
       {!selectionMode && leadSlots.slots && leadGeometry.spinnerRight !== null && (
         <span
           data-testid="ae-lead-spinner"
@@ -5694,7 +5719,11 @@ function ConversationRowImpl({
           ) : (
             <span
               aria-hidden="true"
-              className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent text-muted-foreground motion-reduce:animate-none"
+              className={cn(
+                "animate-spin rounded-full border-2 border-current border-t-transparent text-muted-foreground motion-reduce:animate-none",
+                // 14px beside a marker, the needs-levels mockup's spinner.
+                sessionState?.kind === "awaiting" ? "size-3.5" : "size-3",
+              )}
             />
           )}
         </span>
@@ -5711,7 +5740,9 @@ function ConversationRowImpl({
             leadSlots.slots
               ? undefined
               : hasSessionIndicator
-                ? "right-8"
+                ? awaitingRunning
+                  ? AE_ROW_AWAITING_RUNNING_SHARED_RIGHT
+                  : "right-8"
                 : showUpdated
                   ? AE_ROW_TIME_SHARED_RIGHT
                   : "right-1",

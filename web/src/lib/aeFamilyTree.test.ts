@@ -128,11 +128,25 @@ describe("aeFamilyTree", () => {
     );
   });
 
-  it("does not raise a folded lead's dot for a card in a session that is still running", () => {
-    const ordered = [row("lead"), row("asks", orch("lead"), { status: "running" })];
-    const openCards = new Map([["asks", 1]]);
+  it("counts a still-running session's cards: it waits on you while it works", () => {
+    const ordered = [
+      row("lead"),
+      row("asks", orch("lead"), { status: "running" }),
+      row("pops", orch("lead"), { pending_elicitations_count: 2 }),
+    ];
+    const openCards = new Map([
+      ["asks", 1],
+      ["pops", 1],
+    ]);
     const lead = build(ordered, { folded: ["lead"], openCards }).tree.leads.get("lead")!;
-    expect(lead.needsResponse).toBe(false);
+    expect(lead.needsResponse).toBe(true);
+    // The hidden sessions' pop-ups and cards, for the lead's rolled-up marker.
+    expect(lead.waiting).toEqual({ count: 2, cards: 2 });
+  });
+
+  it("rolls nothing up for an open family", () => {
+    const ordered = [row("lead"), row("pops", orch("lead"), { pending_elicitations_count: 1 })];
+    expect(build(ordered).tree.leads.get("lead")!.waiting).toEqual({ count: 0, cards: 0 });
   });
 
   it("stands in for a lead that is not listed, as its own entry before its sessions", () => {

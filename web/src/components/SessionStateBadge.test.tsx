@@ -16,50 +16,57 @@ function renderBadge(state: SessionState) {
 afterEach(cleanup);
 
 describe("SessionStateBadge — per-state rendering", () => {
-  it("renders awaiting as a 20px speech-bubble marker with a count-aware accessible label", () => {
+  it("renders a pop-up as the paused level: a solid pink 20px bubble with !", () => {
     renderBadge({ kind: "awaiting", count: 3 });
     const badge = screen.getByTestId("session-state-badge");
     expect(badge).toHaveAttribute("data-state", "awaiting");
-    expect(badge).toHaveAttribute("aria-label", "3 approval prompts waiting");
-    // A round pink marker in place of the 104px "Needs response" pill, so the
-    // title keeps its room; the wording lives in the tooltip and label.
+    expect(badge).toHaveAttribute("aria-label", "Paused until you answer. 3 approval prompts");
     const marker = within(badge).getByTestId("ae-awaiting-marker");
-    expect(marker).toHaveClass("size-5", "rounded-full", "bg-brand-accent/20", "text-brand-accent");
-    expect(marker.querySelector("svg")).toHaveClass("size-3!");
+    expect(marker).toHaveAttribute("data-level", "paused");
+    expect(marker).toHaveClass("size-5", "text-brand-accent");
+    expect(marker.querySelector("path")).toHaveAttribute("fill", "currentColor");
+    expect(marker).toHaveTextContent("!");
     expect(badge).not.toHaveTextContent("Needs response");
   });
 
-  it("keeps the awaiting tooltip text unchanged", async () => {
+  it("renders cards alone as the waiting level: an amber outline bubble", () => {
+    renderBadge({ kind: "awaiting", count: 0, cards: 1 });
+    const badge = screen.getByTestId("session-state-badge");
+    expect(badge).toHaveAttribute("aria-label", "Waiting on you, chat keeps working. 1 question");
+    const marker = within(badge).getByTestId("ae-awaiting-marker");
+    expect(marker).toHaveAttribute("data-level", "waiting");
+    expect(marker).toHaveClass("text-amber-700", "dark:text-[#e8a23a]");
+    expect(marker.querySelector("path")).toHaveAttribute("fill", "none");
+    expect(marker).not.toHaveTextContent("!");
+  });
+
+  it("lets a pop-up outrank cards and names both under the title", async () => {
     renderBadge({ kind: "awaiting", count: 2, cards: 1 });
     const badge = screen.getByTestId("session-state-badge");
+    expect(within(badge).getByTestId("ae-awaiting-marker")).toHaveAttribute("data-level", "paused");
     // The bubble has no words, so a keyboard user Tabs to it and the tooltip opens.
     expect(badge).toHaveAttribute("tabindex", "0");
     expect(badge).toHaveClass("focus-visible:ring-2");
     await userEvent.tab();
     expect(badge).toHaveFocus();
-    const tips = await screen.findAllByText("2 approval prompts and 1 question waiting");
-    expect(tips.length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Paused until you answer")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("2 approval prompts and 1 question").length).toBeGreaterThan(0);
   });
 
-  it("uses singular wording when only one prompt is pending", () => {
-    renderBadge({ kind: "awaiting", count: 1 });
-    expect(screen.getByTestId("session-state-badge")).toHaveAttribute(
-      "aria-label",
-      "1 approval prompt waiting",
-    );
-  });
-
-  it("names open question cards beside pop-ups in the same tag", () => {
-    renderBadge({ kind: "awaiting", count: 0, cards: 1 });
+  it("shows a family's question count left of the bubble, nine and more as 9+", () => {
+    renderBadge({ kind: "awaiting", count: 1, cards: 2, family: true });
     const badge = screen.getByTestId("session-state-badge");
-    expect(badge).toHaveAttribute("aria-label", "1 question waiting");
-    expect(within(badge).getByTestId("ae-awaiting-marker")).toBeInTheDocument();
-    cleanup();
-    renderBadge({ kind: "awaiting", count: 2, cards: 3 });
-    expect(screen.getByTestId("session-state-badge")).toHaveAttribute(
+    expect(within(badge).getByTestId("ae-awaiting-count")).toHaveTextContent("3");
+    expect(badge).toHaveAttribute(
       "aria-label",
-      "2 approval prompts and 3 questions waiting",
+      "Paused until you answer. 1 approval prompt and 2 questions in this family",
     );
+    cleanup();
+    renderBadge({ kind: "awaiting", count: 0, cards: 12, family: true });
+    expect(screen.getByTestId("ae-awaiting-count")).toHaveTextContent("9+");
+    cleanup();
+    renderBadge({ kind: "awaiting", count: 0, cards: 2 });
+    expect(screen.queryByTestId("ae-awaiting-count")).toBeNull();
   });
 
   it("renders running with a spinning grey spinner", () => {

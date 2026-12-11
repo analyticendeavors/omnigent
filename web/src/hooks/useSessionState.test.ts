@@ -14,6 +14,7 @@ describe("getSessionState — priority composition", () => {
     expect(getSessionState(conv({ status: "running", pending_elicitations_count: 3 }))).toEqual({
       kind: "awaiting",
       count: 3,
+      running: true,
     });
   });
 
@@ -90,8 +91,13 @@ describe("getSessionState — priority composition", () => {
     expect(getSessionState(conv({}))).toBeNull();
   });
 
-  it("keeps a running chat's spinner with an open question card, and asks once it stops", () => {
-    expect(getSessionState(conv({ status: "running" }), null, 1)).toEqual({ kind: "running" });
+  it("marks a running chat with an open question card as waiting, still running", () => {
+    expect(getSessionState(conv({ status: "running" }), null, 1)).toEqual({
+      kind: "awaiting",
+      count: 0,
+      cards: 1,
+      running: true,
+    });
     expect(getSessionState(conv({ status: "idle" }), null, 2)).toEqual({
       kind: "awaiting",
       count: 0,
@@ -102,6 +108,6 @@ describe("getSessionState — priority composition", () => {
   it("lets a pending pop-up outrank running, naming the cards too", () => {
     expect(
       getSessionState(conv({ status: "running", pending_elicitations_count: 1 }), null, 1),
-    ).toEqual({ kind: "awaiting", count: 1, cards: 1 });
+    ).toEqual({ kind: "awaiting", count: 1, cards: 1, running: true });
   });
 });

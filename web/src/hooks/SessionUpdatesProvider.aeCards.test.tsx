@@ -164,7 +164,7 @@ describe("SessionUpdatesProvider and open question cards", () => {
     }
   });
 
-  it("skips the read for a running chat's frame, but not for a frame with no status", async () => {
+  it("reads for a running chat's frame too: its cards show while it works", async () => {
     const client = new QueryClient();
     seed(client);
     render(
@@ -177,12 +177,7 @@ describe("SessionUpdatesProvider and open question cards", () => {
       </QueryClientProvider>,
     );
     const handler = frameHandler();
-    // A running chat's cards are hidden, so its stream reads nothing.
     act(() => handler(changed("conv_a")));
-    expect(waitingReads()).toBe(0);
-    // Frames carry partial rows: one without a status is still read.
-    const { status: _status, ...partial } = changed("conv_a").items[0];
-    act(() => handler({ type: "changed", items: [partial] }));
     await waitFor(() => expect(screen.getByTestId("mark").textContent).toBe("0"));
     expect(waitingReads()).toBe(1);
   });

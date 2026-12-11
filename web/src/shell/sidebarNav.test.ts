@@ -691,8 +691,8 @@ describe("statusBucket", () => {
     expect(statusBucket({ ...base, status: "idle" }, false, false, 1)).toBe("Needs attention");
     expect(statusBucket({ ...base, status: "idle" }, false, false, 0)).toBe("Done");
   });
-  it("keeps a running chat with an open question card under Working", () => {
-    expect(statusBucket({ ...base, status: "running" }, false, false, 1)).toBe("Working");
+  it("puts a running chat with an open question card with the approvals: it waits on you", () => {
+    expect(statusBucket({ ...base, status: "running" }, false, false, 1)).toBe("Needs attention");
   });
   it("ranks working, then unread, then draft, then done", () => {
     expect(statusBucket({ ...base, status: "running" }, false, true)).toBe("Working");

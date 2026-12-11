@@ -55,6 +55,7 @@ import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
 import { aeInboxItems } from "@/lib/aeWaitingInbox";
+import type { AeDockQuestion } from "@/lib/aeActionDock";
 import { AeQuestionCards } from "./AeQuestionCards";
 import { AeWaitingInbox } from "./AeWaitingInbox";
 
@@ -672,6 +673,7 @@ export function AeProgressSheet({
   sessionId,
   heading,
   questions = NO_QUESTIONS,
+  popups,
 }: {
   view: AeProgressView | null;
   nowMs: number;
@@ -681,6 +683,8 @@ export function AeProgressSheet({
   heading?: ReactNode;
   /** This chat's open question cards, newest first. */
   questions?: readonly AeWaitingItem[];
+  /** This chat's pop-ups, for the paused band above the cards. */
+  popups?: readonly AeDockQuestion[];
 }) {
   const [unfolded, setUnfolded] = useState(false);
   const foldId = useId();
@@ -729,7 +733,13 @@ export function AeProgressSheet({
       className="pb-2 text-sm"
     >
       {list && sessionId && (
-        <AeQuestionCards items={questions} steps={steps} sessionId={sessionId} nowMs={nowMs} />
+        <AeQuestionCards
+          items={questions}
+          steps={steps}
+          sessionId={sessionId}
+          nowMs={nowMs}
+          popups={popups}
+        />
       )}
       {list && view && (
         // The tray's heading, as a fold: one line under the list, Show opens the timeline.

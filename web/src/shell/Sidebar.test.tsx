@@ -656,7 +656,7 @@ describe("Sidebar session list", () => {
     const row = screen.getByText("Awaiting row title").closest("a")!;
     const tag = screen.getByTestId("session-state-badge");
     expect(tag).toHaveAttribute("data-state", "awaiting");
-    expect(tag).toHaveAttribute("aria-label", "1 approval prompt waiting");
+    expect(tag).toHaveAttribute("aria-label", "Paused until you answer. 1 approval prompt");
     expect(row).toHaveClass("pr-[34px]");
 
     for (const trigger of ["md:group-hover:", "md:group-has-[:focus-visible]:"]) {
@@ -2651,7 +2651,7 @@ describe("Sidebar collapsed project marker", () => {
       "awaiting",
     );
     expect(
-      within(header).getByRole("img", { name: "2 approval prompts waiting" }),
+      within(header).getByRole("img", { name: "Paused until you answer. 2 approval prompts" }),
     ).toBeInTheDocument();
     expect(within(header).queryByRole("img", { name: "Latest message is an error" })).toBeNull();
   });

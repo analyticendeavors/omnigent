@@ -635,3 +635,48 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
     expect(queue()[0]!.aeAction).toMatchObject({ kind: "answer", answer: "Done" });
   });
 });
+
+// Needs-levels vote 3A (2026-12-10): a pop-up holds the chat, so it heads the list in a pink
+// band, above the cards that let the chat keep working.
+describe("AeQuestionCards paused band", () => {
+  const POPUP = {
+    kind: "question" as const,
+    key: "question:elic_1",
+    anchor: "elic_1",
+    order: 0,
+    text: "Which merge method should the new Git setting use by default?",
+  };
+  const renderPaused = (popups: (typeof POPUP)[]) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AeQuestionCards items={[item({}), TASK]} sessionId={SID} popups={popups} />
+      </QueryClientProvider>,
+    );
+
+  it("heads the list with a pink band for the chat's pop-up, above the cards", () => {
+    renderPaused([POPUP]);
+    const band = screen.getByTestId("ae-paused-band");
+    expect(within(band).getByText("Paused until you answer")).toBeTruthy();
+    expect(within(band).getByText("· the chat waits for this")).toBeTruthy();
+    expect(within(band).getByTestId("ae-awaiting-marker").dataset.level).toBe("paused");
+    expect(within(band).getByText(POPUP.text)).toBeTruthy();
+    expect(within(band).getByRole("button", { name: /Jump to it/ })).toBeTruthy();
+    expect(band.className).toContain("border-t-2");
+    expect(band.className).toContain("border-brand-accent");
+    expect(band.className).toContain("bg-[#fdf2f7]");
+    expect(band.className).toContain("dark:bg-[#3d2733]");
+    const caption = screen.getByText("Waiting on you, chat keeps working · 2");
+    expect(caption.closest("h3")!.querySelector("[data-level]")!.getAttribute("data-level")).toBe(
+      "waiting",
+    );
+    // The band comes first.
+    const card = screen.getByTestId("ae-q-card");
+    expect(band.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows no band and the plain caption while nothing pauses the chat", () => {
+    renderPaused([]);
+    expect(screen.queryByTestId("ae-paused-band")).toBeNull();
+    expect(screen.getByText("Waiting on you · 2")).toBeTruthy();
+  });
+});

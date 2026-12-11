@@ -397,8 +397,13 @@ export function aeTrackLabel(
   nowMs?: number,
   open = false,
   onYou = view?.plan?.onYou ?? 0,
+  paused = 0,
 ): string {
-  if (!view) return `Waiting on you: ${onYou}. ${open ? "Close" : "Open"} your questions`;
+  const held = paused > 0 ? `${paused} paused` : null;
+  if (!view) {
+    const waits = [held, onYou > 0 || !held ? String(onYou) : null].filter(Boolean).join(", ");
+    return `Waiting on you: ${waits}. ${open ? "Close" : "Open"} your questions`;
+  }
   const at = view.plan?.machineFinishAt ?? null;
   const finish = view.plan
     ? at === null
@@ -407,7 +412,7 @@ export function aeTrackLabel(
     : aeFinishText(view, locale, nowMs);
   const unmeasured = at !== null && view.plan ? aeMachineUnknownText(view.plan) : null;
   const plus = unmeasured && `plus ${unmeasured.slice(1)}`;
-  const parts = [aeLeftText(aeLeft(view)), onYou > 0 ? `${onYou} on you` : null, finish, plus];
+  const parts = [aeLeftText(aeLeft(view)), held, onYou > 0 ? `${onYou} on you` : null, finish, plus];
   return `Progress: ${parts.filter(Boolean).join(", ")}. ${open ? "Close" : "Open"} the timeline`;
 }
 

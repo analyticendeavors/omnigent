@@ -37,7 +37,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { showToast } from "@/components/ui/toast";
-import { useAeActionDockItems, useAeQuestionsOnScreen } from "@/hooks/useAeActionDockItems";
+import {
+  useAeActionDockItems,
+  useAeChatPopups,
+  useAeQuestionsOnScreen,
+} from "@/hooks/useAeActionDockItems";
 import { useAeDockLift } from "@/hooks/useAeDockLift";
 import { useAeMarkReady } from "@/hooks/useAeMarkReady";
 import { useAeProgress } from "@/hooks/useAeProgress";
@@ -103,7 +107,7 @@ import type { AeReceiptTone } from "@/lib/aePrReceipt";
 import { aeCiText } from "@/lib/aePrs";
 import { aeSwitchSummary } from "@/lib/aeClaudeAccount";
 import { aeSwitchOrAsk } from "@/lib/aeSwitchFamily";
-import { aeJumpToCard } from "@/lib/aeJumpToCard";
+import { aeJumpToQuestion } from "@/lib/aeJumpToCard";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import type { AeTablerIconNode } from "@/lib/aeTablerIconData";
 import { Link, useNavigate } from "@/lib/routing";
@@ -150,13 +154,7 @@ export interface AeLimitActions {
 }
 
 /** Scroll the feed to the pending question's card, and hold it there while rows settle. */
-function jumpTo(anchor: string) {
-  aeJumpToCard(() =>
-    [...document.querySelectorAll("[data-ae-question]")].find(
-      (el) => el.getAttribute("data-ae-question") === anchor,
-    ),
-  );
-}
+const jumpTo = aeJumpToQuestion;
 
 function ItemIcon({ item }: { item: AeDockItem }) {
   const live = item.kind === "deploy" && item.deploy.state === "live";
@@ -857,6 +855,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   };
   const questionsOnScreen = useAeQuestionsOnScreen();
   const { items, dismiss } = useAeActionDockItems(sessionId, questionsOnScreen);
+  // This chat's pop-ups, on screen or not: the track's paused pill and the tray's band.
+  const popups = useAeChatPopups(sessionId);
   // Always starts closed: an open tray left over from an earlier visit would
   // cover the newest lines of the chat.
   // One tray at a time: the timeline, the dock's list, or only a merge confirm
@@ -1082,6 +1082,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           view={progress}
           nowMs={nowMs}
           onYou={onYou}
+          paused={popups.length}
           open={timelineOpen}
           controls={timelineOpen ? trayId : undefined}
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
@@ -1265,6 +1266,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
                   nowMs={nowMs}
                   sessionId={sessionId}
                   questions={questions}
+                  popups={popups}
                   heading={<h2 className={cn(TRAY_HEADING, "pt-1")}>Timeline</h2>}
                 />
               </div>

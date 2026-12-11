@@ -240,9 +240,8 @@ describe("lead row slots", () => {
     expect(slot.className).not.toContain("md:group-hover:opacity-0");
     expect(link().className).toContain("md:group-hover:pr-[138px]!");
     expect(link().className).not.toContain("md:group-hover:pr-[106px]!");
-    // The tooltip text is unchanged.
     expect(
-      within(slot).getByRole("img", { name: "1 approval prompt waiting" }),
+      within(slot).getByRole("img", { name: "Paused until you answer. 1 approval prompt" }),
     ).toBeInTheDocument();
     expect(within(slot).getByTestId("ae-awaiting-marker")).toBeInTheDocument();
   });
@@ -254,8 +253,61 @@ describe("lead row slots", () => {
     fireEvent.click(chevron());
     const marker = within(lead()).getByTestId("ae-lead-time");
     expect(marker.style.right).toBe("28px");
+    // Folded, the bubble has the family's count left of it (16px more).
+    expect(within(lead()).getByTestId("ae-lead-spinner").style.right).toBe("68px");
+    expect(link().style.paddingRight).toBe("92px");
+  });
+
+  // Family roll-up (needs-levels vote 2A, 2026-12-10): a folded lead shows the strongest
+  // level in its family with how many questions wait; an open one shows only its own.
+  const withChild = (name: string, extra: Partial<Conversation>) =>
+    useConvMock.mockImplementation(() =>
+      conversationPage(ROWS.map((c) => (c.id === sid(name) ? { ...c, ...extra } : c))),
+    );
+
+  it("rolls a folded child's pop-up up to the lead as paused, with a count", () => {
+    withChild("Child A", { pending_elicitations_count: 1 });
+    renderSidebar();
+    expect(within(lead()).queryByTestId("ae-awaiting-marker")).toBeNull();
+    fireEvent.click(chevron());
+    const slot = within(lead()).getByTestId("ae-lead-time");
+    expect(within(slot).getByTestId("ae-awaiting-marker")).toHaveAttribute("data-level", "paused");
+    expect(within(slot).getByTestId("ae-awaiting-count")).toHaveTextContent("1");
+    // The count takes 16px of the title's room, left of the 20px bubble.
+    expect(link().style.paddingRight).toBe(`${28 + 20 + 16 + 8}px`);
+    expect(link().className).toContain("md:group-hover:pr-[154px]!");
+  });
+
+  it("lets the strongest level win and counts every question in the family", () => {
+    mocks.states.set(sid("Lead"), { kind: "awaiting", count: 0, cards: 2 });
+    withChild("Child B", { pending_elicitations_count: 1 });
+    renderSidebar();
+    // Open: the lead shows its own level, with no count.
+    let slot = within(lead()).getByTestId("ae-lead-time");
+    expect(within(slot).getByTestId("ae-awaiting-marker")).toHaveAttribute("data-level", "waiting");
+    expect(within(slot).queryByTestId("ae-awaiting-count")).toBeNull();
+    fireEvent.click(chevron());
+    slot = within(lead()).getByTestId("ae-lead-time");
+    expect(within(slot).getByTestId("ae-awaiting-marker")).toHaveAttribute("data-level", "paused");
+    expect(within(slot).getByTestId("ae-awaiting-count")).toHaveTextContent("3");
+  });
+
+  it("keeps the chevron's count grey: the marker carries the wait", () => {
+    withChild("Child A", { pending_elicitations_count: 1 });
+    renderSidebar();
+    fireEvent.click(chevron());
+    expect(within(lead()).getByTestId("ae-family-fold-count").className).not.toContain(
+      "bg-brand-accent",
+    );
+  });
+
+  it("puts a running lead's spinner left of its waiting marker", () => {
+    mocks.states.set(sid("Lead"), { kind: "awaiting", count: 0, cards: 1, running: true });
+    renderSidebar();
+    expect(within(lead()).getByTestId("ae-lead-time").style.right).toBe("28px");
     expect(within(lead()).getByTestId("ae-lead-spinner").style.right).toBe("52px");
-    expect(link().style.paddingRight).toBe("76px");
+    // 14px, the mockup's spinner beside a marker.
+    expect(within(lead()).getByTestId("ae-lead-spinner").firstElementChild).toHaveClass("size-3.5");
   });
 
   it("lets focus on the chevron leave the time and spinner alone, but not focus in the actions", () => {

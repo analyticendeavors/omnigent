@@ -6,11 +6,18 @@ import { RunningDot } from "@/components/RunningDot";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SessionState } from "@/hooks/useSessionState";
 import { cn } from "@/lib/utils";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { CircleAlertIcon } from "lucide-react";
 import { aeDescribeSessionState } from "@/components/AeSessionActivity";
 import { isAeSessionState } from "@/lib/aeSessionActivity";
-import { aeAwaitingTooltip } from "@/lib/aeAwaiting";
+import {
+  AE_AWAITING_TITLE,
+  aeAwaitingCountLabel,
+  aeAwaitingDetail,
+  aeAwaitingLevel,
+  AE_AWAITING_AMBER,
+  AE_AWAITING_PINK_TEXT,
+} from "@/lib/aeAwaiting";
 import { AeAwaitingMarker } from "@/components/AeAwaitingMarker";
 
 export interface SessionStateBadgeProps {
@@ -20,7 +27,7 @@ export interface SessionStateBadgeProps {
 interface Visual {
   kind: SessionState["kind"];
   ariaLabel: string;
-  tooltip: string;
+  tooltip: ReactNode;
   render: () => ReactElement;
   /** Where the tooltip opens; left unless set. */
   side?: "top" | "left";
@@ -32,12 +39,37 @@ function describe(state: SessionState): Visual {
   if (isAeSessionState(state)) return aeDescribeSessionState(state);
   switch (state.kind) {
     case "awaiting": {
-      const tooltip = aeAwaitingTooltip(state.count, state.cards);
+      const level = aeAwaitingLevel(state.count);
+      const cards = state.cards ?? 0;
+      const title = AE_AWAITING_TITLE[level];
+      const detail = aeAwaitingDetail(state.count, cards, state.family === true);
       return {
         kind: state.kind,
-        ariaLabel: tooltip,
-        tooltip,
-        render: () => <AeAwaitingMarker />,
+        ariaLabel: `${title}. ${detail}`,
+        tooltip: (
+          <>
+            {title}
+            <span className="block text-[11.5px] opacity-75">{detail}</span>
+          </>
+        ),
+        render: () => (
+          <>
+            {/* A folded family counts every question in it, left of the bubble. */}
+            {state.family && (
+              <span
+                aria-hidden
+                data-testid="ae-awaiting-count"
+                className={cn(
+                  "mr-0.5 min-w-3.5 text-right font-extrabold text-[12px] tabular-nums leading-none",
+                  level === "paused" ? AE_AWAITING_PINK_TEXT : AE_AWAITING_AMBER,
+                )}
+              >
+                {aeAwaitingCountLabel(state.count + cards)}
+              </span>
+            )}
+            <AeAwaitingMarker level={level} />
+          </>
+        ),
         // Above the bubble (the mockup's spot): on hover a lead's bubble sits left
         // of the row actions, too far in for a left tooltip, which then flipped
         // right over the actions.

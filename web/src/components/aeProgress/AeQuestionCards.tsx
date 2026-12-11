@@ -41,6 +41,10 @@ import { useChatStore } from "@/store/chatStore";
 import { useNavigate } from "@/lib/routing";
 import { useAeOpenPage } from "@/components/aeProgress/useAeOpenPage";
 import { cn } from "@/lib/utils";
+import { AeAwaitingMarker } from "@/components/AeAwaitingMarker";
+import { AePausedBand } from "@/components/aeProgress/AePausedBand";
+import type { AeDockQuestion } from "@/lib/aeActionDock";
+import { AE_AWAITING_TITLE } from "@/lib/aeAwaiting";
 
 const AMBER_TEXT = "text-amber-700 dark:text-[#e8a23a]";
 const CAPTION = "text-[11px] font-normal tracking-[0.08em] text-muted-foreground uppercase";
@@ -111,6 +115,7 @@ export function AeQuestionCards({
   steps = NO_STEPS,
   sessionId,
   nowMs = Date.now(),
+  popups = NO_POPUPS,
 }: {
   items: readonly AeWaitingItem[];
   /**
@@ -122,13 +127,23 @@ export function AeQuestionCards({
   sessionId: string;
   /** The clock for the steps' "since" times. */
   nowMs?: number;
+  /** This chat's pop-ups: they pause it, so they head the list in a pink band (vote 3A). */
+  popups?: readonly AeDockQuestion[];
 }) {
   return (
-    <Section key={sessionId} items={items} steps={steps} sessionId={sessionId} nowMs={nowMs} />
+    <Section
+      key={sessionId}
+      items={items}
+      steps={steps}
+      sessionId={sessionId}
+      nowMs={nowMs}
+      popups={popups}
+    />
   );
 }
 
 const NO_STEPS: readonly AeWaitingItem[] = [];
+const NO_POPUPS: readonly AeDockQuestion[] = [];
 
 /**
  * The card opened in full is pinned, so a poll never swaps it under the reader; a card answered
@@ -139,11 +154,13 @@ function Section({
   steps: allSteps,
   sessionId,
   nowMs,
+  popups,
 }: {
   items: readonly AeWaitingItem[];
   steps: readonly AeWaitingItem[];
   sessionId: string;
   nowMs: number;
+  popups: readonly AeDockQuestion[];
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -200,7 +217,16 @@ function Section({
       className="mt-0.5 mb-2.5"
       data-testid="ae-questions"
     >
-      <h3 className={cn(CAPTION, "mt-1.5 mb-0.5", AMBER_TEXT)}>Waiting on you · {count}</h3>
+      <AePausedBand popups={popups} />
+      {popups.length > 0 ? (
+        // Beside a pop-up, the cards say the chat keeps working past them (vote 3A).
+        <h3 className={cn(CAPTION, "mt-2 mb-0.5 flex items-center gap-1.5", AMBER_TEXT)}>
+          <AeAwaitingMarker level="waiting" className="scale-80" />
+          {AE_AWAITING_TITLE.waiting} · {count}
+        </h3>
+      ) : (
+        <h3 className={cn(CAPTION, "mt-1.5 mb-0.5", AMBER_TEXT)}>Waiting on you · {count}</h3>
+      )}
       <QuestionCard
         key={full.id}
         item={full}

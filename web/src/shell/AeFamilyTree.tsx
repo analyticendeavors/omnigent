@@ -227,17 +227,15 @@ function FoldChevron({ lead, slotTop }: { lead: AeTreeLead; slotTop?: string }) 
         if (event.key === "Enter" || event.key === " ") toggle(event);
       }}
     >
-      {/* Folded: the open count as a badge on the chevron's corner, pink when a hidden
-          session waits on you. A badge, so the row's time column never moves (2026-10-26). */}
+      {/* Folded: the open count as a badge on the chevron's corner. A badge, so the row's
+          time column never moves (2026-10-26). */}
       {lead.folded && open > 0 && (
         <span
           aria-hidden="true"
           data-testid="ae-family-fold-count"
           data-waiting={lead.needsResponse}
-          className={cn(
-            "-top-1.5 -right-1.5 absolute min-w-3.5 rounded-full px-[3px] text-center font-bold text-[9.5px] leading-3.5 tabular-nums ring-2 ring-sidebar",
-            lead.needsResponse ? "bg-brand-accent text-white" : "bg-foreground/25 text-foreground",
-          )}
+          // Grey always: the lead's marker carries the wait and its count (needs-levels 2A).
+          className="-top-1.5 -right-1.5 absolute min-w-3.5 rounded-full bg-foreground/25 px-[3px] text-center font-bold text-[9.5px] text-foreground leading-3.5 tabular-nums ring-2 ring-sidebar"
         >
           {open}
         </span>
@@ -288,6 +286,16 @@ export function useAeLeadSlots(conversationId: string): {
   const lead = inFamilies ? tree?.leads.get(conversationId) : undefined;
   const slots = !!lead && !lead.standIn && lead.count > 0;
   return { slots, foldedRunning: slots && !!lead?.folded && !!lead?.running };
+}
+
+/** A folded lead's hidden pop-ups and cards, for its rolled-up marker; null when open. */
+export function useAeFamilyWaiting(
+  conversationId: string,
+): { count: number; cards: number } | null {
+  const { tree } = useContext(AeFamilyContext);
+  const inFamilies = useContext(InFamilies);
+  const lead = inFamilies ? tree?.leads.get(conversationId) : undefined;
+  return lead?.folded && !lead.standIn ? lead.waiting : null;
 }
 
 /** What a child's marks read: its labels, and the model it runs on now once usage lands. */

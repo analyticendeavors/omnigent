@@ -35,8 +35,10 @@ const SPINNER_W = 16;
 const SHARED_W = 24;
 const TITLE_GAP = 8;
 
-/** The "Needs response" marker: a 20px round speech bubble (AeAwaitingMarker). */
+/** The "Needs response" marker: a 20px speech bubble (AeAwaitingMarker). */
 export const AE_AWAITING_MARKER_W = 20;
+/** A folded family's question count left of the bubble: 14px of digits and a 2px gap. */
+export const AE_AWAITING_COUNT_W = 16;
 
 // What the time slot holds, px wide, so the title runs up to it at rest (the owner,
 // 2026-12-10: the slot used to keep 34px for a 14px spinner or a 7px dot). The time
@@ -51,11 +53,12 @@ const CONTENT_W = {
 const TIME_FALLBACK_W = 34;
 
 /**
- * How wide a marker in the time slot is: the speech bubble, the unseen dot, the
+ * How wide a marker in the time slot is: the speech bubble (and a family's count), the unseen dot, the
  * disconnected ring, a spinner, or a 14px icon (an error, or the draft pencil, `null`).
  */
-export function aeSlotMarkerWidth(kind: string | null): number {
-  if (kind === "awaiting" || kind === "unseen" || kind === "disconnected") return CONTENT_W[kind];
+export function aeSlotMarkerWidth(kind: string | null, counted = false): number {
+  if (kind === "awaiting") return CONTENT_W.awaiting + (counted ? AE_AWAITING_COUNT_W : 0);
+  if (kind === "unseen" || kind === "disconnected") return CONTENT_W[kind];
   if (kind === "running" || kind === "starting") return CONTENT_W.spinner;
   return CONTENT_W.icon;
 }
@@ -156,6 +159,12 @@ export const AE_LEAD_ACTIONS_RESERVE_AWAITING = [
   "md:group-has-[:focus-visible:not([data-testid=ae-family-fold])]:pr-[138px]!",
 ].join(" ");
 export const AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING = "md:pr-[138px]!";
+// With a family's count left of the bubble the title keeps 16px more: 138 + 16 = 154.
+export const AE_LEAD_ACTIONS_RESERVE_AWAITING_COUNTED = [
+  "md:group-hover:pr-[154px]!",
+  "md:group-has-[:focus-visible:not([data-testid=ae-family-fold])]:pr-[154px]!",
+].join(" ");
+export const AE_LEAD_ACTIONS_RESERVE_MENU_AWAITING_COUNTED = "md:pr-[154px]!";
 
 // A row outside a family puts its marker in a 24px box at right-1 (center 16px from
 // the edge, under the kebab), so the bubble's left edge is 4 + 2 + 20 = 26 and the
@@ -172,6 +181,15 @@ export const AE_ROW_AWAITING_SLOT = [
 export const AE_ROW_AWAITING_ACTIONS_RESERVE =
   "md:group-hover:pr-[110px] md:group-has-[:focus-visible]:pr-[110px]";
 export const AE_ROW_AWAITING_ACTIONS_RESERVE_MENU = "md:pr-[110px]";
+
+// A running chat that waits keeps its 12px spinner 4px left of the bubble (its right edge at
+// 26 + 4 = 30), so the title keeps 30 + 12 + 8 = 50; the shared icon moves 4px left of the
+// spinner (46) and the title ends 8px short of it: 46 + 24 + 8 = 78. The spinner fades for the
+// row actions, as a lead's does, so the hover reserves stay the bubble's.
+export const AE_ROW_AWAITING_SPINNER_RIGHT = "right-[30px]";
+export const AE_ROW_AWAITING_RUNNING_RESERVE = "pr-[50px]";
+export const AE_ROW_AWAITING_RUNNING_RESERVE_SHARED = "pr-[78px]";
+export const AE_ROW_AWAITING_RUNNING_SHARED_RIGHT = "right-[46px]";
 
 // A row outside a family puts its time right-2, right-aligned in the 34px column; the
 // title ends 8px before the text's rendered width (the --ae-time-w style the row

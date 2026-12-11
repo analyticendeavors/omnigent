@@ -16,7 +16,6 @@ import {
   aeIsClosedMember,
   aeNewestFirst,
 } from "@/lib/aeFamilyClosed";
-import { aeCardsShown } from "@/lib/aeAwaiting";
 import { aeStatusOf } from "@/lib/aeLabels";
 
 export const AE_FAMILIES_SECTION = "Families";
@@ -56,6 +55,8 @@ export interface AeTreeLead {
   folded: boolean;
   /** Folded with a hidden session waiting on a response. */
   needsResponse: boolean;
+  /** Folded: the hidden sessions' pop-ups (`count`) and open cards, for the lead's marker. */
+  waiting: { count: number; cards: number };
   /** Folded with a hidden session running. */
   running: boolean;
   /**
@@ -102,10 +103,15 @@ export interface AeFamilyTreeOptions {
   closed?: AeClosedInput;
 }
 
-function needsResponse(c: Conversation, openCards?: ReadonlyMap<string, number>): boolean {
-  return (
-    (c.pending_elicitations_count ?? 0) > 0 || aeCardsShown(c.status, openCards?.get(c.id)) > 0
-  );
+/** The hidden sessions' pop-ups and open cards, running or not: both wait on you. */
+function waitingOf(hidden: readonly Conversation[], openCards?: ReadonlyMap<string, number>) {
+  let count = 0;
+  let cards = 0;
+  for (const c of hidden) {
+    count += c.pending_elicitations_count ?? 0;
+    cards += openCards?.get(c.id) ?? 0;
+  }
+  return { count, cards };
 }
 
 /** Lines for a family's flattened rows, from their depths alone. */
@@ -218,6 +224,7 @@ export function aeFamilyTree(
     const total = others.length + archived.length;
     const isFolded = folded.has(root) && total > 0;
     const hidden = isFolded ? others : [];
+    const waiting = waitingOf(hidden, openCards);
     const review = openOthers.filter((c) => aeStatusOf(c.labels) === "review").length;
     leads.set(root, {
       family,
@@ -235,7 +242,8 @@ export function aeFamilyTree(
               review,
             },
       folded: isFolded,
-      needsResponse: hidden.some((c) => needsResponse(c, openCards)),
+      needsResponse: waiting.count + waiting.cards > 0,
+      waiting,
       running: hidden.some((c) => c.status === "running"),
       standIn: real ? null : { lead: known },
     });
@@ -406,7 +414,7 @@ function treeSignature(tree: AeFamilyTree): string {
   for (const [id, lead] of tree.leads) {
     const { family, standIn } = lead;
     parts.push(
-      `L${id}:${family.color}:${lead.count}:${lead.folded ? 1 : 0}${lead.needsResponse ? 1 : 0}${lead.running ? 1 : 0}`,
+      `L${id}:${family.color}:${lead.count}:${lead.folded ? 1 : 0}${lead.needsResponse ? 1 : 0}${lead.running ? 1 : 0}:${lead.waiting.count}:${lead.waiting.cards}`,
       lead.closed ? Object.values(lead.closed).join(",") : "-",
       lead.archivedCapped ? "cap" : "",
       standIn ? `${standIn.lead?.title ?? ""}:${standIn.lead ? 1 : 0}` : "-",

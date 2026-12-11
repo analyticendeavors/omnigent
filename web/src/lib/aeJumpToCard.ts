@@ -63,3 +63,12 @@ export function aeJumpToCard(find: () => Element | null | undefined): void {
   };
   frame = requestAnimationFrame(tick);
 }
+
+/** Scroll the chat to the pending question (pop-up) whose card carries `data-ae-question`. */
+export function aeJumpToQuestion(anchor: string): void {
+  aeJumpToCard(() =>
+    [...document.querySelectorAll("[data-ae-question]")].find(
+      (el) => el.getAttribute("data-ae-question") === anchor,
+    ),
+  );
+}
