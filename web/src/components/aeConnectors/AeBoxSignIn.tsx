@@ -61,14 +61,14 @@ function startError(error: unknown): string {
 }
 
 /**
- * One server's sign-in; `onConnected` runs once it succeeds. `needsSignIn` is the
- * row's status now: a row that needs sign-in again after one succeeded gets its button back.
+ * One server's sign-in; `onConnected` runs once it succeeds. `stale` says the row's
+ * status no longer bears out a finished sign-in: the row then gets its own look back.
  */
 export function useAeBoxSignIn(
   hostId: string | null,
   name: string,
   onConnected: () => void,
-  needsSignIn = false,
+  stale = false,
 ) {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [address, setAddress] = useState("");
@@ -78,7 +78,7 @@ export function useAeBoxSignIn(
   connected.current = onConnected;
   const current = useRef(phase);
   current.current = phase;
-  if (phase.kind === "connected" && needsSignIn) setPhase({ kind: "idle" });
+  if (phase.kind === "connected" && stale) setPhase({ kind: "idle" });
 
   // A new host or server, or the row going away, ends this sign-in: late replies
   // are dropped and an open run is cancelled on the host that started it.

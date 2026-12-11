@@ -107,7 +107,7 @@ function ConnectorRow({
     hostId ?? null,
     row.name,
     () => onSignedIn(row.name),
-    row.status === "needs-auth",
+    row.status !== "connected",
   );
   if (claude && hostId && !isClaudeAiConnector(row.name)) {
     const busy = aeBoxSignInWord(box);
@@ -226,16 +226,18 @@ export function AeRailConnectors({ sessionId }: AeRailSectionProps) {
   const active = useAeRailSectionActive("connectors");
   const source = useConnectorSource(sessionId, active);
   const now = useAeRailNow(active);
-  // Signed in here: shown as connected until the next read lands, keyed by the
-  // read it was signed in on. A newer read's own status for it then shows.
-  const [signedIn, setSignedIn] = useState<ReadonlyMap<string, string | null>>(new Map());
-  const kept = [...signedIn].filter(([, at]) => at === source.observedAt);
-  if (kept.length !== signedIn.size) setSignedIn(new Map(kept));
+  // Signed in here: this chat's Claude loaded its connectors at start and keeps
+  // saying needs-auth until a new chat, so the note stays until a read says otherwise.
+  const [signedIn, setSignedIn] = useState<ReadonlySet<string>>(new Set());
+  const read = aeRailConnectorRows(source.servers);
+  const moved = read.filter((row) => signedIn.has(row.name) && row.status !== "needs-auth");
+  if (moved.length > 0)
+    setSignedIn((names) => new Set([...names].filter((n) => !moved.some((r) => r.name === n))));
   const onSignedIn = (name: string) => {
-    setSignedIn((names) => new Map(names).set(name, source.observedAt));
+    setSignedIn((names) => new Set(names).add(name));
     source.refresh();
   };
-  const rows = aeRailConnectorRows(source.servers).map((row) =>
+  const rows = read.map((row) =>
     signedIn.has(row.name)
       ? { ...row, status: "connected", tone: "ok" as const, word: "connected" }
       : row,
