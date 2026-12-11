@@ -12,6 +12,7 @@ import {
   isAeLinkedinShareUrl,
   isAeSharepointFileUrl,
   isAeYoutubePostsUrl,
+  isAeYoutubeVideoUrl,
 } from "@/lib/aeExternalUrls";
 import { fetchPullRequestInfo } from "@/hooks/usePullRequests";
 import { useNavigate } from "@/lib/routing";
@@ -135,6 +136,7 @@ export function useExtensionHostServices(extension: ExtensionCatalogItem) {
             !isAeAzureCostLinkUrl(url) &&
             !isAeLinkedinShareUrl(url) &&
             !isAeYoutubePostsUrl(url) &&
+            !isAeYoutubeVideoUrl(url) &&
             !isAeSharepointFileUrl(url))
         ) {
           throw new ExtensionHostServiceError(

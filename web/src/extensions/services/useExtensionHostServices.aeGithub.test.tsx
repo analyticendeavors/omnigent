@@ -266,3 +266,34 @@ describe("navigation.openExternal and a SharePoint video file", () => {
     expect(open).not.toHaveBeenCalled();
   });
 });
+
+describe("navigation.openExternal and the livestream video links", () => {
+  let open: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    open = vi.spyOn(window, "open").mockReturnValue({ opener: window } as unknown as Window);
+  });
+
+  afterEach(() => {
+    open.mockRestore();
+  });
+
+  it.each([
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "https://www.youtube.com/live/dQw4w9WgXcQ",
+    "https://youtu.be/dQw4w9WgXcQ",
+  ])("opens %s", async (url) => {
+    await expect(openExternal()?.({ url }, signal())).resolves.toBeNull();
+    expect(open).toHaveBeenCalledWith(url, "_blank");
+  });
+
+  it.each([
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30",
+    "https://outlook.office.com/mail/inbox/id/AAMk",
+  ])("still refuses %s", async (url) => {
+    await expect(openExternal()?.({ url }, signal())).rejects.toMatchObject({
+      code: "PermissionDenied",
+    });
+    expect(open).not.toHaveBeenCalled();
+  });
+});

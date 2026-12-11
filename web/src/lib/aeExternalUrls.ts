@@ -203,6 +203,32 @@ export function isAeYoutubePostsUrl(url: unknown): url is string {
   }
 }
 
+// Livestream video links (omnigent-ae patch, 2026-12-11). The Admin Center's
+// livestream schedule offers "YouTube" for a booked stream, which the
+// allowlists above refused, so the button could only fall back to "Copy link".
+// Exactly three shapes are admitted, all https on a fixed host with no userinfo
+// or port, each naming one video by its 11 character id (letters, digits, `_`
+// and `-`): `https://www.youtube.com/watch?v=<id>`, `https://www.youtube.com/live/<id>`
+// and `https://youtu.be/<id>`. `v` is the only parameter allowed (no time,
+// playlist or tracking parameter), and a fragment, a trailing slash or any
+// other path is refused. Each is a page view and carries nothing.
+const YOUTUBE_VIDEO_LINK =
+  /^https:\/\/(?:www\.youtube\.com\/(?:watch\?v=|live\/)|youtu\.be\/)[A-Za-z0-9_-]{11}$/;
+
+/**
+ * True for `https://www.youtube.com/watch?v=<id>`, `https://www.youtube.com/live/<id>`
+ * and `https://youtu.be/<id>` with an 11 character video id, and nothing else.
+ */
+export function isAeYoutubeVideoUrl(url: unknown): url is string {
+  if (typeof url !== "string" || !YOUTUBE_VIDEO_LINK.test(url)) return false;
+  // The browser must read the string as the same URL, character for character.
+  try {
+    return new URL(url).href === url;
+  } catch {
+    return false;
+  }
+}
+
 // SharePoint video file (omnigent-ae patch, 2026-11-29). The Social card's
 // collaborator reminder offers "Get the file" for a Short's LinkedIn cut, a
 // video the box archived to SharePoint, which the allowlists above refused, so

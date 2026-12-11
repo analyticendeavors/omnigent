@@ -7,6 +7,7 @@ import {
   isAeLinkedinShareUrl,
   isAeSharepointFileUrl,
   isAeYoutubePostsUrl,
+  isAeYoutubeVideoUrl,
 } from "./aeExternalUrls";
 
 describe("isAeGithubLinkUrl", () => {
@@ -302,6 +303,47 @@ describe("isAeYoutubePostsUrl", () => {
     ["a trailing newline", `${POSTS}\n`],
   ])("rejects %s", (_name, url) => {
     expect(isAeYoutubePostsUrl(url)).toBe(false);
+  });
+});
+
+describe("isAeYoutubeVideoUrl", () => {
+  const ID = "dQw4w9WgXcQ";
+  const WATCH = `https://www.youtube.com/watch?v=${ID}`;
+
+  it.each([
+    ["a watch page", WATCH],
+    ["a live page", `https://www.youtube.com/live/${ID}`],
+    ["a short link", `https://youtu.be/${ID}`],
+    ["an id with hyphen and underscore", "https://www.youtube.com/watch?v=a-b_c-d_e-f"],
+  ])("admits %s", (_name, url) => {
+    expect(isAeYoutubeVideoUrl(url)).toBe(true);
+  });
+
+  it.each([
+    ["not a string", 42],
+    ["http", WATCH.replace("https:", "http:")],
+    ["another host", WATCH.replace("www.youtube.com", "www.youtube.com.evil.example")],
+    ["no www", WATCH.replace("www.", "")],
+    ["the m. host", WATCH.replace("www.", "m.")],
+    ["a www short link", `https://www.youtu.be/${ID}`],
+    ["userinfo", WATCH.replace("https://", "https://evil.example@")],
+    ["a port", WATCH.replace("youtube.com", "youtube.com:8443")],
+    ["a short id", WATCH.replace(ID, ID.slice(0, 10))],
+    ["a long id", `${WATCH}x`],
+    ["an id with another character", WATCH.replace("Q", ".")],
+    ["a second parameter", `${WATCH}&t=30`],
+    ["a parameter before v", `https://www.youtube.com/watch?t=30&v=${ID}`],
+    ["a fragment", `${WATCH}#t=30`],
+    ["a trailing slash", `https://youtu.be/${ID}/`],
+    ["a query on a short link", `https://youtu.be/${ID}?si=abc`],
+    ["a query on a live page", `https://www.youtube.com/live/${ID}?si=abc`],
+    ["an embed page", `https://www.youtube.com/embed/${ID}`],
+    ["a Shorts page", `https://www.youtube.com/shorts/${ID}`],
+    ["an encoded character", WATCH.replace("Q", "%51")],
+    ["an upper case host", WATCH.replace("www.youtube.com", "WWW.YOUTUBE.COM")],
+    ["a trailing newline", `${WATCH}\n`],
+  ])("rejects %s", (_name, url) => {
+    expect(isAeYoutubeVideoUrl(url)).toBe(false);
   });
 });
 
