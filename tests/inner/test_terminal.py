@@ -6,7 +6,9 @@ import asyncio
 import errno
 import json
 import logging
+import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -3365,6 +3367,120 @@ def test_reap_orphaned_terminals_logs_reap_when_socket_is_already_gone(
     assert str(dead_pid) in reap_logs[0]
     # No server existed, and the wording must say so.
     assert "already gone" in reap_logs[0]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="pane scopes are cgroup v2, Linux only")
+async def test_close_kills_the_pane_scope_resolved_before_kill_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """close() resolves the pane scope first, so it is killed even after the pane is gone."""
+    from tests.inner.test_pane_cgroup import SCOPE, _fake_tree
+
+    tree = _fake_tree(tmp_path, monkeypatch)
+    sleeper = subprocess.Popen(["sleep", "600"])
+    try:
+        scope_dir = tree.make_dir(SCOPE, [sleeper.pid])
+        tree.set_cgroup(4242, SCOPE)
+        instance = TerminalInstance(
+            name="claude",
+            session_key="main",
+            socket_path=tmp_path / "tmux.sock",
+            private_dir=tmp_path / "private",
+            running=True,
+        )
+        instance.pane_pid_sync = lambda: 4242  # type: ignore[method-assign]
+
+        async def _kill_server(*args: str) -> str:
+            assert args == ("kill-server",)
+            (tmp_path / "proc" / "4242" / "cgroup").unlink()
+            return ""
+
+        instance._tmux = _kill_server  # type: ignore[method-assign]
+        await instance.close()
+        assert sleeper.wait(timeout=5) is not None
+        assert (scope_dir / "cgroup.kill").read_text() == "1"
+    finally:
+        if sleeper.poll() is None:
+            sleeper.kill()
+        sleeper.wait()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="pane scopes are cgroup v2, Linux only")
+def test_reap_orphaned_terminals_kills_the_recorded_pane_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a host restart the sweep kills the scope a dead owner's terminal recorded."""
+    from omnigent.inner import _pane_cgroup
+    from tests.inner.test_pane_cgroup import SCOPE, _fake_tree
+
+    tree = _fake_tree(tmp_path / "fs", monkeypatch)
+    monkeypatch.setattr(terminal_mod, "_terminals_tmp_root", lambda: tmp_path)
+    monkeypatch.setattr(terminal_mod, "_tmux_available", lambda: True)
+    monkeypatch.setattr(
+        terminal_mod,
+        "subprocess",
+        SimpleNamespace(
+            run=lambda *a, **k: SimpleNamespace(returncode=0), TimeoutExpired=TimeoutError
+        ),
+    )
+    sleeper = subprocess.Popen(["sleep", "600"])
+    try:
+        scope_dir = tree.make_dir(SCOPE, [sleeper.pid])
+        dead_dir = _write_instance_dir(tmp_path, "omnigent-terminal-scoped", _dead_pid())
+        (dead_dir / "tmux.sock").touch()
+        _pane_cgroup.record_scope(dead_dir, SCOPE)
+
+        assert terminal_mod.reap_orphaned_terminals() == 1
+        assert sleeper.wait(timeout=5) is not None
+        assert (scope_dir / "cgroup.kill").read_text() == "1"
+        assert not dead_dir.exists()
+    finally:
+        if sleeper.poll() is None:
+            sleeper.kill()
+        sleeper.wait()
+
+
+@pytest.mark.skipif(
+    shutil.which("tmux") is None or sys.platform != "linux", reason="requires tmux on Linux"
+)
+async def test_close_kills_a_setsid_grandchild_real_tmux(
+    tmp_path: Path, short_tmp_parent: Path
+) -> None:
+    """A setsid'd child of the pane survives the hangup; close() still ends it via the scope."""
+    pid_file = short_tmp_parent / "child.pid"
+    script = (
+        "import pathlib, subprocess, sys, time; "
+        "p = subprocess.Popen(['sleep', '600'], start_new_session=True); "
+        "pathlib.Path(sys.argv[1]).write_text(str(p.pid)); time.sleep(600)"
+    )
+    instance = TerminalInstance(
+        name="claude",
+        session_key="main",
+        socket_path=short_tmp_parent / "tmux.sock",
+        private_dir=tmp_path,
+        command=sys.executable,
+        args=["-c", script, str(pid_file)],
+    )
+    child_pid: int | None = None
+    try:
+        await instance.launch(cwd=tmp_path)
+        if instance._pane_scope is None:
+            pytest.skip("this tmux puts panes in no systemd user scope")
+        async with asyncio.timeout(10):
+            while not pid_file.exists() or not pid_file.read_text():
+                await asyncio.sleep(0.05)
+        child_pid = int(pid_file.read_text())
+        assert Path(f"/proc/{child_pid}").exists()
+
+        await instance.close()
+
+        async with asyncio.timeout(10):
+            while Path(f"/proc/{child_pid}").exists():
+                await asyncio.sleep(0.05)
+    finally:
+        await instance.close()
+        if child_pid is not None and Path(f"/proc/{child_pid}").exists():
+            os.kill(child_pid, signal.SIGKILL)
 
 
 @pytest.mark.skipif(
