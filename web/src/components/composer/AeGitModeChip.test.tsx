@@ -11,6 +11,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
 
 import { AeComposerModeSplit } from "./AeGitModeChip";
 import {
+  aeGitModeQueryKey,
   AE_GIT_MODE_CHILD_NOTE,
   AE_GIT_MODE_FOOTER,
   AE_GIT_MODE_HINTS,
@@ -158,6 +159,82 @@ describe("AeComposerModeSplit", () => {
     expect(main.getAttribute("data-disabled")).not.toBeNull();
     fireEvent.click(main);
     expect(puts()).toHaveLength(0);
+  });
+
+  it("lands a slow write on the chat it was sent for, not the chat now on screen", async () => {
+    const OTHER = "o".repeat(32);
+    let release: (res: Response) => void = () => {};
+    mocks.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === URL && init?.method === "PUT") {
+        return new Promise<Response>((resolve) => {
+          release = resolve;
+        });
+      }
+      if (url === `/v1/ae/sessions/${OTHER}/git-mode`) {
+        return Promise.resolve(json(200, { mode: "ask", default: false, lead_id: null }));
+      }
+      return Promise.resolve(route(url, init));
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(aeGitModeQueryKey(OTHER), { mode: "ask", isDefault: false, leadId: null });
+    const split = (sessionId: string) => (
+      <QueryClientProvider client={client}>
+        <AeComposerModeSplit
+          sessionId={sessionId}
+          permissionWords={null}
+          renderPermission={() => null}
+        />
+      </QueryClientProvider>
+    );
+    const view = render(split(SESSION));
+    await openMenu();
+    fireEvent.click(screen.getByTestId("composer-git-mode-option-main"));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    view.rerender(split(OTHER));
+    release(json(200, { mode: "main", default: false, lead_id: null }));
+    await waitFor(() =>
+      expect(client.getQueryData(aeGitModeQueryKey(SESSION))).toMatchObject({ mode: "main" }),
+    );
+    expect(client.getQueryData(aeGitModeQueryKey(OTHER))).toMatchObject({ mode: "ask" });
+    expect(screen.getByTestId("composer-git-mode-chip").getAttribute("data-git-mode")).toBe("ask");
+  });
+
+  it("marks a helper's cached mode stale after its lead's mode changes", async () => {
+    const HELPER = "h".repeat(32);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(aeGitModeQueryKey(HELPER), {
+      mode: "ready",
+      isDefault: false,
+      leadId: SESSION,
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <AeComposerModeSplit
+          sessionId={SESSION}
+          permissionWords={null}
+          renderPermission={() => null}
+        />
+      </QueryClientProvider>,
+    );
+    await openMenu();
+    expect(client.getQueryState(aeGitModeQueryKey(HELPER))?.isInvalidated).toBe(false);
+    fireEvent.click(screen.getByTestId("composer-git-mode-option-ask"));
+    await waitFor(() =>
+      expect(client.getQueryState(aeGitModeQueryKey(HELPER))?.isInvalidated).toBe(true),
+    );
+    expect(client.getQueryState(aeGitModeQueryKey(SESSION))?.isInvalidated).toBe(false);
+  });
+
+  it("reads the mode again each time the menu opens", async () => {
+    renderSplit();
+    await screen.findByTestId("composer-git-mode-chip");
+    const gets = () =>
+      mocks.fetch.mock.calls.filter(
+        ([url, init]) => url === URL && (init as RequestInit | undefined)?.method === "GET",
+      ).length;
+    const before = gets();
+    await openMenu();
+    await waitFor(() => expect(gets()).toBe(before + 1));
   });
 
   it("renders the permission chip alone when the server has no Git mode route", async () => {

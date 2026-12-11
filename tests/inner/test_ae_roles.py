@@ -1333,6 +1333,18 @@ def test_a_missing_or_odd_git_mode_store_adds_no_line(monkeypatch: pytest.Monkey
     assert ae_roles._git_mode_text("Git mode: Ask me to merge") == "- Git mode: Ask me to merge."
 
 
+def test_only_a_git_mode_line_the_hook_strips_reaches_the_notice() -> None:
+    from omnigent.harnesses.claude_native.hook import _GIT_MODE_LINE
+
+    long_line = "Git mode: " + "x" * 80
+    assert ae_roles._git_mode_text(long_line) is None
+    assert ae_roles._git_mode_text("Git mode: Away") is None
+    for label in ("Ask me to merge", "Merge when ready", "Through to main"):
+        text = ae_roles._git_mode_text(f"Git mode: {label}")
+        assert text is not None
+        assert _GIT_MODE_LINE.fullmatch(text)
+
+
 def test_a_broken_progress_module_never_blocks_the_notice(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "ae_omni_policies", None)
     assert ae_roles._progress_unplaced(owner_store(), "conv") == 0

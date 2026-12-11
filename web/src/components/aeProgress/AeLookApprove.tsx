@@ -9,14 +9,23 @@ import { cn } from "@/lib/utils";
 /**
  * A look card's Approve beside the pull request it approves, as the server read it from GitHub:
  * owner/repo#number, title and short head SHA. Approving records the look for that head only.
+ * A card already answered (here or queued) keeps the pull request row but no live Approve.
  */
-export function AeLookApprove({ cardId, binding }: { cardId: string; binding: AeLookBinding }) {
+export function AeLookApprove({
+  cardId,
+  binding,
+  answered = false,
+}: {
+  cardId: string;
+  binding: AeLookBinding;
+  answered?: boolean;
+}) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const approve = () => {
-    if (busy || done) return;
+    if (busy || done || answered) return;
     setBusy(true);
     setFailure(null);
     approveAeLook(cardId)
@@ -35,13 +44,13 @@ export function AeLookApprove({ cardId, binding }: { cardId: string; binding: Ae
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <button
           type="button"
-          disabled={busy || done}
+          disabled={busy || done || answered}
           className={cn(AE_BTN, AE_BTN_MAIN)}
           onClick={approve}
           aria-label={`Approve the look of ${aeLookRef(binding)} at ${aeLookShortSha(binding)}`}
           data-testid="ae-q-look-approve"
         >
-          {done ? "Approved" : "Approve"}
+          {done ? "Approved" : answered ? "Answered" : "Approve"}
         </button>
         <a
           href={url}

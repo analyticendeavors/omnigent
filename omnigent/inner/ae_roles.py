@@ -601,11 +601,17 @@ def _git_mode_line(store: ConversationStore, session_id: str) -> str | None:
     return line if isinstance(line, str) and line.startswith("Git mode: ") else None
 
 
+# The only lines the claude_native hook strips from the notice hash; anything else adds no line.
+_GIT_MODE_LINES = frozenset(
+    f"Git mode: {label}" for label in ("Ask me to merge", "Merge when ready", "Through to main")
+)
+
+
 def _git_mode_text(line: object) -> str | None:
     """The per-turn ``- Git mode:`` line; the hook leaves it out of the notice hash."""
-    if not isinstance(line, str) or not line.startswith("Git mode: "):
+    if not isinstance(line, str) or line not in _GIT_MODE_LINES:
         return None
-    return f"- {line[:60]}."
+    return f"- {line}."
 
 
 def _progress_line(count: object) -> str | None:
