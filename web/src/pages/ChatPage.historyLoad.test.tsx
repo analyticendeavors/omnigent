@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { Profiler, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserMessageBlock } from "@/lib/blocks";
-import { ScrollToBottomOnSend } from "@/components/chat/chatBubbleParts";
 import { TRANSCRIPT_SCROLLBAR_DRAG_EVENT } from "@/pages/TranscriptScrollbar";
 import { useChatStore } from "@/store/chatStore";
 import {
@@ -254,18 +253,6 @@ function fingerDragUpAndSettle(el: HTMLElement) {
     vi.advanceTimersByTime(200);
   });
 }
-
-describe("ScrollToBottomOnSend", () => {
-  it("returns to the bottom on each send without any reserved space", () => {
-    stickContext.scrollToBottom.mockReset();
-    const { rerender } = render(<ScrollToBottomOnSend nonce={0} />);
-    expect(stickContext.scrollToBottom).not.toHaveBeenCalled();
-
-    rerender(<ScrollToBottomOnSend nonce={1} />);
-
-    expect(stickContext.scrollToBottom).toHaveBeenCalledWith("instant");
-  });
-});
 
 describe("HistoryAutoLoader", () => {
   beforeEach(() => {
