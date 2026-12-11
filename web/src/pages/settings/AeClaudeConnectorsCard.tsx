@@ -274,7 +274,8 @@ function ConnectorTableRow({
   hostId: string;
   onSignedIn: (name: string) => void;
 }) {
-  const cell = "py-1.5 pr-2 align-middle sm:pr-3";
+  // nowrap: the name column takes the spare width, so short cells would wrap at spaces.
+  const cell = "py-1.5 pr-2 align-middle whitespace-nowrap sm:pr-3";
   const box = useAeBoxSignIn(
     hostId,
     row.name,
