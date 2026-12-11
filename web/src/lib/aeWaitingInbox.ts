@@ -22,8 +22,12 @@ import {
   aeExplainLine,
   aeStepClearedLine,
   aeStepDoneLine,
+  aeItemMarkers,
+  aeMarkerText,
   aeStepIdOf,
 } from "@/lib/aeWaitingActions";
+import { aeHideAnswered } from "@/lib/aeAnsweredHere";
+import { authenticatedFetch } from "@/lib/identity";
 import { useChatStore } from "@/store/chatStore";
 
 /** A step from this chat's progress record, in the waiting list's shape. */
@@ -110,6 +114,32 @@ export function aeInboxGroups(
   return [...groups.values()].sort((a, b) => rank(a) - rank(b));
 }
 
+/** One chat's line in the inbox grouped by chat: "2 answers · 1 pull request", and a red mark. */
+export function aeChatSummary(group: AeInboxGroup): { line: string; mark: string | null } {
+  let answers = 0;
+  let steps = 0;
+  let prs = 0;
+  let stopped = 0;
+  let conflicts = 0;
+  for (const item of group.items) {
+    if (item.kind === "stopped") stopped += 1;
+    else if (item.id.startsWith("step:")) steps += 1;
+    else if (item.kind === "merge" || item.kind === "conflict") prs += 1;
+    else answers += 1;
+    if (item.kind === "conflict") conflicts += 1;
+  }
+  const part = (n: number, one: string, many: string) =>
+    n ? [`${n} ${n === 1 ? one : many}`] : [];
+  const line = [
+    ...part(answers, "answer", "answers"),
+    ...part(steps, "step", "steps"),
+    ...part(prs, "pull request", "pull requests"),
+    ...part(stopped, "stopped", "stopped"),
+  ].join(" · ");
+  const mark = group.stopped ? "stopped on you" : conflicts ? "conflicts" : null;
+  return { line, mark };
+}
+
 /** "Your move · 4 across 2 chats", or "Your move · 3" for one chat. */
 export function aeInboxTitle(count: number, chats: number): string {
   return chats > 1 ? `Your move · ${count} across ${chats} chats` : `Your move · ${count}`;
@@ -135,6 +165,8 @@ export function aeAnswerItem(item: AeWaitingItem, text: string): void {
     return;
   }
   const line = aeAnswerLine(item, text);
+  // Hidden here at once: the line may wait in the queue while the chat works.
+  aeHideAnswered(item.id, aeItemMarkers(item).map(aeMarkerText));
   if (text.length > AE_CARD_ANSWER_MAX) {
     aeDeliver(sessionId, line);
     return;
@@ -171,4 +203,79 @@ export function aeClearItem(item: AeWaitingItem, reason: AeDismissReason): void 
     sessionId,
     reason,
   });
+}
+
+/**
+ * The open card a line typed in the composer answers: its text equals one choice of exactly one
+ * open card of this chat (trimmed, any case). Two cards sharing that choice answer nothing.
+ */
+export function aeComposerAnswer(
+  text: string,
+  items: readonly AeWaitingItem[] | undefined,
+  sessionId: string | null | undefined,
+): { item: AeWaitingItem; choice: string } | null {
+  const said = text.trim().toLowerCase();
+  if (!said || !items || !sessionId) return null;
+  const hits: { item: AeWaitingItem; choice: string }[] = [];
+  for (const item of items) {
+    if (item.session_id !== sessionId || !aeWaitingIsCard(item)) continue;
+    const choice = item.choices.find((c) => c.trim().toLowerCase() === said);
+    if (choice !== undefined) hits.push({ item, choice });
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
+
+async function postJson(path: string, body: unknown): Promise<Record<string, unknown>> {
+  const res = await authenticatedFetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let data: Record<string, unknown> = {};
+  try {
+    data = ((await res.json()) as Record<string, unknown> | null) ?? {};
+  } catch {
+    // An empty or broken body: the status says enough.
+  }
+  if (!res.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : data.error;
+    const why =
+      typeof detail === "string"
+        ? detail
+        : typeof (detail as { message?: unknown } | undefined)?.message === "string"
+          ? (detail as { message: string }).message
+          : `the server answered ${res.status}`;
+    throw new Error(why);
+  }
+  return data;
+}
+
+/**
+ * Fix conflicts: the server reads the pull request again and hands back the line, which goes
+ * through the chat's own queue so it never lands in the middle of a turn. Throws with the
+ * server's reason (a fork, a cooldown, no conflict now).
+ */
+export async function aeFixConflicts(sessionId: string, prUrl: string): Promise<void> {
+  const data = await postJson("/v1/ae/prs/fix-conflicts", { session_id: sessionId, pr: prUrl });
+  if (typeof data.message !== "string") throw new Error("the server sent no line to send");
+  aeDeliver(sessionId, data.message);
+}
+
+/** Undo a replace: the older card opens again and the chat is told, through its queue. */
+export async function aeRestoreCard(cardId: string, sessionId: string): Promise<void> {
+  const data = await postJson(`/v1/ae/cards/${encodeURIComponent(cardId)}/restore`, {});
+  if (typeof data.message === "string") aeDeliver(sessionId, data.message);
+}
+
+const prKey = (url: string) => url.trim().replace(/\/+$/, "").toLowerCase();
+
+/** The waiting list's conflict item for a pull request, when its chat may be asked to fix it. */
+export function aeConflictItemFor(
+  items: readonly AeWaitingItem[] | undefined,
+  prUrl: string,
+): AeWaitingItem | null {
+  const key = prKey(prUrl);
+  return (
+    items?.find((item) => item.kind === "conflict" && item.url && prKey(item.url) === key) ?? null
+  );
 }

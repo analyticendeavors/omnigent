@@ -41,6 +41,8 @@ export interface AePrCard {
   update_branch?: { allowed: boolean; reason: string | null };
   ci: { state: AePrCiState; passing: number; failing: number; pending: number; total: number };
   mergeable: { state: AePrMergeableState; detail: string };
+  /** Conflicts with its base, drafts included; a server from before sends none. */
+  conflict?: boolean;
   review: {
     state: AePrReviewState;
     approvals: number;
@@ -234,6 +236,12 @@ export function aeMergeLabel(method: AeMergeMethod, base: string | null): string
  * Whether the card is all clear: Merge is live, nothing conflicts and CI
  * passed (or the repo has none). It then shows one Ready line, no chips.
  */
+/** An open pull request that conflicts with its base, drafts included (2026-12-10). */
+export function aePrConflicts(card: AePrCard | null | undefined): boolean {
+  if (!card || card.state !== "open") return false;
+  return card.conflict === true || card.mergeable.state === "conflicted";
+}
+
 export function aeReadyToMerge(card: AePrCard): boolean {
   return (
     card.state === "open" &&

@@ -50,11 +50,24 @@ describe("markers", () => {
     const line = aeWithMarker("Done: x.", { type: "step", value: "s7" });
     expect(line).toBe("Done: x. [step s7]");
     expect(aeWithMarker(line, { type: "step", value: "s7" })).toBe(line);
+    // Only a marker that ends a line counts, as the server reads it.
     expect(aeMarkersIn("a [vote holiday-nav] b [card c1]")).toEqual([
+      { type: "card", value: "c1" },
+    ]);
+    expect(aeMarkersIn("Hold [vote holiday-nav]\nnotes under it [card c1] \n")).toEqual([
       { type: "vote", value: "holiday-nav" },
       { type: "card", value: "c1" },
     ]);
     expect(aeStripMarkers("Two rows (1B). [vote holiday-nav]")).toBe("Two rows (1B).");
+  });
+
+  it("skips markers on quoted lines and inside code fences", () => {
+    expect(aeMarkersIn("> Hold [card c1]\nok")).toEqual([]);
+    expect(aeMarkersIn("```\nHold [card c1]\n```\nGo [card c2]")).toEqual([
+      { type: "card", value: "c2" },
+    ]);
+    expect(aeMarkersIn("~~~~ md\nx [card c1]\n~~~\nstill code [card c3]\n~~~~")).toEqual([]);
+    expect(aeMarkersIn("```js `inline` [card c4]")).toEqual([{ type: "card", value: "c4" }]);
   });
 
   it("writes a step's Done line with what was pasted", () => {

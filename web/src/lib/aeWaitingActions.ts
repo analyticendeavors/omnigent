@@ -30,6 +30,9 @@ export interface AeMarker {
 }
 
 const MARKER_RE = /\[(card|vote|step) ([^\]\s]+)\]/g;
+// The server's rule: a marker counts only where it ends a line, outside quotes and fenced code.
+const AT_LINE_END = /\[(card|vote|step) ([A-Za-z0-9_.:-]{1,64})\][ \t\r]*$/;
+const FENCE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 
 export function aeMarkerText(marker: AeMarker): string {
   return `[${marker.type} ${marker.value}]`;
@@ -56,12 +59,35 @@ export function aeItemMarkers(item: AeWaitingItem): AeMarker[] {
   return item.kind === "vote" && item.tag ? [own, { type: "vote", value: item.tag }] : [own];
 }
 
-/** The markers a message carries. */
+/** The markers a message carries: each one ending a line, outside quoted lines and code fences. */
 export function aeMarkersIn(text: string): AeMarker[] {
-  return [...text.matchAll(MARKER_RE)].map((m) => ({
-    type: m[1] as AeMarker["type"],
-    value: m[2],
-  }));
+  if (!text.includes("[")) return [];
+  const found: AeMarker[] = [];
+  let opened: { mark: string; indent: number } | null = null;
+  for (const line of text.split("\n")) {
+    const fence = FENCE.exec(line.replace(/\r$/, ""));
+    if (opened) {
+      // Closed only by the same character, at least as long, with nothing after it.
+      if (
+        fence &&
+        fence[2].startsWith(opened.mark) &&
+        !fence[3].trim() &&
+        fence[1].length <= opened.indent + 3
+      ) {
+        opened = null;
+      }
+      continue;
+    }
+    // A backtick fence's info string holds no backtick, else it is inline code.
+    if (fence && !(fence[2][0] === "`" && fence[3].includes("`"))) {
+      opened = { mark: fence[2], indent: fence[1].length };
+      continue;
+    }
+    if (line.trimStart().startsWith(">")) continue;
+    const m = AT_LINE_END.exec(line);
+    if (m) found.push({ type: m[1] as AeMarker["type"], value: m[2] });
+  }
+  return found;
 }
 
 /** The text with its marker at the end, added once. */
@@ -87,18 +113,23 @@ export interface AeQueuedLike {
 /** How the lines that carry a marker but are not an answer start, as the server reads them. */
 const EXPLAIN_LEAD = "Explain more about your question ";
 const CLEARED_LEAD = "The user cleared ";
+const NOTE_LEAD = "Still needed? ";
+const KEPT_LEAD = "The user restored your question ";
 
-type LineKind = "answer" | "explain" | "cleared";
+type LineKind = "answer" | "explain" | "cleared" | "other";
 
 function lineKind(text: string): LineKind {
   if (text.startsWith(EXPLAIN_LEAD)) return "explain";
   if (text.startsWith(CLEARED_LEAD)) return "cleared";
+  if (text.startsWith(NOTE_LEAD) || text.startsWith(KEPT_LEAD)) return "other";
   return "answer";
 }
 
 function carries(item: AeWaitingItem, text: string): boolean {
   const markers = aeItemMarkers(item);
-  return aeMarkersIn(text).some((k) => markers.some((x) => x.type === k.type && x.value === k.value));
+  return aeMarkersIn(text).some((k) =>
+    markers.some((x) => x.type === k.type && x.value === k.value),
+  );
 }
 
 /** The chat's queued messages that can still go: same chat, not waiting on a Retry. */
@@ -123,13 +154,17 @@ export function aeQueuedPosition(
 /** Whether a clear of this item waits in its chat's queue (its row is hidden meanwhile). */
 export function aeQueuedClear(item: AeWaitingItem, queued: readonly AeQueuedLike[]): boolean {
   if (!item.session_id) return false;
-  return eligible(item, queued).some((m) => lineKind(m.text) === "cleared" && carries(item, m.text));
+  return eligible(item, queued).some(
+    (m) => lineKind(m.text) === "cleared" && carries(item, m.text),
+  );
 }
 
 /** Whether an Explain more for this card waits in its chat's queue. */
 export function aeQueuedExplain(item: AeWaitingItem, queued: readonly AeQueuedLike[]): boolean {
   if (!item.session_id) return false;
-  return eligible(item, queued).some((m) => lineKind(m.text) === "explain" && carries(item, m.text));
+  return eligible(item, queued).some(
+    (m) => lineKind(m.text) === "explain" && carries(item, m.text),
+  );
 }
 
 /** The item a queued message answers, among the waiting items of its chat. */
@@ -147,7 +182,8 @@ export function aeQueuedAnswers(
 }
 
 // Unicode format characters (category Cf) that can hide words from a reader.
-const FORMAT_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
+const FORMAT_CHARS =
+  /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
 
 /** The text without invisible format characters, so what is copied is what is shown. */
 export function aeStripFormatChars(text: string): string {

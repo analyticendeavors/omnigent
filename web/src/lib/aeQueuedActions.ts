@@ -6,6 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
+import { aeAnswerNotSent, aeAnswerSendingAgain } from "@/lib/aeAnsweredHere";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { authenticatedFetch } from "@/lib/identity";
 
@@ -42,7 +43,8 @@ export function aeReadQueuedAction(raw: unknown): AeQueuedAction | undefined {
     action.reason = r.reason as AeDismissReason;
   }
   if (typeof r.answer === "string") action.answer = r.answer;
-  if ((action.kind === "dismiss" || action.kind === "step-dismiss") && !action.reason) return undefined;
+  if ((action.kind === "dismiss" || action.kind === "step-dismiss") && !action.reason)
+    return undefined;
   if (action.kind === "step-dismiss" && !action.stepId) return undefined;
   if (action.kind === "answer" && !action.answer) return undefined;
   return action;
@@ -108,6 +110,7 @@ export function aeResetActionsInFlight(): void {
 
 /** The queue took the line carrying *action* to send it: its row stays answered meanwhile. */
 export function aeActionSending(action: AeQueuedAction): void {
+  if (action.kind === "answer") aeAnswerSendingAgain(action.itemId);
   const token = ++nextToken;
   inFlight.set(action.itemId, { action, token });
   changed();
@@ -120,6 +123,7 @@ export function aeActionSending(action: AeQueuedAction): void {
 
 /** The send failed or was refused: the row is answerable again (the line may wait to retry). */
 export function aeActionNotSent(action: AeQueuedAction): void {
+  if (action.kind === "answer") aeAnswerNotSent(action.itemId);
   if (inFlight.get(action.itemId)?.action !== action) return;
   inFlight.delete(action.itemId);
   changed();

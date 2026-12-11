@@ -72,6 +72,7 @@ import {
   aeActionSending,
   aeQueuedSent,
 } from "@/lib/aeQueuedActions";
+import { aeAnsweredDequeued } from "@/lib/aeAnsweredHere";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import { isMessageItem, type ConversationItem, type MessageItem } from "@/lib/conversationItems";
 import { buildBubbles } from "@/lib/renderItems";
@@ -2011,6 +2012,8 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
   },
 
   dequeueMessage: (queueId) => {
+    const gone = get().queuedMessages.find((m) => m.queueId === queueId);
+    if (gone) aeAnsweredDequeued(gone.text, gone.aeAction?.itemId);
     setActive((s) => ({
       queuedMessages: s.queuedMessages.filter((m) => m.queueId !== queueId),
     }));
@@ -6198,7 +6201,9 @@ export function withoutSettledCompactionSpinners(
   const drop = (b: AnyBlock) => {
     if (b.type !== "compaction_loading") return false;
     if (b.background !== true) return b.ctx.responseId === responseId;
-    return b.startedAtS !== undefined && nowMs - b.startedAtS * 1000 > AE_BACKGROUND_COMPACTION_STALE_MS;
+    return (
+      b.startedAtS !== undefined && nowMs - b.startedAtS * 1000 > AE_BACKGROUND_COMPACTION_STALE_MS
+    );
   };
   if (!blocks.some(drop)) return null;
   return blocks.filter((b) => !drop(b));

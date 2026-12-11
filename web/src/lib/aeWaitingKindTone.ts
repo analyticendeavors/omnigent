@@ -8,6 +8,7 @@ export const AE_KIND_TONE: Readonly<Record<string, string>> = {
   look: "border-blue-500 text-blue-600 dark:text-blue-400",
   merge: "border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-400",
   stopped: "border-red-500 text-red-600 dark:border-red-400 dark:text-red-400",
+  conflict: "border-red-500 text-red-600 dark:border-red-400 dark:text-red-400",
 };
 
 /** The tone of decide, task and any kind not listed. */

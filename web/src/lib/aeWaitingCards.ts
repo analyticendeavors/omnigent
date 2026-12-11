@@ -16,8 +16,10 @@ import {
 } from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { aeShownItems, useAeAnsweredHere } from "@/lib/aeAnsweredHere";
 
-export type AeWaitingKind = "decide" | "task" | "look" | "vote" | "run" | "merge" | "stopped";
+export type AeWaitingKind =
+  "decide" | "task" | "look" | "vote" | "run" | "merge" | "conflict" | "stopped";
 
 export interface AeWaitingPicture {
   path: string;
@@ -56,6 +58,25 @@ export interface AeWaitingItem {
   recommended?: number | null;
   /** One picture per choice, aligned to `choices`; missing or empty when none. */
   choice_pictures?: AeWaitingPicture[];
+  /** A `conflict` item: whether the branch is one a chat may push to (not a fork, ours). */
+  can_fix?: boolean;
+  /** A `conflict` item: when Fix conflicts was last sent for this head (epoch seconds). */
+  fix_sent_at?: number | null;
+  /** The ids of the replaced cards this card now carries. */
+  replaces?: string[];
+}
+
+/** A card a newer one replaced, restorable until `undo_until` (epoch seconds). */
+export interface AeReplacedRow {
+  id: string;
+  kind: string;
+  text: string;
+  session_id: string;
+  session_title: string | null;
+  replaced_by: string;
+  replaced_by_text: string | null;
+  replaced_at: number;
+  undo_until: number;
 }
 
 export interface AeWaitingList {
@@ -64,6 +85,8 @@ export interface AeWaitingList {
   total: number;
   /** Sources that could not be read in full. */
   degraded: string[];
+  /** Replaced cards still restorable; never counted. */
+  replaced?: AeReplacedRow[];
 }
 
 export { AE_WAITING_QUERY_KEY };
@@ -86,6 +109,7 @@ export const AE_WAITING_KIND_LABEL: Record<AeWaitingKind, string> = {
   vote: "VOTE",
   run: "DESKTOP",
   merge: "MERGE",
+  conflict: "CONFLICT",
   stopped: "STOPPED",
 };
 
@@ -95,7 +119,8 @@ export function aeWaitingKindLabel(kind: string): string {
 
 const CARD_KINDS: ReadonlySet<string> = new Set(["decide", "task", "look", "vote", "run"]);
 const CARD_ORDER: Record<string, number> = { decide: 0, vote: 1, run: 2, task: 3, look: 4 };
-const PREFIXES = ["step:", "merge:", "stopped:"];
+// A `conflict:` item is a pull request's state, never a card: nothing answers or clears it.
+const PREFIXES = ["step:", "merge:", "conflict:", "stopped:"];
 
 /** A question card, not a step, a merge or a stopped chat. */
 export function aeWaitingIsCard(item: Pick<AeWaitingItem, "id">): boolean {
@@ -269,7 +294,8 @@ async function readJson(res: Response): Promise<unknown> {
 }
 
 export async function fetchAeWaiting(): Promise<AeWaitingList> {
-  const res = await authenticatedFetch("/v1/ae/cards/waiting", { method: "GET" });
+  // `conflicts=1`: this page draws the conflict kind (an older page would draw it as a question).
+  const res = await authenticatedFetch("/v1/ae/cards/waiting?conflicts=1", { method: "GET" });
   if (!res.ok) throw new Error(`Could not read what waits on you (${res.status})`);
   const body = (await readJson(res)) as Partial<AeWaitingList> | null;
   const items = Array.isArray(body?.items) ? body.items : [];
@@ -278,6 +304,7 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
     counts: body?.counts ?? {},
     total: typeof body?.total === "number" ? body.total : items.length,
     degraded: Array.isArray(body?.degraded) ? body.degraded : [],
+    replaced: Array.isArray(body?.replaced) ? body.replaced : [],
   };
 }
 
@@ -293,14 +320,16 @@ export function aeOpenCardCounts(items: readonly AeWaitingItem[]): Map<string, n
 
 const NO_CARDS: ReadonlyMap<string, number> = new Map();
 // One count per read of the list, however many sidebar rows ask.
-const countsByList = new WeakMap<AeWaitingList, Map<string, number>>();
+// Keyed on the shown items, so a card answered in this tab drops out of the count at once.
+const countsByList = new WeakMap<readonly AeWaitingItem[], Map<string, number>>();
 
 function countsOf(list: AeWaitingList | undefined): ReadonlyMap<string, number> {
   if (!list) return NO_CARDS;
-  let counts = countsByList.get(list);
+  const shown = aeShownItems(list.items);
+  let counts = countsByList.get(shown);
   if (!counts) {
-    counts = aeOpenCardCounts(list.items);
-    countsByList.set(list, counts);
+    counts = aeOpenCardCounts(shown);
+    countsByList.set(shown, counts);
   }
   return counts;
 }
@@ -331,14 +360,44 @@ const WAITING_CACHE = {
  * Exactly one caller passes `poll` (the sidebar's session list); the rest follow its reads.
  */
 export function useAeOpenCardCounts({ poll = false } = {}): ReadonlyMap<string, number> {
+  useAeAnsweredHere();
   return countsOf(useQuery(poll ? WAITING_POLL : WAITING_CACHE).data);
 }
 
 /** One chat's open question cards, from the same shared list. */
 export function useAeOpenCards(sessionId: string): number {
+  const answered = useAeAnsweredHere();
   return (
-    useQuery({ ...WAITING_CACHE, select: (list) => countsOf(list).get(sessionId) ?? 0 }).data ?? 0
+    useQuery({
+      ...WAITING_CACHE,
+      // The answered version keys the select, so a hide here re-runs it.
+      select: (list) => (answered >= 0 ? (countsOf(list).get(sessionId) ?? 0) : 0),
+    }).data ?? 0
   );
+}
+
+/**
+ * The list's items less the cards answered in this tab: what the dock, the track and the inbox
+ * draw. The queued-answer chip reads the whole list, since it names the card it answers.
+ */
+export function useAeWaitingShown(): readonly AeWaitingItem[] | undefined {
+  useAeAnsweredHere();
+  const items = useAeWaitingList().data?.items;
+  return items ? aeShownItems(items) : undefined;
+}
+
+/** The older cards `cardId` replaced that can still be put back, as of `nowSec`. */
+export function aeReplacedBy(
+  rows: readonly AeReplacedRow[] | undefined,
+  cardId: string,
+  nowSec: number,
+): AeReplacedRow[] {
+  return (rows ?? []).filter((row) => row.replaced_by === cardId && row.undo_until > nowSec);
+}
+
+/** The older cards a card replaced, still restorable, from the shared list. */
+export function useAeReplacedBy(cardId: string, nowMs: number): AeReplacedRow[] {
+  return aeReplacedBy(useAeWaitingList().data?.replaced, cardId, nowMs / 1000);
 }
 
 /** The whole list, following the sidebar's poller (this hook never reads the list itself). */
