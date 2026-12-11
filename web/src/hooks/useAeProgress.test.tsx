@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,6 +57,53 @@ describe("useAeProgress", () => {
     const after = await act(() => result.current.refetch());
     expect(after.isError).toBe(true);
     expect(after.data?.counts.total).toBe(7);
+  });
+
+  const toolBlocks = (name: string, callId: string, done: boolean) => {
+    const ctx = { responseId: "resp_1" };
+    const call = { type: "tool_group", ctx, executions: [{ name, callId }] };
+    const result = { type: "tool_result", ctx, name: "", callId, output: "ok" };
+    return (done ? [call, result] : [call]) as never;
+  };
+
+  it("reads again when a set_progress result lands in the chat", async () => {
+    fetched.mockImplementation(async () => Response.json(AE_PROGRESS_SAMPLE));
+    renderHook(() => useAeProgress(CONV), { wrapper });
+    await waitFor(() => expect(fetched).toHaveBeenCalledTimes(1));
+    const land = (name: string, callId: string, done: boolean) =>
+      act(() => useChatStore.setState({ blocks: toolBlocks(name, callId, done) }));
+    // Another tool's result, and a call still running, change nothing.
+    land("mcp__ae__get_progress", "call_0", true);
+    land("mcp__ae__set_progress", "call_1", false);
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 50);
+        }),
+    );
+    expect(fetched).toHaveBeenCalledTimes(1);
+    land("mcp__ae__set_progress", "call_1", true);
+    await waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+  });
+
+  it("reads again when the window comes back, though the app's default does not", async () => {
+    fetched.mockImplementation(async () => Response.json(AE_PROGRESS_SAMPLE));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 60_000 } },
+    });
+    renderHook(() => useAeProgress(CONV), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(fetched).toHaveBeenCalledTimes(1));
+    try {
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      await waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   });
 
   it("keeps the timer after a good read", async () => {

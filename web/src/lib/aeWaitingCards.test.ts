@@ -35,6 +35,7 @@ const item = (over: Partial<AeWaitingItem>): AeWaitingItem => ({
 
 import { AE_PROGRESS_PLAN_SAMPLE } from "@/components/aeProgress/aeProgressSample";
 import { aeProgressSteps, parseAeProgress } from "@/lib/aeProgress";
+import { aeInboxItems } from "@/lib/aeWaitingInbox";
 
 beforeEach(() => fetchMock.mockReset());
 
@@ -214,5 +215,33 @@ describe("what is on the user in one chat", () => {
     expect(aeStepMessageUrl(named, "s1", step("s17"))).toBe("/c/s1?message=item%207");
     expect(aeStepMessageUrl(named, "s1", step("s11"))).toBeNull();
     expect(aeStepMessageUrl(named, null, step("s17"))).toBeNull();
+  });
+});
+
+describe("a wait on a pull request's merge", () => {
+  const step = (id: string, owner: string) => ({
+    id,
+    name: `Step ${id}`,
+    owner,
+    kind: "wait",
+    state: "running",
+  });
+  const view = parseAeProgress({
+    asks: [
+      { id: "a", title: "Ship", checkpoints: [step("eo-merge", "pr:o/r#378")] },
+      { id: "b", title: "Review", checkpoints: [step("look", "user")] },
+    ],
+    counts: { done: 0, running: 2, total: 2, left: 2, on_you: 2 },
+    machine_unknown: 0,
+    finish: {},
+  })!;
+
+  it("is no step to tick, while a step of the user's still is", () => {
+    expect(aeMovesWithoutCard(view, [], "s1").map((s) => s.id)).toEqual(["look"]);
+    expect(aeInboxItems([], view, "s1").map((i) => i.id)).toEqual(["step:s1:look"]);
+  });
+
+  it("still counts as on the user, as the server counts it", () => {
+    expect(aeOnYouCount(view, [], "s1")).toBe(2);
   });
 });

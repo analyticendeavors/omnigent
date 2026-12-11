@@ -262,7 +262,7 @@ describe("progress words", () => {
 
   it("heads unplaced messages and waiting steps", () => {
     expect(plain(aeUnplacedText(epoch(13, 40), "en-US", NOW))).toBe(
-      "New message at 1:40 PM, not placed yet",
+      "Not in the plan yet at 1:40 PM",
     );
     expect(aeStartsAfter(byId("c7"), steps)).toBe("starts when Button and menu built is done");
     expect(aeStartsAfter(byId("c4"), steps)).toBeNull();

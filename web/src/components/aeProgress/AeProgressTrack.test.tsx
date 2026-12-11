@@ -213,10 +213,9 @@ describe("progress track", () => {
     expect(yours).toHaveClass("text-muted-foreground/70");
     expect(yours).not.toHaveClass(...AMBER);
     expect(within(sheet).getByText(/^Finish moved from/)).toHaveClass(...AMBER);
-    const stale = within(sheet).getByText(/^New message at/, {
-      selector: "[class~='text-amber-700']",
-    });
-    expect(stale).toHaveClass(...AMBER);
+    for (const line of within(sheet).getAllByText(/^Not in the plan yet/)) {
+      expect(line).not.toHaveClass(...AMBER);
+    }
   });
 
   it("dashes the user's own open step in amber, and sorts the bar's segments as given", () => {
@@ -320,12 +319,12 @@ describe("progress sheet from an older server", () => {
     expect(fold).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("marks unplaced messages, the stale one in the warning tone", async () => {
+  it("lists messages outside the plan as quiet lines, none in the warning tone", async () => {
     setup(AE_PROGRESS_SAMPLE);
     const sheet = await openSheet();
-    const list = within(sheet).getByRole("list", { name: "Messages not placed yet" });
+    const list = within(sheet).getByRole("list", { name: "Messages not in the plan yet" });
     const [fresh, stale] = within(list).getAllByRole("listitem");
-    expect(fresh).toHaveTextContent(/New message at .*, not placed yet/);
+    expect(fresh).toHaveTextContent(/Not in the plan yet at /);
     expect(fresh).toHaveTextContent("Also sort the export by order date");
     // A quiet note line, not a step: no mark, no ring, no box, muted words.
     for (const line of [fresh, stale]) {
@@ -333,9 +332,10 @@ describe("progress sheet from an older server", () => {
       expect(line).not.toHaveClass("border", "border-dashed", "rounded-lg");
       expect(line.querySelector(".rounded-full, svg")).toBeNull();
     }
-    expect(within(fresh).getByText(/not placed yet/)).not.toHaveClass(...AMBER);
-    expect(within(stale).getByText(/not placed yet/)).toHaveClass(...AMBER);
-    expect(stale).toHaveTextContent(", overdue");
+    for (const line of [fresh, stale]) {
+      expect(within(line).getByText(/Not in the plan yet/)).not.toHaveClass(...AMBER);
+      expect(line).not.toHaveTextContent(/overdue|New message/);
+    }
   });
 
   it("keys rows with an empty id apart", async () => {

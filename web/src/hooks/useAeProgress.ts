@@ -1,9 +1,10 @@
-// One chat's progress view. The server owns it; this reads it on a timer and
-// again soon after the open chat's status or to-dos change.
+// One chat's progress view. The server owns it; this reads it on a timer, when the window
+// comes back, and soon after the open chat's status, to-dos or record change.
 
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type AeProgressView, parseAeProgress } from "@/lib/aeProgress";
+import type { AnyBlock } from "@/lib/blocks";
 import { authenticatedFetch } from "@/lib/identity";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { useChatStore } from "@/store/chatStore";
@@ -29,18 +30,40 @@ async function fetchAeProgress(sessionId: string): Promise<AeProgressView | "den
   return view;
 }
 
+// How far back from the newest block a just-landed result is looked for.
+const WRITE_TAIL = 200;
+const WRITE_TOOL = /(^|__)set_progress$/;
+
+/** The newest `set_progress` call that has its result, "" for none near the end. */
+function lastWrite(blocks: readonly AnyBlock[]): string {
+  const answered = new Set<string>();
+  for (let i = blocks.length - 1; i >= Math.max(0, blocks.length - WRITE_TAIL); i -= 1) {
+    const block = blocks[i]!;
+    if (block.type === "tool_result") answered.add(block.callId);
+    if (block.type !== "tool_group") continue;
+    const write = block.executions.find(
+      (call) => WRITE_TOOL.test(call.name) && answered.has(call.callId),
+    );
+    if (write) return write.callId;
+  }
+  return "";
+}
+
 export function useAeProgress(sessionId: string | null, enabled = true) {
   const queryClient = useQueryClient();
   const on = enabled && !!sessionId && !isTempConvId(sessionId);
   // Both are null for any chat but the open one (a folded-open child).
   const status = useChatStore((s) => (s.conversationId === sessionId ? s.sessionStatus : null));
   const todos = useChatStore((s) => (s.conversationId === sessionId ? s.todos : null));
+  const wrote = useChatStore((s) => (s.conversationId === sessionId ? lastWrite(s.blocks) : ""));
   const query = useQuery({
     queryKey: aeProgressQueryKey(sessionId),
     queryFn: () => fetchAeProgress(sessionId!),
     select: (read) => (read === "denied" ? null : read),
     enabled: on,
     retry: false,
+    // The app turns this off; a window left hidden holds a view older than the record.
+    refetchOnWindowFocus: "always",
     // react-query holds the timer while the tab is hidden.
     refetchInterval: (q) => {
       const read = q.state.data;
@@ -55,20 +78,21 @@ export function useAeProgress(sessionId: string | null, enabled = true) {
     },
   });
 
-  const seen = useRef({ status, todos });
+  const seen = useRef({ status, todos, wrote });
   const invalidatedAt = useRef(0);
   useEffect(() => {
-    if (seen.current.status === status && seen.current.todos === todos) return;
+    const last = seen.current;
+    if (last.status === status && last.todos === todos && last.wrote === wrote) return;
     const timer = setTimeout(
       () => {
-        seen.current = { status, todos };
+        seen.current = { status, todos, wrote };
         invalidatedAt.current = Date.now();
         if (on) void queryClient.invalidateQueries({ queryKey: aeProgressQueryKey(sessionId) });
       },
       Math.max(0, invalidatedAt.current + INVALIDATE_THROTTLE_MS - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [status, todos, on, sessionId, queryClient]);
+  }, [status, todos, wrote, on, sessionId, queryClient]);
 
   return query;
 }

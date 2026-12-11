@@ -609,12 +609,15 @@ function Asks({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
 
 /**
  * Messages the record has not placed yet: a note about the record, not work, so a quiet muted
- * line under the asks (no step mark, no ring); only an overdue one is amber.
+ * line under the asks (no step mark, no ring, never amber).
  */
 function Unplaced({ messages }: { messages: AeProgressUnplaced[] }) {
   if (messages.length === 0) return null;
   return (
-    <ul aria-label="Messages not placed yet" className="mt-1.5 border-t border-border/60 pt-1.5">
+    <ul
+      aria-label="Messages not in the plan yet"
+      className="mt-1.5 border-t border-border/60 pt-1.5"
+    >
       {messages.map((message, index) => (
         <li
           key={message.id || `unplaced-${index}`}
@@ -622,12 +625,7 @@ function Unplaced({ messages }: { messages: AeProgressUnplaced[] }) {
           data-testid="ae-progress-unplaced"
           className="flex min-w-0 items-baseline gap-1.5 py-px text-xs text-muted-foreground"
         >
-          <span
-            className={cn("shrink-0 whitespace-nowrap", message.stale && AE_PROGRESS_WARN_TEXT)}
-          >
-            {aeUnplacedText(message.at)}
-            {message.stale && <span className="sr-only">, overdue</span>}
-          </span>
+          <span className="shrink-0 whitespace-nowrap">{aeUnplacedText(message.at)}</span>
           {message.text && (
             <span title={message.text} className="min-w-0 truncate italic">
               <span aria-hidden="true">· </span>

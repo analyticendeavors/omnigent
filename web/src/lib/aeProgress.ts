@@ -423,7 +423,7 @@ export function aeMovedText(view: AeProgressView, locale?: string, nowMs?: numbe
 
 export function aeUnplacedText(at: number | null, locale?: string, nowMs?: number): string {
   const when = at === null ? "" : ` at ${aeClock(at, locale, nowMs)}`;
-  return `New message${when}, not placed yet`;
+  return `Not in the plan yet${when}`;
 }
 
 // ---------------------------------------------------------------------------
