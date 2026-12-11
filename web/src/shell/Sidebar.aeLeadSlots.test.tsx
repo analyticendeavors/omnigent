@@ -381,3 +381,39 @@ describe("measured time text", () => {
     expect(solo().style.getPropertyValue("--ae-time-w")).toBe("24px");
   });
 });
+
+// Titles ran short beside a "6 PM" clock and a running disc (owner call, 2026-12-10): the
+// badge reserved 68px whatever it said, and the spinner sat left of that empty room. The
+// badge's rendered width now sets the reserve, so the spinner sits right beside it.
+describe("wide badges keep only their own width", () => {
+  function measureBadge(w: number) {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const width = this.dataset.testid === "ae-wide-badge" ? w : 0;
+      return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0 } as DOMRect;
+    });
+  }
+  const clock = { kind: "scheduled" as const, at: Date.now() + 3 * 3_600_000, waker: "check-in" };
+
+  it("puts a folded family's spinner right beside the lead's clock", () => {
+    measureBadge(40);
+    mocks.states.set(sid("Lead"), clock);
+    useRows(ROWS.map((c) => (c.id === sid("Child A") ? { ...c, status: "running" as const } : c)));
+    renderSidebar();
+    fireEvent.click(chevron());
+    expect(within(lead()).getByTestId("ae-lead-time").style.right).toBe("28px");
+    expect(within(lead()).getByTestId("ae-lead-spinner").style.right).toBe(`${28 + 40 + 4}px`);
+    expect(link().style.paddingRight).toBe(`${28 + 40 + 4 + 16 + 8}px`);
+  });
+
+  it("sizes a standalone row's reserve to its idle disc", () => {
+    measureBadge(30);
+    useRows([...ROWS, row("Solo", 20, {})]);
+    mocks.states.set(sid("Solo"), { kind: "quiet", quietForMs: 15 * 60_000 });
+    renderSidebar();
+    const solo = document.querySelector<HTMLElement>(`a[href="/c/${sid("Solo")}"]`)!;
+    expect(solo.style.getPropertyValue("--ae-time-w")).toBe("30px");
+    expect(solo.className).toContain("pr-[calc(var(--ae-time-w,44px)+12px)]");
+  });
+});

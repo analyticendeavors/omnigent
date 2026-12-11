@@ -240,7 +240,11 @@ import {
 } from "@/lib/sidebarViewPreferences";
 import { ExtensionPrimaryNavigation } from "@/extensions/ExtensionPrimaryNavigation";
 import { AeConversationStatusIcon } from "@/components/AeStatusIcon";
-import { aeIsWideMarker, aeWideMarkerReserve } from "@/components/AeSessionActivity";
+import {
+  aeIsWideMarker,
+  aeWideMarkerReserve,
+  aeWideMarkerSharedRight,
+} from "@/components/AeSessionActivity";
 import { useAeProjectMarker, useAeSessionRowState } from "@/hooks/aeSessionActivityHooks";
 import { AeMasterChatRow } from "@/components/AeMasterChatRow";
 import { isAeMasterChat, useAeMasterChatId } from "@/lib/aeMasterChat";
@@ -5108,25 +5112,25 @@ function ConversationRowImpl({
   const hasSessionIndicator = (sessionState !== null || showDraftIndicator) && !leadSpinner;
   // The "Show → Updated" timestamp takes the indicator slot only when it's free.
   const show = useContext(SidebarShowContext);
-  // The time text's rendered width: the title runs up to it, not to the 34px column.
+  // The time text's rendered width, or a wide badge's (the two never show together):
+  // the title runs up to it, not to the 34px column or a fixed badge reserve.
   const [timeRef, timeWidth] = useAeElementWidth<HTMLSpanElement>();
+  const wideBadge = aeIsWideMarker(sessionState);
   const awaiting = sessionState?.kind === "awaiting";
   // A waiting chat that also runs keeps its spinner beside the marker (omnigent-ae).
   const awaitingRunning = sessionState?.kind === "awaiting" && sessionState.running === true;
   const counted = sessionState?.kind === "awaiting" && sessionState.family === true;
   const leadGeometry = aeLeadRowGeometry({
     shared: showSharedIndicator,
-    wide: aeIsWideMarker(sessionState)
-      ? sessionState?.kind === "scheduled"
-        ? "scheduled"
-        : "badge"
-      : null,
+    wide: wideBadge ? (sessionState?.kind === "scheduled" ? "scheduled" : "badge") : null,
     marker: hasSessionIndicator,
-    slotWidth: hasSessionIndicator
-      ? aeSlotMarkerWidth(sessionState?.kind ?? null, counted)
-      : show.includes("updated")
-        ? timeWidth
-        : 0,
+    slotWidth: wideBadge
+      ? timeWidth
+      : hasSessionIndicator
+        ? aeSlotMarkerWidth(sessionState?.kind ?? null, counted)
+        : show.includes("updated")
+          ? timeWidth
+          : 0,
     spinner: leadSlots.slots && (leadSpinner || leadSlots.foldedRunning || awaitingRunning),
   });
   // A lead's spinner in the time slot replaces the time.
@@ -5664,7 +5668,12 @@ function ConversationRowImpl({
           data-testid={leadSlots.slots ? "ae-lead-time" : undefined}
           style={leadSlots.slots ? { right: leadGeometry.markerRight } : undefined}
         >
-          {sessionState !== null ? (
+          {wideBadge && sessionState !== null ? (
+            // Measured, so the title keeps only what the badge needs (aeWideMarkerReserve).
+            <span ref={timeRef} data-testid="ae-wide-badge" className="inline-block">
+              <SessionStateBadge state={sessionState} />
+            </span>
+          ) : sessionState !== null ? (
             <SessionStateBadge state={sessionState} />
           ) : (
             <span
@@ -5742,7 +5751,9 @@ function ConversationRowImpl({
               : hasSessionIndicator
                 ? awaitingRunning
                   ? AE_ROW_AWAITING_RUNNING_SHARED_RIGHT
-                  : "right-8"
+                  : wideBadge
+                    ? aeWideMarkerSharedRight(sessionState)
+                    : "right-8"
                 : showUpdated
                   ? AE_ROW_TIME_SHARED_RIGHT
                   : "right-1",

@@ -11,7 +11,12 @@ import type { AnyBlock } from "@/lib/blocks";
 import type { ScheduledTask } from "@/lib/scheduledTasksApi";
 import { useChatStore } from "@/store/chatStore";
 import { createInitialConversationState } from "@/store/conversationState";
-import { AeSessionActivityLine, aeIsWideMarker, aeWideMarkerReserve } from "./AeSessionActivity";
+import {
+  AeSessionActivityLine,
+  aeIsWideMarker,
+  aeWideMarkerReserve,
+  aeWideMarkerSharedRight,
+} from "./AeSessionActivity";
 
 const NOW = new Date(2026, 9, 17, 8, 30, 0).getTime();
 const NINE = new Date(2026, 9, 17, 9, 0, 0).getTime();
@@ -197,10 +202,21 @@ describe("sidebar badge", () => {
     expect(aeIsWideMarker({ kind: "scheduled" })).toBe(true);
   });
 
-  it("keeps the title clear of a scheduled time with its day period", () => {
-    expect(aeWideMarkerReserve({ kind: "scheduled" }, false)).toBe("pr-20");
-    expect(aeWideMarkerReserve({ kind: "scheduled" }, true)).toBe("pr-26");
-    expect(aeWideMarkerReserve({ kind: "quiet" }, false)).toBe("pr-14");
+  it("keeps the title clear of the badge's measured width, with the old reserves until measured", () => {
+    // Titles ran short of a "6 PM" clock by the 68px a long day period needs (2026-12-10):
+    // the reserve follows the badge's rendered width (--ae-time-w), 4px right offset + 8px gap.
+    expect(aeWideMarkerReserve({ kind: "scheduled" }, false)).toBe(
+      "pr-[calc(var(--ae-time-w,68px)+12px)]",
+    );
+    expect(aeWideMarkerReserve({ kind: "scheduled" }, true)).toBe(
+      "pr-[calc(var(--ae-time-w,68px)+40px)]",
+    );
+    expect(aeWideMarkerReserve({ kind: "quiet" }, false)).toBe(
+      "pr-[calc(var(--ae-time-w,44px)+12px)]",
+    );
+    expect(aeWideMarkerSharedRight({ kind: "quiet" })).toBe(
+      "right-[calc(var(--ae-time-w,44px)+8px)]",
+    );
   });
 });
 

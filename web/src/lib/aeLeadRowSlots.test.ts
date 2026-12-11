@@ -104,8 +104,8 @@ describe("lead row slots", () => {
     it.each([
       ["scheduled", 96],
       ["badge", 72],
-    ] as const)("wide %s badge, not shared, no spinner", (wide, left) => {
-      const r = g({ shared: false, wide, marker: true, slotWidth: 14, spinner: false });
+    ] as const)("wide %s badge, not shared, no spinner, until measured", (wide, left) => {
+      const r = g({ shared: false, wide, marker: true, slotWidth: null, spinner: false });
       expect(r.markerRight).toBe(28);
       expect(r.reserve).toBe(left + 8);
     });
@@ -130,8 +130,19 @@ describe("lead row slots", () => {
       expect(r.spinnerRight).toBe(28 + 20 + 4);
       expect(r.reserve).toBe(52 + 16 + 8);
     });
+    it("a measured wide badge keeps only its own width, the spinner right beside it", () => {
+      // A "6 PM" clock is 40px: the spinner sits 4px left of it, not 4px left of the
+      // 68px a long day period needs, and the title gets the 28px back (2026-12-10).
+      const r = g({ shared: false, wide: "scheduled", marker: true, slotWidth: 40, spinner: true });
+      expect(r.markerRight).toBe(28);
+      expect(r.spinnerRight).toBe(28 + 40 + 4);
+      expect(r.reserve).toBe(72 + 16 + 8);
+      expect(
+        g({ shared: false, wide: "badge", marker: true, slotWidth: 30, spinner: false }).reserve,
+      ).toBe(28 + 30 + 8);
+    });
     it("a spinner beside a wide badge starts left of it, never over it", () => {
-      const r = g({ shared: false, wide: "badge", marker: true, slotWidth: 14, spinner: true });
+      const r = g({ shared: false, wide: "badge", marker: true, slotWidth: null, spinner: true });
       expect(r.markerRight).toBe(28);
       expect(r.spinnerRight).toBe(28 + 44 + 4);
       expect(r.reserve).toBe(76 + 16 + 8);
@@ -139,7 +150,7 @@ describe("lead row slots", () => {
         shared: true,
         wide: "scheduled",
         marker: true,
-        slotWidth: 14,
+        slotWidth: null,
         spinner: true,
       });
       expect(shared.spinnerRight).toBe(28 + 68 + 4);

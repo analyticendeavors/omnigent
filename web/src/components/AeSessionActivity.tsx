@@ -74,12 +74,26 @@ export function aeIsWideMarker(state: { kind: string } | null): boolean {
 }
 
 /**
- * Title padding a row keeps clear of a wide badge. A scheduled time ("9:30 PM",
- * or a longer locale's day period) needs more than a count or "12m" does.
+ * Title padding a row keeps clear of a wide badge: its rendered width (the row's
+ * --ae-time-w), the 4px right offset and the 8px title gap; with the shared icon, that
+ * icon's 4px gap and 24px box too. Until the badge is measured, the old fixed widths
+ * stand in: a scheduled time ("9:30 PM", or a longer locale's day period) 68px, a
+ * count or "12m" 44px. The fixed widths cut titles short beside a "6 PM" clock (the
+ * owner, 2026-12-10). Written out in full for Tailwind.
  */
 export function aeWideMarkerReserve(state: { kind: string } | null, shared: boolean): string {
-  if (state?.kind === "scheduled") return shared ? "pr-26" : "pr-20";
-  return shared ? "pr-20" : "pr-14";
+  if (state?.kind === "scheduled")
+    return shared
+      ? "pr-[calc(var(--ae-time-w,68px)+40px)]"
+      : "pr-[calc(var(--ae-time-w,68px)+12px)]";
+  return shared ? "pr-[calc(var(--ae-time-w,44px)+40px)]" : "pr-[calc(var(--ae-time-w,44px)+12px)]";
+}
+
+/** Where the shared icon sits beside a wide badge: 4px left of the badge's measured width. */
+export function aeWideMarkerSharedRight(state: { kind: string } | null): string {
+  return state?.kind === "scheduled"
+    ? "right-[calc(var(--ae-time-w,68px)+8px)]"
+    : "right-[calc(var(--ae-time-w,44px)+8px)]";
 }
 
 export interface AeBadgeVisual {

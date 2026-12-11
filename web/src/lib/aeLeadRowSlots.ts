@@ -64,9 +64,11 @@ export function aeSlotMarkerWidth(kind: string | null, counted = false): number 
 }
 
 /**
- * How wide a wide activity badge is, from the reserves the other rows give it
- * (reserve minus the 4px right offset and the 8px title gap): a scheduled time
- * pr-20 -> 68, any other activity badge pr-14 -> 44.
+ * How wide a wide activity badge is until it is measured, from the reserves the other
+ * rows used to give it (reserve minus the 4px right offset and the 8px title gap): a
+ * scheduled time pr-20 -> 68, any other activity badge pr-14 -> 44. Once measured the
+ * badge keeps only its own width, so a "6 PM" clock and the spinner beside it no
+ * longer cut the title short (the owner, 2026-12-10).
  */
 const WIDE_WIDTH = { scheduled: 68, badge: 44 } as const;
 export type AeLeadWideMarker = keyof typeof WIDE_WIDTH;
@@ -101,8 +103,9 @@ export function aeLeadRowGeometry(opts: {
   /** The time slot holds a marker of its own (a state badge or the draft pencil). */
   marker: boolean;
   /**
-   * The marker's width (aeSlotMarkerWidth) when `marker`, else the time text's
-   * rendered width; 0 when the slot is empty, null while the time is unmeasured.
+   * The marker's width (aeSlotMarkerWidth) when `marker`, a wide badge's rendered
+   * width, else the time text's rendered width; 0 when the slot is empty, null while
+   * the time or the wide badge is unmeasured.
    */
   slotWidth: number | null;
   spinner: boolean;
@@ -111,7 +114,7 @@ export function aeLeadRowGeometry(opts: {
   const spinnerBeside = opts.spinner && opts.marker;
   const content =
     opts.wide !== null
-      ? WIDE_WIDTH[opts.wide]
+      ? (opts.slotWidth ?? WIDE_WIDTH[opts.wide])
       : spinnerInTime
         ? CONTENT_W.spinner
         : (opts.slotWidth ?? TIME_FALLBACK_W);

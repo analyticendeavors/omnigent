@@ -423,8 +423,12 @@ describe("Sidebar session list", () => {
     selectSessionFilter("all");
 
     const row = screen.getByText("shared_running").closest("li")!;
-    expect(within(row).getByRole("img", { name: "Shared session" })).toHaveClass("right-8");
-    expect(within(row).getByTestId("session-state-badge").parentElement).toHaveClass("right-1");
+    // A running row with no event for a while reads as quiet, a wide badge: the shared
+    // icon sits 4px left of the badge's measured width, never over it (2026-12-10).
+    expect(within(row).getByRole("img", { name: "Shared session" })).toHaveClass(
+      "right-[calc(var(--ae-time-w,44px)+8px)]",
+    );
+    expect(within(row).getByTestId("ae-wide-badge").parentElement).toHaveClass("right-1");
   });
 
   it("does not mark the viewer's own sessions or sessions without ownership metadata", () => {
