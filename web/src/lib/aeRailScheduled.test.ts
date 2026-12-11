@@ -9,6 +9,7 @@ import {
   beforeClosingLine,
   createdScheduleIds,
   formatNextRun,
+  isAeCheckin,
   parseAeRrule,
   scheduleTitle,
   scheduleWhen,
@@ -117,6 +118,22 @@ describe("schedulesForSession", () => {
     ];
     const kept = schedulesForSession(tasks, "conv_me", new Set([ID_B]));
     expect(kept.map((t) => t.name)).toEqual([AE_CHECKIN_NAME, "Created here", "Mentions"]);
+  });
+});
+
+describe("isAeCheckin", () => {
+  it("matches the bare name and `name: label`, nothing that only starts with it", () => {
+    expect(isAeCheckin({ name: AE_CHECKIN_NAME })).toBe(true);
+    expect(isAeCheckin({ name: `${AE_CHECKIN_NAME}: Fix the build` })).toBe(true);
+    expect(isAeCheckin({ name: `${AE_CHECKIN_NAME}X` })).toBe(false);
+    expect(isAeCheckin({ name: `${AE_CHECKIN_NAME}2` })).toBe(false);
+    expect(isAeCheckin({ name: "Recheck CI" })).toBe(false);
+  });
+
+  it("titles a labelled check-in by its rule", () => {
+    expect(
+      scheduleTitle({ name: `${AE_CHECKIN_NAME}: Fix the build`, rrule: "FREQ=HOURLY;INTERVAL=2" }),
+    ).toBe("Check-in every 2 hours");
   });
 });
 

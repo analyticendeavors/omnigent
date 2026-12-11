@@ -4,7 +4,10 @@
 import type { AnyBlock } from "@/lib/blocks";
 import type { ScheduledTask } from "@/lib/scheduledTasksApi";
 
-/** The orchestrator check-in's row name (ae_omni_policies schedules.py CHECKIN_NAME). */
+/**
+ * The orchestrator check-in's row name prefix (ae_omni_policies schedules.py CHECKIN_NAME).
+ * A row is named this exactly or `${AE_CHECKIN_NAME}: <chat title>`.
+ */
 export const AE_CHECKIN_NAME = "AE orchestrator check-in";
 
 const CREATE_TOOL = /(^|__)sys_scheduled_task_create$/;
@@ -34,7 +37,7 @@ export function createdScheduleIds(blocks: readonly AnyBlock[]): Set<string> {
 }
 
 export function isAeCheckin(task: Pick<ScheduledTask, "name">): boolean {
-  return task.name === AE_CHECKIN_NAME;
+  return task.name === AE_CHECKIN_NAME || task.name.startsWith(`${AE_CHECKIN_NAME}: `);
 }
 
 /**

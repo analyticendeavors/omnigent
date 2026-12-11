@@ -293,6 +293,12 @@ describe("labels", () => {
     expect(aeScheduleWaker({ name: "AE orchestrator check-in", rrule: "FREQ=SECONDLY" })).toBe(
       "the check-in",
     );
+    expect(
+      aeScheduleWaker({ name: "AE orchestrator check-in: Fix the build", rrule: "FREQ=HOURLY" }),
+    ).toBe("the hourly check-in");
+    expect(aeScheduleWaker({ name: "AE orchestrator check-inX", rrule: "FREQ=HOURLY" })).toBe(
+      'the "AE orchestrator check-inX" schedule',
+    );
     expect(aeScheduleWaker({ name: "Nightly report", rrule: "FREQ=DAILY" })).toBe(
       'the "Nightly report" schedule',
     );

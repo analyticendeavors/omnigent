@@ -29,6 +29,7 @@ from omnigent.server.auth import RESERVED_USER_LOCAL, AuthProvider
 from omnigent.server.bundles import agent_for_user
 from omnigent.server.routes._auth_helpers import require_user
 from omnigent.server.routes._host_launch import resolve_host_owner
+from omnigent.server.routes.scheduled_task_names import refuse_duplicate_name
 from omnigent.server.routes._session_create_validation import (
     validate_existing_host_workspace,
     validate_permission_mode_agent_support,
@@ -376,6 +377,9 @@ def create_scheduled_tasks_router(
             or task.account_generation == account_generation(owner or RESERVED_USER_LOCAL)
         )
 
+    def _owned_tasks(owner: str | None) -> list[ScheduledTask]:
+        return [t for t in store.list(owner_user_id=owner) if _owns_task(t, owner)]
+
     def _require_owned(scheduled_task_id: str, owner: str | None) -> ScheduledTask:
         """Load a task the caller owns, or raise 404.
 
@@ -423,6 +427,7 @@ def create_scheduled_tasks_router(
             execution_target=body.execution_target,
         )
         owner_id = None if owner == RESERVED_USER_LOCAL else owner
+        refuse_duplicate_name(body.name, _owned_tasks(owner_id))
         if "project_id" in body.model_fields_set:
             project_id = _owned_project_id(body.project_id, owner_id)
         else:
@@ -631,6 +636,8 @@ def create_scheduled_tasks_router(
         if body.timezone is not None:
             _validate_timezone_or_400(body.timezone)
         fields = body.model_dump(exclude_unset=True)
+        if body.name is not None and body.name.strip() != existing.name.strip():
+            refuse_duplicate_name(body.name, _owned_tasks(owner_id), exclude_id=existing.id)
         keep_runs_set = "keep_runs" in fields
         keep_runs = fields.pop("keep_runs", None)
         project_set = "project_id" in fields

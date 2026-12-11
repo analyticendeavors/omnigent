@@ -1893,11 +1893,15 @@ async def test_default_project_applies_only_when_create_omits_one(
     )
     assert omitted.json()["project_id"] == default_id
     explicit = await auth_client.post(
-        "/v1/scheduled-tasks", json=_create_body(project_id=other_id), headers=_headers()
+        "/v1/scheduled-tasks",
+        json=_create_body(name="explicit project", project_id=other_id),
+        headers=_headers(),
     )
     assert explicit.json()["project_id"] == other_id
     unfiled = await auth_client.post(
-        "/v1/scheduled-tasks", json=_create_body(project_id=None), headers=_headers()
+        "/v1/scheduled-tasks",
+        json=_create_body(name="unfiled", project_id=None),
+        headers=_headers(),
     )
     assert unfiled.json()["project_id"] is None
 
@@ -2018,3 +2022,80 @@ async def test_claude_account_check_never_probes_a_host_the_caller_does_not_own(
     )
     assert denied.status_code == 403, denied.text
     assert probed == []
+
+
+async def _post(client: httpx.AsyncClient, email: str = "alice@example.com", **over: object):
+    return await client.post(
+        "/v1/scheduled-tasks", json=_create_body(**over), headers=_headers(email)
+    )
+
+
+async def test_create_refuses_a_name_the_owner_already_has(
+    auth_client: httpx.AsyncClient, db_uri: str
+) -> None:
+    _make_user(db_uri)
+    first = await _post(auth_client, name="Morning brief")
+    assert first.status_code == 200, first.text
+    for clash in ("Morning brief", "  morning BRIEF  "):
+        resp = await _post(auth_client, name=clash)
+        assert resp.status_code == 409, resp.text
+        assert "A scheduled task named 'Morning brief'" in resp.text or "named" in resp.text
+        assert first.json()["id"] in resp.text
+        assert "pick a different name" in resp.text
+
+
+async def test_two_owners_may_share_a_name(auth_client: httpx.AsyncClient, db_uri: str) -> None:
+    _make_user(db_uri, email="alice@example.com")
+    _make_user(db_uri, email="bob@example.com")
+    assert (await _post(auth_client, name="Shared")).status_code == 200
+    body = _create_body(name="Shared")
+    del body["workspace"], body["host_id"]
+    resp = await auth_client.post(
+        "/v1/scheduled-tasks", json=body, headers=_headers("bob@example.com")
+    )
+    assert resp.status_code == 200, resp.text
+
+
+async def test_rename_into_a_clash_is_refused_and_other_edits_pass(
+    auth_client: httpx.AsyncClient, db_uri: str
+) -> None:
+    _make_user(db_uri)
+    a = (await _post(auth_client, name="Alpha")).json()
+    b = (await _post(auth_client, name="Beta")).json()
+    clash = await auth_client.patch(
+        f"/v1/scheduled-tasks/{b['id']}", json={"name": " alpha "}, headers=_headers()
+    )
+    assert clash.status_code == 409, clash.text
+    assert a["id"] in clash.text
+    # A rename to its own name (case change) and to a free name both pass.
+    same = await auth_client.patch(
+        f"/v1/scheduled-tasks/{b['id']}", json={"name": "BETA"}, headers=_headers()
+    )
+    assert same.status_code == 200, same.text
+    free = await auth_client.patch(
+        f"/v1/scheduled-tasks/{b['id']}", json={"name": "Gamma"}, headers=_headers()
+    )
+    assert free.status_code == 200, free.text
+
+
+async def test_an_existing_duplicate_can_change_other_fields(
+    auth_client: httpx.AsyncClient, db_uri: str
+) -> None:
+    _make_user(db_uri)
+    a = (await _post(auth_client, name="Twin")).json()
+    # A duplicate row made before the rule: written straight to the store.
+    store = SqlAlchemyScheduledTaskStore(db_uri)
+    dup = store.create(
+        scheduled_task_id="d" * 32,
+        name="Twin",
+        prompt="p",
+        rrule=_VALID_RRULE,
+        user_id="alice@example.com",
+        agent_id=a["agent_id"],
+        timezone="America/Los_Angeles",
+    )
+    for body in ({"prompt": "new prompt"}, {"name": "Twin", "prompt": "again"}):
+        resp = await auth_client.patch(
+            f"/v1/scheduled-tasks/{dup.id}", json=body, headers=_headers()
+        )
+        assert resp.status_code == 200, resp.text
