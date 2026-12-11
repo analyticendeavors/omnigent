@@ -92,8 +92,10 @@ import {
   aeOnYouCount,
   useAeCardHold,
   useAeWaitingList,
+  aeWaitingIsOwn,
 } from "@/lib/aeWaitingCards";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
+import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
 import { aeInboxItems } from "@/lib/aeWaitingInbox";
 import { AeCompactButton } from "@/components/aeRail/AeCompactButton";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
@@ -875,20 +877,24 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // This chat's open questions, from the list the sidebar already polls: they open the tray
   // first, and with no record they alone make the track and the tray.
   const waiting = useAeWaitingList().data?.items;
-  const questions = aeChatQuestions(waiting, sessionId);
-  const cardsOnYou = aeOnYouCount(progress, waiting, sessionId);
+  // Other chats' waits show only in the master chat; every other chat lists its own and those
+  // of the family chats it started.
+  const masterId = useAeMasterChatIdIfCached();
+  const isMaster = Boolean(sessionId) && sessionId === masterId;
+  const family = useAeFamilyChildIds(isMaster ? null : sessionId, waiting);
+  const questions = aeChatQuestions(waiting, sessionId, family);
+  const cardsOnYou = aeOnYouCount(progress, waiting, sessionId, family);
   // A card held after the list dropped it (answered elsewhere under a typed reply) keeps the
   // pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
-  // Other chats' waits show only in the master chat.
-  const masterId = useAeMasterChatIdIfCached();
-  const isMaster = Boolean(sessionId) && sessionId === masterId;
-  const inbox = aeInboxItems(waiting, null, sessionId);
+  const inbox = aeInboxItems(waiting, null, sessionId, family);
   const hasCards = progress !== null || questions.length > 0 || hold !== null;
-  // This chat's own stopped and step lines make a pane too: the track counts them and opens
+  // This chat's own and its family's stopped and step lines make a pane too: the track counts them and opens
   // them. The master chat reaches its own through the Your move pill with the rest.
   const ownOnly =
-    hasCards || isMaster ? 0 : inbox.filter((item) => item.session_id === sessionId).length;
+    hasCards || isMaster
+      ? 0
+      : inbox.filter((item) => aeWaitingIsOwn(item, sessionId, family)).length;
   const pane = hasCards || ownOnly > 0;
   const onYou = cardsOnYou + ownOnly;
   // A master chat with nothing of its own shows just a "Your move · N" pill for every chat's

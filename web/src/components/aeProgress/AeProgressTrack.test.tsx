@@ -9,6 +9,7 @@ import { authenticatedFetch } from "@/lib/identity";
 import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
 import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
 import { AeActionDock } from "@/components/AeActionDock";
+import { useChatStore } from "@/store/chatStore";
 import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
@@ -758,6 +759,97 @@ describe("questions first in the open pane", () => {
     const header = within(sheet).getByRole("heading", { level: 3, name: "15 left" });
     expect(cards.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(fold).toHaveTextContent(/Hide ‹$/);
+  });
+
+  const CHILD = "conv_child";
+  const childCard = () =>
+    question({
+      id: "card_child",
+      text: "Two chats hold the Social tab work. Which one continues?",
+      choices: ["This chat continues", "The other chat continues"],
+      session_id: CHILD,
+      session_title: "Social tab round 3",
+      url: `/c/${CHILD}?message=resp_9`,
+    });
+  /** The conversation list the sidebar and the rail's Child chats read. */
+  const seedRows = (client: QueryClient) =>
+    act(() => {
+      const row = (id: string, labels: Record<string, string>) => ({ id, labels, updated_at: 1 });
+      client.setQueryData(["conversations", "", false], {
+        pages: [
+          {
+            data: [
+              row(SID, {}),
+              row(CHILD, { "ae.orch": SID }),
+              row("conv_other", {}),
+              row("conv_third", { "ae.orch": "conv_other" }),
+            ],
+            has_more: false,
+            last_id: null,
+          },
+        ],
+        pageParams: [undefined],
+      });
+    });
+
+  it("shows a child chat's card in its parent, by the child's name, and counts it", async () => {
+    useChatStore.setState({ queuedMessages: [] });
+    const { client } = setup(null, null, [childCard(), ...elsewhere()]);
+    seedRows(client);
+    expect(await screen.findByTestId("ae-progress-on-you")).toHaveTextContent("1 on you");
+    fireEvent.click(await track());
+    const cards = await screen.findByTestId("ae-questions");
+    expect(within(cards).getByText(/Which one continues/)).toBeTruthy();
+    expect(within(cards).getByTestId("ae-q-from")).toHaveTextContent("Social tab round 3");
+    expect(within(cards).getByTestId("ae-q-jump")).toBeTruthy();
+    expect(screen.queryByText(/H1 notes builder|Meet page widget/)).toBeNull();
+    expect(screen.queryByTestId("ae-your-move-pill")).toBeNull();
+    // The answer is queued for the child's chat, never the parent's.
+    fireEvent.click(within(cards).getByText("This chat continues"));
+    expect(useChatStore.getState().queuedMessages.map((m) => m.conversationId)).toEqual([CHILD]);
+    useChatStore.setState({ queuedMessages: [] });
+  });
+
+  it("counts a child's card beside this chat's own, naming only the child's", async () => {
+    const own = question({ asked_at: AE_PROGRESS_PLAN_NOW_MS / 1000 - 60 });
+    const { client } = setup(null, null, [own, childCard()]);
+    seedRows(client);
+    expect(await screen.findByTestId("ae-progress-on-you")).toHaveTextContent("2 on you");
+    fireEvent.click(await track());
+    const cards = await screen.findByTestId("ae-questions");
+    expect(within(cards).getAllByTestId("ae-q-from")).toHaveLength(1);
+    expect(within(cards).getByTestId("ae-q-row")).toHaveTextContent("Social tab round 3");
+  });
+
+  it("lists a child's stopped line in its parent's pane, and no other chat's", async () => {
+    const stopped = question({
+      id: `stopped:${CHILD}`,
+      kind: "stopped",
+      text: "Social tab round 3, stopped on you",
+      choices: [],
+      session_id: CHILD,
+      session_title: "Social tab round 3",
+    });
+    const { client } = setup(null, null, [stopped, ...elsewhere()]);
+    seedRows(client);
+    expect(await screen.findByTestId("ae-progress-on-you")).toHaveTextContent("1 on you");
+    fireEvent.click(await track());
+    const box = await screen.findByTestId("ae-progress-your-move");
+    expect(within(box).getByText("Social tab round 3, stopped on you")).toBeTruthy();
+    expect(screen.queryByText(/H1 notes builder|Meet page widget/)).toBeNull();
+  });
+
+  it("leaves the master chat as it was: a child's card stays in the Your move box", async () => {
+    const { client } = setup(AE_PROGRESS_SAMPLE, null, [childCard()]);
+    seedRows(client);
+    act(() => {
+      client.setQueryData(AE_MASTER_CHAT_QUERY_KEY, { sessionId: SID, waiting: 1, unseen: false });
+    });
+    await screen.findByTestId("ae-progress-left");
+    const sheet = await openSheet();
+    expect(within(sheet).queryByTestId("ae-questions")).toBeNull();
+    const box = within(sheet).getByTestId("ae-progress-your-move");
+    expect(within(box).getByText(/Which one continues/)).toBeTruthy();
   });
 
   const elsewhere = () => [

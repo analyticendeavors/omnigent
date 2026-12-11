@@ -99,12 +99,12 @@ function choicesOf(item: AeWaitingItem): string[] {
 }
 
 /**
- * The "Waiting on you" section: `items` are one chat's open questions, newest first
- * (`aeChatQuestions`). The open card and typed replies belong to `sessionId`'s chat and start
- * over when the chat changes; an answer's state comes from the chat's queue and the server, so
- * it outlives the pane and a chat switch. A card answered elsewhere under a typed reply is held
- * for the chat (`useAeCardHold`) while the section is open, so the pane stays open on it after
- * the list drops it.
+ * The "Waiting on you" section: `items` are one chat's open questions and its family chats',
+ * newest first (`aeChatQuestions`); a family chat's carries that chat's name. The open card and
+ * typed replies belong to `sessionId`'s chat and start over when the chat changes; an answer's
+ * state comes from the chat's queue and the server, so it outlives the pane and a chat switch. A
+ * card answered elsewhere under a typed reply is held for the chat (`useAeCardHold`) while the
+ * section is open, so the pane stays open on it after the list drops it.
  */
 export function AeQuestionCards({
   items,
@@ -210,6 +210,7 @@ function Section({
         onReply={(text) => setDraft(full.id, text)}
         onDismiss={() => dismiss(full.id)}
         onJump={() => navigate(full.url)}
+        from={childName(full, sessionId)}
       />
       {rest.length + steps.length > 0 && (
         <h3 className={cn(CAPTION, "mt-2.5")}>Also waiting · {rest.length + steps.length}</h3>
@@ -226,6 +227,7 @@ function Section({
                 sectionRef.current?.scrollIntoView?.({ block: "nearest" });
               }}
               onJump={() => navigate(item.url)}
+              from={childName(item, sessionId)}
             />
           ))}
         </ul>
@@ -237,6 +239,12 @@ function Section({
   );
 }
 
+/** The family chat a question came from; null for `sessionId`'s own. */
+function childName(item: AeWaitingItem, sessionId: string): string | null {
+  if (!item.session_id || item.session_id === sessionId) return null;
+  return item.session_title?.trim() || "A child chat";
+}
+
 /** The question in full: kind, time, words, pictures, choices, reply box and Jump. */
 export function QuestionCard({
   item,
@@ -246,8 +254,11 @@ export function QuestionCard({
   onReply,
   onDismiss,
   onJump,
+  from = null,
 }: {
   item: AeWaitingItem;
+  /** The family chat that asked, by name; null for this chat's own. */
+  from?: string | null;
   /** Answered elsewhere: shown read-only under the reply typed for it. */
   gone?: boolean;
   /** Focus the reply field on mount (the card was opened from a row's Answer). */
@@ -407,6 +418,15 @@ export function QuestionCard({
     >
       <div className="flex items-center gap-2">
         <KindTag kind={item.kind} />
+        {from && (
+          <span
+            className="min-w-0 truncate text-xs text-muted-foreground"
+            title={from}
+            data-testid="ae-q-from"
+          >
+            {from}
+          </span>
+        )}
         {when && (
           <span className="ml-auto shrink-0 text-xs whitespace-nowrap text-muted-foreground">
             asked {when}
@@ -639,8 +659,11 @@ export function AlsoWaitingRow({
   item,
   onAnswer,
   onJump,
+  from = null,
 }: {
   item: AeWaitingItem;
+  /** The family chat that asked, by name; null for this chat's own. */
+  from?: string | null;
   /** Open this question as the full card in place. */
   onAnswer: () => void;
   onJump: () => void;
@@ -683,9 +706,20 @@ export function AlsoWaitingRow({
       <div className="flex flex-col items-stretch gap-[5px] @min-[420px]/q:flex-row @min-[420px]/q:items-center @min-[420px]/q:gap-2.5">
         <div className="flex min-w-0 flex-1 items-start gap-2 text-[13.5px] text-foreground dark:text-[#f1f1f3]">
           <KindTag kind={item.kind} />
-          <span className="line-clamp-2 wrap-anywhere" title={item.text}>
-            {item.text}
-          </span>
+          <div className="min-w-0">
+            {from && (
+              <span
+                className="block truncate text-xs text-muted-foreground"
+                title={from}
+                data-testid="ae-q-from"
+              >
+                {from}
+              </span>
+            )}
+            <span className="line-clamp-2 wrap-anywhere" title={item.text}>
+              {item.text}
+            </span>
+          </div>
         </div>
         <div className="flex shrink-0 items-center justify-end gap-2">
           {tick ? (

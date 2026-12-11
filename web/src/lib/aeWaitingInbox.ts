@@ -47,17 +47,18 @@ export function aeStepAsItem(
 }
 
 /**
- * What the inbox lists: every waiting item but this chat's question cards (drawn in full above)
- * and this chat's merges (the dock has its own line for them), plus this chat's steps on the
+ * What the inbox lists: every waiting item but this chat's and its family's question cards
+ * (drawn in full above) and this chat's merges (the dock has its own line for them), plus this chat's steps on the
  * user that the list has not read yet.
  */
 export function aeInboxItems(
   items: readonly AeWaitingItem[] | undefined,
   view: AeProgressView | null | undefined,
   sessionId: string | null | undefined,
+  family?: ReadonlySet<string>,
 ): AeWaitingItem[] {
   const all = items ?? [];
-  const questions = aeChatQuestions(all, sessionId);
+  const questions = aeChatQuestions(all, sessionId, family);
   const own = new Set(questions.map((q) => q.id));
   const listed = all.filter(
     (item) =>
@@ -66,7 +67,7 @@ export function aeInboxItems(
   );
   if (!sessionId || !view) return listed;
   const ids = new Set(listed.map((item) => item.id));
-  const steps = aeMovesWithoutCard(view, questions, sessionId)
+  const steps = aeMovesWithoutCard(view, questions, sessionId, family)
     .map((step) => aeStepAsItem(view, sessionId, step))
     .filter((item) => !ids.has(item.id));
   return [...listed, ...steps];

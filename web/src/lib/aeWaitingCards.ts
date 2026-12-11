@@ -133,34 +133,50 @@ export function aeWaitingPictureName(path: string): string {
   return name ? name.charAt(0).toUpperCase() + name.slice(1) : base;
 }
 
+/** Whether a wait is `sessionId`'s own: its chat, or a chat in `family` (the ones it started). */
+export function aeWaitingIsOwn(
+  item: Pick<AeWaitingItem, "session_id">,
+  sessionId: string | null | undefined,
+  family?: ReadonlySet<string>,
+): boolean {
+  if (!sessionId || !item.session_id) return false;
+  return item.session_id === sessionId || Boolean(family?.has(item.session_id));
+}
+
 /** The waiting item a timeline step names: its card, or the step itself. */
 export function aeWaitingForStep(
   items: readonly AeWaitingItem[] | undefined,
   sessionId: string | null | undefined,
   step: { id: string; cardId?: string | null },
+  family?: ReadonlySet<string>,
 ): AeWaitingItem | null {
   if (!items || !sessionId) return null;
   return (
     items.find(
       (item) =>
-        item.session_id === sessionId &&
+        aeWaitingIsOwn(item, sessionId, family) &&
         ((step.cardId && item.id === step.cardId) || item.id === `step:${sessionId}:${step.id}`),
     ) ?? null
   );
 }
 
 /**
- * One chat's open question cards (`decide`, `task`, `look`, `vote`, `run`; never a step, a
- * merge or a stopped chat), newest first: the newest is the card shown in full.
+ * One chat's open question cards and its family chats' (`decide`, `task`, `look`, `vote`,
+ * `run`; never a step, a merge or a stopped chat), newest first: the newest is the card shown
+ * in full.
  */
 export function aeChatQuestions(
   items: readonly AeWaitingItem[] | undefined,
   sessionId: string | null | undefined,
+  family?: ReadonlySet<string>,
 ): AeWaitingItem[] {
   if (!items || !sessionId) return [];
   return items
     .filter(
-      (item) => item.session_id === sessionId && CARD_KINDS.has(item.kind) && aeWaitingIsCard(item),
+      (item) =>
+        aeWaitingIsOwn(item, sessionId, family) &&
+        CARD_KINDS.has(item.kind) &&
+        aeWaitingIsCard(item),
     )
     .sort((a, b) => b.asked_at - a.asked_at);
 }
@@ -173,24 +189,26 @@ export function aeMovesWithoutCard(
   view: AeProgressView | null | undefined,
   questions: readonly AeWaitingItem[],
   sessionId: string | null | undefined,
+  family?: ReadonlySet<string>,
 ): AeProgressCheckpoint[] {
   if (!view?.plan) return [];
-  return aeYourMoves(view).filter((step) => !aeWaitingForStep(questions, sessionId, step));
+  return aeYourMoves(view).filter((step) => !aeWaitingForStep(questions, sessionId, step, family));
 }
 
 /**
- * The track's "N on you": this chat's open questions plus the server's reachable steps on the
+ * The track's "N on you": the open questions this chat lists plus the server's reachable steps on the
  * user less those a listed question covers, so a step and its card count once.
  */
 export function aeOnYouCount(
   view: AeProgressView | null | undefined,
   items: readonly AeWaitingItem[] | undefined,
   sessionId: string | null | undefined,
+  family?: ReadonlySet<string>,
 ): number {
-  const questions = aeChatQuestions(items, sessionId);
+  const questions = aeChatQuestions(items, sessionId, family);
   if (!view?.plan) return questions.length;
   const covered = aeYourMoves(view).filter((step) =>
-    aeWaitingForStep(questions, sessionId, step),
+    aeWaitingForStep(questions, sessionId, step, family),
   ).length;
   return questions.length + Math.max(0, view.plan.onYou - covered);
 }

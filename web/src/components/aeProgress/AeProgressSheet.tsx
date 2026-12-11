@@ -43,7 +43,13 @@ import {
   type AeProgressUnplaced,
   type AeProgressView,
 } from "@/lib/aeProgress";
-import { type AeWaitingItem, useAeCardHold, useAeWaitingList } from "@/lib/aeWaitingCards";
+import {
+  type AeWaitingItem,
+  aeWaitingIsOwn,
+  useAeCardHold,
+  useAeWaitingList,
+} from "@/lib/aeWaitingCards";
+import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
@@ -659,7 +665,8 @@ function FoldedSummary({ view, nowMs }: { view: AeProgressView; nowMs: number })
  * This chat's open questions and its steps on the user in one list (`aeChatQuestions`, then
  * the steps), then a view that has a record (`aeProgressShows`); with no record, the questions
  * alone. While the list shows, the timeline folds to one line under it (Show opens it).
- * A chat lists only its own waits; the master chat lists every chat's.
+ * A chat lists its own waits and those of the family chats it started; the master chat lists
+ * every chat's.
  */
 export function AeProgressSheet({
   view,
@@ -685,8 +692,9 @@ export function AeProgressSheet({
   const waiting = useAeWaitingList().data?.items;
   const masterId = useAeMasterChatIdIfCached();
   const isMaster = Boolean(sessionId) && sessionId === masterId;
-  const all = aeInboxItems(waiting, view, sessionId);
-  const inbox = isMaster ? all : all.filter((item) => item.session_id === sessionId);
+  const family = useAeFamilyChildIds(isMaster ? null : sessionId, waiting);
+  const all = aeInboxItems(waiting, view, sessionId, family);
+  const inbox = isMaster ? all : all.filter((item) => aeWaitingIsOwn(item, sessionId, family));
   const list = Boolean(sessionId) && (questions.length > 0 || hold !== null);
   // This chat's steps join its questions' list; a stopped chat's line stays in the box.
   const ownStep = (item: AeWaitingItem) =>
