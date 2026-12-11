@@ -44,6 +44,14 @@ def short_tmp_parent() -> Iterator[pathlib.Path]:
 
 
 @pytest.fixture(autouse=True)
+def _no_ae_git_mode_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the lead notice off the omnigent-ae Git mode store; its own tests set the line."""
+    from omnigent.inner import ae_roles
+
+    monkeypatch.setattr(ae_roles, "_git_mode_line", lambda store, session_id: None)
+
+
+@pytest.fixture(autouse=True)
 def _stub_executor_catalog_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep executor unit tests deterministic without catalog auth or network access."""
 

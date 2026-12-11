@@ -157,6 +157,14 @@ vi.mock("@/hooks/useSession", async (importOriginal) => ({
 // 2026-10-14: that session mounts AeTeamControl, which needs a query client and
 // the sidebar's data; stub it like the other provider-backed pieces.
 vi.mock("@/components/AeTeamControl", () => ({ SessionTeamControl: () => null }));
+// The Git mode half reads the server through React Query; these pages render without a client.
+vi.mock("@/components/composer/AeGitModeChip", () => ({
+  AeComposerModeSplit: ({
+    renderPermission,
+  }: {
+    renderPermission: (inSplit: boolean) => unknown;
+  }) => renderPermission(false),
+}));
 vi.mock("@/hooks/useHosts", async (importOriginal) => ({
   ...(await importOriginal<typeof UseHostsModule>()),
   useHosts: () => ({ data: [] }),

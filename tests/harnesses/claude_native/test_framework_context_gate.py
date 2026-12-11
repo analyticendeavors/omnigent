@@ -431,6 +431,17 @@ def test_a_changing_progress_count_never_resends_the_notice(monkeypatch, capsys,
     assert _is_marker(_prompt(monkeypatch, capsys, tmp_path / "True", changed)) is False
 
 
+def test_a_git_mode_change_rides_the_marker_without_a_resend(
+    monkeypatch, capsys, tmp_path
+) -> None:
+    head, tail = BODY + "\n", "- Last line."
+    ask, ready = "- Git mode: Ask me to merge.\n", "- Git mode: Merge when ready.\n"
+    assert _prompt(monkeypatch, capsys, tmp_path, head + ask + tail) == head + ask + tail
+    marker = _prompt(monkeypatch, capsys, tmp_path, head + ready + tail)
+    assert _is_marker(marker) and "Git mode: Merge when ready." in marker, marker
+    assert _start(monkeypatch, capsys, tmp_path, "compact") == head + tail
+
+
 @pytest.mark.parametrize("source", ["compact", "resume"])
 def test_a_resend_drops_the_old_progress_count(monkeypatch, capsys, tmp_path, source) -> None:
     line = (
