@@ -161,25 +161,32 @@ describe("AeRailConnectors", () => {
     expect(done.previousElementSibling?.getAttribute("title")).toBe("example-docs: connected");
     expect(screen.getByText("1 needs sign-in")).toBeTruthy();
     expect(state.refresh).toHaveBeenCalledTimes(1);
-    // The next read's own status shows again: still waiting means the button is back.
-    state.snapshot = {
-      loading: false,
-      data: {
-        available: true,
-        observedAt: new Date(Date.now() + 1000).toISOString(),
-        mcpServers: [
-          { name: "claude.ai example", status: "needs-auth" },
-          { name: "example-docs", status: "needs-auth" },
-          { name: "example-ok", status: "connected" },
-        ],
-      },
+    // This chat's Claude still says needs-auth until a new chat: the note stays.
+    const read = (status: string, at: number) => {
+      state.snapshot = {
+        loading: false,
+        data: {
+          available: true,
+          observedAt: new Date(Date.now() + at).toISOString(),
+          mcpServers: [
+            { name: "claude.ai example", status: "needs-auth" },
+            { name: "example-docs", status },
+            { name: "example-ok", status: "connected" },
+          ],
+        },
+      };
+      view.rerender(<AeRailConnectors sessionId="s1" />);
     };
-    view.rerender(<AeRailConnectors sessionId="s1" />);
+    read("needs-auth", 1000);
+    expect(screen.getByText("Signed in. Start a new chat to use it.")).toBeTruthy();
+    expect(screen.getByTitle("example-docs: connected")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Sign in to example-docs/ })).toBeNull();
+    expect(screen.getByText("1 needs sign-in")).toBeTruthy();
+    // Any other status clears it, and the row reads what the chat's Claude says.
+    read("failed", 2000);
     expect(screen.queryByText("Signed in. Start a new chat to use it.")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Sign in to example-docs on this machine" }),
-    ).toBeTruthy();
-    expect(screen.getByText("2 need sign-in")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Sign in to example-docs/ })).toBeNull();
+    expect(screen.getByTitle("example-docs: failed")).toBeTruthy();
   });
 
   it("counts every server that needs sign-in, and lets a failure win", () => {
