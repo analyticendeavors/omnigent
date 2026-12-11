@@ -1,7 +1,14 @@
 // MCP servers and their status. Claude Code's come from the shared context
 // snapshot (the popover's probe), Codex's from its last startup report.
 
+import { useState } from "react";
 import { aeContextIdentity, useAeContextSnapshot } from "@/components/aeContextUsage";
+import {
+  AeBoxSignInButton,
+  AeBoxSignInPanel,
+  aeBoxSignInWord,
+  useAeBoxSignIn,
+} from "@/components/aeConnectors/AeBoxSignIn";
 import { useSession } from "@/hooks/useSession";
 import { CLAUDE_AI_CONNECTORS_URL, isClaudeAiConnector } from "@/lib/aeClaudeConnectors";
 import { relativeTime } from "@/lib/relativeTime";
@@ -40,6 +47,7 @@ interface Source {
   loading: boolean;
   error: string | null;
   refresh: () => void;
+  hostId?: string | null;
 }
 
 function useConnectorSource(sessionId: string, active: boolean): Source & { kind: string } {
@@ -67,6 +75,7 @@ function useConnectorSource(sessionId: string, active: boolean): Source & { kind
         ? null
         : (snapshot.error ?? (data && !data.available ? (data.reason ?? null) : null)),
       refresh: snapshot.refresh,
+      hostId: session?.hostId ?? null,
     };
   }
   if (kind === "codex") {
@@ -82,8 +91,30 @@ function useConnectorSource(sessionId: string, active: boolean): Source & { kind
   return { kind, servers: undefined, observedAt: null, loading: false, error: null, refresh() {} };
 }
 
-function ConnectorRow({ row, claude }: { row: AeRailConnectorRow; claude: boolean }) {
+function ConnectorRow({
+  row,
+  claude,
+  hostId,
+  onSignedIn,
+}: {
+  row: AeRailConnectorRow;
+  claude: boolean;
+  hostId?: string | null;
+  onSignedIn: (name: string) => void;
+}) {
   const signIn = claude && row.status === "needs-auth" && isClaudeAiConnector(row.name);
+  const box = useAeBoxSignIn(
+    hostId ?? null,
+    row.name,
+    () => onSignedIn(row.name),
+    row.status === "needs-auth",
+  );
+  if (claude && hostId && !isClaudeAiConnector(row.name)) {
+    const busy = aeBoxSignInWord(box);
+    const idle = row.status === "needs-auth" && box.phase.kind === "idle";
+    if (idle || busy || box.phase.kind === "connected")
+      return <BoxConnectorRow row={row} state={box} word={busy} idle={idle} />;
+  }
   return (
     <>
       <AeRailRow
@@ -117,6 +148,58 @@ function ConnectorRow({ row, claude }: { row: AeRailConnectorRow; claude: boolea
   );
 }
 
+/** A server added on the host: Sign in opens its steps under the row. */
+function BoxConnectorRow({
+  row,
+  state,
+  word,
+  idle,
+}: {
+  row: AeRailConnectorRow;
+  state: ReturnType<typeof useAeBoxSignIn>;
+  word: string | null;
+  idle: boolean;
+}) {
+  return (
+    <>
+      <AeRailRow
+        title={`${row.name}: ${word ?? row.word}`}
+        icon={
+          <span
+            aria-hidden="true"
+            className={cn("ml-1 mr-0.5 size-2 shrink-0 rounded-full", TONE_DOT[row.tone])}
+          />
+        }
+        trailing={
+          idle ? (
+            <>
+              <span className="sr-only">{row.word}</span>
+              <AeBoxSignInButton name={row.name} onClick={() => void state.start()} />
+            </>
+          ) : (
+            <AeRailMeta className={word ? AE_RAIL_TONE_TEXT.warning : TONE_WORD[row.tone]}>
+              {word ?? row.word}
+            </AeRailMeta>
+          )
+        }
+      >
+        {row.name}
+      </AeRailRow>
+      {idle && (
+        <p className="-mt-1 truncate pb-1 pl-5.5 text-xs text-amber-800 dark:text-amber-400/80">
+          Signs in on this machine, for servers added here.
+        </p>
+      )}
+      {state.phase.kind === "connected" && (
+        <p className="-mt-1 truncate pb-1 pl-5.5 text-xs text-green-700 dark:text-green-400">
+          Signed in. Start a new chat to use it.
+        </p>
+      )}
+      <AeBoxSignInPanel name={row.name} state={state} className="mt-0.5 mb-1.5 ml-5.5" />
+    </>
+  );
+}
+
 function SignInLink({ name }: { name: string }) {
   return (
     <a
@@ -143,7 +226,20 @@ export function AeRailConnectors({ sessionId }: AeRailSectionProps) {
   const active = useAeRailSectionActive("connectors");
   const source = useConnectorSource(sessionId, active);
   const now = useAeRailNow(active);
-  const rows = aeRailConnectorRows(source.servers);
+  // Signed in here: shown as connected until the next read lands, keyed by the
+  // read it was signed in on. A newer read's own status for it then shows.
+  const [signedIn, setSignedIn] = useState<ReadonlyMap<string, string | null>>(new Map());
+  const kept = [...signedIn].filter(([, at]) => at === source.observedAt);
+  if (kept.length !== signedIn.size) setSignedIn(new Map(kept));
+  const onSignedIn = (name: string) => {
+    setSignedIn((names) => new Map(names).set(name, source.observedAt));
+    source.refresh();
+  };
+  const rows = aeRailConnectorRows(source.servers).map((row) =>
+    signedIn.has(row.name)
+      ? { ...row, status: "connected", tone: "ok" as const, word: "connected" }
+      : row,
+  );
   const counts = aeRailConnectorCounts(rows);
   const summary =
     counts.total === 0 ? undefined : counts.failed > 0 ? (
@@ -167,7 +263,13 @@ export function AeRailConnectors({ sessionId }: AeRailSectionProps) {
     );
   } else if (rows.length > 0) {
     body = rows.map((row) => (
-      <ConnectorRow key={row.name} row={row} claude={source.kind === "claude"} />
+      <ConnectorRow
+        key={`${source.hostId ?? ""}:${row.name}`}
+        row={row}
+        claude={source.kind === "claude"}
+        hostId={source.hostId}
+        onSignedIn={onSignedIn}
+      />
     ));
   } else if (source.loading) {
     body = <AeRailMuted>Checking connectors…</AeRailMuted>;

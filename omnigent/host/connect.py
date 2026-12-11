@@ -64,6 +64,8 @@ from omnigent.host.frames import (
     WORKSPACE_MISSING_ERROR_CODE,
     HostAeClaudeConnectorsFrame,
     HostAeClaudeConnectorsResultFrame,
+    HostAeMcpLoginFrame,
+    HostAeMcpLoginResultFrame,
     HostConnectionErrorFrame,
     HostCreateDirFrame,
     HostCreateDirResultFrame,
@@ -1194,6 +1196,9 @@ class HostProcess:
         from omnigent.host.ae_claude_connectors import HostClaudeConnectors
 
         self._ae_claude_connectors = HostClaudeConnectors()
+        from omnigent.host.ae_mcp_login import HostMcpLogin
+
+        self._ae_mcp_login = HostMcpLogin()
         # Retain the host's refreshable auth context after the first tunnel
         # handshake so runner launches can reuse its warm bearer. Failed or
         # unavailable resolution is not latched, allowing a later reconnect
@@ -3449,11 +3454,26 @@ class HostProcess:
     ) -> HostAeClaudeConnectorsResultFrame:
         try:
             result = await self._ae_claude_connectors.probe(refresh=frame.refresh)
-        except Exception:  # noqa: BLE001 — only a fixed status leaves the host
+        except Exception:  # noqa: BLE001 (only a fixed status leaves the host)
             return HostAeClaudeConnectorsResultFrame(request_id=frame.request_id, status="failed")
         return HostAeClaudeConnectorsResultFrame(
             request_id=frame.request_id, status="ok", **result
         )
+
+    async def _handle_ae_mcp_login(self, frame: HostAeMcpLoginFrame) -> HostAeMcpLoginResultFrame:
+        login = self._ae_mcp_login
+        try:
+            if frame.action == "start":
+                result = await login.start(frame.name)
+            elif frame.action == "finish":
+                result = await login.paste(frame.run_id, frame.callback)
+            elif frame.action == "cancel":
+                result = await login.cancel(frame.run_id)
+            else:
+                result = {"status": "failed"}
+        except Exception:  # noqa: BLE001 (only a fixed status leaves the host)
+            result = {"status": "failed"}
+        return HostAeMcpLoginResultFrame(request_id=frame.request_id, **result)
 
     def _fetch_skill_bundle(self, frame: HostSkillsFrame) -> httpx.Response:
         """Read the bound session bundle using this host's existing credentials."""
@@ -4367,6 +4387,7 @@ class HostProcess:
                 self._model_options_prewarm_task = None
                 from omnigent.models.model_catalog_store import shutdown_catalog_probes
 
+                await self._ae_mcp_login.close()
                 await shutdown_catalog_probes()
             if self._reaper_task is not None:
                 self._reaper_task.cancel()
@@ -5035,6 +5056,8 @@ class HostProcess:
             await ws.send(encode_host_frame(tools_result))
         elif isinstance(frame, HostAeClaudeConnectorsFrame):
             await ws.send(encode_host_frame(await self._handle_ae_claude_connectors(frame)))
+        elif isinstance(frame, HostAeMcpLoginFrame):
+            await ws.send(encode_host_frame(await self._handle_ae_mcp_login(frame)))
         elif isinstance(frame, HostHarnessStartupFrame):
             startup_result = await asyncio.to_thread(self._handle_harness_startup, frame)
             await ws.send(encode_host_frame(startup_result))

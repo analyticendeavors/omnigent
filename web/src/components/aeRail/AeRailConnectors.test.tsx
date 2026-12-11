@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   codex: {} as Record<string, unknown>,
   codexEnabled: [] as boolean[],
   refetch: vi.fn(),
+  signIn: vi.fn(),
 }));
 
 vi.mock("@/hooks/useSession", () => ({ useSession: () => ({ session: state.session }) }));
@@ -18,6 +19,10 @@ vi.mock("@/components/aeContextUsage", () => ({
     state.snapshotArgs.push(args);
     return { ...state.snapshot, refresh: state.refresh };
   },
+}));
+vi.mock("@/lib/aeBoxSignIn", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  aeBoxSignIn: state.signIn,
 }));
 vi.mock("./aeRailQueries", () => ({
   useAeRailCodexMcp: (_id: string, enabled: boolean) => {
@@ -112,6 +117,69 @@ describe("AeRailConnectors", () => {
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText(/Opens claude\.ai/)).toBeNull();
     expect(screen.getByText("1 needs sign-in")).toBeTruthy();
+  });
+
+  it("gives a server added on the host a Sign in button whose steps open under the row", async () => {
+    state.signIn.mockReset();
+    state.signIn
+      .mockResolvedValueOnce({
+        status: "started",
+        run_id: "r".repeat(24),
+        link: "https://auth.example.com/authorize?state=s",
+        expires_in: 600,
+      })
+      .mockResolvedValueOnce({ status: "connected" });
+    renderClaude([
+      { name: "claude.ai example", status: "needs-auth" },
+      { name: "example-docs", status: "needs-auth" },
+      { name: "example-ok", status: "connected" },
+    ]);
+    state.session = { ...state.session, hostId: "host_1" };
+    cleanup();
+    const view = render(<AeRailConnectors sessionId="s1" />);
+    // The claude.ai row keeps its link and words.
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual([
+      "Sign in to claude.ai example, opens in your browser",
+    ]);
+    const row = screen.getByTitle("example-docs: needs sign-in");
+    expect(row.nextElementSibling?.textContent).toBe(
+      "Signs in on this machine, for servers added here.",
+    );
+    expect(screen.getByText("2 need sign-in")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Sign in to example-docs on this machine" }),
+    );
+    expect(screen.getByTitle("example-docs: signing in")).toBeTruthy();
+    expect(screen.getByText("signing in").className).toContain("text-amber-700");
+    expect(state.signIn).toHaveBeenCalledWith("host_1", "start", { name: "example-docs" });
+    await screen.findByText("auth.example.com");
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "http://localhost:5/callback?code=c&state=s" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    const done = await screen.findByText("Signed in. Start a new chat to use it.");
+    expect(done.previousElementSibling?.getAttribute("title")).toBe("example-docs: connected");
+    expect(screen.getByText("1 needs sign-in")).toBeTruthy();
+    expect(state.refresh).toHaveBeenCalledTimes(1);
+    // The next read's own status shows again: still waiting means the button is back.
+    state.snapshot = {
+      loading: false,
+      data: {
+        available: true,
+        observedAt: new Date(Date.now() + 1000).toISOString(),
+        mcpServers: [
+          { name: "claude.ai example", status: "needs-auth" },
+          { name: "example-docs", status: "needs-auth" },
+          { name: "example-ok", status: "connected" },
+        ],
+      },
+    };
+    view.rerender(<AeRailConnectors sessionId="s1" />);
+    expect(screen.queryByText("Signed in. Start a new chat to use it.")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Sign in to example-docs on this machine" }),
+    ).toBeTruthy();
+    expect(screen.getByText("2 need sign-in")).toBeTruthy();
   });
 
   it("counts every server that needs sign-in, and lets a failure win", () => {
