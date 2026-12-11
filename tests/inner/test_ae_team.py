@@ -46,7 +46,11 @@ def test_roster_only_resolves_existing_direct_children() -> None:
     }
 
 
-@pytest.mark.parametrize("raw", ["null", "{", '{"version":2}', "x" * 20_000])
+@pytest.mark.parametrize(
+    "raw",
+    ["null", "{", '{"version":2}', "x" * 20_000],
+    ids=["null", "truncated", "wrong-version", "oversized"],
+)
 def test_malformed_rosters_do_not_break_messages(raw: str) -> None:
     store = Mock()
     notice = team_notice(conversation("parent", labels={TEAM_LABEL: raw}), store)
