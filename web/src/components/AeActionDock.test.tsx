@@ -2128,11 +2128,47 @@ describe("the dock with this chat's open questions", () => {
 
   const ELSEWHERE = ask({ session_id: "s2", session_title: "Drizzle collector" });
 
-  it("draws no pill and no dock for another chat's questions", async () => {
-    renderWithQuestions(null, [ELSEWHERE]);
-    await waitFor(() => expect(vi.mocked(authenticatedFetch)).toHaveBeenCalled());
+  const stopped = (session_id: string, text: string) =>
+    ask({ id: `stopped:${session_id}`, kind: "stopped", text, choices: [], session_id });
+  const OWN_STOPPED = stopped("s1", "This build stopped on you");
+  const OWN_STEP = ask({
+    id: "step:s1:s9",
+    kind: "task",
+    text: "Send the venue reply",
+    choices: [],
+    step_id: "s9",
+  });
+  const OTHER_STOPPED = stopped("s2", "Notes builder stopped on you");
+
+  it("opens a chat's own stopped and step lines with no pane, and nothing of another chat's", async () => {
+    renderWithQuestions(null, [OWN_STOPPED, OWN_STEP, OTHER_STOPPED, ELSEWHERE]);
+    const track = await screen.findByTestId("ae-progress-track");
+    expect(track).toHaveTextContent(/^2 on you$/);
     expect(screen.queryByTestId("ae-your-move-pill")).toBeNull();
-    expect(screen.queryByTestId("ae-action-dock")).toBeNull();
+    pressQuietly(track);
+    const tray = within(screen.getByTestId("ae-dock-tray"));
+    const box = within(tray.getByTestId("ae-progress-your-move"));
+    expect(box.getAllByTestId("ae-progress-move").map((row) => row.dataset.item)).toEqual([
+      "stopped:s1",
+      "step:s1:s9",
+    ]);
+    expect(tray.queryByText(/Notes builder|monthly picture budget/)).toBeNull();
+  });
+
+  it("draws no pill and no dock for another chat's questions", async () => {
+    const view = renderWithQuestions(null, [OWN_STOPPED, ELSEWHERE]);
+    // The track proves the list reached the dock, so the absences below mean something.
+    await screen.findByTestId("ae-progress-track");
+    act(() => {
+      view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
+        items: [ELSEWHERE],
+        counts: {},
+        total: 1,
+        degraded: [],
+      });
+    });
+    await waitFor(() => expect(screen.queryByTestId("ae-action-dock")).toBeNull());
+    expect(screen.queryByTestId("ae-your-move-pill")).toBeNull();
   });
 
   it("shows only the Your move pill in the master chat, opening the inbox", async () => {

@@ -876,16 +876,24 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // first, and with no record they alone make the track and the tray.
   const waiting = useAeWaitingList().data?.items;
   const questions = aeChatQuestions(waiting, sessionId);
-  const onYou = aeOnYouCount(progress, waiting, sessionId);
+  const cardsOnYou = aeOnYouCount(progress, waiting, sessionId);
   // A card held after the list dropped it (answered elsewhere under a typed reply) keeps the
   // pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
-  const pane = progress !== null || questions.length > 0 || hold !== null;
-  // Other chats' waits show only in the master chat. With nothing of its own it shows just a
-  // "Your move · N" pill for them, which opens the same tray at the inbox; no strip.
+  // Other chats' waits show only in the master chat.
   const masterId = useAeMasterChatIdIfCached();
   const isMaster = Boolean(sessionId) && sessionId === masterId;
-  const othersWaiting = !pane && isMaster ? aeInboxItems(waiting, null, sessionId).length : 0;
+  const inbox = aeInboxItems(waiting, null, sessionId);
+  const hasCards = progress !== null || questions.length > 0 || hold !== null;
+  // This chat's own stopped and step lines make a pane too: the track counts them and opens
+  // them. The master chat reaches its own through the Your move pill with the rest.
+  const ownOnly =
+    hasCards || isMaster ? 0 : inbox.filter((item) => item.session_id === sessionId).length;
+  const pane = hasCards || ownOnly > 0;
+  const onYou = cardsOnYou + ownOnly;
+  // A master chat with nothing of its own shows just a "Your move · N" pill for every chat's
+  // waits, which opens the same tray at the inbox; no strip.
+  const othersWaiting = !pane && isMaster ? inbox.length : 0;
   const sheet = pane || othersWaiting > 0;
   // One clock for the progress button, its label and the timeline.
   const nowMs = useAeProgressNow();
