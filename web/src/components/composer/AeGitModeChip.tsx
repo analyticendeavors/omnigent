@@ -48,7 +48,7 @@ const MODE_ICON: Record<AeGitMode, { Icon: LucideIcon; tint: string; menuTint: s
 
 function GitModeHalf({ sessionId }: { sessionId: string }) {
   const query = useAeGitMode(sessionId);
-  const setMode = useSetAeGitMode(sessionId);
+  const setMode = useSetAeGitMode();
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const state = query.data ?? null;
@@ -67,10 +67,13 @@ function GitModeHalf({ sessionId }: { sessionId: string }) {
       return;
     }
     setFailure(null);
-    setMode.mutate(next as AeGitMode, {
-      onSuccess: () => setOpen(false),
-      onError: (error) => setFailure(error instanceof Error ? error.message : String(error)),
-    });
+    setMode.mutate(
+      { sessionId, mode: next as AeGitMode },
+      {
+        onSuccess: () => setOpen(false),
+        onError: (error) => setFailure(error instanceof Error ? error.message : String(error)),
+      },
+    );
   };
 
   return (
@@ -79,6 +82,8 @@ function GitModeHalf({ sessionId }: { sessionId: string }) {
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) setFailure(null);
+        // A helper's mode follows its lead, which may have changed since the last read.
+        if (next) void query.refetch();
       }}
     >
       <DropdownMenuTrigger asChild>
@@ -211,7 +216,7 @@ export function AeComposerModeSplit({
             {!!permission && (
               <span className="mx-px h-3.5 w-px shrink-0 bg-foreground/20" aria-hidden />
             )}
-            <GitModeHalf sessionId={sessionId} />
+            <GitModeHalf key={sessionId} sessionId={sessionId} />
           </span>
         </TooltipTrigger>
         <TooltipContent side="top" className="text-xs" data-testid="composer-mode-split-tooltip">

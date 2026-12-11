@@ -43,6 +43,7 @@ export interface AeGitModeState {
   leadId: string | null;
 }
 
+export const AE_GIT_MODE_QUERY_ROOT = ["ae", "git-mode"] as const;
 export const aeGitModeQueryKey = (sessionId: string) => ["ae", "git-mode", sessionId] as const;
 
 /** The server's answer, or null when it is not one. */
@@ -127,11 +128,29 @@ export function useAeGitMode(sessionId: string | null) {
   });
 }
 
-export function useSetAeGitMode(sessionId: string) {
+/** One Git mode write: the chat it is for travels with it, never read from the current screen. */
+export interface AeGitModeWrite {
+  sessionId: string;
+  mode: AeGitMode;
+}
+
+/**
+ * The mode write. The chat id rides in the mutation's variables, so a reply that lands after
+ * the owner moved to another chat still updates the chat it was sent for. A write also marks
+ * every other chat's Git mode stale: a helper reads its lead's mode, and its cached answer
+ * would otherwise stay old for up to 30 seconds.
+ */
+export function useSetAeGitMode() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (mode: AeGitMode) => setAeGitMode(sessionId, mode),
-    onSuccess: (state) => client.setQueryData(aeGitModeQueryKey(sessionId), state),
+    mutationFn: ({ sessionId, mode }: AeGitModeWrite) => setAeGitMode(sessionId, mode),
+    onSuccess: (state, { sessionId }) => {
+      client.setQueryData(aeGitModeQueryKey(sessionId), state);
+      void client.invalidateQueries({
+        queryKey: AE_GIT_MODE_QUERY_ROOT,
+        predicate: (query) => query.queryKey[2] !== sessionId,
+      });
+    },
   });
 }
 

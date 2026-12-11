@@ -462,6 +462,28 @@ describe("AeQuestionCards", () => {
     expect(open).toHaveAccessibleName(`Open: ${LOOK.text}`);
   });
 
+  it("gives a look card its Approve, and no live Approve once the card is answered", () => {
+    const bound = {
+      repo: "acme/widgets",
+      number: 42,
+      sha: "0123456789abcdef0123456789abcdef01234567",
+      title: "Fix the widget menu",
+    };
+    const look = (extra: Partial<AeWaitingItem>) =>
+      item({ id: "card_look", kind: "look", text: "Look at the menu", merge_pr: bound, ...extra });
+    const view = renderCards([look({})]);
+    const live = screen.getByTestId("ae-q-look-approve");
+    expect(live.textContent).toBe("Approve");
+    expect((live as HTMLButtonElement).disabled).toBe(false);
+    view.unmount();
+    renderCards([look({ answered_pending: true })]);
+    const answered = screen.getByTestId("ae-q-look-approve");
+    expect(answered.textContent).toBe("Answered");
+    expect((answered as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(answered);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/approve-look"))).toBe(false);
+  });
+
   it("never answers from a row: Answer opens the whole question first", () => {
     const long = `${"Which of the three picture vendors should the calendar use ".repeat(4)}?`;
     renderCards([item({}), { ...TASK, text: long, choices: ["Vendor A", "Vendor B"] }]);
