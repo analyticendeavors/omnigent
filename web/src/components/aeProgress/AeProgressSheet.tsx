@@ -47,7 +47,7 @@ import {
   type AeWaitingItem,
   aeWaitingIsOwn,
   useAeCardHold,
-  useAeWaitingList,
+  useAeWaitingShown,
 } from "@/lib/aeWaitingCards";
 import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
@@ -691,7 +691,7 @@ export function AeProgressSheet({
   const seen = useAeProgressSeen(view?.plan ? sessionId : null);
   // A card the list dropped while held (a typed reply) keeps the section open.
   const hold = useAeCardHold(sessionId);
-  const waiting = useAeWaitingList().data?.items;
+  const waiting = useAeWaitingShown();
   const masterId = useAeMasterChatIdIfCached();
   const isMaster = Boolean(sessionId) && sessionId === masterId;
   const family = useAeFamilyChildIds(isMaster ? null : sessionId, waiting);
@@ -706,7 +706,7 @@ export function AeProgressSheet({
   const steps = inbox.filter(ownStep);
   const others = inbox.filter((item) => !ownStep(item));
   const inboxBox = others.length > 0 && (
-    <AeWaitingInbox items={others} sessionId={sessionId} nowMs={nowMs} />
+    <AeWaitingInbox items={others} sessionId={sessionId} nowMs={nowMs} byChat={isMaster} />
   );
   const folded = list && view !== null && !unfolded;
   const timeline = view && (

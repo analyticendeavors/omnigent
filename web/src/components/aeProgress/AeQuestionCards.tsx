@@ -14,6 +14,7 @@ import {
   aeWaitingKindLabel,
   aeWaitingPictureName,
   aeWaitingWhen,
+  useAeReplacedBy,
 } from "@/lib/aeWaitingCards";
 import { showToast } from "@/components/ui/toast";
 import {
@@ -33,9 +34,20 @@ import {
   aeTileColumns,
 } from "@/lib/aeChoiceLook";
 import { useAePinRoom } from "@/lib/aePinRoom";
+import {
+  AE_BADGE_ON_FILL,
+  AE_BTN,
+  AE_BTN_MAIN,
+  AE_BTN_OTHER,
+  AE_EXPLAIN,
+  AE_EXPLAIN_Q,
+  AE_TILE,
+  AE_TILE_MAIN,
+} from "@/lib/aeButtonLook";
+import { aeAnswerFailed, useAeAnsweredHere } from "@/lib/aeAnsweredHere";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
 import { aeOrdinal, aeQueuedExplain, aeQueuedPosition } from "@/lib/aeWaitingActions";
-import { aeAnswerItem, aeExplainItem } from "@/lib/aeWaitingInbox";
+import { aeAnswerItem, aeExplainItem, aeRestoreCard } from "@/lib/aeWaitingInbox";
 import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
 import { useChatStore } from "@/store/chatStore";
 import { useNavigate } from "@/lib/routing";
@@ -51,35 +63,29 @@ const CAPTION = "text-[11px] font-normal tracking-[0.08em] text-muted-foreground
 // A phone gives Jump a 44 px square to tap, the words centred in it.
 const JUMP =
   "shrink-0 cursor-pointer whitespace-nowrap text-[13px] text-link hover:underline focus-visible:underline focus-visible:outline-none max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center";
-// A choice wraps inside the card rather than running past a phone's edge.
-const BTN =
-  "inline-flex max-w-full cursor-pointer items-center rounded-lg border border-border bg-foreground/5 px-[11px] py-1 text-left text-[13px] font-semibold wrap-anywhere text-foreground hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50 dark:border-[#4a4d57] dark:bg-[#2b2d35] dark:text-[#f1f1f3] dark:hover:bg-[#363944]";
-const PRIMARY =
-  "border-brand-accent bg-brand-accent text-white hover:bg-brand-accent/85 dark:border-brand-accent dark:bg-brand-accent dark:text-white dark:hover:bg-brand-accent/85";
-const TILE =
-  "cursor-pointer rounded-lg border border-border bg-foreground/5 px-[11px] py-1.5 text-left text-foreground wrap-anywhere hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-50 dark:border-[#4a4d57] dark:bg-[#2b2d35] dark:text-[#f1f1f3] dark:hover:bg-[#363944]";
+// Buttons (2A): the main action filled, the rest outlined; a choice wraps inside the card.
+const BTN = cn(AE_BTN, AE_BTN_OTHER);
+const PRIMARY = AE_BTN_MAIN;
+const TILE = AE_TILE;
 // A tile that holds a picture button and a choice button: the box alone, no hover of its own.
 const TILE_BOX =
-  "rounded-lg border border-border bg-foreground/5 px-[11px] py-1.5 text-left text-foreground dark:border-[#4a4d57] dark:bg-[#2b2d35] dark:text-[#f1f1f3]";
-// The recommended choice: a pink ring and a Recommended badge, the pop-ups' look; never a fill.
-const RING = "border-brand-accent shadow-[0_0_0_1px_var(--brand-accent)] dark:border-brand-accent";
-const BADGE =
-  "ml-1.5 inline-block rounded-full border border-brand-accent/60 bg-brand-accent/[0.18] px-[7px] align-[1px] text-[10.5px] leading-[17px] font-bold tracking-[0.02em] text-pink-700 dark:text-[#f9a8d4]";
+  "rounded-lg border border-foreground/60 bg-background px-[11px] py-1.5 text-left text-foreground dark:border-[#9097a3] dark:bg-[#1b1e24] dark:text-[#f1f1f3]";
+const TILE_BOX_MAIN =
+  "border-primary bg-primary text-primary-foreground dark:border-primary dark:bg-primary dark:text-primary-foreground [&_.ae-detail]:text-primary-foreground/80";
+const BADGE = AE_BADGE_ON_FILL;
 // Phone-wide tap targets: 44 px tall below the md breakpoint.
 const T44 = "max-md:min-h-11";
 const INPUT =
   "h-[30px] min-w-0 flex-1 rounded-lg border border-input bg-black/[0.04] px-2.5 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-[#4a4d57] dark:bg-black/[0.18]";
 const PASTE =
   "w-full resize-y rounded-lg border border-input bg-black/[0.04] px-2.5 py-1.5 font-mono text-[12.5px] leading-snug text-foreground outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-[#4a4d57] dark:bg-black/[0.18]";
-const QUIET =
-  "bg-transparent font-medium text-muted-foreground dark:bg-transparent dark:text-[#c9ccd4]";
-// On a phone the answer row sticks to the pane's bottom edge while its card is in view, over
-// the card's own colour (the tray surface plus the card's amber tint).
-// An opaque band in the card's own colour (tray surface plus the card's amber tint).
+// On a phone the answer row sticks to the pane's bottom edge while its card is in view, as an
+// opaque band in the card's own colour: --muted is translucent in both themes, so it sits over
+// the page colour as an inset layer, with the card's amber tint over that. Tiles scrolling under
+// the band stay hidden behind it.
 const PINNED =
-  "max-md:sticky max-md:bottom-0 max-md:z-[1] max-md:-mx-3 max-md:-mb-2.5 max-md:px-3 max-md:pb-2.5 max-md:rounded-b-xl max-md:bg-[color-mix(in_oklch,var(--muted)_70%,var(--background))] max-md:shadow-[inset_0_0_0_999px_rgb(232_162_58/0.07)]";
-const EXPLAIN =
-  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-transparent px-2.5 py-1 text-[13px] font-medium text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50 dark:border-[#4a4d57] dark:text-[#c9ccd4]";
+  "max-md:sticky max-md:bottom-0 max-md:z-[1] max-md:-mx-3 max-md:-mb-2.5 max-md:px-3 max-md:pb-2.5 max-md:rounded-b-xl max-md:bg-background max-md:shadow-[inset_0_0_0_999px_rgb(232_162_58/0.07),inset_0_0_0_999px_color-mix(in_oklch,var(--muted)_85%,transparent)] dark:max-md:shadow-[inset_0_0_0_999px_rgb(232_162_58/0.07),inset_0_0_0_999px_color-mix(in_oklch,var(--muted)_70%,transparent)]";
+const EXPLAIN = AE_EXPLAIN;
 /** The choice a `task` card offers when its asker gave none. */
 const TASK_DONE = "Done";
 
@@ -313,6 +319,8 @@ export function QuestionCard({
 }) {
   const queued = useChatStore((st) => st.queuedMessages);
   useAeActionsInFlight();
+  useAeAnsweredHere();
+  const failed = aeAnswerFailed(item.id);
   const openPage = useAeOpenPage();
   const replyRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const answerRow = useRef<HTMLDivElement>(null);
@@ -371,11 +379,35 @@ export function QuestionCard({
       showToast(error instanceof Error ? error.message : "Could not ask the chat; try again.");
     }
   };
+  // Phone (3B): a small "?" beside the kind tag; desktop keeps the words.
+  const explainQ =
+    gone || done || isStep ? null : explained && !hasMore ? (
+      <span
+        role="status"
+        className={cn("inline-flex items-center gap-1 text-[12px] md:hidden", AMBER_TEXT)}
+        data-testid="ae-q-explain-status-q"
+      >
+        <span aria-hidden="true" className="inline-block size-[7px] rounded-full bg-current" />
+        Asked
+      </span>
+    ) : (
+      <button
+        type="button"
+        aria-label={hasMore && moreOpen ? "Show less" : "Explain more"}
+        title={hasMore && moreOpen ? "Show less" : "Explain more"}
+        aria-expanded={hasMore ? moreOpen : undefined}
+        className={cn(AE_EXPLAIN_Q, "md:hidden")}
+        onClick={hasMore ? () => setMoreOpen((was) => !was) : askChat}
+        data-testid="ae-q-explain-q"
+      >
+        ?
+      </button>
+    );
   const explainControl =
     gone || done || isStep ? null : hasMore ? (
       <button
         type="button"
-        className={cn(EXPLAIN, T44)}
+        className={cn(EXPLAIN, "max-md:hidden")}
         aria-expanded={moreOpen}
         onClick={() => setMoreOpen((was) => !was)}
         data-testid="ae-q-explain"
@@ -386,7 +418,10 @@ export function QuestionCard({
     ) : explained ? (
       <span
         role="status"
-        className={cn("inline-flex items-center gap-1.5 px-1.5 text-[12.5px]", AMBER_TEXT)}
+        className={cn(
+          "inline-flex items-center gap-1.5 px-1.5 text-[12.5px] max-md:hidden",
+          AMBER_TEXT,
+        )}
         data-testid="ae-q-explain-status"
       >
         <span aria-hidden="true" className="inline-block size-[7px] rounded-full bg-current" />
@@ -395,7 +430,7 @@ export function QuestionCard({
     ) : (
       <button
         type="button"
-        className={cn(EXPLAIN, T44)}
+        className={cn(EXPLAIN, "max-md:hidden")}
         onClick={askChat}
         data-testid="ae-q-explain"
       >
@@ -403,6 +438,8 @@ export function QuestionCard({
         Explain more
       </button>
     );
+  // The words sit at the end of a plain choice row; with tiles or no choices, by the reply box.
+  const inChoiceRow = !tiles && choices.length > 0 && !prompt;
   const badge = (index: number) =>
     index === recommended ? (
       <span className={BADGE} data-testid="ae-q-recommended">
@@ -412,7 +449,10 @@ export function QuestionCard({
   const detailLine = (index: number) =>
     details[index] ? (
       <span
-        className="mt-px block text-xs leading-[1.3] font-normal text-muted-foreground dark:text-[#b3b8c1]"
+        className={cn(
+          "ae-detail mt-px block text-xs leading-[1.3] font-normal",
+          index !== recommended && "text-muted-foreground dark:text-[#b3b8c1]",
+        )}
         data-testid="ae-q-choice-detail"
       >
         {details[index]}
@@ -439,7 +479,7 @@ export function QuestionCard({
       {gone && (
         <button
           type="button"
-          className={cn(BTN, T44, "px-[9px] py-px text-[12.5px] whitespace-nowrap")}
+          className={cn(BTN, "px-[9px] py-px text-[12.5px] whitespace-nowrap")}
           onClick={onDismiss}
           data-testid="ae-q-dismiss"
         >
@@ -460,6 +500,7 @@ export function QuestionCard({
     >
       <div className="flex items-center gap-2">
         <KindTag kind={item.kind} />
+        {explainQ}
         {from && (
           <span
             className="min-w-0 truncate text-xs text-muted-foreground"
@@ -481,6 +522,16 @@ export function QuestionCard({
       >
         {words.question}
       </p>
+      {!gone && !done && <ReplacedLine item={item} />}
+      {failed && !done && (
+        <p
+          role="alert"
+          className="mt-1 text-[12.5px] text-red-600 dark:text-red-400"
+          data-testid="ae-q-not-sent"
+        >
+          Your answer did not send; answer again or it waits in your queue to retry.
+        </p>
+      )}
       {words.detail && (
         <p className="mb-2 text-[13px] wrap-anywhere text-muted-foreground dark:text-[#b3b8c1]">
           {words.detail}
@@ -497,7 +548,7 @@ export function QuestionCard({
         <div className="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            className={cn(BTN, T44)}
+            className={cn(AE_BTN, PRIMARY)}
             onClick={() => openPage(item.session_id!, item.page!)}
             data-testid="ae-q-open-page"
           >
@@ -508,7 +559,7 @@ export function QuestionCard({
       {prompt && (
         <div className="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5" data-testid="ae-q-run">
           <AePromptBlock prompt={prompt} testId="ae-q-prompt" />
-          <AeCopyPrompt prompt={prompt} className={cn(BTN, T44)} testId="ae-q-copy-prompt" />
+          <AeCopyPrompt prompt={prompt} className={cn(AE_BTN, PRIMARY)} testId="ae-q-copy-prompt" />
         </div>
       )}
       {tiles ? (
@@ -523,7 +574,11 @@ export function QuestionCard({
             choicePictures ? (
               <div
                 key={choiceKeys[index]}
-                className={cn(TILE_BOX, "flex flex-col gap-1.5", index === recommended && RING)}
+                className={cn(
+                  TILE_BOX,
+                  "flex flex-col gap-1.5",
+                  index === recommended && TILE_BOX_MAIN,
+                )}
                 data-testid="ae-q-tile"
               >
                 <AePictureButton
@@ -551,7 +606,7 @@ export function QuestionCard({
                 key={choiceKeys[index]}
                 type="button"
                 disabled={busy}
-                className={cn(TILE, T44, index === recommended && RING)}
+                className={cn(index === recommended ? AE_TILE_MAIN : TILE, "max-md:min-h-11")}
                 onClick={() => send(choice)}
                 data-testid="ae-q-choice"
               >
@@ -572,7 +627,7 @@ export function QuestionCard({
                 key={choiceKeys[index]}
                 type="button"
                 disabled={busy}
-                className={cn(BTN, T44, index === recommended && RING)}
+                className={cn(AE_BTN, index === recommended ? PRIMARY : AE_BTN_OTHER)}
                 onClick={() => send(choice)}
                 data-testid="ae-q-choice"
               >
@@ -580,6 +635,13 @@ export function QuestionCard({
                 {badge(index)}
               </button>
             ))}
+            {/* Desktop (5A): Explain more at the end of the choice row. */}
+            {inChoiceRow && explainControl && (
+              <>
+                <span className="flex-1 max-md:hidden" />
+                {explainControl}
+              </>
+            )}
           </div>
         )
       )}
@@ -606,11 +668,11 @@ export function QuestionCard({
               }}
             />
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {explainControl}
+              {!inChoiceRow && explainControl}
               <span className="flex-1" />
               <button
                 type="button"
-                className={cn(BTN, QUIET, T44)}
+                className={BTN}
                 disabled={busy}
                 onClick={() => send("Done")}
                 data-testid="ae-q-nothing"
@@ -619,7 +681,7 @@ export function QuestionCard({
               </button>
               <button
                 type="button"
-                className={cn(BTN, PRIMARY, T44)}
+                className={cn(AE_BTN, PRIMARY)}
                 disabled={busy || !reply.trim()}
                 onClick={() => send(reply)}
                 data-testid="ae-q-send"
@@ -646,10 +708,9 @@ export function QuestionCard({
                 send(reply);
               }}
             />
-            {explainControl}
-            {/* On a desktop Jump takes its own line; on a phone it shares Explain more's. */}
-            <span aria-hidden className="h-0 basis-full max-md:hidden" />
-            <span className="flex flex-1 items-center justify-end gap-2">{tail}</span>
+            {!inChoiceRow && explainControl}
+            {/* Jump beside the reply box at every width (5A). */}
+            <span className="flex shrink-0 items-center justify-end gap-2">{tail}</span>
           </div>
         )}
         {prompt && <div className="mt-1 flex items-center justify-end gap-2">{tail}</div>}
@@ -689,6 +750,46 @@ export function QuestionCard({
         />
       )}
     </article>
+  );
+}
+
+/**
+ * "Replaced an older question · Undo" on the newer card, for as long as the server keeps the
+ * older one restorable. Undo asks the server to put it back and tells the chat.
+ */
+function ReplacedLine({ item }: { item: AeWaitingItem }) {
+  // Read once a render; the line drops out on the next poll after the window closes.
+  const [nowMs] = useState(() => Date.now());
+  const rows = useAeReplacedBy(item.id, nowMs);
+  const [busy, setBusy] = useState(false);
+  const row = rows[0];
+  if (!row || !item.session_id) return null;
+  const undo = () => {
+    setBusy(true);
+    aeRestoreCard(row.id, item.session_id!).then(
+      () => setBusy(false),
+      (error: unknown) => {
+        setBusy(false);
+        showToast(
+          `Could not put the older question back: ${error instanceof Error ? error.message : "try again"}.`,
+        );
+      },
+    );
+  };
+  return (
+    <p className="mt-1 text-xs text-muted-foreground" data-testid="ae-q-replaced">
+      <span title={row.text}>Replaced an older question</span>
+      {" · "}
+      <button
+        type="button"
+        className="cursor-pointer text-link hover:underline focus-visible:underline focus-visible:outline-none disabled:opacity-50 max-md:min-h-11"
+        disabled={busy}
+        onClick={undo}
+        data-testid="ae-q-replaced-undo"
+      >
+        Undo
+      </button>
+    </p>
   );
 }
 

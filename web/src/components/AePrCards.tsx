@@ -54,6 +54,10 @@
 // onto the detail with no Merge; the dock owns every live action. The panel's
 // card keeps its Merge.
 
+import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
+import { useAeWaitingShown } from "@/lib/aeWaitingCards";
+import { aeConflictItemFor } from "@/lib/aeWaitingInbox";
+import { AE_BTN_OTHER, AE_CONFLICT_TEXT } from "@/lib/aeButtonLook";
 import {
   useIsMutating,
   useMutation,
@@ -102,6 +106,7 @@ import {
   fetchAePrCompliance,
   mergeAePr,
   parseAePrUrl,
+  aePrConflicts,
 } from "@/lib/aePrs";
 import {
   type AePrReceipt,
@@ -256,6 +261,31 @@ function Chips({ card }: { card: AePrCard }) {
         {AE_MERGEABLE_TEXT[card.mergeable.state]}
       </Chip>
       <Chip tone={reviewTone(card.review.state)}>{AE_REVIEW_TEXT[card.review.state]}</Chip>
+    </div>
+  );
+}
+
+/**
+ * A pull request that conflicts with its base, in red; Fix conflicts once the server lists it as
+ * a waiting conflict its chat may be asked to fix (an idle chat, after a grace period).
+ */
+function ConflictLine({ card }: { card: AePrCard }) {
+  const item = aeConflictItemFor(useAeWaitingShown(), card.url);
+  return (
+    <div className={cn(ROW_PART, "text-sm")} data-testid="ae-pr-conflict">
+      <span className={cn("font-medium", AE_CONFLICT_TEXT)}>
+        Merge conflicts with {card.base_ref}
+      </span>
+      {item?.can_fix && item.session_id && (
+        <span className="ml-auto">
+          <AeFixConflicts
+            sessionId={item.session_id}
+            prUrl={card.url}
+            sentAt={item.fix_sent_at}
+            nowMs={Date.now()}
+          />
+        </span>
+      )}
     </div>
   );
 }
@@ -452,10 +482,11 @@ export function ConfirmMerge({
         {/* Cancel stays compact; the confirm button takes the rest of a narrow
             row, since its label carries the branch name. */}
         <div className="flex min-w-0 flex-1 justify-end gap-2">
+          {/* 2A: Cancel outlined at a 3:1 edge, the merge filled. */}
           <Button
             type="button"
             variant="outline"
-            className={cn(TOUCH, "flex-none")}
+            className={cn(TOUCH, "flex-none", AE_BTN_OTHER)}
             disabled={merge.isPending}
             onClick={onCancel}
           >
@@ -463,7 +494,7 @@ export function ConfirmMerge({
           </Button>
           <Button
             type="button"
-            className={cn(TOUCH, "min-w-0 flex-1 @[30rem]/aepr:flex-none")}
+            className={cn(TOUCH, "min-w-0 flex-1 font-semibold @[30rem]/aepr:flex-none")}
             disabled={merging || updateWaiting || !card.merge.allowed}
             title={label}
             onClick={() => merge.mutate()}
@@ -840,6 +871,7 @@ export function AePrCardView({
             ) : (
               <>
                 {aeReadyToMerge(card) ? <ReadyLine card={card} /> : <Chips card={card} />}
+                {aePrConflicts(card) && <ConflictLine card={card} />}
                 {!confirming && (
                   <div className={ROW_PART}>
                     {!card.merge.allowed && card.merge.reason && (

@@ -12,6 +12,7 @@ import { QueryClientContext, useIsMutating, useQueryClient } from "@tanstack/rea
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
+  type ReactElement,
   type RefObject,
   forwardRef,
   useContext,
@@ -95,16 +96,17 @@ import {
   aeChatQuestions,
   aeOnYouCount,
   useAeCardHold,
-  useAeWaitingList,
+  useAeWaitingShown,
   aeWaitingIsOwn,
 } from "@/lib/aeWaitingCards";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
 import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
-import { aeInboxItems } from "@/lib/aeWaitingInbox";
+import { aeConflictItemFor, aeInboxItems } from "@/lib/aeWaitingInbox";
+import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
 import { AeCompactButton } from "@/components/aeRail/AeCompactButton";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
 import type { AeReceiptTone } from "@/lib/aePrReceipt";
-import { aeCiText } from "@/lib/aePrs";
+import { aeCiText, aePrConflicts } from "@/lib/aePrs";
 import { aeSwitchSummary } from "@/lib/aeClaudeAccount";
 import { aeSwitchOrAsk } from "@/lib/aeSwitchFamily";
 import { aeJumpToQuestion } from "@/lib/aeJumpToCard";
@@ -245,8 +247,10 @@ function ItemBody({
       </span>
     );
   }
-  const detail =
-    item.kind === "deploy"
+  const conflicts = (item.kind === "draft" || item.kind === "waiting") && aePrConflicts(item.card);
+  const detail = conflicts
+    ? item.card.title
+    : item.kind === "deploy"
       ? aeDeployText(item, now)
       : item.kind === "waiting"
         ? expanded
@@ -272,6 +276,11 @@ function ItemBody({
           #{item.number}
         </a>
       </AePrLinkHoverCard>
+      {conflicts && (
+        <span className={cn("shrink-0 whitespace-nowrap", RED)} data-testid="ae-dock-conflicts">
+          conflicts
+        </span>
+      )}
       <span
         className={cn(
           "min-w-0 text-muted-foreground",
@@ -531,8 +540,13 @@ function ItemActions({
         </Button>
       );
     case "draft":
-      return <MarkReadyButton item={item} />;
+      return aePrConflicts(item.card) ? (
+        <DockFix url={item.url} fallback={<MarkReadyButton item={item} />} />
+      ) : (
+        <MarkReadyButton item={item} />
+      );
     case "waiting":
+      if (aePrConflicts(item.card)) return <DockFix url={item.url} fallback={null} />;
       // The one thing a waiting pull request can take from here; the rest waits on checks or people.
       return item.card.update_branch?.allowed ? <UpdateBranchButton item={item} /> : null;
     case "deploy":
@@ -599,6 +613,24 @@ function MarkReadyButton({ item }: { item: AeDockDraft }) {
       {/* A phone shows no title, so a failure changes the label too. */}
       {ready.busy ? "Marking…" : failed ? "Failed, retry" : "Mark ready"}
     </Button>
+  );
+}
+
+/**
+ * Fix conflicts on a pull request row, once the conflict is on the user: the waiting list names
+ * it after the chat had 10 minutes, and only for a branch a chat may push to (no fork, ours).
+ */
+function DockFix({ url, fallback }: { url: string; fallback: ReactElement | null }) {
+  const conflict = aeConflictItemFor(useAeWaitingShown(), url);
+  if (!conflict?.can_fix || !conflict.session_id) return fallback;
+  return (
+    <AeFixConflicts
+      sessionId={conflict.session_id}
+      prUrl={url}
+      sentAt={conflict.fix_sent_at}
+      nowMs={Date.now()}
+      small
+    />
   );
 }
 
@@ -876,7 +908,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const progress = aeProgressShows(view) ? view : null;
   // This chat's open questions, from the list the sidebar already polls: they open the tray
   // first, and with no record they alone make the track and the tray.
-  const waiting = useAeWaitingList().data?.items;
+  const waiting = useAeWaitingShown();
   // Other chats' waits show only in the master chat; every other chat lists its own and those
   // of the family chats it started.
   const masterId = useAeMasterChatIdIfCached();

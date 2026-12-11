@@ -216,9 +216,9 @@ describe("the inbox", () => {
   it("marks the recommended choice on a mini card", () => {
     renderInbox([item({ recommended: 1 })]);
     const choices = within(row("card_x")).getAllByTestId("ae-row-choice");
-    expect(choices[1]!.className).toContain("border-brand-accent");
+    expect(choices[1]!.className).toContain("bg-primary");
     expect(choices[1]).toHaveTextContent("HoldRecommended");
-    expect(choices[0]!.className).not.toContain("border-brand-accent");
+    expect(choices[0]!.className).not.toContain("bg-primary");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -441,5 +441,41 @@ describe("what the inbox lists", () => {
       ["This chat", false],
       ["Drizzle collector", false],
     ]);
+  });
+});
+
+describe("a conflict in the inbox", () => {
+  const CONFLICT = item({
+    id: "conflict:o/r#377",
+    kind: "conflict",
+    text: "PR #377 (o/r) conflicts with base: Widget",
+    choices: [],
+    url: "https://github.com/o/r/pull/377",
+    can_fix: true,
+  });
+
+  it("shows a red CONFLICT tag, Fix conflicts filled and Open chat outlined", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, message: "Merge main in. [fix]", sent_at: 1 }),
+    });
+    renderInbox([CONFLICT]);
+    const r = row("conflict:o/r#377");
+    expect(within(r).getByText("CONFLICT")).toBeTruthy();
+    const fix = within(r).getByTestId("ae-fix-conflicts");
+    expect(fix.className).toContain("bg-primary");
+    expect(within(r).getByTestId("ae-row-open-chat")).toHaveTextContent("Open chat ›");
+    expect(within(r).queryByTestId("ae-row-x")).toBeNull();
+    fireEvent.click(fix);
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledWith("/v1/ae/prs/fix-conflicts", expect.anything());
+    expect(queue().map((m) => m.text)).toEqual(["Merge main in. [fix]"]);
+    expect(within(r).getByTestId("ae-fix-conflicts")).toBeDisabled();
+  });
+
+  it("has no Fix conflicts for a pull request its chat may not fix", () => {
+    renderInbox([{ ...CONFLICT, can_fix: false }]);
+    expect(within(row("conflict:o/r#377")).queryByTestId("ae-fix-conflicts")).toBeNull();
   });
 });

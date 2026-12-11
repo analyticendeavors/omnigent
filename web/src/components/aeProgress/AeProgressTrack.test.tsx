@@ -471,8 +471,9 @@ describe("progress sheet from a newer server", () => {
     expect(strip.getByRole("heading")).toHaveTextContent(/^Your move · 2$/);
     const moves = strip.getAllByRole("listitem");
     expect(moves.map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^TASKsince 8:59.*Vote on Follow, On-sale, Access/),
-      expect.stringMatching(/^TASKsince 9:41.*Send the Find the Others reply/),
+      // One line that wraps (5A): tag, words, then the actions with the time.
+      expect.stringMatching(/^TASKVote on Follow, On-sale, Access.*since 8:59/),
+      expect.stringMatching(/^TASKSend the Find the Others reply.*since 9:41/),
     ]);
   });
 
@@ -937,8 +938,17 @@ describe("questions first in the open pane", () => {
     await screen.findByTestId("ae-progress-left");
     const sheet = await openSheet();
     const box = within(sheet).getByTestId("ae-progress-your-move");
+    // Grouped by chat (1B): a line per chat, the first open, the next opened by a tap.
+    const lines = within(box).getAllByTestId("ae-inbox-chat-line");
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "Notes builder1 stoppedstopped on you1",
+      expect.stringMatching(/^Meet page1 answer1$/),
+    ]);
     expect(within(box).getByText(/H1 notes builder/)).toBeTruthy();
+    expect(within(box).queryByText(/Meet page widget/)).toBeNull();
+    fireEvent.click(lines[1]!);
     expect(within(box).getByText(/Meet page widget/)).toBeTruthy();
+    expect(within(box).queryByText(/H1 notes builder/)).toBeNull();
   });
 
   it("keeps every chat's waits under the master chat's own questions", async () => {
@@ -990,7 +1000,14 @@ describe("questions first in the open pane", () => {
 describe("AeProgressTrack paused pill", () => {
   it("adds a filled pink pill for the chat's pop-ups before the on-you pill", () => {
     render(
-      <AeProgressTrack view={null} nowMs={0} onYou={2} paused={1} open={false} onClick={() => {}} />,
+      <AeProgressTrack
+        view={null}
+        nowMs={0}
+        onYou={2}
+        paused={1}
+        open={false}
+        onClick={() => {}}
+      />,
     );
     const pill = screen.getByTestId("ae-progress-paused");
     expect(pill.textContent).toBe("1 paused");

@@ -348,19 +348,20 @@ describe("AeQuestionCards", () => {
     expect(within(figure).getByText(`A${"a".repeat(79)}`).className).toContain("wrap-anywhere");
   });
 
-  it("marks only the recommended choice pink, with a badge", () => {
+  it("fills only the recommended choice, with a badge; the rest are outlined", () => {
     renderCards([item({ recommended: 1 })]);
     const choices = screen.getAllByTestId("ae-q-choice");
-    expect(choices[1]!.className).toContain("border-brand-accent");
+    expect(choices[1]!.className).toContain("bg-primary");
     expect(within(choices[1]!).getByTestId("ae-q-recommended")).toHaveTextContent("Recommended");
-    expect(choices[0]!.className).not.toContain("border-brand-accent");
+    expect(choices[0]!.className).not.toContain("bg-primary");
+    expect(choices[0]!.className).toContain("border-foreground/60");
     expect(screen.getAllByTestId("ae-q-recommended")).toHaveLength(1);
   });
 
   it("marks no choice pink when none is recommended, or the index is out of range", () => {
     renderCards([item({ recommended: 7 })]);
     for (const choice of screen.getAllByTestId("ae-q-choice")) {
-      expect(choice.className).not.toContain("border-brand-accent");
+      expect(choice.className).not.toContain("bg-primary");
     }
     expect(screen.queryByTestId("ae-q-recommended")).toBeNull();
   });
@@ -706,5 +707,60 @@ describe("AeQuestionCards paused band", () => {
     renderPaused([]);
     expect(screen.queryByTestId("ae-paused-band")).toBeNull();
     expect(screen.getByText("Waiting on you · 2")).toBeTruthy();
+  });
+});
+
+describe("AeQuestionCards round 3", () => {
+  it("puts Explain more as a small ? beside the kind on a phone and as words on a desktop", () => {
+    renderCards([item({})]);
+    const q = screen.getByTestId("ae-q-explain-q");
+    expect(q).toHaveAccessibleName("Explain more");
+    expect(q.className).toContain("md:hidden");
+    expect(screen.getByTestId("ae-q-explain").className).toContain("max-md:hidden");
+    // The words end the choice row; Jump sits beside the reply box.
+    expect(screen.getByTestId("ae-q-explain").parentElement).toBe(
+      screen.getAllByTestId("ae-q-choice")[0]!.parentElement,
+    );
+  });
+
+  it("offers Undo on a card that replaced an older one, and Undo asks the server to restore it", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const now = Date.now() / 1000;
+    const { AE_WAITING_QUERY_KEY } = await import("@/lib/aeWaitingKey");
+    client.setQueryData(AE_WAITING_QUERY_KEY, {
+      items: [item({})],
+      counts: {},
+      total: 1,
+      degraded: [],
+      replaced: [
+        {
+          id: "card_old",
+          kind: "decide",
+          text: "Old budget question",
+          session_id: SID,
+          session_title: null,
+          replaced_by: "card_budget",
+          replaced_by_text: null,
+          replaced_at: now - 60,
+          undo_until: now + 540,
+        },
+      ],
+    });
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        message: "The user restored your question Old [card card_old]",
+      }),
+    }));
+    renderCards([item({})], SID, client);
+    expect(screen.getByTestId("ae-q-replaced")).toHaveTextContent(
+      "Replaced an older question · Undo",
+    );
+    fireEvent.click(screen.getByTestId("ae-q-replaced-undo"));
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledWith("/v1/ae/cards/card_old/restore", expect.anything());
+    expect(texts()).toEqual(["The user restored your question Old [card card_old]"]);
   });
 });

@@ -1,3 +1,4 @@
+import { useAeComposerAnswer } from "@/lib/aeComposerAnswer";
 import { aeParksThisTurn } from "@/lib/aeFamilyPrompts";
 import { SelectionPopup } from "@/components/chat/SelectionPopup";
 import { useLoadedConversations } from "@/hooks/useSidebarData";
@@ -949,11 +950,14 @@ export function ChatPage() {
       isOwner: isOwnerLevel(permissionLevel),
     });
 
+  const aeComposerAnswer = useAeComposerAnswer(urlConvId);
   const onSend = useCallback(
     (text: string, files?: File[], replyDraft?: StoredReplyDraft) => {
       if (!agentId) return;
       // No server session yet (still creating) — nothing to POST to.
       if (isTempConvId(urlConvId)) return;
+      // [ae] Text equal to one open card's choice answers that card.
+      if (!replyDraft && aeComposerAnswer(text, files)) return;
       // An unbound coding clone (fork-source label) needs a directory before
       // it can run: open the picker and stash this message to replay after
       // the bind. Pin the prompt to THIS session so it replays here, never
@@ -1013,6 +1017,7 @@ export function ChatPage() {
       isUnreachable,
       reconnect,
       navigate,
+      aeComposerAnswer,
     ],
   );
 
