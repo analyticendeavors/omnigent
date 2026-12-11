@@ -1897,14 +1897,18 @@ class TerminalInstance:
         # What the pane started is resolved before kill-server ends the pane and
         # killed after it whether or not tmux is still alive; teardown runs anyway.
         tracker = self._pane_tracker
-        targets = await tracker.prepare_close() if tracker is not None else None
         try:
-            if self.running or self.socket_path.exists():
-                with contextlib.suppress(RuntimeError):
-                    await self._tmux("kill-server")
-            self.running = False
-            if tracker is not None:
-                await tracker.kill(targets)
+            targets = await tracker.prepare_close() if tracker is not None else None
+            try:
+                if self.running or self.socket_path.exists():
+                    with contextlib.suppress(RuntimeError, TimeoutError):
+                        await _pane_cgroup.bounded(
+                            self._tmux("kill-server"), _pane_cgroup.KILL_SERVER_TIMEOUT_S
+                        )
+            finally:
+                self.running = False
+                if tracker is not None:
+                    await tracker.kill(targets)
         finally:
             self.running = False
             await self._close_teardown()
@@ -2618,7 +2622,13 @@ class TerminalInstance:
             )
         except OSError as exc:
             raise _tmux_process_start_error(cmd, exc) from exc
-        _, stderr = await proc.communicate()
+        try:
+            _, stderr = await proc.communicate()
+        except asyncio.CancelledError:
+            # A timed-out caller must not leave a hung tmux client behind.
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            raise
         if proc.returncode != 0:
             raise _tmux_command_failed_error(cmd, proc.returncode, stderr)
 
