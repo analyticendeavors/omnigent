@@ -19,6 +19,11 @@ export interface AeChoiceCardParts {
   question: string;
   /** The field's description was long, so it sits at the end of the reading. */
   descriptionInReading: boolean;
+  /**
+   * The card already shows the field's title (it was long, so it joined the reading, or it is
+   * the message itself), so the tiles must not draw it again (2026-12-10).
+   */
+  titleShown: boolean;
 }
 
 export function aeChoiceCardParts(
@@ -38,13 +43,19 @@ export function aeChoiceCardParts(
     }
   }
   const fullTitle = field.title.trim();
+  // AE's servers send the message as the title too: that title is on the card already.
+  const titleIsMessage = fullTitle !== "" && fullTitle === rest.trim();
   // A title this long is outside text too: it joins the reading and the question is generic.
   const titleInReading = fullTitle.length > SHORT_MESSAGE_MAX;
   const title = titleInReading ? "" : fullTitle;
   const description = (field.description ?? "").trim();
   const descriptionInReading = description.length > SHORT_MESSAGE_MAX;
   const withDescription = (reading: string) =>
-    [reading, titleInReading ? fullTitle : "", descriptionInReading ? description : ""]
+    [
+      reading,
+      titleInReading && !titleIsMessage ? fullTitle : "",
+      descriptionInReading ? description : "",
+    ]
       .filter(Boolean)
       .join("\n\n");
   const done = (reading: string, question: string): AeChoiceCardParts => ({
@@ -52,6 +63,7 @@ export function aeChoiceCardParts(
     reading: withDescription(reading),
     question: question === "" ? FALLBACK_QUESTION : question,
     descriptionInReading,
+    titleShown: titleInReading || titleIsMessage,
   });
   if (rest.trim() === "") return done("", title);
   // Another MCP server's words are not believed: its message may carry a tool argument with

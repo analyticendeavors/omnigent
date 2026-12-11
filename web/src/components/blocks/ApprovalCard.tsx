@@ -1096,9 +1096,13 @@ export function ApprovalCard({
               </div>
             ) : aeChoice ? (
               <AeChoiceButtons
-                field={
-                  aeChoiceParts?.descriptionInReading ? { ...aeChoice, description: "" } : aeChoice
-                }
+                field={{
+                  ...aeChoice,
+                  ...(aeChoiceParts?.descriptionInReading ? { description: "" } : {}),
+                  // A title the card already shows is named by its question instead, which the
+                  // tiles keep for screen readers only (2026-12-10).
+                  ...(aeChoiceParts?.titleShown ? { title: aeChoiceParts.question } : {}),
+                }}
                 message={aeChoiceParts?.question ?? message}
                 onChoose={submitSchemaAnswers}
                 onReject={() => submitBinary("decline")}

@@ -62,6 +62,22 @@ describe("aeChoiceCardParts", () => {
     expect(none.reading).toBe(title);
   });
 
+  it("never adds a title that is the message itself to the reading, and marks it shown", () => {
+    const text = `${"n".repeat(300)}\n\nQuestion: Build it?`;
+    const parts = aeChoiceCardParts(`ae asks: ${text}`, "mcp:ae", { title: text });
+    expect(parts).toMatchObject({
+      reading: "n".repeat(300),
+      question: "Build it?",
+      titleShown: true,
+    });
+    const short = aeChoiceCardParts("note\nQuestion: Go?", "mcp:ae", {
+      title: "note\nQuestion: Go?",
+    });
+    expect(short).toMatchObject({ reading: "note", question: "Go?", titleShown: true });
+    expect(aeChoiceCardParts("Go?", undefined, field).titleShown).toBe(false);
+    expect(aeChoiceCardParts("Go?", undefined, { title: "t".repeat(300) }).titleShown).toBe(true);
+  });
+
   it("moves a long field description into the reading", () => {
     const description = "d".repeat(6000);
     const parts = aeChoiceCardParts("note\n\nQuestion: Go?", "mcp:ae", { ...field, description });

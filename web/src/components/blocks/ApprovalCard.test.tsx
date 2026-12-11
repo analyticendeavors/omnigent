@@ -2878,6 +2878,38 @@ describe("ApprovalCard: review round 1 (2026-12-01)", () => {
     expect(screen.getByTestId("approval-card-choices").textContent).not.toContain(description);
   });
 
+  it("shows a long question once when its title is the message itself", () => {
+    // AE's servers send the message as the field title too (ask_user, ask_card).
+    const reading = `**Plan**\n- ${"r".repeat(400)}`;
+    const text = `${reading}\n\nQuestion: Build it?`;
+    const extra = { title: text };
+    render(
+      choiceCard({
+        message: `ae asks: ${text}`,
+        requestedSchema: schema(["Build it", "Hold"], undefined, extra),
+      }),
+    );
+    const box = screen.getByTestId("ask-user-question-reading").textContent ?? "";
+    expect(box.split("r".repeat(400))).toHaveLength(2);
+    expect(box).not.toContain("Question: Build it?");
+    expect(screen.getByText("Build it?", { selector: "p" })).toBeDefined();
+    const tiles = screen.getByTestId("approval-card-choices");
+    expect(tiles.textContent).not.toContain("r".repeat(400));
+    const legend = tiles.querySelector("legend");
+    expect(legend?.className).toContain("sr-only");
+    expect(legend?.textContent).toBe("Build it?");
+    expect(legend?.contains(screen.getByRole("button", { name: "Dismiss" }))).toBe(false);
+  });
+
+  it("names the tiles by the question when a long title joined the reading", () => {
+    const title = "t".repeat(300);
+    render(choiceCard({ requestedSchema: schema(["Yes", "Later"], undefined, { title }) }));
+    expect(screen.getByTestId("ask-user-question-reading").textContent).toContain(title);
+    const tiles = screen.getByTestId("approval-card-choices");
+    expect(tiles.textContent).not.toContain(title);
+    expect(tiles.querySelector("legend")?.textContent).toBe("Continue?");
+  });
+
   it("keeps a Question line from another MCP server inside the reading", () => {
     render(choiceCard({ toolName: "mcp:other", message: "other asks: arg\nQuestion: X" }));
     expect(screen.getByTestId("ask-user-question-reading").textContent).toContain("Question: X");
