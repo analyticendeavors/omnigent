@@ -887,16 +887,20 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // A card held after the list dropped it (answered elsewhere under a typed reply) keeps the
   // pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
-  const inbox = aeInboxItems(waiting, null, sessionId, family);
+  const inbox = aeInboxItems(waiting, progress, sessionId, family);
   const hasCards = progress !== null || questions.length > 0 || hold !== null;
-  // This chat's own and its family's stopped and step lines make a pane too: the track counts them and opens
-  // them. The master chat reaches its own through the Your move pill with the rest.
-  const ownOnly =
-    hasCards || isMaster
-      ? 0
-      : inbox.filter((item) => aeWaitingIsOwn(item, sessionId, family)).length;
-  const pane = hasCards || ownOnly > 0;
-  const onYou = cardsOnYou + ownOnly;
+  // This chat's own and its family's stopped and step lines make a pane too, and count. With a
+  // plan the server's count above already holds this chat's own, so only the family's are added.
+  // The master chat reaches these through the Your move pill with the rest.
+  const rowsOnYou = isMaster
+    ? 0
+    : inbox.filter(
+        (item) =>
+          aeWaitingIsOwn(item, sessionId, family) &&
+          (item.session_id !== sessionId || !progress?.plan),
+      ).length;
+  const pane = hasCards || rowsOnYou > 0;
+  const onYou = cardsOnYou + rowsOnYou;
   // A master chat with nothing of its own shows just a "Your move · N" pill for every chat's
   // waits, which opens the same tray at the inbox; no strip.
   const othersWaiting = !pane && isMaster ? inbox.length : 0;

@@ -8,6 +8,7 @@ import {
   AE_CARD_ANSWER_MAX,
   type AeWaitingItem,
   aeChatQuestions,
+  aeMergeWaitIds,
   aeMovesWithoutCard,
   aeStepMessageUrl,
   aeWaitingIsCard,
@@ -48,8 +49,8 @@ export function aeStepAsItem(
 
 /**
  * What the inbox lists: every waiting item but this chat's and its family's question cards
- * (drawn in full above) and this chat's merges (the dock has its own line for them), plus this chat's steps on the
- * user that the list has not read yet.
+ * (drawn in full above), this chat's merges (the dock has its own line for them) and its steps
+ * that wait on a merge, plus this chat's steps on the user that the list has not read yet.
  */
 export function aeInboxItems(
   items: readonly AeWaitingItem[] | undefined,
@@ -60,9 +61,11 @@ export function aeInboxItems(
   const all = items ?? [];
   const questions = aeChatQuestions(all, sessionId, family);
   const own = new Set(questions.map((q) => q.id));
+  const merging = aeMergeWaitIds(view, sessionId);
   const listed = all.filter(
     (item) =>
       !own.has(item.id) &&
+      !merging.has(item.id) &&
       !(sessionId && item.session_id === sessionId && item.id.startsWith("merge:")),
   );
   if (!sessionId || !view) return listed;

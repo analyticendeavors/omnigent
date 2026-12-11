@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,12 +18,25 @@ const from = (session_id: string) => ({ id: `card_${session_id}`, session_id }) 
 
 let rows = [row("lead")];
 let lists = 0;
+// Chats the single-session read knows, and every id it was asked for.
+let alone: Record<string, Record<string, string>> = {};
+let reads: string[] = [];
 
 beforeEach(() => {
   rows = [row("lead"), row("child", { "ae.orch": "lead" }), row("other")];
   lists = 0;
+  alone = {};
+  reads = [];
   fetched.mockReset();
   fetched.mockImplementation(async (input) => {
+    const one = /\/v1\/sessions\/([^/?]+)\?/.exec(String(input))?.[1];
+    if (one) {
+      reads.push(one);
+      const labels = alone[one];
+      return labels
+        ? Response.json({ id: one, labels, items: [] })
+        : new Response("{}", { status: 404 });
+    }
     if (!String(input).includes("/v1/sessions?")) return new Response("{}", { status: 404 });
     lists += 1;
     return Response.json({ data: rows, has_more: false, last_id: null });
@@ -48,13 +61,31 @@ describe("useAeFamilyChildIds", () => {
     expect(lists).toBe(1);
   });
 
-  it("reads the list again when a wait names a chat it does not hold yet", async () => {
-    const { result, rerender } = run("lead", [from("child")]);
-    await waitFor(() => expect([...result.current]).toEqual(["child"]));
-    rows = [...rows, row("newer", { "ae.orch": "lead" })];
-    rerender({ waiting: [from("child"), from("newer")] });
-    await waitFor(() => expect([...result.current]).toEqual(["child", "newer"]));
-    expect(lists).toBe(2);
+  it("reads a waiting chat no list page holds on its own, never the list again", async () => {
+    alone = { older: { "ae.orch": "lead" } };
+    const { result } = run("lead", [from("child"), from("older")]);
+    await waitFor(() => expect([...result.current]).toEqual(["child", "older"]));
+    expect(lists).toBe(1);
+    expect(reads).toEqual(["older"]);
+  });
+
+  it("reads an unrelated or unreadable chat once, and never names it", async () => {
+    alone = { stray: { "ae.orch": "conv_elsewhere" } };
+    const waiting = [from("child"), from("stray"), from("gone")];
+    const { result, rerender } = run("lead", waiting);
+    await waitFor(() => expect(reads).toHaveLength(2));
+    // A later poll, and one that drops a wait and brings it back, ask for nothing again.
+    rerender({ waiting: [from("child")] });
+    rerender({ waiting: [...waiting] });
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 50);
+        }),
+    );
+    expect([...result.current]).toEqual(["child"]);
+    expect(reads.sort()).toEqual(["gone", "stray"]);
+    expect(lists).toBe(1);
   });
 
   it("reads nothing when only this chat waits, or with no chat", () => {

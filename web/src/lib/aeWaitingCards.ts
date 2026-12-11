@@ -8,7 +8,12 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { fetchFileContent, fileContentToBlob } from "@/hooks/useFileContent";
 import { acquireChatImage, type ChatImageResult } from "@/lib/aeChatImageCache";
-import { aeYourMoves, type AeProgressCheckpoint, type AeProgressView } from "@/lib/aeProgress";
+import {
+  aeYourMoves,
+  type AeProgressCheckpoint,
+  type AeProgressView,
+  aeProgressSteps,
+} from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 
@@ -194,8 +199,22 @@ export function aeMovesWithoutCard(
 ): AeProgressCheckpoint[] {
   if (!view?.plan) return [];
   return aeYourMoves(view).filter(
-    (step) =>
-      !step.owner.startsWith("pr:") && !aeWaitingForStep(questions, sessionId, step, family),
+    (step) => !onMerge(step) && !aeWaitingForStep(questions, sessionId, step, family),
+  );
+}
+
+const onMerge = (step: AeProgressCheckpoint) => step.owner.startsWith("pr:");
+
+/** The waiting list's ids for this chat's merge waits, which are never a row. */
+export function aeMergeWaitIds(
+  view: AeProgressView | null | undefined,
+  sessionId: string | null | undefined,
+): ReadonlySet<string> {
+  if (!view || !sessionId) return new Set();
+  return new Set(
+    aeProgressSteps(view)
+      .filter(onMerge)
+      .map((step) => `step:${sessionId}:${step.id}`),
   );
 }
 

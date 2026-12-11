@@ -839,6 +839,36 @@ describe("questions first in the open pane", () => {
     expect(screen.queryByText(/H1 notes builder|Meet page widget/)).toBeNull();
   });
 
+  const childStep = () =>
+    question({
+      id: `step:${CHILD}:look`,
+      kind: "task",
+      text: "Look at the child's preview",
+      choices: [],
+      session_id: CHILD,
+      session_title: "Social tab round 3",
+    });
+
+  it("counts a child's waiting step beside a record with nothing on you", async () => {
+    const quiet = {
+      ...AE_PROGRESS_PLAN_SAMPLE,
+      asks: [],
+      counts: { ...AE_PROGRESS_PLAN_SAMPLE.counts, on_you: 0, on_you_now: 0 },
+    };
+    const { client } = setup(quiet, null, [childStep()]);
+    seedRows(client);
+    await screen.findByTestId("ae-progress-left");
+    expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent(/^1 on you$/);
+    const sheet = await openSheet();
+    expect(within(sheet).getByText("Look at the child's preview")).toBeTruthy();
+  });
+
+  it("counts a child's step beside this chat's own question card", async () => {
+    const { client } = setup(null, null, [question(), childStep()]);
+    seedRows(client);
+    expect(await screen.findByTestId("ae-progress-on-you")).toHaveTextContent(/^2 on you$/);
+  });
+
   it("leaves the master chat as it was: a child's card stays in the Your move box", async () => {
     const { client } = setup(AE_PROGRESS_SAMPLE, null, [childCard()]);
     seedRows(client);

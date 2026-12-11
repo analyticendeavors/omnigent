@@ -241,6 +241,24 @@ describe("a wait on a pull request's merge", () => {
     expect(aeInboxItems([], view, "s1").map((i) => i.id)).toEqual(["step:s1:look"]);
   });
 
+  const listed = (session_id: string, id: string) => item({ id, session_id, choices: [] });
+
+  it("makes no row when the waiting list names it either", () => {
+    const rows = aeInboxItems(
+      [listed("s1", "step:s1:eo-merge"), listed("s1", "step:s1:look")],
+      view,
+      "s1",
+    );
+    expect(rows.map((i) => i.id)).toEqual(["step:s1:look"]);
+  });
+
+  it("keeps a family chat's merge line, while this chat's own stays on the dock", () => {
+    const merges = [listed("s1", "merge:o/r#1"), listed("kid", "merge:o/r#2")];
+    expect(aeInboxItems(merges, null, "s1", new Set(["kid"])).map((i) => i.id)).toEqual([
+      "merge:o/r#2",
+    ]);
+  });
+
   it("still counts as on the user, as the server counts it", () => {
     expect(aeOnYouCount(view, [], "s1")).toBe(2);
   });

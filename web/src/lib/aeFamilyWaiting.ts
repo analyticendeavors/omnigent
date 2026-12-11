@@ -1,30 +1,52 @@
 // Whose waits a chat's pane lists besides its own (omnigent-ae, 2026-12-10): the family chats
 // it started (`aeChildChatsOf`, the rail's "Child chats"), never any other chat's.
 
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useSyncExternalStore } from "react";
 import { type Conversation, useConversations } from "@/hooks/useConversations";
 import { aeChildChatsOf } from "@/lib/aeRailChildChats";
+import { ApiError, getSessionSlim } from "@/lib/sessionsApi";
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
 
 export const AE_NO_FAMILY: ReadonlySet<string> = new Set();
+
+// Chats read one by one, because no list page held them.
+const ONE_KEY = ["ae", "family-chat"] as const;
 
 interface CachedList {
   pages?: { data?: Conversation[] }[];
 }
 
 /** Every chat row in any cached conversation list: the sidebar's, the rail's, a folder's. */
-function cachedRows(queryClient: ReturnType<typeof useQueryClient>): Conversation[] {
+function listedRows(queryClient: ReturnType<typeof useQueryClient>): Conversation[] {
   return queryClient
     .getQueriesData<CachedList>({ queryKey: ["conversations"] })
     .flatMap(([, list]) => list?.pages?.flatMap((page) => page.data ?? []) ?? []);
 }
 
+function cachedRows(queryClient: ReturnType<typeof useQueryClient>): Conversation[] {
+  const one = queryClient
+    .getQueriesData<Conversation | null>({ queryKey: ONE_KEY })
+    .flatMap(([, row]) => (row ? [row] : []));
+  return [...listedRows(queryClient), ...one];
+}
+
+/** One chat's id and labels; null for one that is gone or not the user's to read. */
+async function readOne(id: string): Promise<Conversation | null> {
+  try {
+    const { labels } = await getSessionSlim(id);
+    return { id, labels: labels ?? {} } as Conversation;
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return null;
+    throw error;
+  }
+}
+
 /**
  * The ids of the chats `sessionId` started. The sidebar keeps its own lists current; the
- * rail's list is read here too (the rail may be closed, and a phone has none), and read again
- * when a wait names a chat no list holds yet, such as a child started a moment ago. Empty
- * without a `sessionId`, which is how the master chat opts out.
+ * rail's list is read here too (the rail may be closed, and a phone has none). A waiting chat
+ * no list page holds (an older one, or one started a moment ago) is read on its own, once.
+ * Empty without a `sessionId`, which is how the master chat opts out.
  */
 export function useAeFamilyChildIds(
   sessionId: string | null | undefined,
@@ -42,13 +64,20 @@ export function useAeFamilyChildIds(
         .sort()
         .join(",")
     : "";
-  const { data, refetch } = useConversations("", false, { enabled: others !== "" });
-  const read = data !== undefined;
-  useEffect(() => {
-    if (!others || !read) return;
-    const known = new Set(cachedRows(queryClient).map((row) => row.id));
-    if (others.split(",").some((id) => !known.has(id))) void refetch({ cancelRefetch: false });
-  }, [others, read, queryClient, refetch]);
+  // The list first: one read that settles most ids.
+  const { isFetched } = useConversations("", false, { enabled: others !== "" });
+  const listed = new Set(isFetched ? listedRows(queryClient).map((row) => row.id) : []);
+  useQueries({
+    queries: (others && isFetched ? others.split(",") : [])
+      .filter((id) => !listed.has(id))
+      .map((id) => ({
+        queryKey: [...ONE_KEY, id],
+        queryFn: () => readOne(id),
+        staleTime: Number.POSITIVE_INFINITY,
+        gcTime: Number.POSITIVE_INFINITY,
+        retry: false,
+      })),
+  });
   const subscribe = useCallback(
     (changed: () => void) => queryClient.getQueryCache().subscribe(changed),
     [queryClient],
