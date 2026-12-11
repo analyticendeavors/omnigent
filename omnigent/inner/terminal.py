@@ -36,7 +36,7 @@ from omnigent.process_logging import redact_log_text
 from omnigent.runner.identity import strip_runner_auth_secrets
 from omnigent.util.tmux_compat import MIN_TMUX_VERSION, MIN_TMUX_VERSION_HINT, tmux_version
 
-from . import _proc
+from . import _pane_cgroup, _proc
 from .agent_env import strip_desktop_session_env
 from .datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
 from .egress import EgressProxyHandle, apply_egress_env, start_egress_proxy
@@ -918,6 +918,7 @@ def reap_orphaned_terminals() -> int:
                         entry,
                     )
                     continue
+        _pane_cgroup.kill_scope(_pane_cgroup.read_scope_record(entry))
         shutil.rmtree(entry, ignore_errors=True)
         # Record what the sweep destroyed. The socket path is the join key
         # against the owning session's "no server running on <socket>" exit,
@@ -1111,6 +1112,8 @@ class TerminalInstance:
     _egress_handle: EgressProxyHandle | None = field(default=None, repr=False)
     _egress_tmpdir: Path | None = field(default=None, repr=False)
     _clipboard_bridge: TerminalClipboardBridge | None = field(default=None, init=False, repr=False)
+    # Validated tmux-spawn scope of the pane, killed on close (see _pane_cgroup).
+    _pane_scope: str | None = field(default=None, init=False, repr=False)
     _idle_task: asyncio.Task[None] | None = field(default=None, repr=False)
     # Threaded idle-watcher state. Mirrors :attr:`_idle_task` but for
     # callers that don't have a long-lived event loop (the Omnigent path:
@@ -1703,6 +1706,7 @@ class TerminalInstance:
 
         self.running = True
         self.launch_cwd = effective_cwd
+        self._pane_scope = await _pane_cgroup.find_and_record(self.pane_pid_sync, self.private_dir)
 
     async def send(
         self,
@@ -1888,8 +1892,15 @@ class TerminalInstance:
         # server (or a remain-on-exit pane), so cleanup must not trust that
         # advisory flag before issuing kill-server.
         if self.running or self.socket_path.exists():
+            # Resolve what the pane started before kill-server ends the pane;
+            # setsid'd descendants survive the hangup and are killed after it.
+            scope, orphans = await asyncio.to_thread(self._pane_kill_targets)
             with contextlib.suppress(RuntimeError):
                 await self._tmux("kill-server")
+            if scope is not None:
+                await asyncio.to_thread(_pane_cgroup.kill_scope, scope)
+            else:
+                await asyncio.to_thread(_pane_cgroup.kill_identities, orphans)
         self.running = False
 
         if self._clipboard_bridge is not None:
@@ -1919,6 +1930,17 @@ class TerminalInstance:
         # Clean up the private dir (contains socket + fork).
         if self.private_dir.exists():
             shutil.rmtree(self.private_dir, ignore_errors=True)
+
+    def _pane_kill_targets(self) -> tuple[str | None, dict[int, float]]:
+        pid = self.pane_pid_sync()
+        scope = _pane_cgroup.pane_scope(pid) or self._pane_scope
+        return scope, ({} if scope is not None else _pane_cgroup.descendants(pid))
+
+    def pane_has_background_work(self) -> bool:
+        """Return whether the pane's scope holds processes outside the pane process's tree."""
+        if self._pane_scope is None:
+            return False
+        return _pane_cgroup.scope_has_work_outside(self._pane_scope, self.pane_pid_sync())
 
     def start_idle_watcher(
         self,

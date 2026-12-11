@@ -7725,6 +7725,9 @@ def create_runner_app(
                 PANE_OUTPUT_BUSY_WINDOW_S
             ):
                 return True
+            # Work the pane left running (a server, a browser) dies with the pane.
+            if instance is not None and await asyncio.to_thread(instance.pane_has_background_work):
+                return True
             # Primary evidence: tmux stamps window_activity on every byte the
             # pane emits, so a producing terminal stays busy even when the
             # status pipeline above has silently stalled (a stalled forwarder
