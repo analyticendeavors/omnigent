@@ -295,3 +295,6 @@ async def test_runner_busy_check_counts_a_viewer_only_on_recent_input(
     assert await reaper._is_busy(pane)
     instance._last_client_interaction_at = time.monotonic() - PANE_OUTPUT_BUSY_WINDOW_S - 1.0
     assert not await reaper._is_busy(pane)
+    # Work the pane left running in its scope spares it: reaping would kill it.
+    instance.pane_has_background_work = lambda: True  # type: ignore[method-assign]
+    assert await reaper._is_busy(pane)
