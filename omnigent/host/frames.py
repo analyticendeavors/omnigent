@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum
 from os import PathLike
 from typing import Any, NoReturn
@@ -59,6 +59,7 @@ CAP_PLUGINS = "plugins"
 CAP_SKILL_CONTENT = "skill_content"
 CAP_MCP_TOOLS = "mcp_tools"
 CAP_AE_CLAUDE_CONNECTORS = "ae_claude_connectors"
+CAP_AE_MCP_LOGIN = "ae_mcp_login"
 
 # Every capability THIS build supports; reported verbatim in the hello frame.
 HOST_CAPABILITIES: list[str] = [
@@ -68,6 +69,7 @@ HOST_CAPABILITIES: list[str] = [
     CAP_SKILL_CONTENT,
     CAP_MCP_TOOLS,
     CAP_AE_CLAUDE_CONNECTORS,
+    CAP_AE_MCP_LOGIN,
     CAP_MCP_INVENTORY,
     CAP_HARNESS_STARTUP,
 ]
@@ -163,6 +165,8 @@ class HostFrameKind(str, Enum):
     MCP_TOOLS_RESULT = "host.mcp_tools_result"
     AE_CLAUDE_CONNECTORS = "host.ae_claude_connectors"
     AE_CLAUDE_CONNECTORS_RESULT = "host.ae_claude_connectors_result"
+    AE_MCP_LOGIN = "host.ae_mcp_login"
+    AE_MCP_LOGIN_RESULT = "host.ae_mcp_login_result"
     HARNESS_STARTUP = "host.harness_startup"
     HARNESS_STARTUP_RESULT = "host.harness_startup_result"
     MCP_SERVERS = "host.mcp_servers"
@@ -1163,6 +1167,28 @@ class HostAeClaudeConnectorsResultFrame:
 
 
 @dataclass
+class HostAeMcpLoginFrame:
+    """Server → host: start, finish or cancel signing a server in on this machine."""
+
+    request_id: str
+    action: str
+    name: str = ""
+    run_id: str = ""
+    callback: str = ""
+
+
+@dataclass
+class HostAeMcpLoginResultFrame:
+    """Host → server: a fixed status, and on start the authorize link only."""
+
+    request_id: str
+    status: str
+    run_id: str = ""
+    link: str = ""
+    expires_in: int = 0
+
+
+@dataclass
 class HostImportedLocalSession:
     """One local transcript the host read, normalized for import.
 
@@ -1330,6 +1356,8 @@ HostFrame = (
     | HostMcpToolsResultFrame
     | HostAeClaudeConnectorsFrame
     | HostAeClaudeConnectorsResultFrame
+    | HostAeMcpLoginFrame
+    | HostAeMcpLoginResultFrame
     | HostHarnessStartupFrame
     | HostHarnessStartupResultFrame
     | HostMcpServersFrame
@@ -1829,6 +1857,8 @@ def encode_host_frame(frame: HostFrame) -> str:
                 "truncated": frame.truncated,
             }
         )
+    if isinstance(frame, (HostAeMcpLoginFrame, HostAeMcpLoginResultFrame)):
+        return _encode_ae_mcp_login(frame)
     if isinstance(frame, HostHarnessStartupFrame):
         return _encode_payload(
             {
@@ -2277,6 +2307,8 @@ def _decode_known_host_frame(
             )
         case HostFrameKind.AE_CLAUDE_CONNECTORS_RESULT:
             return _decode_ae_claude_connectors_result(msg)
+        case HostFrameKind.AE_MCP_LOGIN | HostFrameKind.AE_MCP_LOGIN_RESULT:
+            return _decode_ae_mcp_login(kind, msg)
         case HostFrameKind.IMPORT_LOCAL:
             return _decode_import_local(msg)
         case HostFrameKind.IMPORT_LOCAL_BY_ID:
@@ -3027,6 +3059,32 @@ def _decode_ae_claude_connectors_result(msg: _JsonObject) -> HostAeClaudeConnect
         )
     except ValueError:
         return HostAeClaudeConnectorsResultFrame(request_id=request_id, status="failed")
+
+
+def _encode_ae_mcp_login(frame: HostAeMcpLoginFrame | HostAeMcpLoginResultFrame) -> str:
+    kind = HostFrameKind.AE_MCP_LOGIN
+    if isinstance(frame, HostAeMcpLoginResultFrame):
+        kind = HostFrameKind.AE_MCP_LOGIN_RESULT
+    return _encode_payload({"kind": kind.value, **asdict(frame)})
+
+
+def _decode_ae_mcp_login(
+    kind: HostFrameKind, msg: _JsonObject
+) -> HostAeMcpLoginFrame | HostAeMcpLoginResultFrame:
+    request_id = _required_str(msg, "request_id")
+    if kind == HostFrameKind.AE_MCP_LOGIN:
+        return HostAeMcpLoginFrame(
+            request_id=request_id,
+            **{key: _required_str(msg, key) for key in ("action", "name", "run_id", "callback")},
+        )
+    try:
+        return HostAeMcpLoginResultFrame(
+            request_id=request_id,
+            **{key: _required_str(msg, key) for key in ("status", "run_id", "link")},
+            expires_in=_required_int(msg, "expires_in"),
+        )
+    except ValueError:
+        return HostAeMcpLoginResultFrame(request_id=request_id, status="failed")
 
 
 def _decode_import_local(msg: _JsonObject) -> HostImportLocalFrame:

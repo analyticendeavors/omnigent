@@ -41,6 +41,7 @@ from omnigent.db.db_models import InvalidUuidError, current_workspace_id, uuid_t
 from omnigent.host.frames import (
     CAP_CODEX_SIDE_CHAT,
     HostAeClaudeConnectorsResultFrame,
+    HostAeMcpLoginResultFrame,
     HostHelloFrame,
     HostMcpServersResultFrame,
     HostMcpToolsResultFrame,
@@ -146,10 +147,11 @@ def _fail_pending_mcp_tools(conn: HostConnection) -> None:
 
 def _fail_pending_ae_claude_connectors(conn: HostConnection) -> None:
     """Settle connector reads immediately when their host connection disappears."""
-    while conn.pending_ae_claude_connectors:
-        _request_id, future = conn.pending_ae_claude_connectors.popitem()
-        if not future.done():
-            future.set_exception(ConnectionError("host disconnected"))
+    for pending in (conn.pending_ae_claude_connectors, conn.pending_ae_mcp_login):
+        while pending:
+            _request_id, future = pending.popitem()
+            if not future.done():
+                future.set_exception(ConnectionError("host disconnected"))
 
 
 def _fail_pending_inventory(pending: dict[str, asyncio.Future[Any]], host_id: str) -> None:
@@ -494,6 +496,9 @@ class HostConnection:
     )
     pending_ae_claude_connectors: dict[str, asyncio.Future[HostAeClaudeConnectorsResultFrame]] = (
         field(default_factory=dict)
+    )
+    pending_ae_mcp_login: dict[str, asyncio.Future[HostAeMcpLoginResultFrame]] = field(
+        default_factory=dict
     )
     pending_mcp_servers: dict[str, asyncio.Future[HostMcpServersResultFrame]] = field(
         default_factory=dict,

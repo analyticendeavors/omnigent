@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AeClaudeConnector, AeClaudeConnectors } from "@/hooks/useAeClaudeConnectors";
@@ -255,6 +255,70 @@ describe("connectors card", () => {
     fireEvent.click(refreshButton()!);
     await screen.findByRole("button", { name: "Show 2 more" });
     expect(showAll.isConnected).toBe(false);
+  });
+
+  it("signs a server on this machine in from steps in a full-width row", async () => {
+    const list = answer({
+      connectors: [
+        row("claude.ai example", "needs_sign_in", "claude_account"),
+        row("example-docs", "needs_sign_in"),
+      ],
+    });
+    const posts: unknown[] = [];
+    // The read after the sign-in waits, to show the gap it bridges.
+    let release = () => {};
+    vi.mocked(authenticatedFetch).mockImplementation(async (url, init) => {
+      if (init?.method !== "POST" && posts.length === 2)
+        return new Promise((resolve) => {
+          release = () => resolve(Response.json(list));
+        });
+      if (init?.method !== "POST") return Response.json(list);
+      posts.push([url, JSON.parse(String(init.body))]);
+      return Response.json(
+        posts.length === 1
+          ? {
+              status: "started",
+              run_id: "r".repeat(24),
+              link: "https://auth.example.com/authorize",
+              expires_in: 600,
+            }
+          : { status: "connected" },
+      );
+    });
+    mount();
+    await screen.findByRole("table");
+    expect(screen.getByText("2 need sign-in")).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Sign in to example-docs on this machine" });
+    expect(button.title).toBe("Signs in on this machine");
+    // The claude.ai row keeps its link.
+    expect(screen.getByRole("link", { name: /claude\.ai example/ })).toBeTruthy();
+    fireEvent.click(button);
+    expect(screen.getByText("signing in")).toBeTruthy();
+    const panel = await screen.findByRole("group", { name: "Sign in to example-docs" });
+    expect(panel.closest("td")?.getAttribute("colspan")).toBe("4");
+    fireEvent.change(within(panel).getByRole("textbox"), {
+      target: { value: "http://localhost:5/callback?code=c&state=s" },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: "Finish" }));
+    await screen.findByText("Signed in. Start a new chat to use it.");
+    expect(screen.getByText("1 needs sign-in")).toBeTruthy();
+    expect(posts).toEqual([
+      ["/v1/hosts/one/claude-connectors/sign-in", { name: "example-docs" }],
+      [
+        "/v1/hosts/one/claude-connectors/sign-in/finish",
+        { run_id: "r".repeat(24), address: "http://localhost:5/callback?code=c&state=s" },
+      ],
+    ]);
+    await waitFor(() =>
+      expect(vi.mocked(authenticatedFetch).mock.calls.map(([url]) => url)).toContain(
+        "/v1/hosts/one/claude-connectors?refresh=true",
+      ),
+    );
+    // That read still says it needs sign-in: its status shows, and so does the button.
+    await act(async () => release());
+    await screen.findByRole("button", { name: "Sign in to example-docs on this machine" });
+    expect(screen.queryByText("Signed in. Start a new chat to use it.")).toBeNull();
+    expect(screen.getByText("2 need sign-in")).toBeTruthy();
   });
 
   it("draws two rows that share a source and a name", async () => {

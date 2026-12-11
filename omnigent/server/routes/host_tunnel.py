@@ -33,6 +33,7 @@ from omnigent.errors import ErrorCategory, ErrorImpact, ErrorPhase
 from omnigent.host.frames import (
     IMPORT_SESSION_MAX_CONNECTION_REASSEMBLED_CHARS,
     HostAeClaudeConnectorsResultFrame,
+    HostAeMcpLoginResultFrame,
     HostConnectionErrorFrame,
     HostCreateDirResultFrame,
     HostCreateWorktreeResultFrame,
@@ -910,6 +911,11 @@ async def _receive_loop(
             connectors_future = conn.pending_ae_claude_connectors.pop(frame.request_id, None)
             if connectors_future is not None and not connectors_future.done():
                 connectors_future.set_result(frame)
+            continue
+        if isinstance(frame, HostAeMcpLoginResultFrame):
+            login_future = conn.pending_ae_mcp_login.pop(frame.request_id, None)
+            if login_future is not None and not login_future.done():
+                login_future.set_result(frame)
             continue
         if isinstance(frame, HostImportLocalSessionFrame):
             queue = conn.pending_import_local.get(frame.request_id)
