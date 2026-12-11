@@ -1,5 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRightIcon, RefreshCwIcon } from "lucide-react";
+import {
+  AeBoxSignInButton,
+  AeBoxSignInPanel,
+  aeBoxSignInWord,
+  useAeBoxSignIn,
+} from "@/components/aeConnectors/AeBoxSignIn";
 import { Button } from "@/components/ui/button";
 import { useAeClaudeConnectors, type AeClaudeConnector } from "@/hooks/useAeClaudeConnectors";
 import type { Host } from "@/hooks/useHosts";
@@ -51,6 +57,11 @@ export function AeClaudeConnectorsCard({ host }: { host: Host }) {
   });
   const [expanded, setExpanded] = useState(false);
   const [seenAt, setSeenAt] = useState(dataUpdatedAt);
+  // Signed in here: connected until the next read lands, keyed by the read it was
+  // signed in on. A newer read's own status for it then shows.
+  const [signedIn, setSignedIn] = useState<ReadonlyMap<string, number>>(new Map());
+  const kept = [...signedIn].filter(([, at]) => at === dataUpdatedAt);
+  if (kept.length !== signedIn.size) setSignedIn(new Map(kept));
   const tick = useNow();
 
   const status = error instanceof ApiError ? error.status : undefined;
@@ -59,9 +70,14 @@ export function AeClaudeConnectorsCard({ host }: { host: Host }) {
   // An answer from before the host went away says nothing about it now.
   const answer = ask && status !== 501 ? data : undefined;
   const listed = answer?.state === "ok" ? answer : undefined;
-  const rows = [...(listed?.connectors ?? [])].sort(
-    (a, b) => STATUS[a.status].rank - STATUS[b.status].rank || a.name.localeCompare(b.name),
-  );
+  // Sorted before the override, so a row just signed in stays where it was clicked.
+  const rows = [...(listed?.connectors ?? [])]
+    .sort((a, b) => STATUS[a.status].rank - STATUS[b.status].rank || a.name.localeCompare(b.name))
+    .map((row) =>
+      row.source === "this_machine" && signedIn.has(row.name)
+        ? { ...row, status: "connected" as const }
+        : row,
+    );
   const connected = rows.filter((row) => row.status === "connected").length;
   const needSignIn = rows.filter((row) => row.status === "needs_sign_in").length;
   const attention = rows.length - connected;
@@ -147,7 +163,16 @@ export function AeClaudeConnectorsCard({ host }: { host: Host }) {
               {message}
             </p>
           )}
-          {shown.length > 0 && <ConnectorTable rows={shown} />}
+          {shown.length > 0 && (
+            <ConnectorTable
+              rows={shown}
+              hostId={host.host_id}
+              onSignedIn={(name) => {
+                setSignedIn((names) => new Map(names).set(name, dataUpdatedAt));
+                refresh();
+              }}
+            />
+          )}
           {!foldable && rows.length > firstCount && (
             <ToggleButton expanded={expanded} onClick={() => setExpanded(!expanded)}>
               {expanded ? "Show fewer" : `Show ${rows.length - firstCount} more`}
@@ -188,9 +213,18 @@ function ToggleButton({
   );
 }
 
-function ConnectorTable({ rows }: { rows: AeClaudeConnector[] }) {
+function ConnectorTable({
+  rows,
+  hostId,
+  onSignedIn,
+}: {
+  rows: AeClaudeConnector[];
+  hostId: string;
+  onSignedIn: (name: string) => void;
+}) {
   const head = "py-1 pr-2 text-left text-[11px] font-medium tracking-wide uppercase sm:pr-3";
-  const cell = "py-1.5 pr-2 align-middle sm:pr-3";
+  // Two servers can share a source and a name.
+  const counts = new Map<string, number>();
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-xs">
@@ -211,35 +245,92 @@ function ConnectorTable({ rows }: { rows: AeClaudeConnector[] }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, index) => (
-            // Two servers can share a source and a name; rows hold no state of their own.
-            // oxlint-disable-next-line react/no-array-index-key
-            <tr key={`${row.source}:${row.name}:${index}`} className="border-b last:border-b-0">
-              <th scope="row" className={cn(cell, "text-left font-normal")}>
-                <span className="flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className={cn("size-2 shrink-0 rounded-full", STATUS[row.status].dot)}
-                  />
-                  <span className="min-w-0 wrap-anywhere">{row.name}</span>
-                </span>
-              </th>
-              <td className={cn(cell, "text-muted-foreground")}>
-                {row.source === "claude_account" ? "Claude account" : "This machine"}
-              </td>
-              <td className={cn(cell, STATUS[row.status].text ?? "text-muted-foreground")}>
-                {STATUS[row.status].word}
-              </td>
-              <td className="py-1 text-right align-middle">
-                {row.source === "claude_account" && row.status === "needs_sign_in" && (
-                  <SignInLink name={row.name} />
-                )}
-              </td>
-            </tr>
-          ))}
+          {rows.map((row) => {
+            // Keyed by host and name, so a sign-in keeps its steps when the row moves.
+            const key = `${hostId}:${row.source}:${row.name}`;
+            const seen = (counts.get(key) ?? 0) + 1;
+            counts.set(key, seen);
+            return (
+              <ConnectorTableRow
+                key={`${key}:${seen}`}
+                row={row}
+                hostId={hostId}
+                onSignedIn={onSignedIn}
+              />
+            );
+          })}
         </tbody>
       </table>
     </div>
+  );
+}
+
+function ConnectorTableRow({
+  row,
+  hostId,
+  onSignedIn,
+}: {
+  row: AeClaudeConnector;
+  hostId: string;
+  onSignedIn: (name: string) => void;
+}) {
+  const cell = "py-1.5 pr-2 align-middle sm:pr-3";
+  const box = useAeBoxSignIn(
+    hostId,
+    row.name,
+    () => onSignedIn(row.name),
+    row.status === "needs_sign_in",
+  );
+  const local = row.source === "this_machine";
+  const word = local ? aeBoxSignInWord(box) : null;
+  const signedIn = local && box.phase.kind === "connected";
+  const open = word !== null || signedIn;
+  return (
+    <>
+      <tr className={cn("border-b last:border-b-0", open && "border-b-0")}>
+        {/* w-full max-w-0: the name takes the room left and truncates, never breaking mid-word. */}
+        <th scope="row" className={cn(cell, "w-full max-w-0 text-left font-normal")}>
+          <span className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={cn("size-2 shrink-0 rounded-full", STATUS[row.status].dot)}
+            />
+            <span className="min-w-0 truncate" title={row.name}>
+              {row.name}
+            </span>
+          </span>
+        </th>
+        <td className={cn(cell, "text-muted-foreground")}>
+          {row.source === "claude_account" ? "Claude account" : "This machine"}
+        </td>
+        <td
+          className={cn(cell, word ? AMBER : (STATUS[row.status].text ?? "text-muted-foreground"))}
+        >
+          {word ?? STATUS[row.status].word}
+        </td>
+        <td className="py-1 text-right align-middle">
+          {row.source === "claude_account" && row.status === "needs_sign_in" && (
+            <SignInLink name={row.name} />
+          )}
+          {local && row.status === "needs_sign_in" && box.phase.kind === "idle" && (
+            <AeBoxSignInButton name={row.name} onClick={() => void box.start()} />
+          )}
+        </td>
+      </tr>
+      {open && (
+        <tr className="border-b last:border-b-0">
+          <td colSpan={4} className="pb-2">
+            {signedIn ? (
+              <p className="text-xs text-green-700 dark:text-green-400">
+                Signed in. Start a new chat to use it.
+              </p>
+            ) : (
+              <AeBoxSignInPanel name={row.name} state={box} />
+            )}
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
