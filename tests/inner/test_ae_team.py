@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from omnigent.entities.conversation import Conversation, MessageData
-from omnigent.inner.ae_team import TEAM_LABEL, render_team_notice, team_notice
+from omnigent.inner.ae_team import NOTICE_LABEL, TEAM_LABEL, render_team_notice, team_notice
 from omnigent.inner.native_attachments import expand_framework_notices, framework_notice_block
 
 
@@ -126,3 +126,13 @@ def test_a_child_session_is_told_it_is_a_helper_not_the_lead() -> None:
         [{"role": "user", "content": [framework_notice_block(notice)]}]
     )
     assert expanded == [{"role": "system", "content": [{"type": "input_text", "text": text}]}]
+
+
+def test_a_session_with_the_notice_off_gets_no_notice_and_no_preset() -> None:
+    store = Mock()
+    labels = {NOTICE_LABEL: "off", TEAM_LABEL: json.dumps({"version": 1, "mode": "solo"})}
+    assert team_notice(conversation("drafter", labels=labels), store) is None
+    store.get_conversation.assert_not_called()
+    other = team_notice(conversation("parent", labels={NOTICE_LABEL: "on"}), store)
+    assert other is not None
+    assert other["ae_team"] == {"mode": "auto", "members": []}

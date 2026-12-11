@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 
 TEAM_LABEL = "ae.team"
 TEAM_LIMIT = 6
+# A session labelled ae.notice=off gets no notice and no role preset (the Draft reply chat).
+NOTICE_LABEL = "ae.notice"
 
 
 def codex_team_context(content: object) -> dict[str, object] | None:
@@ -30,6 +32,8 @@ def codex_team_context(content: object) -> dict[str, object] | None:
 
 def team_notice(conv: Conversation, store: ConversationStore) -> dict[str, object] | None:
     """The roster notice plus the role preset in force, in every mode."""
+    if conv.labels.get(NOTICE_LABEL) == "off":
+        return None
     return with_roles(_team_notice(conv, store), conv, store)
 
 

@@ -45,7 +45,7 @@ from typing import Any, NamedTuple, Protocol, TypeAlias, cast
 from omnigent._platform import resolve_cli_binary, stable_user_id
 from omnigent.cli_invocation import cli_invocation
 from omnigent.databricks_ai_gateway import is_databricks_ai_gateway_url
-from omnigent.inner import _proc
+from omnigent.inner import _proc, ae_skills_none_env
 from omnigent.inner.bundle_skills import ensure_bundle_plugin_manifest
 from omnigent.inner.hook_scripts import subagent_router
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
@@ -2694,6 +2694,11 @@ class ClaudeSDKExecutor(Executor):
         # branch).
         if resolved.setting_sources is not None:
             options_kwargs["setting_sources"] = resolved.setting_sources
+        if refusal := ae_skills_none_env.apply(
+            options_kwargs, resolved.setting_sources, _find_system_claude
+        ):
+            yield ExecutorError(message=refusal, retryable=False)
+            return
         try:
             reasoning_effort = validate_effort(
                 cfg.extra.get("reasoning_effort"), "Claude Agent SDK", CLAUDE_EFFORTS
