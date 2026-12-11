@@ -253,9 +253,10 @@ describe("lead row slots", () => {
     fireEvent.click(chevron());
     const marker = within(lead()).getByTestId("ae-lead-time");
     expect(marker.style.right).toBe("28px");
-    // Folded, the bubble has the family's count left of it (16px more).
-    expect(within(lead()).getByTestId("ae-lead-spinner").style.right).toBe("68px");
-    expect(link().style.paddingRight).toBe("92px");
+    // Only the lead's own pop-up waits, so no family count sits beside the bubble (review
+    // round 1 on PR 822): the spinner is right beside it.
+    expect(within(lead()).getByTestId("ae-lead-spinner").style.right).toBe("52px");
+    expect(link().style.paddingRight).toBe("76px");
   });
 
   // Family roll-up (needs-levels vote 2A, 2026-12-10): a folded lead shows the strongest

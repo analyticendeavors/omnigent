@@ -271,7 +271,10 @@ describe("AeActionDock", () => {
     const dock = screen.getByTestId("ae-action-dock");
     expect(dock.parentElement).toBe(bar);
     expect(dock.className).toContain("contents");
-    expect(screen.getByTestId("ae-dock-caret").parentElement!.className).toContain("order-last");
+    // The pop-up pauses the chat, so it has the track: the bar's caret is the timeline's.
+    expect(screen.getByTestId("ae-timeline-caret").parentElement!.className).toContain(
+      "order-last",
+    );
     // The chips' icon-only rule keys on this marker (group-has in the bar).
     expect(bar.querySelector("[data-ae-dock-items]")).toBe(dock);
   });
@@ -1951,10 +1954,20 @@ describe("the dock with the chat's progress", () => {
 
   it("heads the timeline tray above the sheet's own heading", async () => {
     serveWithProgress({});
-    renderDock([], [question]);
+    renderDock([]);
     fireEvent.click(await screen.findByTestId("ae-progress-track"));
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(names).toEqual(["Timeline"]);
+  });
+
+  it("puts a pop-up's paused band above the timeline, which folds under it", async () => {
+    serveWithProgress({});
+    renderDock([], [question]);
+    fireEvent.click(await screen.findByTestId("ae-progress-track"));
+    const band = screen.getByTestId("ae-paused-band");
+    const fold = screen.getByTestId("ae-timeline-fold");
+    expect(band.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fold).toHaveAttribute("aria-expanded", "false");
   });
 
   it("Escape without progress hands focus from the tray to the caret", async () => {
@@ -2003,7 +2016,11 @@ describe("the dock with this chat's open questions", () => {
   });
 
   /** The dock's own routes, an optional progress view, and the sidebar's waiting list. */
-  function renderWithQuestions(progress: object | null, items: AeWaitingItem[]) {
+  function renderWithQuestions(
+    progress: object | null,
+    items: AeWaitingItem[],
+    pending: Question[] = [],
+  ) {
     serve({});
     const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
     vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
@@ -2013,7 +2030,7 @@ describe("the dock with this chat's open questions", () => {
           : json({}, 404)
         : routes(input, init),
     );
-    const view = renderDock([]);
+    const view = renderDock([], pending);
     act(() => {
       view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
         items,
@@ -2035,6 +2052,38 @@ describe("the dock with this chat's open questions", () => {
       ),
     })),
   };
+
+  // Review round 1 on PR 822: the band followed the cards, so a chat paused only on a pop-up
+  // had no track, and answering the last card took the band away while the pop-up still held.
+  it("gives a chat paused only on a pop-up its track and the pink band, with no cards", async () => {
+    renderWithQuestions(null, [], [question]);
+    const track = await screen.findByTestId("ae-progress-track");
+    expect(within(track).getByTestId("ae-progress-paused")).toHaveTextContent("1 paused");
+    expect(within(track).queryByTestId("ae-progress-on-you")).toBeNull();
+    pressQuietly(track);
+    const band = within(screen.getByTestId("ae-dock-tray")).getByTestId("ae-paused-band");
+    expect(within(band).getByText("Run the inotify fix now or park it?")).toBeTruthy();
+    expect(within(band).getByRole("button", { name: /Jump to it/ })).toBeTruthy();
+    expect(screen.queryByTestId("ae-q-card")).toBeNull();
+  });
+
+  it("keeps the band and its Jump link after the last card is answered, while the pop-up holds", async () => {
+    const view = renderWithQuestions(null, [ask()], [question]);
+    pressQuietly(await screen.findByTestId("ae-progress-track"));
+    const tray = within(screen.getByTestId("ae-dock-tray"));
+    expect(tray.getByTestId("ae-q-card")).toBeTruthy();
+    expect(tray.getByTestId("ae-paused-band")).toBeTruthy();
+    // The card is answered: the waiting list drops it.
+    act(() => {
+      view.qc.setQueryData(AE_WAITING_QUERY_KEY, { items: [], counts: {}, total: 0, degraded: [] });
+    });
+    await waitFor(() => expect(screen.queryByTestId("ae-q-card")).toBeNull());
+    const band = within(screen.getByTestId("ae-dock-tray")).getByTestId("ae-paused-band");
+    expect(within(band).getByRole("button", { name: /Jump to it/ })).toBeTruthy();
+    expect(
+      within(screen.getByTestId("ae-progress-track")).getByTestId("ae-progress-paused"),
+    ).toHaveTextContent("1 paused");
+  });
 
   it("opens the tray on the questions and the chat's steps, the Timeline fold after them", async () => {
     renderWithQuestions(PLAN_WITH_CARD, [ask(), OWNERS]);

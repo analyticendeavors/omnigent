@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { NodeProps } from "@xyflow/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -77,7 +77,9 @@ describe("SessionCard", () => {
     expect(card).toHaveAccessibleName("Fix authentication. Running. /workspace/project");
   });
 
-  it("marks a stopped chat with an open question card, never a running one", () => {
+  // Needs-levels vote 1A (2026-12-10): a running chat's open card no longer hides behind its
+  // spinner; it reads as waiting, the chat still working.
+  it("marks a chat with an open question card, stopped or running", () => {
     const stopped = renderCard(
       { conversation: conversation({ status: "idle" }) },
       false,
@@ -87,7 +89,8 @@ describe("SessionCard", () => {
     expect(stopped).toHaveAttribute("data-state", "awaiting");
     cleanup();
     const running = renderCard({ conversation: conversation() }, false, undefined, 1).card;
-    expect(running).toHaveAttribute("data-state", "running");
+    expect(running).toHaveAttribute("data-state", "awaiting");
+    expect(within(running).getByTestId("ae-awaiting-marker").dataset.level).toBe("waiting");
   });
 
   it("outranks everything with a pending approval", () => {

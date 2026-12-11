@@ -53,8 +53,10 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { type AeAwaiting, aeFamilyAwaiting } from "@/lib/aeAwaiting";
 import { AeFamilyContext } from "@/lib/aeFamilyView";
 import { cn } from "@/lib/utils";
+import { SessionStateBadge } from "@/components/SessionStateBadge";
 import { AeFamilyDotButton } from "@/shell/AeFamilyDot";
 import { useAeStandInArchive } from "@/shell/AeFamilyArchive";
 import { SIDEBAR_ROW } from "@/shell/sidebarStyles";
@@ -181,7 +183,16 @@ function stop(event: MouseEvent | KeyboardEvent) {
   event.stopPropagation();
 }
 
-function FoldChevron({ lead, slotTop }: { lead: AeTreeLead; slotTop?: string }) {
+function FoldChevron({
+  lead,
+  slotTop,
+  afterMarker = false,
+}: {
+  lead: AeTreeLead;
+  slotTop?: string;
+  /** A marker sits just left of it and takes the row's spare room (a stand-in lead). */
+  afterMarker?: boolean;
+}) {
   if (lead.count === 0) return null;
   const { root } = lead.family;
   const toggle = (event: MouseEvent | KeyboardEvent) => {
@@ -220,6 +231,7 @@ function FoldChevron({ lead, slotTop }: { lead: AeTreeLead; slotTop?: string }) 
         lead.folded
           ? "bg-foreground/10 text-foreground"
           : "bg-foreground/[0.06] text-muted-foreground",
+        afterMarker && "ml-1",
       )}
       onClick={toggle}
       onDoubleClick={stop}
@@ -380,6 +392,7 @@ function StandIn({
   const known = lead.standIn!.lead;
   const archived = known?.archived === true;
   const { archiveFamily, dialog } = useAeStandInArchive(family.root, family.members);
+  const marker = lead.folded ? aeFamilyAwaiting<AeAwaiting>(null, lead.waiting) : null;
   return (
     <li className="group relative" data-testid="ae-family-stand-in" data-family={family.root}>
       <ContextMenu>
@@ -417,7 +430,14 @@ function StandIn({
                 Archived
               </span>
             )}
-            <FoldChevron lead={lead} />
+            {/* A folded stand-in has no session row, so the family's wait shows here: the
+                strongest level among the hidden sessions, with their count (needs-levels 2A). */}
+            {marker && (
+              <span className="ml-auto flex shrink-0 items-center" data-testid="ae-stand-in-marker">
+                <SessionStateBadge state={marker} />
+              </span>
+            )}
+            <FoldChevron lead={lead} afterMarker={marker !== null} />
           </Link>
         </ContextMenuTrigger>
         <ContextMenuContent className="min-w-40">

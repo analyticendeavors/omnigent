@@ -697,7 +697,9 @@ export function AeProgressSheet({
   const family = useAeFamilyChildIds(isMaster ? null : sessionId, waiting);
   const all = aeInboxItems(waiting, view, sessionId, family);
   const inbox = isMaster ? all : all.filter((item) => aeWaitingIsOwn(item, sessionId, family));
-  const list = Boolean(sessionId) && (questions.length > 0 || hold !== null);
+  // A pop-up that pauses the chat opens the list too, cards or not, for its band.
+  const list =
+    Boolean(sessionId) && (questions.length > 0 || hold !== null || (popups?.length ?? 0) > 0);
   // This chat's steps join its questions' list; a stopped chat's line stays in the box.
   const ownStep = (item: AeWaitingItem) =>
     list && item.session_id === sessionId && item.kind !== "stopped";

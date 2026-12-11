@@ -67,7 +67,8 @@ describe("buildAeChildChats", () => {
     expect(model.closed.map((r) => r.id)).toEqual(["arch", "ref"]);
   });
 
-  it("puts a stopped child with an open question card with the needs-you, a running one working", () => {
+  // Needs-levels vote 1A (2026-12-10): a running child's open card waits on you too.
+  it("puts a child with an open question card with the needs-you, stopped or running", () => {
     const openCards = new Map([
       ["asks", 1],
       ["busy", 1],
@@ -77,7 +78,7 @@ describe("buildAeChildChats", () => {
       "lead",
       openCards,
     );
-    expect(model.needs.map((c) => c.row.id)).toEqual(["asks"]);
-    expect(model.working).toBe(1);
+    expect(model.needs.map((c) => c.row.id)).toEqual(["asks", "busy"]);
+    expect(model.working).toBe(0);
   });
 });

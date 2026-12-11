@@ -899,7 +899,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           aeWaitingIsOwn(item, sessionId, family) &&
           (item.session_id !== sessionId || !progress?.plan),
       ).length;
-  const pane = hasCards || rowsOnYou > 0;
+  // A chat paused on a pop-up gets the track and tray with no cards: its band and paused pill.
+  const pane = hasCards || rowsOnYou > 0 || popups.length > 0;
   const onYou = cardsOnYou + rowsOnYou;
   // A master chat with nothing of its own shows just a "Your move · N" pill for every chat's
   // waits, which opens the same tray at the inbox; no strip.

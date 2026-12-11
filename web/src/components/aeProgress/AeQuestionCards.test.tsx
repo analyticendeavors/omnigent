@@ -674,6 +674,34 @@ describe("AeQuestionCards paused band", () => {
     expect(band.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("shows the band alone for a pop-up with no cards, and keeps it when the last card goes", () => {
+    const qc = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={qc}>
+        <AeQuestionCards items={[item({})]} sessionId={SID} popups={[POPUP]} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("ae-q-card")).toBeTruthy();
+    view.rerender(
+      <QueryClientProvider client={qc}>
+        <AeQuestionCards items={[]} sessionId={SID} popups={[POPUP]} />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByTestId("ae-q-card")).toBeNull();
+    const band = screen.getByTestId("ae-paused-band");
+    expect(within(band).getByText(POPUP.text)).toBeTruthy();
+    expect(within(band).getByRole("button", { name: /Jump to it/ })).toBeTruthy();
+  });
+
+  it("shows nothing with no pop-up and no cards", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AeQuestionCards items={[]} sessionId={SID} popups={[]} />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByTestId("ae-questions")).toBeNull();
+  });
+
   it("shows no band and the plain caption while nothing pauses the chat", () => {
     renderPaused([]);
     expect(screen.queryByTestId("ae-paused-band")).toBeNull();

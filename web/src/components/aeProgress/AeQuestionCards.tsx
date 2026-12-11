@@ -196,7 +196,23 @@ function Section({
   // The hold goes with the section (a closed tray, another chat): a typed reply is lost with it.
   useEffect(() => () => aeSetCardHold(queryClient, sessionId, null), [queryClient, sessionId]);
 
-  if (!full) return null;
+  // A pop-up pauses the chat with or without cards: the band shows on its own (review round 1).
+  if (!full) {
+    if (popups.length === 0) return null;
+    return (
+      <section aria-label="Waiting on you" className="mt-0.5 mb-2.5" data-testid="ae-questions">
+        <AePausedBand popups={popups} />
+        {steps.length > 0 && (
+          <>
+            <h3 className={cn(CAPTION, "mt-2 mb-0.5", AMBER_TEXT)}>
+              {popups.length > 0 ? AE_AWAITING_TITLE.waiting : "Waiting on you"} · {steps.length}
+            </h3>
+            <AeWaitingInbox items={steps} sessionId={sessionId} nowMs={nowMs} embedded />
+          </>
+        )}
+      </section>
+    );
+  }
   const count = all.length + steps.length + (gone ? 1 : 0);
   const setDraft = (id: string, text: string) =>
     setDrafts((was) => {

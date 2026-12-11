@@ -692,6 +692,39 @@ describe("Grouping > Family", () => {
     expect(rowNames()).toEqual(["Fabric card speed", "PASS deck"]);
   });
 
+  // Review round 1 on PR 822: the chevron's count went grey, so a folded stand-in with a
+  // paused child showed no warning at all; it now carries the family's marker.
+  it("shows the family's paused marker on a folded stand-in lead with a paused child", () => {
+    useConvMock.mockImplementation(() =>
+      conversationPage(
+        ROWS.filter((c) => c.title !== "Role routing build").map((c) =>
+          c.title === "Families PR" ? { ...c, pending_elicitations_count: 1 } : c,
+        ),
+      ),
+    );
+    localStorage.setItem("omnigent:ae-family-folds", JSON.stringify([sid("Role routing build")]));
+    setView({ grouping: "family" });
+    renderSidebar();
+    const standIn = screen.getByTestId("ae-family-stand-in");
+    const marker = within(standIn).getByTestId("ae-awaiting-marker");
+    expect(marker.dataset.level).toBe("paused");
+    expect(within(standIn).getByTestId("ae-stand-in-marker").textContent).toContain("1");
+    // The marker sits just left of the chevron.
+    const chevron = within(standIn).getByTestId("ae-family-fold");
+    expect(marker.compareDocumentPosition(chevron) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chevron.className).toContain("ml-1");
+  });
+
+  it("shows no marker on a folded stand-in when nothing in the family waits", () => {
+    withoutLead();
+    localStorage.setItem("omnigent:ae-family-folds", JSON.stringify([sid("Role routing build")]));
+    setView({ grouping: "family" });
+    renderSidebar();
+    const standIn = screen.getByTestId("ae-family-stand-in");
+    expect(within(standIn).queryByTestId("ae-stand-in-marker")).toBeNull();
+    expect(within(standIn).getByTestId("ae-family-fold").className).toContain("ml-auto");
+  });
+
   it("narrows to a stand-in family from its dot", () => {
     withoutLead();
     setView({ grouping: "family" });

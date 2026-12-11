@@ -67,11 +67,11 @@ export function aeFamilyAwaiting<S extends { kind: string }>(
   own: S | AeAwaiting | null,
   hidden: { count: number; cards: number } | null,
 ): S | AeAwaiting | null {
-  if (hidden === null) return own;
+  // Only hidden sessions make it a family's count: a lead's own cards alone stay its own.
+  if (hidden === null || hidden.count + hidden.cards === 0) return own;
   const mine = own?.kind === "awaiting" ? (own as AeAwaiting) : null;
   const count = (mine?.count ?? 0) + hidden.count;
   const cards = (mine?.cards ?? 0) + hidden.cards;
-  if (count + cards === 0) return own;
   const running = mine ? mine.running === true : own?.kind === "running";
   return { ...aeAwaitingState(count, cards, running), family: true };
 }
