@@ -37,13 +37,13 @@ const noop = () => {};
 function Harness({
   onConnected = noop,
   hostId = "h1",
-  needs = false,
+  stale = false,
 }: {
   onConnected?: () => void;
   hostId?: string;
-  needs?: boolean;
+  stale?: boolean;
 }) {
-  const state = useAeBoxSignIn(hostId, "example-docs", onConnected, needs);
+  const state = useAeBoxSignIn(hostId, "example-docs", onConnected, stale);
   return (
     <div>
       <span data-testid="word">{aeBoxSignInWord(state) ?? state.phase.kind}</span>
@@ -300,7 +300,7 @@ describe("box connector sign-in", () => {
     fireEvent.change(input(), { target: { value: ADDRESS } });
     fireEvent.click(finish());
     await waitFor(() => expect(screen.getByTestId("word").textContent).toBe("connected"));
-    view.rerender(<Harness needs />);
+    view.rerender(<Harness stale />);
     expect(screen.getByTestId("word").textContent).toBe("idle");
     expect(screen.getByRole("button", { name: /Sign in to/ })).toBeTruthy();
   });
