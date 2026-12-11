@@ -131,23 +131,32 @@ export const ConversationScrollButton = ({
   return (
     !isAtBottom && (
       <Button
+        aria-label="Go to bottom"
         className={cn(
-          "absolute bottom-4 left-[50%] translate-x-[-50%] rounded-full",
-          // Keep the fill OPAQUE on hover. The outline variant's hover (bg-muted)
-          // is a translucent black wash (--muted is #0000000f), so over the chat
-          // content behind it the button reads as transparent on hover. Hover
-          // feedback comes from a brightness filter instead, which stays opaque.
-          "bg-background hover:bg-background hover:brightness-95",
-          "dark:bg-background dark:hover:bg-background dark:hover:brightness-125",
+          // bottom-8 clears the transcript's 32px bottom fade mask (chat-scroll-fade
+          // in index.css), which would otherwise wash out the lower half of the fill.
+          "absolute bottom-8 left-[50%] size-[38px] translate-x-[-50%] rounded-full",
+          // A filled circle in the inverse of the page colours: near white with
+          // a dark arrow on the dark chat, dark with a light arrow on a light
+          // chat, so it stands out from the transcript in both themes.
+          "bg-foreground text-background shadow-[0_4px_16px_rgba(0,0,0,0.25)]",
+          "dark:shadow-[0_4px_16px_rgba(0,0,0,0.6)]",
+          // Keep the fill OPAQUE on hover: never a translucent wash, which over
+          // the chat content behind it reads as transparent. Hover feedback
+          // comes from a brightness filter instead, which stays opaque.
+          "hover:bg-foreground hover:brightness-125 dark:hover:brightness-90",
+          // The offset puts a page-coloured gap between the circle and the
+          // ring, so the focus ring shows against the fill in both themes.
+          "focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           className,
         )}
         onClick={handleScrollToBottom}
         size="icon-sm"
+        title="Go to bottom"
         type="button"
-        variant="outline"
         {...props}
       >
-        <ArrowDownIcon className="size-4" />
+        <ArrowDownIcon className="size-[18px]" data-icon-size="18" strokeWidth={2.6} />
       </Button>
     )
   );
