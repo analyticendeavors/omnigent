@@ -32,7 +32,7 @@ import signal
 import stat
 import subprocess
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -57,6 +57,9 @@ _ENTRY_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,127}")
 CLOSE_GRACE_S = 0.5
 # Bound for the one tmux probe close() or the busy check may make.
 TMUX_PROBE_TIMEOUT_S = 1.0
+# Bound for close()'s kill-server, so a hung tmux cannot use up the close budget
+# before the recorded scope is killed.
+KILL_SERVER_TIMEOUT_S = 1.5
 # Background work in a pane's scope keeps the pane from being idle-reaped for at
 # most this long, so a leaked agent or language server cannot pin it forever.
 BACKGROUND_BUSY_CAP_S = 6 * 60 * 60
@@ -411,6 +414,12 @@ def sweep_records(tmp_root: Path, *, process_alive: Callable[[int], bool]) -> in
         shutil.rmtree(record, ignore_errors=True)
         settled += 1
     return settled
+
+
+async def bounded(awaitable: Awaitable[object], timeout_s: float) -> None:
+    """Await ``awaitable`` for at most ``timeout_s``; raises ``TimeoutError`` past it."""
+    async with asyncio.timeout(timeout_s):
+        await awaitable
 
 
 async def run_blocking(fn: Callable[[], None]) -> None:

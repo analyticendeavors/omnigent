@@ -3456,6 +3456,40 @@ async def test_close_tears_down_when_the_probe_times_out_or_the_kill_fails(
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="pane scopes are cgroup v2, Linux only")
+async def test_close_kills_the_recorded_scope_when_kill_server_hangs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hung kill-server is cut off; the recorded scope is still killed and teardown runs."""
+    from omnigent.inner import _pane_cgroup
+
+    sleeper = subprocess.Popen(["sleep", "600"])
+    try:
+        instance, scope_dir = _scoped_instance(tmp_path, monkeypatch, sleeper.pid, [sleeper.pid])
+        monkeypatch.setattr(_pane_cgroup, "KILL_SERVER_TIMEOUT_S", 0.1)
+        hung: list[str] = []
+
+        async def _hang(*args: str) -> None:
+            hung.append(args[0])
+            await asyncio.sleep(600)
+
+        instance._tmux = _hang  # type: ignore[method-assign]
+        instance.running = True
+
+        async with asyncio.timeout(5):
+            await instance.close()
+
+        assert hung == ["kill-server"]
+        assert sleeper.wait(timeout=5) is not None
+        assert (scope_dir / "cgroup.kill").read_text() == "1"
+        assert not instance.running
+        assert not instance.private_dir.exists()
+    finally:
+        if sleeper.poll() is None:
+            sleeper.kill()
+        sleeper.wait()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="pane scopes are cgroup v2, Linux only")
 def test_reap_orphaned_terminals_kills_the_recorded_pane_scope(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
