@@ -27,38 +27,50 @@ function undo(ids: readonly string[]) {
 export function AeQueuedAnswers({
   queued,
   inBar = false,
+  short = false,
 }: {
   queued: readonly AeWaitingItem[];
   /** A chat with no track has no tray: the line sits in the bar and its list opens above it. */
   inBar?: boolean;
+  /** Beside the track while its tray is closed: "N answered" and Undo; the tray has the rest. */
+  short?: boolean;
 }) {
   const [shown, setShown] = useState(false);
   if (queued.length === 0) return null;
   const ids = queued.flatMap((one) => (one.queue_id ? [one.queue_id] : []));
+  const line = aeQueuedLine(queued.length);
   return (
     // Its own full-width row at the top of the tray (vote 2B); Show opens the list in place below.
+    // In the bar it is not positioned, so its list spans the bar as the tray does.
     <div
       className={
-        inBar ? "relative min-w-0 shrink" : "mt-1 mb-1.5 rounded-lg bg-muted/70 px-2.5 py-1.5"
+        short
+          ? "order-first min-w-0 shrink-0"
+          : inBar
+            ? "min-w-0 shrink"
+            : "mt-1 mb-1.5 rounded-lg bg-muted/70 px-2.5 py-1.5"
       }
       data-testid="ae-queued-answers"
     >
       <div className="flex min-w-0 items-center gap-3">
         <span
           className="min-w-0 flex-1 truncate text-muted-foreground"
+          title={short ? line : undefined}
           data-testid="ae-queued-line"
         >
-          {aeQueuedLine(queued.length)}
+          {short ? `${queued.length} answered` : line}
         </span>
-        <button
-          type="button"
-          className={LINK}
-          aria-expanded={shown}
-          onClick={() => setShown((was) => !was)}
-          data-testid="ae-queued-show"
-        >
-          {shown ? "Hide" : "Show"}
-        </button>
+        {!short && (
+          <button
+            type="button"
+            className={LINK}
+            aria-expanded={shown}
+            onClick={() => setShown((was) => !was)}
+            data-testid="ae-queued-show"
+          >
+            {shown ? "Hide" : "Show"}
+          </button>
+        )}
         <button
           type="button"
           className={LINK}
@@ -69,11 +81,11 @@ export function AeQueuedAnswers({
           Undo
         </button>
       </div>
-      {shown && (
+      {shown && !short && (
         <ul
           className={
             inBar
-              ? "absolute bottom-full left-0 z-20 mb-1 w-[min(360px,calc(100vw-2rem))] rounded-xl border border-amber-500/40 bg-popover p-2 shadow-lg"
+              ? "absolute inset-x-0 bottom-full z-20 mb-1 rounded-xl border border-amber-500/40 bg-popover p-2 shadow-lg"
               : "mt-1 border-t border-border/60 pt-1"
           }
           data-testid="ae-queued-list"

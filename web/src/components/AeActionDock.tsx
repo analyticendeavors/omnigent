@@ -1144,6 +1144,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
         />
       )}
+      {/* With a track the line lives in the tray; while it is closed, a short one keeps Undo here. */}
+      {pane && !open && <AeQueuedAnswers queued={ownQueued} inBar short />}
       {!pane && <AeQueuedAnswers queued={ownQueued} inBar />}
       {!pane && othersWaiting > 0 && (
         <AeYourMovePill

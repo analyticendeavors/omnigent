@@ -2114,21 +2114,54 @@ describe("the dock with this chat's open questions", () => {
       });
     }
 
-    it("sits at the top of the tray, never in the bar beside the track", async () => {
+    it("sits at the top of an open tray, and only there", async () => {
       const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [OWNERS], [], { s1: 1 });
       withQueued(view);
       const track = await screen.findByTestId("ae-progress-track");
-      expect(screen.queryByTestId("ae-queued-answers")).toBeNull();
       pressQuietly(track);
       const tray = screen.getByTestId("ae-dock-tray");
       const line = within(tray).getByTestId("ae-queued-answers");
       expect(tray.firstElementChild).toBe(line);
+      expect(screen.getAllByTestId("ae-queued-answers")).toHaveLength(1);
       expect(within(line).getByTestId("ae-queued-line").textContent).toBe(
         "1 answered · sends when the chat is free",
       );
       // Show opens the list in place, inside the tray, not as a popover past its edge.
       fireEvent.click(within(line).getByTestId("ae-queued-show"));
       expect(within(line).getByTestId("ae-queued-list").className).not.toMatch(/\babsolute\b/);
+    });
+
+    // Re-shoot after patch 0707: with a progress record the tray closes after the last card,
+    // and the held answers' Undo was out of reach until the tray was opened again.
+    it("keeps a short line with Undo beside the track while the tray is closed", async () => {
+      const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [], [], {});
+      withQueued(view);
+      const track = await screen.findByTestId("ae-progress-track");
+      expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+      const line = screen.getByTestId("ae-queued-answers");
+      expect(within(line).getByTestId("ae-queued-line").textContent).toBe("1 answered");
+      expect(within(line).getByTestId("ae-queued-line")).toHaveAttribute(
+        "title",
+        "1 answered · sends when the chat is free",
+      );
+      expect(within(line).getByTestId("ae-queued-undo-all")).toBeEnabled();
+      // Right after the track, ahead of the bar's other chips.
+      expect(line.className).toMatch(/\border-first\b/);
+      expect(track.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    // Re-shoot after patch 0707: at 390 px the bar's Show list, placed from the line's left
+    // edge with its own width, ran 39 px past the right edge. It spans the bar, as the tray does.
+    it("opens the bar's Show list across the bar, not from the line's left edge", async () => {
+      const view = renderWithQuestions(null, [], [], {});
+      withQueued(view);
+      const line = await screen.findByTestId("ae-queued-answers");
+      fireEvent.click(within(line).getByTestId("ae-queued-show"));
+      const list = within(line).getByTestId("ae-queued-list");
+      expect(line.className).not.toMatch(/\brelative\b/);
+      expect(list.className).toMatch(/\babsolute\b/);
+      expect(list.className).toMatch(/\binset-x-0\b/);
+      expect(list.className).not.toMatch(/\bleft-0\b|w-\[/);
     });
 
     it("sits in the bar when the chat has no track to open a tray", async () => {
@@ -2185,16 +2218,18 @@ describe("the dock with this chat's open questions", () => {
       const three = [
         ask(),
         OWNERS,
-        ask({ id: "card_third", text: "Which picture source first?", choices: ["Pexels", "Unsplash"] }),
+        ask({
+          id: "card_third",
+          text: "Which picture source first?",
+          choices: ["Pexels", "Unsplash"],
+        }),
       ];
       const view = renderWithQuestions(AE_PROGRESS_SAMPLE, three, [], { s1: 3 });
       answerable(view, three, three.slice(1));
       pressQuietly(await screen.findByTestId("ae-progress-track"));
       const tray = within(screen.getByTestId("ae-dock-tray"));
       fireEvent.click(tray.getByRole("button", { name: /Keep \$5/ }));
-      await vi.waitFor(() =>
-        expect(screen.queryByText(/What monthly picture budget/)).toBeNull(),
-      );
+      await vi.waitFor(() => expect(screen.queryByText(/What monthly picture budget/)).toBeNull());
       expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
       expect(screen.getByText(/Which picture source first/)).toBeTruthy();
     });
