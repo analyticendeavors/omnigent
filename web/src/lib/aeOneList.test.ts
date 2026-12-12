@@ -18,6 +18,9 @@ import { aeAnswerItem, aeComposerAnswer } from "@/lib/aeWaitingInbox";
 import { useChatStore } from "@/store/chatStore";
 import { getSessionState } from "@/hooks/useSessionState";
 import { aePromptsOf } from "@/lib/aeOpenCounts";
+import { aeBindWaitingClient, aeMoveToQueued, aeQueueAct } from "@/lib/aeServerQueue";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { QueryClient } from "@tanstack/react-query";
 
 const fetched = vi.mocked(authenticatedFetch);
 
@@ -191,5 +194,48 @@ describe("G2: one tool-approval pop-up is one wait everywhere", () => {
     expect(aePromptsOf(new Map(), "s1")).toBeUndefined();
     expect(aePromptsOf(counts, "s1")).toBe(0);
     expect(aeOnYouParts(undefined, "s1", undefined, 2, 1)).toEqual({ paused: 1, onYou: 2 });
+  });
+});
+
+// Review round 1, nits G4 and G5.
+describe("G4 and G5: one post per act, and every count moves with it", () => {
+  const list = (): AeWaitingList => ({
+    items: [
+      { id: "card_a", kind: "decide", session_id: "s1", family_root: "lead" } as AeWaitingItem,
+    ],
+    queued: [],
+    counts: { decide: 1 },
+    counts_by_session: { s1: 1 },
+    counts_by_family: { lead: 1 },
+    total: 1,
+    degraded: [],
+  });
+  afterEach(() => aeBindWaitingClient(null as unknown as QueryClient));
+
+  it("G4: a double click on an answer posts it once", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(AE_WAITING_QUERY_KEY, list());
+    aeBindWaitingClient(qc);
+    const answers: ((r: Response) => void)[] = [];
+    const answer = (r: Response) => answers.forEach((done) => done(r.clone()));
+    fetched.mockImplementation((path) =>
+      String(path).endsWith("/answer")
+        ? new Promise<Response>((done) => {
+            answers.push(done);
+          })
+        : Promise.resolve(Response.json(list())),
+    );
+    const item = list().items[0]!;
+    const first = aeQueueAct(item, { kind: "answer", answer: "$10" }, "line");
+    const second = aeQueueAct(item, { kind: "answer", answer: "$10" }, "line");
+    answer(Response.json({ ok: true, queue_id: "q1" }));
+    await Promise.all([first, second]);
+    expect(fetched.mock.calls.filter(([path]) => String(path).endsWith("/answer"))).toHaveLength(1);
+  });
+
+  it("G5: an item moved to queued leaves its family's count too", () => {
+    const moved = aeMoveToQueued(list(), "card_a", "line", "answer");
+    expect(moved.counts_by_session).toEqual({ s1: 0 });
+    expect(moved.counts_by_family).toEqual({ lead: 0 });
   });
 });

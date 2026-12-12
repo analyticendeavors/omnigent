@@ -77,6 +77,10 @@ export function aeMoveToQueued(
   const sid = item.session_id ?? "";
   const bySession = { ...list.counts_by_session };
   if (sid && bySession[sid]) bySession[sid] = Math.max(0, bySession[sid] - 1);
+  // The server counts a family under its root chat, as the item names it.
+  const root = item.family_root ?? sid;
+  const byFamily = { ...list.counts_by_family };
+  if (root && byFamily[root]) byFamily[root] = Math.max(0, byFamily[root] - 1);
   const counts: Record<string, number> = { ...list.counts };
   if (counts[item.kind]) counts[item.kind] = Math.max(0, counts[item.kind] - 1);
   return {
@@ -95,6 +99,7 @@ export function aeMoveToQueued(
     ],
     counts,
     counts_by_session: bySession,
+    counts_by_family: byFamily,
     total: Math.max(0, list.total - 1),
   };
 }
@@ -160,6 +165,9 @@ export function aeTakeBackQueued(
   const sid = item.session_id ?? "";
   const bySession = { ...list.counts_by_session };
   if (sid) bySession[sid] = (bySession[sid] ?? 0) + 1;
+  const root = item.family_root ?? sid;
+  const byFamily = { ...list.counts_by_family };
+  if (root) byFamily[root] = (byFamily[root] ?? 0) + 1;
   const counts: Record<string, number> = { ...list.counts };
   counts[item.kind] = (counts[item.kind] ?? 0) + 1;
   return {
@@ -168,6 +176,7 @@ export function aeTakeBackQueued(
     queued: list.queued.filter((one) => one.id !== item.id),
     counts,
     counts_by_session: bySession,
+    counts_by_family: byFamily,
     total: list.total + 1,
   };
 }
@@ -190,6 +199,9 @@ export async function aeQueueAct(
   line: string,
 ): Promise<void> {
   const qc = client;
+  // A second click while the first is on its way, or on an item already queued, posts nothing.
+  const held = qc?.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)?.queued ?? [];
+  if (inFlight.has(item.id) || held.some((one) => one.id === item.id && one.queue_id)) return;
   const word = act.kind === "step" ? act.as : act.kind;
   inFlight.add(item.id);
   let listed = true;
