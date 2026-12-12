@@ -1,0 +1,249 @@
+// Tests for Merge for me on a merge wait: the facts line comes only from the server's `pr`
+// object, the press sends exactly the head shown with the browser's cookie, the armed box offers
+// Take it back, a moved head says the yes no longer applies, and a refusal shows its sentence.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
+vi.mock("@/lib/routing", () => ({
+  useNavigate: () => vi.fn(),
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
+    <a href={to}>{children}</a>
+  ),
+}));
+vi.mock("@/store/chatStore", async () => {
+  const { create } = await import("zustand");
+  const useChatStore = create<{
+    queuedMessages: { conversationId: string; text: string }[];
+    enqueueFor: (conversationId: string, text: string) => void;
+  }>()((set) => ({
+    queuedMessages: [],
+    enqueueFor: (conversationId, text) =>
+      set((s) => ({ queuedMessages: [...s.queuedMessages, { conversationId, text }] })),
+  }));
+  return { useChatStore };
+});
+
+import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
+import {
+  AE_MERGE_FOR_ME_HELP,
+  AE_MERGE_FOR_ME_MOVED,
+  aeArmedText,
+  aeMergeFacts,
+  aeMergeForMeState,
+  aeMergePr,
+  aeNoteYes,
+  aeResetSeenYes,
+} from "@/lib/aeMergeForMe";
+import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import { aeCanClear, aeItemMarker } from "@/lib/aeWaitingActions";
+import { aeWaitingIsCard } from "@/lib/aeWaitingCards";
+import { useChatStore } from "@/store/chatStore";
+import { AeWaitingInbox } from "./AeWaitingInbox";
+
+const HEAD = "4f2a9c1d0123456789abcdef0123456789abcdef";
+const NEW_HEAD = "9e8d7c6b0123456789abcdef0123456789abcdef";
+const PR = {
+  url: "https://github.com/acme/widgets/pull/378",
+  repo: "acme/widgets",
+  number: 378,
+  title: "Fix the widget menu",
+  head: HEAD,
+  state: "open",
+  draft: false,
+  checks_passed: 5,
+  checks_total: 8,
+  review_recorded: true,
+  yes: null,
+  look_approved: false,
+};
+const step = (pr: unknown): AeWaitingItem => ({
+  id: "prstep:conv_a:s7",
+  step_id: "s7",
+  kind: "task",
+  text: "Merge PR 378 on green",
+  choices: [],
+  pictures: [],
+  session_id: "conv_a",
+  session_title: "Widget build",
+  asked_at: 0,
+  url: "/c/conv_a",
+  pr,
+});
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function renderStep(pr: unknown) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = (p: unknown) => (
+    <QueryClientProvider client={client}>
+      <AeWaitingInbox items={[step(p)]} sessionId="conv_x" nowMs={0} />
+    </QueryClientProvider>
+  );
+  const out = render(view(pr));
+  return { ...out, update: (p: unknown) => out.rerender(view(p)) };
+}
+
+beforeEach(() => {
+  useChatStore.setState({ queuedMessages: [] });
+  aeResetActionsInFlight();
+  aeResetSeenYes();
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue(json(200, {}));
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("aeMergePr", () => {
+  it("reads the server's facts and refuses anything malformed", () => {
+    const pr = aeMergePr(PR);
+    expect(pr).toMatchObject({ repo: "acme/widgets", number: 378, head: HEAD, checksPassed: 5 });
+    expect(aeMergePr(null)).toBeNull();
+    expect(aeMergePr({ ...PR, repo: "no-slash" })).toBeNull();
+    expect(aeMergePr({ ...PR, number: 0 })).toBeNull();
+    expect(aeMergePr({ ...PR, url: "javascript:alert(1)" })).toBeNull();
+    expect(aeMergePr({ ...PR, head: "4f2a9c1" })?.head).toBeNull();
+  });
+
+  it("says unknown for every fact not read yet", () => {
+    const pr = aeMergePr({
+      ...PR,
+      head: null,
+      checks_passed: null,
+      checks_total: null,
+      review_recorded: false,
+    })!;
+    expect(aeMergeFacts(pr)).toMatchObject({
+      ref: "acme/widgets#378",
+      commit: "unknown",
+      checks: "checks unknown",
+      checksTone: "unknown",
+      review: "review unknown",
+    });
+    expect(aeMergeFacts(aeMergePr({ ...PR, review_recorded: false })!).review).toBe(
+      "review not recorded",
+    );
+    expect(aeMergeFacts(aeMergePr({ ...PR, checks_passed: 8 })!).checksTone).toBe("pass");
+  });
+
+  it("is armed only while the yes names the head now", () => {
+    const armed = aeMergePr({ ...PR, yes: { at: 1, head: HEAD, covers_look: false } })!;
+    expect(aeMergeForMeState(armed)).toBe("armed");
+    expect(aeArmedText(armed, "3:24 PM")).toEqual({
+      title: "Your yes is in, 3:24 PM",
+      body: "This chat merges #378 at commit 4f2a9c1 once all 8 checks pass. A new push cancels it.",
+    });
+    expect(
+      aeMergeForMeState(aeMergePr({ ...PR, yes: { at: 1, head: NEW_HEAD, covers_look: false } })!),
+    ).toBe("moved");
+    aeNoteYes(PR.url, NEW_HEAD);
+    expect(aeMergeForMeState(aeMergePr(PR)!)).toBe("moved");
+    aeNoteYes(PR.url, null);
+    expect(aeMergeForMeState(aeMergePr(PR)!)).toBe("idle");
+  });
+
+  it("treats a merge wait as a step, never a card", () => {
+    const item = step(PR);
+    expect(aeWaitingIsCard(item)).toBe(false);
+    expect(aeCanClear(item)).toBe(true);
+    expect(aeItemMarker(item)).toEqual({ type: "step", value: "s7" });
+  });
+});
+
+describe("Merge for me on the waiting list", () => {
+  it("shows the server's facts, the chat's words label, the button and its help line", () => {
+    renderStep(PR);
+    const card = within(screen.getByTestId("ae-progress-move"));
+    expect(card.getByTestId("ae-row-chat-words")).toHaveTextContent("(the chat's words)");
+    expect(card.getByTestId("ae-merge-facts")).toHaveTextContent(
+      "acme/widgets#378commit 4f2a9c1checks 5 of 8review recorded",
+    );
+    const button = card.getByTestId("ae-merge-for-me-button");
+    expect(button).toHaveTextContent("Merge for me");
+    expect(button).toHaveAccessibleName("Merge for me: acme/widgets#378 at commit 4f2a9c1");
+    expect(card.getByTestId("ae-row-done")).toBeInTheDocument();
+    expect(card.getByTestId("ae-row-paste-results")).toBeInTheDocument();
+    expect(card.getByTestId("ae-merge-help")).toHaveTextContent(AE_MERGE_FOR_ME_HELP);
+  });
+
+  it("posts exactly the head shown, with the browser's cookie and no bearer token", async () => {
+    renderStep(PR);
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/v1/ae/prs/acme/widgets/378/yes");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("same-origin");
+    expect(new Headers(init.headers).has("Authorization")).toBe(false);
+    expect(JSON.parse(String(init.body))).toEqual({
+      sha: HEAD,
+      session_id: "conv_a",
+      covers_look: false,
+    });
+  });
+
+  it("shows the server's refusal sentence", async () => {
+    fetchMock.mockResolvedValue(
+      json(409, { error: { message: "The pull request's head is not that commit." } }),
+    );
+    renderStep(PR);
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    expect((await screen.findByTestId("ae-merge-error")).textContent).toBe(
+      "The pull request's head is not that commit.",
+    );
+  });
+
+  it("is off while the head is unknown or the pull request is a draft", () => {
+    renderStep({ ...PR, head: null });
+    expect(screen.getByTestId("ae-merge-for-me-button")).toBeDisabled();
+    cleanup();
+    renderStep({ ...PR, draft: true });
+    expect(screen.getByTestId("ae-merge-for-me-button")).toBeDisabled();
+  });
+
+  it("arms with the green box and Take it back, which deletes with the cookie", async () => {
+    renderStep({ ...PR, yes: { at: 0, head: HEAD, covers_look: false } });
+    const card = within(screen.getByTestId("ae-progress-move"));
+    expect(card.getByTestId("ae-merge-armed")).toHaveTextContent(
+      /Your yes is in, .+This chat merges #378 at commit 4f2a9c1 once all 8 checks pass\. A new push cancels it\./,
+    );
+    expect(card.queryByTestId("ae-merge-for-me-button")).toBeNull();
+    expect(card.queryByTestId("ae-row-done")).toBeNull();
+    expect(card.queryByTestId("ae-merge-help")).toBeNull();
+    fireEvent.click(card.getByTestId("ae-merge-take-back"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/v1/ae/prs/acme/widgets/378/yes");
+    expect(init.method).toBe("DELETE");
+    expect(init.credentials).toBe("same-origin");
+  });
+
+  it("says a new commit cancelled the yes and holds the button off for a few seconds", () => {
+    vi.useFakeTimers();
+    const { update } = renderStep({ ...PR, yes: { at: 0, head: HEAD, covers_look: false } });
+    // The server drops a yes whose head moved: the next list has a new head and no yes.
+    update({ ...PR, head: NEW_HEAD, yes: null });
+    expect(screen.getByTestId("ae-merge-moved")).toHaveTextContent(AE_MERGE_FOR_ME_MOVED);
+    const button = screen.getByTestId("ae-merge-for-me-button");
+    expect(button).toHaveAccessibleName("Merge for me: acme/widgets#378 at commit 9e8d7c6");
+    expect(button).toBeDisabled();
+    act(() => vi.advanceTimersByTime(4100));
+    expect(screen.getByTestId("ae-merge-for-me-button")).toBeEnabled();
+  });
+
+  it("keeps the plain step's buttons when the item carries no pull request", () => {
+    renderStep(null);
+    expect(screen.queryByTestId("ae-merge-for-me")).toBeNull();
+    expect(screen.getByTestId("ae-row-done")).toBeInTheDocument();
+  });
+});

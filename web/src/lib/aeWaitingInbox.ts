@@ -8,6 +8,7 @@ import {
   AE_CARD_ANSWER_MAX,
   type AeWaitingItem,
   aeChatQuestions,
+  aeIsStepId,
   aeMergeWaitIds,
   aeMovesWithoutCard,
   aeStepMessageUrl,
@@ -94,7 +95,7 @@ export function aeOwnRowsOnYou(
   return inbox.filter(
     (item) =>
       aeWaitingIsOwn(item, sessionId, family) &&
-      (item.session_id !== sessionId || !plan || !item.id.startsWith("step:")),
+      (item.session_id !== sessionId || !plan || !aeIsStepId(item.id)),
   ).length;
 }
 
@@ -141,7 +142,7 @@ export function aeChatSummary(group: AeInboxGroup): { line: string; mark: string
   let conflicts = 0;
   for (const item of group.items) {
     if (item.kind === "stopped") stopped += 1;
-    else if (item.id.startsWith("step:")) steps += 1;
+    else if (aeIsStepId(item.id)) steps += 1;
     else if (item.kind === "merge" || item.kind === "conflict") prs += 1;
     else answers += 1;
     if (item.kind === "conflict") conflicts += 1;
@@ -204,7 +205,7 @@ export function aeExplainItem(item: AeWaitingItem): void {
 export function aeClearItem(item: AeWaitingItem, reason: AeDismissReason): void {
   const sessionId = item.session_id;
   if (!sessionId || !aeCanClear(item)) return;
-  if (item.id.startsWith("step:")) {
+  if (aeIsStepId(item.id)) {
     const stepId = aeStepIdOf(item);
     aeDeliver(sessionId, aeStepClearedLine(item.text, stepId, reason), {
       kind: "step-dismiss",

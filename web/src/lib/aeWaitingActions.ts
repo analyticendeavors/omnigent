@@ -4,7 +4,7 @@
 // lets the client tick the item while the line is queued and the server once the chat has it.
 
 import type { AeDismissReason } from "@/lib/aeQueuedActions";
-import { type AeWaitingItem, aeWaitingIsCard } from "@/lib/aeWaitingCards";
+import { type AeWaitingItem, aeIsStepId, aeWaitingIsCard } from "@/lib/aeWaitingCards";
 
 export type { AeDismissReason } from "@/lib/aeQueuedActions";
 
@@ -47,7 +47,7 @@ export function aeStepIdOf(item: Pick<AeWaitingItem, "id" | "step_id" | "session
 
 /** The marker a line about this item ends with; null for a merge or a stopped chat. */
 export function aeItemMarker(item: AeWaitingItem): AeMarker | null {
-  if (item.id.startsWith("step:")) return { type: "step", value: aeStepIdOf(item) };
+  if (aeIsStepId(item.id)) return { type: "step", value: aeStepIdOf(item) };
   if (!aeWaitingIsCard(item)) return null;
   return { type: "card", value: item.id };
 }
@@ -255,5 +255,5 @@ export function aeStepClearedLine(name: string, stepId: string, reason: AeDismis
 /** Whether a clear can be sent for this item: never for a merge or a stopped chat. */
 export function aeCanClear(item: AeWaitingItem): boolean {
   if (!item.session_id) return false;
-  return item.id.startsWith("step:") || aeWaitingIsCard(item);
+  return aeIsStepId(item.id) || aeWaitingIsCard(item);
 }

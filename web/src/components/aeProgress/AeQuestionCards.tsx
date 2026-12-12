@@ -10,6 +10,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   AE_CARD_ANSWER_MAX,
   type AeWaitingItem,
+  aeIsStepId,
   aeQuestionParts,
   aeSetCardHold,
   aeWaitingKindLabel,
@@ -368,7 +369,7 @@ export function QuestionCard({
   const recommended = aeRecommendedIndex(item, choices);
   const tiles = Boolean(choicePictures) || details.some(Boolean);
   // A step reported from the list is not a card: the chat cannot be asked to explain it.
-  const isStep = item.id.startsWith("step:");
+  const isStep = aeIsStepId(item.id);
   const prompt = item.kind === "run" ? item.more?.trim() : undefined;
   // A run card's `more` is its desktop prompt (shown above Copy prompt), never the More block.
   const hasMore = Boolean(item.more?.trim()) && item.kind !== "run";

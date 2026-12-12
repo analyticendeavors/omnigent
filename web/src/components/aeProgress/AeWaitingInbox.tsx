@@ -32,6 +32,7 @@ import {
 } from "@/lib/aeWaitingActions";
 import {
   type AeWaitingItem,
+  aeIsStepId,
   aeWaitingIsCard,
   aeWaitingKindLabel,
   useAeWaitingShown,
@@ -63,6 +64,8 @@ import {
   AE_EXPLAIN_Q,
 } from "@/lib/aeButtonLook";
 import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
+import { AeMergeForMe } from "@/components/aeProgress/AeMergeForMe";
+import { AE_MERGE_FOR_ME_WORDS, aeMergePr } from "@/lib/aeMergeForMe";
 
 const AMBER = "text-amber-700 dark:text-[#e8a23a]";
 const SMALL_BTN =
@@ -116,7 +119,7 @@ function KindButtons({
   const openPage = useAeOpenPage();
   // The chat whose pane draws the list: a row of its own needs no Open chat.
   const here = useContext(HereChat);
-  const isStep = item.id.startsWith("step:");
+  const isStep = aeIsStepId(item.id);
   if (item.kind === "merge" || item.kind === "stopped") return null;
   if (item.kind === "conflict") {
     return (
@@ -444,6 +447,7 @@ export function AeWaitingRow({
 }) {
   useAeActionsInFlight();
   useAeAnsweredHere();
+  const here = useContext(HereChat);
   const [box, setBox] = useState<Box>(null);
   const [asking, setAsking] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
@@ -478,8 +482,11 @@ export function AeWaitingRow({
   const when = item.asked_at ? aeClock(item.asked_at, undefined, nowMs) : "";
   const prompt = item.kind === "run" ? item.more?.trim() : undefined;
   const failed = aeAnswerFailed(item.id);
+  // A merge wait the server read: its facts and Merge for me need the full card.
+  const pr = aeMergePr(item.pr);
   // A step or a task with nothing to choose: one line from a 600 px card, wrapping below (5A).
   const oneLine =
+    !pr &&
     !tick &&
     !asking &&
     !box &&
@@ -582,6 +589,14 @@ export function AeWaitingRow({
           data-testid="ae-row-text"
         >
           {item.text}
+          {pr && (
+            <span
+              className="ml-1.5 text-[11.5px] font-normal whitespace-nowrap text-muted-foreground"
+              data-testid="ae-row-chat-words"
+            >
+              ({AE_MERGE_FOR_ME_WORDS})
+            </span>
+          )}
         </p>
         {failedLine}
         {item.kind === "merge" && item.url && <MergeConflictLine url={item.url} />}
@@ -595,7 +610,18 @@ export function AeWaitingRow({
           </div>
         ) : (
           <>
-            {!asking && (
+            {!asking && pr && (
+              <AeMergeForMe
+                pr={pr}
+                sessionId={item.session_id}
+                nowMs={nowMs}
+                onDone={() => answer("Done")}
+                onPaste={() => setBox("results")}
+                // In its own chat the card is already where Jump would go (as the mockup draws it).
+                jump={item.url && item.session_id !== here ? <RowJump item={item} /> : null}
+              />
+            )}
+            {!asking && !pr && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {buttons}
                 <span className="flex-1" />
@@ -629,7 +655,7 @@ export function AeWaitingRow({
   );
 }
 
-const isStep = (item: AeWaitingItem) => item.id.startsWith("step:");
+const isStep = (item: AeWaitingItem) => aeIsStepId(item.id);
 
 /** A merge waiting on the user whose pull request conflicts with its base: one red line. */
 function MergeConflictLine({ url }: { url: string }) {

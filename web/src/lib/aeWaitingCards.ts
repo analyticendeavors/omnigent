@@ -66,6 +66,8 @@ export interface AeWaitingItem {
   replaces?: string[];
   /** A look card's bound pull request as the server read it: {repo, number, sha, title}. */
   merge_pr?: unknown;
+  /** A merge wait's pull request facts as the server read them (`prstep:` items); else null. */
+  pr?: unknown;
 }
 
 /** A card a newer one replaced, restorable until `undo_until` (epoch seconds). */
@@ -122,7 +124,10 @@ export function aeWaitingKindLabel(kind: string): string {
 const CARD_KINDS: ReadonlySet<string> = new Set(["decide", "task", "look", "vote", "run"]);
 const CARD_ORDER: Record<string, number> = { decide: 0, vote: 1, run: 2, task: 3, look: 4 };
 // A `conflict:` item is a pull request's state, never a card: nothing answers or clears it.
-const PREFIXES = ["step:", "merge:", "conflict:", "stopped:"];
+const PREFIXES = ["step:", "prstep:", "merge:", "conflict:", "stopped:"];
+
+/** A progress step, never a card: a step on the user, or a merge wait the server read (`prstep:`). */
+export const aeIsStepId = (id: string) => id.startsWith("step:") || id.startsWith("prstep:");
 
 /** A question card, not a step, a merge or a stopped chat. */
 export function aeWaitingIsCard(item: Pick<AeWaitingItem, "id">): boolean {
