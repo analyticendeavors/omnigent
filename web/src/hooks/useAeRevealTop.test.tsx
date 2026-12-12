@@ -5,7 +5,7 @@ import {
   ConversationScrollLockContext,
   type ConversationScrollLock,
 } from "@/components/ai-elements/conversation";
-import { useAeRevealTop } from "./useAeRevealTop";
+import { aeAnswerVia, useAeRevealTop } from "./useAeRevealTop";
 
 const HAND = ["wheel", "touchmove", "keydown", "pointerdown"];
 let frames: Map<number, FrameRequestCallback>;
@@ -208,9 +208,12 @@ function Stack({
 function StackCard({ id, height, chat }: { id: string; height: number; chat: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useAeRevealTop(ref, true, id, chat);
+  const send = aeAnswerVia(ref, () => undefined);
   return (
     <div data-testid={id} data-h={height}>
       <span ref={ref} />
+      <button type="button" data-testid={`${id}-answer`} onClick={() => send()} />
+      <button type="button" data-testid={`${id}-more`} />
     </div>
   );
 }
@@ -237,11 +240,13 @@ describe("useAeRevealTop after an answer", () => {
     scrollToBottom: vi.fn(),
     state: { isAtBottom, escapedFromLock: false },
   });
-  /** A tap on the answer: a press, then the click. */
+  /** A tap on a card's button: a press, then the click. */
   const tap = (el: HTMLElement) => {
     fireEvent.pointerDown(el);
     fireEvent.click(el);
   };
+  const answer = (view: ReturnType<typeof render>, id: string) =>
+    tap(view.getByTestId(`${id}-answer`));
   function mountChat(lock: ConversationScrollLock, cards: CardSpec[]) {
     const view = render(<Stack lock={lock} cards={cards} />);
     const chat = view.getByTestId("chat");
@@ -259,7 +264,7 @@ describe("useAeRevealTop after an answer", () => {
     const { view, chat } = mountChat(lock, [[a, 700]]);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(lock.state.isAtBottom).toBe(false);
-    if (opts.press !== false) tap(view.getByTestId(a));
+    if (opts.press !== false) answer(view, a);
     view.rerender(<Stack lock={lock} cards={[]} />);
     opts.between?.(chat);
     scrollIntoView.mockClear();
@@ -322,7 +327,7 @@ describe("useAeRevealTop after an answer", () => {
     const [a] = ids();
     const lock = makeLock();
     const { view, chat } = mountChat(lock, [[a, 700]]);
-    tap(view.getByTestId(a));
+    answer(view, a);
     const remove = vi.spyOn(chat, "removeEventListener");
     view.rerender(<Stack lock={lock} cards={[]} />);
     expect(remove).not.toHaveBeenCalledWith("transcript-scrollbar-drag", expect.anything());
@@ -345,7 +350,7 @@ describe("useAeRevealTop after an answer", () => {
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       act(() => void vi.advanceTimersByTime(1600));
       runFrame();
-      tap(view.getByTestId(a));
+      answer(view, a);
       scrollIntoView.mockClear();
       view.rerender(<Stack lock={lock} cards={[[b, nextHeight]]} />);
       runFrame();
@@ -366,7 +371,7 @@ describe("useAeRevealTop after an answer", () => {
     const [a] = ids();
     const lock = makeLock(false);
     const { view } = mountChat(lock, [[a, 300]]);
-    tap(view.getByTestId(a));
+    answer(view, a);
     view.rerender(<Stack lock={lock} cards={[]} />);
     view.rerender(<Stack lock={lock} cards={[[a, 300]]} />);
     runFrame();
@@ -387,7 +392,7 @@ describe("useAeRevealTop after an answer", () => {
     const s = mountChat(lock2, [[a, 700]]);
     const cardA = s.view.getByTestId(a);
     cardA.dataset.top = "2000";
-    tap(cardA);
+    answer(s.view, a);
     s.view.rerender(<Stack lock={lock2} cards={[]} />);
     scrollIntoView.mockClear();
     s.view.rerender(<Stack lock={lock2} cards={[[b, 900]]} />);
@@ -404,6 +409,107 @@ describe("useAeRevealTop after an answer", () => {
     view.getByTestId(b).dataset.h = "900";
     act(() => resizeCallback());
     expect(scrollIntoView).toHaveBeenCalled();
+    view.unmount();
+  });
+
+  /** Where each scrollIntoView call went. */
+  const movedCards = () =>
+    scrollIntoView.mock.contexts.map((el) => (el as HTMLElement).dataset.testid);
+
+  it("hands the mark to the first card below only, when the view is at the bottom at the wake", () => {
+    const n = idCounter++;
+    const [x, a, b] = [`first-x-${n}`, `first-a-${n}`, `first-b-${n}`];
+    const lock = makeLock();
+    const { view } = mountChat(lock, [
+      [x, 700],
+      [a, 900],
+      [b, 900],
+    ]);
+    act(() => void vi.advanceTimersByTime(1600));
+    runFrame();
+    answer(view, x);
+    lock.state.isAtBottom = true;
+    scrollIntoView.mockClear();
+    view.rerender(
+      <Stack
+        lock={lock}
+        cards={[
+          [a, 900],
+          [b, 900],
+        ]}
+      />,
+    );
+    runFrame();
+    runFrame();
+    runFrame();
+    expect(new Set(movedCards())).toEqual(new Set([a]));
+    view.unmount();
+  });
+
+  it("does not hand over after a press that is not an answer (Show the rest)", () => {
+    const [a, b] = ids();
+    const lock = makeLock();
+    const { view } = mountChat(lock, [[a, 700]]);
+    tap(view.getByTestId(`${a}-more`));
+    fireEvent.keyUp(view.getByTestId(`${a}-more`), { key: "Enter" });
+    view.rerender(<Stack lock={lock} cards={[]} />);
+    scrollIntoView.mockClear();
+    view.rerender(<Stack lock={lock} cards={[[b, 900]]} />);
+    runFrame();
+    runFrame();
+    expectStill(lock);
+    view.unmount();
+  });
+
+  it("does not mark on a re-run for a new lock or chat while the answered card is still pending", () => {
+    const [a, b] = ids();
+    const lock = makeLock();
+    const { view } = mountChat(lock, [
+      [a, 700],
+      [b, 900],
+    ]);
+    act(() => void vi.advanceTimersByTime(1600));
+    runFrame();
+    answer(view, a);
+    scrollIntoView.mockClear();
+    const lock2 = makeLock(false);
+    const both: CardSpec[] = [
+      [a, 700],
+      [b, 900],
+    ];
+    view.rerender(<Stack lock={lock2} cards={both} />);
+    view.rerender(<Stack lock={lock2} cards={both} chat="chat-1b" />);
+    runFrame();
+    runFrame();
+    expectStill(lock2);
+    // The real end of pending still hands over.
+    view.rerender(<Stack lock={lock2} cards={[[b, 900]]} chat="chat-1b" />);
+    runFrame();
+    runFrame();
+    expect(movedCards()).toContain(b);
+    view.unmount();
+  });
+
+  it("hands over to a card revealed before, without moving it when it mounts again", () => {
+    const n = idCounter++;
+    const [x, a] = [`again-x-${n}`, `again-a-${n}`];
+    const lock = makeLock();
+    const first = mountChat(lock, [[a, 900]]);
+    expect(movedCards()).toEqual([a]);
+    first.view.unmount();
+    scrollIntoView.mockClear();
+    const { view } = mountChat(lock, [
+      [x, 300],
+      [a, 900],
+    ]);
+    expect(movedCards()).not.toContain(a);
+    act(() => void vi.advanceTimersByTime(1600));
+    runFrame();
+    answer(view, x);
+    view.rerender(<Stack lock={lock} cards={[[a, 900]]} />);
+    runFrame();
+    runFrame();
+    expect(movedCards()).toContain(a);
     view.unmount();
   });
 });

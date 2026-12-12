@@ -3,11 +3,11 @@
 // elicitation id, then for 1.5 s re-applies when a resize lets the chat's bottom pin move the card.
 // A scroll by hand, an unmount or the end of the window stops everything. Does nothing outside a conversation.
 // 2026-12-12: the reveal releases the bottom follow, so after an answer the next card opened under
-// the composer. A card pressed (click or keyup inside it) that leaves the pending stack while in
-// view leaves a handoff mark for its chat; within aeFollowsAnswer's window the next pending card
-// below it (else the first one) comes into view, unless a scroll by hand came in between.
+// the composer. A card answered through aeAnswerVia that stops pending while in view leaves a
+// handoff mark for its chat; within aeFollowsAnswer's window the next pending card below it (else
+// the first one) takes it and comes into view, unless a scroll by hand came in between.
 
-import { useContext, useLayoutEffect, type RefObject } from "react";
+import { useContext, useLayoutEffect, useRef, type RefObject } from "react";
 import { ConversationScrollLockContext } from "@/components/ai-elements/conversation";
 import {
   AE_ANSWER_HANDOFF_MS,
@@ -24,8 +24,6 @@ const revealed = new Set<string>();
 const HAND_EVENTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 /** A scroll by hand after an answer: no pointerdown, since the tap on the answer is not one. */
 const HANDOFF_HAND_EVENTS = ["wheel", "touchmove", "keydown", AE_SCROLLBAR_DRAG_EVENT] as const;
-/** A press inside the card: how an answer is told from a chat switch or an agent's cancel. */
-const PRESS_EVENTS = ["click", "keyup"] as const;
 const JUMP_PILL = '[data-testid="ask-user-question-jump"]';
 
 /** The last card in view that was answered: when, in which chat, and which card. */
@@ -48,6 +46,20 @@ interface Waiter {
   wake: () => void;
 }
 const waiters = new Set<Waiter>();
+/** Cards whose answer went out through aeAnswerVia: an answer, not an agent's cancel or a chat switch. */
+const answered = new WeakSet<HTMLElement>();
+
+/** Wraps a card's answer sender so the card counts as answered; `ref` is the hook's marker node. */
+export function aeAnswerVia<A extends unknown[], R>(
+  ref: RefObject<HTMLElement | null>,
+  send: (...args: A) => R,
+): (...args: A) => R {
+  return (...args) => {
+    const card = ref.current?.parentElement;
+    if (card) answered.add(card);
+    return send(...args);
+  };
+}
 
 function onHandoffHand(event: Event) {
   if (event.type === "click" && !(event.target as Element | null)?.closest?.(JUMP_PILL)) return;
@@ -83,6 +95,7 @@ function markHandoff(card: HTMLElement, scroller: HTMLElement, chat: string | nu
       ...ready.filter((w) => !above.has(w.card)),
       ...ready.filter((w) => above.has(w.card)),
     ];
+    // The first card in order takes the mark, whatever path it acts on.
     for (const w of order) {
       if (handoff !== mark) break;
       w.wake();
@@ -129,11 +142,14 @@ export function useAeRevealTop(
   conversationId?: string | null,
 ) {
   const lock = useContext(ConversationScrollLockContext);
+  /** What the last pending run saw, for the mark when pending ends. */
+  const seen = useRef<{ card: HTMLElement; chat: string | null; id: string } | null>(null);
   useLayoutEffect(() => {
     // `ref` marks a node inside the card; the card is its parent.
     const card = ref.current?.parentElement;
-    if (!pending || !lock || !card || revealed.has(elicitationId)) return;
+    if (!pending || !lock || !card) return;
     const chat = conversationId ?? null;
+    seen.current = { card, chat, id: elicitationId };
     let scroller: HTMLElement | null = null;
     let held = false;
     let userScrolled = false;
@@ -146,7 +162,6 @@ export function useAeRevealTop(
     let observer: ResizeObserver | null = null;
     /** This card took a handoff: it counts as following the bottom for the rest of its watch. */
     let handedOver = false;
-    let pressed = false;
     const stop = () => {
       stopped = true;
       window.clearTimeout(anchorTimer);
@@ -162,9 +177,6 @@ export function useAeRevealTop(
     const onHand = () => {
       userScrolled = true;
       stop();
-    };
-    const onPress = () => {
-      pressed = true;
     };
     const listenScroller = (el: HTMLElement) => {
       for (const type of HAND_EVENTS) el.addEventListener(type, onHand, { passive: true });
@@ -198,11 +210,12 @@ export function useAeRevealTop(
       // A re-apply that moved nothing means the top cannot get any closer: stop writing until a resize.
       if (wasHeld && el.scrollTop === before) settled = true;
     };
-    const attempt = () => {
+    const attempt = (woken = false) => {
+      if (woken) settled = false;
       if (stopped || settled) return;
       // Not held and not following the bottom: skip every layout read (the frame loop checks
-      // again), unless a card in view in this chat was just answered.
-      const afterAnswer = !held && !handedOver && !lock.state.isAtBottom;
+      // again), unless a card in view in this chat was just answered. A woken card takes the mark.
+      const afterAnswer = woken || (!held && !handedOver && !lock.state.isAtBottom);
       if (afterAnswer && !handoff) return;
       if (!scroller && !findScroller()) return;
       if (!scroller) return;
@@ -230,7 +243,7 @@ export function useAeRevealTop(
       if (go) reveal(scroller);
     };
     // Watch for WATCH_MS; a handoff to a card whose watch ended starts it again.
-    const start = () => {
+    const start = (woken = false) => {
       if (!stopped) return;
       stopped = false;
       settled = false;
@@ -246,24 +259,31 @@ export function useAeRevealTop(
             });
       observer?.observe(card);
       if (scroller) listenScroller(scroller);
-      attempt();
+      attempt(woken);
       frame = requestAnimationFrame(function again() {
         attempt();
         if (!stopped) frame = requestAnimationFrame(again);
       });
     };
-    for (const type of PRESS_EVENTS) card.addEventListener(type, onPress, { passive: true });
-    // A card still watching tries the mark at once, so the first card in order takes it.
-    const waiter: Waiter = { card, chat, wake: () => (stopped ? start() : attempt()) };
+    const waiter: Waiter = { card, chat, wake: () => (stopped ? start(true) : attempt(true)) };
     waiters.add(waiter);
-    start();
+    // A card revealed before (a chat switch back) still waits for a handoff, but does not move on mount.
+    if (!revealed.has(elicitationId)) start();
     return () => {
       waiters.delete(waiter);
-      for (const type of PRESS_EVENTS) card.removeEventListener(type, onPress);
-      // Answered (a press inside it) while in view: hand over to the next pending card.
-      const el = scroller ?? scrollParent(card);
-      if (pressed && el && inView(card, el)) markHandoff(card, el, chat, elicitationId);
       stop();
     };
   }, [ref, pending, elicitationId, lock, conversationId]);
+  // Only the end of pending (an answer, a cancel or an unmount) leaves a mark, never a re-run on
+  // another dependency; after this effect's sibling above, so the card is off the waiter list.
+  useLayoutEffect(() => {
+    if (!pending) return;
+    return () => {
+      const last = seen.current;
+      if (!last || !answered.has(last.card)) return;
+      answered.delete(last.card);
+      const el = scrollParent(last.card);
+      if (el && inView(last.card, el)) markHandoff(last.card, el, last.chat, last.id);
+    };
+  }, [pending]);
 }

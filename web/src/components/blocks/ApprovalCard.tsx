@@ -53,7 +53,7 @@ import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
 import { aeChoiceCardParts } from "@/lib/aeChoiceCard";
 import { aeOptionLabel, aeSplitReading } from "@/lib/aeReadFirst";
-import { useAeRevealTop } from "@/hooks/useAeRevealTop";
+import { aeAnswerVia, useAeRevealTop } from "@/hooks/useAeRevealTop";
 import { AE_EXPLAIN_MORE_FEEDBACK, aeIsExplainMore } from "@/lib/aeExplainMore";
 import {
   useAeAskCard,
@@ -303,7 +303,8 @@ export function ApprovalCard({
   // the child's elicitation rather than the main conversation's. null (the main
   // transcript) leaves submitApproval on its active-conversation default.
   const scopedConversationId = useContext(ConversationScopeContext);
-  const submit: SubmitApprovalFn =
+  const cardRef = useRef<HTMLSpanElement>(null);
+  const submitVerdict: SubmitApprovalFn =
     onSubmit ??
     ((id, action, content, meta) => {
       const store = useChatStore.getState();
@@ -316,6 +317,7 @@ export function ApprovalCard({
         void store.submitApproval(id, action, content, withSource);
       }
     });
+  const submit = aeAnswerVia(cardRef, submitVerdict);
   const submitBinary = (action: "accept" | "decline") => {
     submit(elicitationId, action);
   };
@@ -403,7 +405,6 @@ export function ApprovalCard({
   const aeBrief = useAeBriefCard(requestedSchema, conversationId, requester != null, toolName);
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
   // A pending card taller than the chat view opens at its top (AE).
-  const cardRef = useRef<HTMLSpanElement>(null);
   useAeRevealTop(cardRef, status === "pending", elicitationId, conversationId);
   // External URL: the elicitation points to a third-party page (OAuth,
   // external MCP server, etc.) — show a link. Our own /approve/...
