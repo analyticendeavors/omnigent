@@ -103,6 +103,7 @@ import {
   useAeWaitingList,
   useAeWaitingShown,
 } from "@/lib/aeWaitingCards";
+import { aeActInFlight } from "@/lib/aeServerQueue";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
 import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
 import { aeConflictItemFor, aeInboxItems, aeOwnRowsOnYou } from "@/lib/aeWaitingInbox";
@@ -1048,15 +1049,20 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     // openTray too: a reveal can ask for the list while it is already empty.
     if (listEmptied && openTray && openTray !== "timeline") setOpenTray(null);
   }, [listEmptied, openTray]);
-  // The owner's open cards, rows and pop-ups here. When the last one goes (answered, dismissed,
-  // or cleared in another tab) the tray closes, the timeline included; one opened with none stays.
-  const openOwn = questions.length + rowsOnYou + popups.length;
-  const openOwnBefore = useRef(openOwn);
+  // The owner's open cards, pop-ups and every row of theirs the tray lists, own plan steps
+  // included, plus an act still on its way (a refused one comes back). When the last one goes
+  // in this chat (answered, dismissed, or cleared in another tab) the tray closes, the timeline
+  // included; one opened with none stays, and so does one the dock carries to another chat.
+  const ownRows = isMaster ? 0 : inbox.filter((i) => aeWaitingIsOwn(i, sessionId, family)).length;
+  const sending = ownQueued.filter((i) => aeActInFlight(i.id)).length;
+  const openOwn = questions.length + ownRows + popups.length + sending;
+  const openOwnBefore = useRef({ sessionId, count: openOwn });
   useEffect(() => {
     const before = openOwnBefore.current;
-    openOwnBefore.current = openOwn;
-    if (before > 0 && openOwn === 0 && hold === null) setOpenTray(null);
-  }, [openOwn, hold]);
+    openOwnBefore.current = { sessionId, count: openOwn };
+    if (before.sessionId !== sessionId) return;
+    if (before.count > 0 && openOwn === 0 && hold === null) setOpenTray(null);
+  }, [sessionId, openOwn, hold]);
   // A timeline left open must not come back by itself with a later record or question.
   useEffect(() => {
     if (!sheet) setOpenTray((was) => (was === "timeline" ? null : was));

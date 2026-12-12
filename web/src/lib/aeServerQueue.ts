@@ -134,6 +134,33 @@ async function post(path: string, body: unknown): Promise<Record<string, unknown
   return data;
 }
 
+/** The list with a refused act's item open again, where it was before the act moved it. */
+export function aeTakeBackQueued(list: AeWaitingList, item: AeWaitingItem): AeWaitingList {
+  const known = (list.queued ?? []).find((one) => one.id === item.id);
+  if (!known || known.queue_id || list.items.some((one) => one.id === item.id)) return list;
+  const sid = item.session_id ?? "";
+  const bySession = { ...list.counts_by_session };
+  if (sid) bySession[sid] = (bySession[sid] ?? 0) + 1;
+  const counts: Record<string, number> = { ...list.counts };
+  counts[item.kind] = (counts[item.kind] ?? 0) + 1;
+  return {
+    ...list,
+    items: [...list.items, item],
+    queued: list.queued.filter((one) => one.id !== item.id),
+    counts,
+    counts_by_session: bySession,
+    total: list.total + 1,
+  };
+}
+
+// The acts posted and not yet answered, by item id: the item is queued, but not settled.
+const inFlight = new Set<string>();
+
+/** Whether an act on this item is still on its way to the server. */
+export function aeActInFlight(itemId: string): boolean {
+  return inFlight.has(itemId);
+}
+
 /**
  * Record an act on the server. The item shows as queued at once; a refused act puts it back
  * (the list is read again) and throws with the server's reason.
@@ -145,6 +172,7 @@ export async function aeQueueAct(
 ): Promise<void> {
   const qc = client;
   const word = act.kind === "step" ? act.as : act.kind;
+  inFlight.add(item.id);
   qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
     list ? aeMoveToQueued(list, item.id, line, word) : list,
   );
@@ -152,10 +180,19 @@ export async function aeQueueAct(
   try {
     const data = await post(path, body);
     const queueId = typeof data.queue_id === "string" ? data.queue_id : undefined;
+    inFlight.delete(item.id);
     qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
       list ? aeMoveToQueued(list, item.id, line, word, queueId) : list,
     );
+  } catch (failure) {
+    // Refused: the item is open again here at once, not only after the next read.
+    inFlight.delete(item.id);
+    qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
+      list ? aeTakeBackQueued(list, item) : list,
+    );
+    throw failure;
   } finally {
+    inFlight.delete(item.id);
     void qc?.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
   }
 }

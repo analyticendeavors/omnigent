@@ -38,8 +38,9 @@ import { aeRevealDock } from "@/lib/aeDockReveal";
 import { AE_ACCOUNT_FOLLOW_UP_DELAYS_MS } from "@/lib/aeClaudeAccount";
 import { AeActionDock } from "./AeActionDock";
 import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
-import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
+import { AE_WAITING_QUERY_KEY, type AeWaitingItem, type AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_PROGRESS_PLAN_SAMPLE, AE_PROGRESS_SAMPLE } from "./aeProgress/aeProgressSample";
+import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { ComposerWorkspaceBar } from "./composer/ComposerControls";
 import { ComposerPrLink } from "./composer/ComposerPrLink";
 
@@ -124,7 +125,7 @@ function renderDock(texts: string[], pending: Question[] = [], labels?: Record<s
     available: true,
     prs: tracked.map((u) => ({ url: u })),
   });
-  const view = render(
+  const tree = (sessionId: string) => (
     <QueryClientProvider client={qc}>
       <MemoryRouter>
         <Questions pending={pending} />
@@ -132,7 +133,7 @@ function renderDock(texts: string[], pending: Question[] = [], labels?: Record<s
         <form onSubmit={composerSubmit} data-testid="form">
           <ComposerWorkspaceBar data-testid="composer-workspace-controls">
             <ComposerPrLink state="ready" prCount={7} prNumber={180} onOpen={() => {}} />
-            <AeActionDock sessionId="s1" />
+            <AeActionDock sessionId={sessionId} />
             <div className="ml-auto" data-testid="bar-right-cluster" />
           </ComposerWorkspaceBar>
           <div data-composer-card="" data-testid="composer-card">
@@ -140,9 +141,12 @@ function renderDock(texts: string[], pending: Question[] = [], labels?: Record<s
           </div>
         </form>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { ...view, qc };
+  const view = render(tree("s1"));
+  // The same dock shown another chat, as a parent that keeps it mounted would.
+  const showChat = (sessionId: string) => view.rerender(tree(sessionId));
+  return { ...view, qc, showChat };
 }
 
 function serve(cards: Record<number, AePrCard>) {
@@ -2260,6 +2264,55 @@ describe("the dock with this chat's open questions", () => {
         });
       });
       await vi.waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
+    });
+
+    // Review round 1, G3: the last-card watch carried one chat's count into the next.
+    it("keeps another chat's tray open when the dock moves to it from a chat with a card", async () => {
+      const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [ask()], [], { s1: 1 });
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+      // The other chat's record is read already, so its track and tray stand at once.
+      view.qc.setQueryData(
+        aeProgressQueryKey("s2"),
+        view.qc.getQueryData(aeProgressQueryKey("s1")),
+      );
+      view.showChat("s2");
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+    });
+
+    // Review round 1, G3: a refused answer is not the last card leaving.
+    it("stays open when the server refuses the answer and the card comes back", async () => {
+      const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [ask()], [], { s1: 1 });
+      const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
+      vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
+        /\/v1\/ae\/cards\/[^/]+\/answer$/.test(String(input))
+          ? json({ error: { message: "This card was closed" } }, 409)
+          : routes(input, init),
+      );
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      const tray = within(screen.getByTestId("ae-dock-tray"));
+      fireEvent.click(tray.getByRole("button", { name: /Keep \$5/ }));
+      await vi.waitFor(() =>
+        expect(view.qc.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)?.items).toHaveLength(1),
+      );
+      expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+      expect(screen.getByText(/What monthly picture budget/)).toBeTruthy();
+    });
+
+    // Review round 1, C3: the count left out this chat's own plan steps the tray lists.
+    it("stays open on this chat's own step after its question is answered", async () => {
+      const view = renderWithQuestions(AE_PROGRESS_PLAN_SAMPLE, [ask()], [], { s1: 2 });
+      answerable(view, [ask()], []);
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      const tray = within(screen.getByTestId("ae-dock-tray"));
+      expect(within(tray.getByTestId("ae-questions")).getByTestId("ae-q-steps")).toBeTruthy();
+      fireEvent.click(tray.getByRole("button", { name: /Keep \$5/ }));
+      await vi.waitFor(() => expect(screen.queryByText(/What monthly picture budget/)).toBeNull());
+      const after = within(screen.getByTestId("ae-dock-tray"));
+      expect(after.getAllByTestId("ae-progress-move").length).toBeGreaterThan(0);
     });
 
     it("leaves a timeline opened with no cards open when the list is read again", async () => {
