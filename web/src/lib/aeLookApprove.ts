@@ -58,16 +58,32 @@ export const AE_LOOK_APPROVE_ONLY = "Approve only";
 export const AE_LOOK_MERGE_HELP =
   "One time, for this commit only. It still waits for green checks and the recorded review.";
 
-/** The green box once the look and the yes are in; `clock` is null for a yes read on load. */
+/**
+ * The green box once a yes is in: `clock` is null for a yes read on load, and `look` says
+ * whether the look is approved too (a plain Merge for me yes from the merge-wait row is not).
+ */
 export function aeLookArmedText(
   b: AeLookBinding,
   clock: string | null,
+  look: boolean,
 ): { title: string; body: string } {
+  if (!look)
+    return {
+      title: "Your yes is in; the look is not approved yet.",
+      body: `Commit ${aeLookShortSha(b)} still needs your look before it merges.`,
+    };
   return {
     title: clock ? `Your look and your yes, given ${clock}` : "Your look and your yes are in",
     body: `Commit ${aeLookShortSha(b)} merges once all checks pass and the review is recorded.`,
   };
 }
+
+/** The yes route takes only a full head; a card bound to a shorter one offers Approve only. */
+export const aeLookFullSha = (b: AeLookBinding) => /^[0-9a-f]{40}$/i.test(b.sha);
+
+/** GitHub's head and the card's bound head name the same commit (case aside). */
+export const aeLookSameHead = (b: AeLookBinding, head: string | null) =>
+  head !== null && head.toLowerCase() === b.sha.toLowerCase();
 
 /** What the gate's read says about the card's pull request, as far as the card needs it. */
 export interface AeLookGate {
@@ -75,17 +91,20 @@ export interface AeLookGate {
   askMode: boolean;
   /** A yes is stored and valid for GitHub's head now. */
   ownerYes: boolean;
+  /** A look approval is stored for GitHub's head now. */
+  lookApproved: boolean;
   head: string | null;
 }
 
 /** The gate read's answer for the card, or null when it is not one. */
 export function aeLookGate(raw: unknown): AeLookGate | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { mode, ask_reason, owner_yes, head } = raw as Record<string, unknown>;
+  const { mode, ask_reason, owner_yes, look_approved, head } = raw as Record<string, unknown>;
   if (typeof mode !== "string") return null;
   return {
     askMode: mode === "ask" && ask_reason === "mode",
     ownerYes: owner_yes === true,
+    lookApproved: look_approved === true,
     head: typeof head === "string" && /^[0-9a-f]{40}$/i.test(head) ? head : null,
   };
 }

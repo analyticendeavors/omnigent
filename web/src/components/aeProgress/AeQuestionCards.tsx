@@ -565,6 +565,7 @@ export function QuestionCard({
           cardId={item.id}
           binding={lookBinding}
           sessionId={item.session_id}
+          pictures={stripPictures.length > 0 || choicePictures !== null}
           answered={done}
         />
       )}

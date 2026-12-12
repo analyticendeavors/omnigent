@@ -24,13 +24,23 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-function renderApprove(sessionId: string | null = null, answered = false) {
+function renderApprove(
+  sessionId: string | null = null,
+  answered = false,
+  opts: { pictures?: boolean; sha?: string } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const binding = aeLookBinding(BOUND);
+  const binding = aeLookBinding({ ...BOUND, sha: opts.sha ?? SHA });
   if (!binding) throw new Error("binding");
   return render(
     <QueryClientProvider client={client}>
-      <AeLookApprove cardId="card1" binding={binding} sessionId={sessionId} answered={answered} />
+      <AeLookApprove
+        cardId="card1"
+        binding={binding}
+        sessionId={sessionId}
+        pictures={opts.pictures ?? true}
+        answered={answered}
+      />
     </QueryClientProvider>,
   );
 }
@@ -182,11 +192,13 @@ describe("AeLookApprove: Looks good, merge for me", () => {
     expect(screen.queryByTestId("ae-q-look-merge")).toBeNull();
   });
 
-  it("keeps today's Answered on an answered card and does not read the gate", () => {
+  it("keeps today's Answered on an answered card and offers no merge button", async () => {
     routes();
     renderApprove("sess1", true);
+    await waitFor(() => expect(calls(GATE_URL)).toHaveLength(1));
+    await tick();
     expect(screen.getByTestId("ae-q-look-approve").textContent).toBe("Answered");
-    expect(calls(GATE_URL)).toHaveLength(0);
+    expect(screen.queryByTestId("ae-q-look-merge")).toBeNull();
   });
 
   it("sends one cookie POST with covers_look, the bound sha and the card's chat, then shows the green box", async () => {
@@ -229,7 +241,15 @@ describe("AeLookApprove: Looks good, merge for me", () => {
   });
 
   it("shows the after state on load when a yes is stored for this head", async () => {
-    routes({ gate: json(200, { mode: "ask", ask_reason: "mode", owner_yes: true, head: SHA }) });
+    routes({
+      gate: json(200, {
+        mode: "ask",
+        ask_reason: "mode",
+        owner_yes: true,
+        look_approved: true,
+        head: SHA,
+      }),
+    });
     renderApprove("sess1");
     const box = await screen.findByTestId("ae-q-look-armed");
     expect(box.textContent).toContain("Your look and your yes are in");
@@ -284,5 +304,112 @@ describe("AeLookApprove: Looks good, merge for me", () => {
     expect(calls(YES_URL)).toHaveLength(0);
     expect((screen.getByTestId("ae-q-look-approve") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByTestId("ae-q-look-merge")).toBeNull();
+  });
+
+  it("offers only Approve on a card that draws no pictures", async () => {
+    routes();
+    renderApprove("sess1", false, { pictures: false });
+    await waitFor(() => expect(calls(GATE_URL)).toHaveLength(1));
+    await tick();
+    expect(screen.queryByTestId("ae-q-look-merge")).toBeNull();
+    expect(screen.queryByTestId("ae-q-look-help")).toBeNull();
+    expect(screen.getByTestId("ae-q-look-approve").textContent).toBe("Approve");
+  });
+
+  it("offers no merge button on a card bound to a short head", async () => {
+    routes();
+    renderApprove("sess1", false, { sha: SHA.slice(0, 7) });
+    await waitFor(() => expect(calls(GATE_URL)).toHaveLength(1));
+    await tick();
+    expect(screen.queryByTestId("ae-q-look-merge")).toBeNull();
+    expect(screen.getByTestId("ae-q-look-approve").textContent).toBe("Approve");
+  });
+
+  it("matches a stored yes to the bound head whatever the case", async () => {
+    routes({
+      gate: json(200, {
+        mode: "ask",
+        ask_reason: "mode",
+        owner_yes: true,
+        look_approved: true,
+        head: SHA.toUpperCase(),
+      }),
+    });
+    renderApprove("sess1");
+    expect((await screen.findByTestId("ae-q-look-armed")).textContent).toContain(
+      "Your look and your yes are in",
+    );
+  });
+
+  it("says the look is not approved for a plain yes, and keeps Approve only and Take it back", async () => {
+    routes({
+      gate: json(200, {
+        mode: "ask",
+        ask_reason: "mode",
+        owner_yes: true,
+        look_approved: false,
+        head: SHA,
+      }),
+    });
+    renderApprove("sess1");
+    const box = await screen.findByTestId("ae-q-look-armed");
+    expect(box.textContent).toContain("Your yes is in; the look is not approved yet.");
+    expect(box.textContent).not.toContain("Your look and your yes");
+    expect(screen.getByTestId("ae-q-look-approve").textContent).toBe("Approve only");
+    expect(screen.getByTestId("ae-q-look-take-back")).toBeTruthy();
+    expect(screen.queryByTestId("ae-q-look-merge")).toBeNull();
+  });
+
+  it("takes covers_look from the server's answer, not from the press", async () => {
+    routes({ post: json(200, { sha: SHA, at: 1_765_500_000, covers_look: false }) });
+    renderApprove("sess1");
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    expect((await screen.findByTestId("ae-q-look-armed")).textContent).toContain(
+      "Your yes is in; the look is not approved yet.",
+    );
+    expect(screen.getByTestId("ae-q-look-approve").textContent).toBe("Approve only");
+  });
+
+  it("keeps the green box and Take it back when a later read is no longer an Ask by mode", async () => {
+    let gate = { mode: "ask", ask_reason: "mode", owner_yes: false, head: SHA as string | null };
+    routes({ gate: () => Promise.resolve(json(200, gate)) });
+    renderApprove("sess1");
+    const merge = await screen.findByTestId("ae-q-look-merge");
+    // The read the press starts answers with a GitHub failure.
+    gate = { mode: "ask", ask_reason: "github", owner_yes: false, head: null };
+    fireEvent.click(merge);
+    await screen.findByTestId("ae-q-look-armed");
+    await waitFor(() => expect(calls(GATE_URL)).toHaveLength(2));
+    await tick();
+    await tick();
+    expect(screen.getByTestId("ae-q-look-armed")).toBeTruthy();
+    expect(screen.getByTestId("ae-q-look-take-back")).toBeTruthy();
+  });
+
+  it("keeps Take it back after a lost press and then a failed take back", async () => {
+    routes({
+      post: () => Promise.reject(new TypeError("offline")),
+      del: () => Promise.reject(new TypeError("offline")),
+    });
+    renderApprove("sess1");
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    fireEvent.click(await screen.findByTestId("ae-q-look-take-back"));
+    await waitFor(() => expect(calls(YES_URL, "DELETE")).toHaveLength(1));
+    expect((await screen.findByTestId("ae-q-look-error")).textContent).toMatch(
+      /^Could not reach the server, so the yes was not taken back/,
+    );
+    expect(screen.getByTestId("ae-q-look-take-back")).toBeTruthy();
+  });
+
+  it("keeps Take it back after a lost press and then Approve only", async () => {
+    routes({ post: () => Promise.resolve(json(503, {})) });
+    renderApprove("sess1");
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    await screen.findByTestId("ae-q-look-error");
+    fireEvent.click(screen.getByTestId("ae-q-look-approve"));
+    await waitFor(() =>
+      expect(screen.getByTestId("ae-q-look-approve").textContent).toBe("Approved"),
+    );
+    expect(screen.getByTestId("ae-q-look-take-back")).toBeTruthy();
   });
 });

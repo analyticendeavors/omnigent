@@ -7,7 +7,9 @@ import {
   AE_LOOK_MERGE_HELP,
   AE_LOOK_MERGE_LABEL,
   aeLookArmedText,
+  aeLookFullSha,
   aeLookRef,
+  aeLookSameHead,
   aeLookShortSha,
   approveAeLook,
   fetchAeLookGate,
@@ -23,6 +25,9 @@ import { aeClock } from "@/lib/aeProgress";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { cn } from "@/lib/utils";
 
+/** Past the gate read's 30 s server cache, with a margin. */
+const GATE_SETTLE_MS = 35_000;
+
 const gateKey = (b: AeLookBinding) => ["ae-look-gate", b.repo, b.number] as const;
 
 /**
@@ -36,25 +41,32 @@ export function AeLookApprove({
   cardId,
   binding,
   sessionId = null,
+  pictures = false,
   answered = false,
 }: {
   cardId: string;
   binding: AeLookBinding;
   /** The card's chat, which the yes is given in; without one only Approve shows. */
   sessionId?: string | null;
+  /** The card draws pictures, so a press can honestly cover a look; without them only Approve. */
+  pictures?: boolean;
   answered?: boolean;
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
-  const [yesAt, setYesAt] = useState<number | null>(null);
-  const [takenBack, setTakenBack] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  // The yes this card's own press stored, from the server's answer.
+  const [localYes, setLocalYes] = useState<{ at: number; look: boolean } | null>(null);
+  // A press whose answer was lost: a yes may be stored, so Take it back stays.
+  const [unsure, setUnsure] = useState(false);
+  // When the last call ended: a gate read from before it says nothing about the yes now.
+  const [actedAt, setActedAt] = useState(0);
   const inFlight = useRef(false);
   const gate = useQuery({
     queryKey: gateKey(binding),
     queryFn: () => fetchAeLookGate(binding),
-    enabled: !answered && Boolean(sessionId),
+    enabled: Boolean(sessionId),
     retry: false,
     staleTime: 30_000,
   });
@@ -65,16 +77,16 @@ export function AeLookApprove({
     setBusy(true);
     setFailure(null);
     work()
-      .catch((error: unknown) =>
-        setFailure({
-          text: error instanceof Error ? error.message : String(error),
-          unsure: error instanceof AeMergeYesError && error.unsure,
-        }),
-      )
+      .catch((error: unknown) => {
+        if (error instanceof AeMergeYesError && error.unsure) setUnsure(true);
+        setFailure(error instanceof Error ? error.message : String(error));
+      })
       .finally(() => {
         inFlight.current = false;
         setBusy(false);
+        setActedAt(Date.now());
         void client.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+        void client.invalidateQueries({ queryKey: gateKey(binding) });
       });
   };
   const approve = () => {
@@ -88,24 +100,43 @@ export function AeLookApprove({
     if (!sessionId) return;
     run(async () => {
       const yes = await sayAeMergeYes(binding, binding.sha, sessionId, true);
-      setTakenBack(false);
-      setYesAt(yes.at);
+      setLocalYes({ at: yes.at, look: yes.coversLook });
     });
   };
   const takeBack = () =>
     run(async () => {
       await takeBackAeMergeYes(binding);
-      setYesAt(null);
-      setTakenBack(true);
-      void client.invalidateQueries({ queryKey: gateKey(binding) });
+      setLocalYes(null);
+      setUnsure(false);
     });
 
   const read = gate.data;
-  const twoButtons = !answered && !done && Boolean(sessionId) && read?.askMode === true;
-  // A yes stored for this head before the card rendered shows the after state on load.
-  const storedYes = !takenBack && read?.ownerYes === true && read.head === binding.sha;
-  const armed = twoButtons && (yesAt !== null || storedYes);
-  const armedText = armed ? aeLookArmedText(binding, yesAt === null ? null : aeClock(yesAt)) : null;
+  const fresh = read !== undefined && gate.dataUpdatedAt > actedAt;
+  // Only a read taken past the gate's 30 s cache after the last call can say no yes is stored:
+  // a cached events read from before a press answers no.
+  const settled = read !== undefined && gate.dataUpdatedAt > actedAt + GATE_SETTLE_MS;
+  const readNoYes = settled && read.head !== null && !read.ownerYes;
+  const readYes = fresh && read.ownerYes && aeLookSameHead(binding, read.head);
+  const yes = readNoYes
+    ? null
+    : (localYes ?? (readYes ? { at: null as number | null, look: read.lookApproved } : null));
+  const lookOk =
+    done ||
+    (yes?.look ?? false) ||
+    (fresh && read.lookApproved && aeLookSameHead(binding, read.head));
+  const mayHaveYes = yes !== null || (unsure && !readNoYes);
+  const offer =
+    !answered &&
+    !done &&
+    yes === null &&
+    pictures &&
+    Boolean(sessionId) &&
+    aeLookFullSha(binding) &&
+    read?.askMode === true;
+  const armedText =
+    yes !== null
+      ? aeLookArmedText(binding, yes.at === null ? null : aeClock(yes.at), lookOk)
+      : null;
   const url = `https://github.com/${binding.repo}/pull/${binding.number}`;
   const prLine = (
     <a
@@ -139,17 +170,27 @@ export function AeLookApprove({
     <button
       type="button"
       disabled={busy || done || answered}
-      className={cn(AE_BTN, twoButtons ? AE_BTN_OTHER : AE_BTN_MAIN)}
+      className={cn(AE_BTN, offer || yes !== null ? AE_BTN_OTHER : AE_BTN_MAIN)}
       onClick={approve}
       aria-label={`Approve the look of ${aeLookRef(binding)} at ${aeLookShortSha(binding)}`}
       data-testid="ae-q-look-approve"
     >
-      {done ? "Approved" : answered ? "Answered" : twoButtons ? AE_LOOK_APPROVE_ONLY : "Approve"}
+      {done
+        ? "Approved"
+        : answered
+          ? "Answered"
+          : offer || yes !== null
+            ? AE_LOOK_APPROVE_ONLY
+            : "Approve"}
     </button>
   );
 
   return (
-    <div className="mt-1.5 mb-2" data-testid="ae-q-look" data-form={twoButtons ? "merge" : "plain"}>
+    <div
+      className="mt-1.5 mb-2"
+      data-testid="ae-q-look"
+      data-form={yes !== null ? "armed" : offer ? "merge" : "plain"}
+    >
       {armedText ? (
         <>
           <div
@@ -164,11 +205,12 @@ export function AeLookApprove({
             </div>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            {!lookOk && !answered && approveButton}
             {takeBackButton}
             {prLine}
           </div>
         </>
-      ) : twoButtons ? (
+      ) : offer ? (
         <>
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -183,7 +225,7 @@ export function AeLookApprove({
               {AE_LOOK_MERGE_LABEL}
             </button>
             {approveButton}
-            {failure?.unsure && takeBackButton}
+            {mayHaveYes && takeBackButton}
           </div>
           <div className="mt-1.5 flex">{prLine}</div>
           <p className="mt-1 mb-0 text-[12.5px] text-muted-foreground" data-testid="ae-q-look-help">
@@ -193,6 +235,7 @@ export function AeLookApprove({
       ) : (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
           {approveButton}
+          {mayHaveYes && takeBackButton}
           {prLine}
         </div>
       )}
@@ -202,7 +245,7 @@ export function AeLookApprove({
           className="mt-1 text-[12.5px] text-red-600 dark:text-red-400"
           data-testid="ae-q-look-error"
         >
-          {failure.text}
+          {failure}
         </p>
       )}
     </div>

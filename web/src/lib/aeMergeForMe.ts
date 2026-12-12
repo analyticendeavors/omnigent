@@ -289,7 +289,8 @@ export async function sayAeMergeYes(
     yesOf({ at: row.at, head: row.sha, covers_look: row.covers_look }) ?? {
       at: Date.now() / 1000,
       head: sha,
-      coversLook,
+      // Only the server's answer says the look was written too.
+      coversLook: false,
     }
   );
 }
