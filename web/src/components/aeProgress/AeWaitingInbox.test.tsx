@@ -571,3 +571,28 @@ describe("the grouped inbox across the 720 px switch", () => {
     }
   });
 });
+
+describe("W5: a stopped chat's row (vote 4A)", () => {
+  const STOPPED = item({
+    id: "stopped:conv_s",
+    kind: "stopped",
+    text: "Stopped: needs a new Krisp sign-in code",
+    choices: [],
+    session_id: "conv_s",
+    session_title: "Krisp notes",
+    session_stopped: true,
+  });
+
+  it("offers Open chat and Dismiss, and Dismiss clears it on the server", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    renderInbox([STOPPED]);
+    const line = screen.getByTestId("ae-progress-move");
+    expect(within(line).getByTestId("ae-row-open-chat")).toHaveTextContent("Open chat");
+    fireEvent.click(within(line).getByTestId("ae-row-dismiss-stopped"));
+    await vi.waitFor(() =>
+      expect(fetchMock.mock.calls.some(([path]) => path === "/v1/ae/stopped/dismiss")).toBe(true),
+    );
+    const call = fetchMock.mock.calls.find(([path]) => path === "/v1/ae/stopped/dismiss")!;
+    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ session_id: "conv_s" });
+  });
+});

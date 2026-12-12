@@ -19,6 +19,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { showToast } from "@/components/ui/toast";
 import { aeCanAllow, aeResolvePrompt } from "@/lib/aePromptItem";
+import { aeDismissStopped } from "@/lib/aeStoppedDismiss";
 import { aeClock } from "@/lib/aeProgress";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
 import {
@@ -121,7 +122,8 @@ function KindButtons({
   // The chat whose pane draws the list: a row of its own needs no Open chat.
   const here = useContext(HereChat);
   const isStep = aeIsStepId(item.id);
-  if (item.kind === "merge" || item.kind === "stopped") return null;
+  if (item.kind === "merge") return null;
+  if (item.kind === "stopped") return <StoppedActions item={item} here={here} />;
   if (item.kind === "prompt" || item.kind === "stuck") {
     return <PromptActions item={item} here={here} />;
   }
@@ -717,6 +719,42 @@ function RowExplain({ item }: { item: AeWaitingItem }) {
 }
 
 /** Jump: a chat link in the app, a pull request in a new tab. */
+/** A stopped chat's Open chat and Dismiss (vote 4A); Dismiss clears it on the server. */
+function StoppedActions({ item, here }: { item: AeWaitingItem; here: string | null }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const sessionId = item.session_id;
+  if (!sessionId) return null;
+  return (
+    <span className="contents">
+      {sessionId !== here && (
+        <button
+          type="button"
+          className={OTHER_BTN}
+          onClick={() => navigate(`/c/${encodeURIComponent(sessionId)}`)}
+          data-testid="ae-row-open-chat"
+        >
+          Open chat ›
+        </button>
+      )}
+      <button
+        type="button"
+        className={OTHER_BTN}
+        onClick={() =>
+          aeDismissStopped(queryClient, sessionId).catch((error: unknown) =>
+            showToast(
+              `Could not dismiss it: ${error instanceof Error ? error.message : "try again"}.`,
+            ),
+          )
+        }
+        data-testid="ae-row-dismiss-stopped"
+      >
+        Dismiss
+      </button>
+    </span>
+  );
+}
+
 /** A pop-up's Allow and Deny, answered in the chat that owns it; Open chat for the rest. */
 function PromptActions({ item, here }: { item: AeWaitingItem; here: string | null }) {
   const navigate = useNavigate();
