@@ -72,7 +72,6 @@ import {
   aeActionSending,
   aeQueuedSent,
 } from "@/lib/aeQueuedActions";
-import { aeAnsweredDequeued } from "@/lib/aeAnsweredHere";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import { isMessageItem, type ConversationItem, type MessageItem } from "@/lib/conversationItems";
 import { buildBubbles } from "@/lib/renderItems";
@@ -2012,8 +2011,6 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
   },
 
   dequeueMessage: (queueId) => {
-    const gone = get().queuedMessages.find((m) => m.queueId === queueId);
-    if (gone) aeAnsweredDequeued(gone.aeAction);
     setActive((s) => ({
       queuedMessages: s.queuedMessages.filter((m) => m.queueId !== queueId),
     }));

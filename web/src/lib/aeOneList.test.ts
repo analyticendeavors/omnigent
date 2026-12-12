@@ -1,4 +1,5 @@
 // Round 4 part W: every counter reads the server's one waiting list.
+import type { AeWaitingList } from "@/lib/aeWaitingCards";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
@@ -38,7 +39,7 @@ describe("W1: counters read the list's counts", () => {
         { id: "stuck:s1", kind: "stuck", session_id: "s1" },
         { id: "step:s1:a", kind: "task", session_id: "s1" },
       ],
-    } as Parameters<typeof aeOpenCardCounts>[0];
+    } as unknown as AeWaitingList;
     expect(aeOpenCardCounts(list).get("s1")).toBe(2);
     expect(aeOnYouCount(list, "s1")).toBe(2);
     expect(aeOnYouCount(list, "s1", new Set(["s2"]))).toBe(3);

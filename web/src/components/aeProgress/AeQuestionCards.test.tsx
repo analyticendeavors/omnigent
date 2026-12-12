@@ -49,7 +49,8 @@ vi.mock("@/hooks/useFileContent", () => ({
   fileContentToBlob: vi.fn(),
 }));
 
-import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { FileViewerContext } from "@/shell/FileViewerContext";
 import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
 import { useChatStore } from "@/store/chatStore";
@@ -87,6 +88,18 @@ const OWNERS = item({
 });
 
 const queue = () => useChatStore.getState().queuedMessages;
+/** The server posts the card made: path and parsed body, list reads left out. */
+const posts = () =>
+  fetchMock.mock.calls
+    .filter(([, init]) => (init as RequestInit | undefined)?.method === "POST")
+    .map(([path, init]) => ({
+      path: path as string,
+      body: JSON.parse((init as RequestInit).body as string) as Record<string, unknown>,
+    }));
+const answerPost = (answer: string, id = "card_budget") => ({
+  path: `/v1/ae/cards/${id}/answer`,
+  body: { answer, deliver: "queue" },
+});
 const texts = () => queue().map((m) => m.text);
 const LINE = (answer: string, id = "card_budget", q = item({}).text) =>
   `Answer to your question "${q}": ${answer} [card ${id}]`;
@@ -99,11 +112,30 @@ beforeEach(() => {
   fileReads.mockReturnValue(new Promise(() => {}));
   copyMock.mockClear();
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async () => {
-    throw new Error("the card posts nothing itself");
+  // Posts are taken by the server; the list read has no server here, so the cache stays as seeded.
+  fetchMock.mockImplementation(async (_path: string, init?: RequestInit) => {
+    if (init?.method !== "POST") throw new Error("no list server in this test");
+    return { ok: true, status: 200, json: async () => ({ queue_id: "qa_1" }) };
   });
 });
 afterEach(cleanup);
+
+/** A client holding the server's list with these items open, as the list read leaves it. */
+function seeded(items: AeWaitingItem[]) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const counts: Record<string, number> = {};
+  for (const one of items) counts[one.session_id!] = (counts[one.session_id!] ?? 0) + 1;
+  client.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, {
+    items,
+    counts: {},
+    total: items.length,
+    degraded: [],
+    queued: [],
+    counts_by_session: counts,
+    counts_by_family: {},
+  });
+  return client;
+}
 
 function renderCards(
   items: AeWaitingItem[],
@@ -140,24 +172,26 @@ describe("AeQuestionCards", () => {
     expect(within(rows[0]).getByTestId("ae-q-kind").textContent).toBe("TASK");
   });
 
-  it("queues a choice once with its answer write, and disables the card", () => {
-    renderCards([item({})]);
+  it("posts a choice once to the server's queue, and moves the card to queued", async () => {
+    const client = seeded([item({})]);
+    renderCards([item({})], SID, client);
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
-    expect(queue()).toEqual([
-      expect.objectContaining({
-        conversationId: SID,
-        text: LINE("$10 a month"),
-        aeAction: { kind: "answer", itemId: "card_budget", sessionId: SID, answer: "$10 a month" },
-      }),
-    ]);
-    expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, in your queue (1st)");
-    for (const choice of screen.getAllByTestId("ae-q-choice")) {
-      expect((choice as HTMLButtonElement).disabled).toBe(true);
-    }
-    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {});
+    expect(posts()).toEqual([answerPost("$10 a month")]);
+    expect(queue()).toEqual([]);
+    const list = client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!;
+    expect(list.items).toEqual([]);
+    expect(list.total).toBe(0);
+    expect(list.queued[0]).toMatchObject({
+      id: "card_budget",
+      state: "queued",
+      queued_act: "answer",
+      queue_id: "qa_1",
+      queued_line: LINE("$10 a month"),
+    });
   });
 
-  it("queues once for two Enters in the same tick", () => {
+  it("posts once for two Enters in the same tick", async () => {
     renderCards([item({})]);
     const reply = screen.getByTestId("ae-q-reply");
     fireEvent.change(reply, { target: { value: "Keep $5" } });
@@ -165,35 +199,46 @@ describe("AeQuestionCards", () => {
       fireEvent.keyDown(reply, { key: "Enter" });
       fireEvent.keyDown(reply, { key: "Enter" });
     });
-    expect(texts()).toEqual([LINE("Keep $5")]);
+    await act(async () => {});
+    expect(posts()).toEqual([answerPost("Keep $5")]);
   });
 
-  it("queues the reply box's text on Enter and empties the box", () => {
+  it("posts the reply box's text on Enter and empties the box", async () => {
     renderCards([item({})]);
     const reply = screen.getByTestId("ae-q-reply");
     fireEvent.change(reply, { target: { value: "  Keep $5 until January  " } });
     fireEvent.keyDown(reply, { key: "Enter" });
-    expect(texts()).toEqual([LINE("Keep $5 until January")]);
+    await act(async () => {});
+    expect(posts()).toEqual([answerPost("Keep $5 until January")]);
+    expect(queue()).toEqual([]);
     expect((reply as HTMLInputElement).value).toBe("");
   });
 
-  it("is answerable again once its queued answer is deleted, and never ticks on a failed send", () => {
-    renderCards([item({})]);
+  it("puts the card back when the server refuses the answer, and shows the not-sent line", async () => {
+    fetchMock.mockImplementation(async (_path: string, init?: RequestInit) => {
+      if (init?.method !== "POST") throw new Error("no list server in this test");
+      return { ok: false, status: 409, json: async () => ({ detail: "the card is gone" }) };
+    });
+    const client = seeded([item({})]);
+    renderCards([item({})], SID, client);
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
-    expect(screen.getAllByTestId("ae-q-choice")[1]).toBeDisabled();
-    act(() => useChatStore.setState({ queuedMessages: [] }));
+    await act(async () => {});
+    // The refused post reads the list again; the server's list has the card open with its error.
+    const list = client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!;
+    client.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, {
+      ...list,
+      items: [item({ queue_error: "the chat refused it" })],
+      queued: [],
+      total: 1,
+    });
+    cleanup();
+    renderCards([item({ queue_error: "the chat refused it" })], SID, client);
+    expect(screen.getByText("Your answer did not send; answer again.")).toBeTruthy();
     expect(screen.queryByTestId("ae-q-note")).toBeNull();
     expect(screen.getAllByTestId("ae-q-choice")[1]).not.toBeDisabled();
-    act(() =>
-      useChatStore.setState({
-        queuedMessages: [
-          { queueId: "q_r", conversationId: SID, text: LINE("Keep $5"), requiresRetry: true },
-        ],
-      }),
-    );
-    expect(screen.getAllByTestId("ae-q-choice")[1]).not.toBeDisabled();
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
-    expect(texts()).toEqual([LINE("Keep $5"), LINE("$20 a month")]);
+    await act(async () => {});
+    expect(posts().map((p) => p.body.answer)).toEqual(["$10 a month", "$20 a month"]);
   });
 
   it("shows a delivered answer from the server's answered_pending", () => {
@@ -221,7 +266,7 @@ describe("AeQuestionCards", () => {
     expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
   });
 
-  it("offers Done on a task card, and takes Done straight from a task's row", () => {
+  it("offers Done on a task card, and takes Done straight from a task's row", async () => {
     renderCards([TASK]);
     expect(screen.getAllByTestId("ae-q-choice").map((b) => b.textContent)).toEqual(["Done"]);
     cleanup();
@@ -229,8 +274,9 @@ describe("AeQuestionCards", () => {
     expect(screen.getByTestId("ae-q-answer")).toHaveTextContent("Done");
     fireEvent.click(screen.getByTestId("ae-q-answer"));
     expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
-    expect(texts()).toEqual([LINE("Done", "card_owners", TASK.text)]);
-    expect(screen.getByTestId("ae-q-row-tick")).toHaveTextContent("Answered, in your queue (1st)");
+    await act(async () => {});
+    expect(posts()).toEqual([answerPost("Done", "card_owners")]);
+    expect(queue()).toEqual([]);
   });
 
   it("lists this chat's steps under its questions, counted in Waiting on you", () => {
@@ -366,7 +412,7 @@ describe("AeQuestionCards", () => {
     expect(screen.queryByTestId("ae-q-recommended")).toBeNull();
   });
 
-  it("draws a picture on each choice tile, opens it full size, and picks from there", () => {
+  it("draws a picture on each choice tile, opens it full size, and picks from there", async () => {
     const pictures = ["a", "b", "c"].map((n) => ({ path: `/out/${n}.png`, session_id: SID }));
     renderCards([item({ choice_pictures: pictures })]);
     const tiles = screen.getAllByTestId("ae-q-tile");
@@ -379,7 +425,8 @@ describe("AeQuestionCards", () => {
     fireEvent.keyDown(viewer, { key: "ArrowRight" });
     expect(screen.getByRole("dialog")).toHaveAccessibleName("Picture 3 of 3: Keep $5");
     fireEvent.click(screen.getByTestId("ae-q-viewer-pick"));
-    expect(texts()).toEqual([LINE("Keep $5")]);
+    await act(async () => {});
+    expect(posts()).toEqual([answerPost("Keep $5")]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -499,18 +546,22 @@ describe("AeQuestionCards", () => {
     expect(queue()).toHaveLength(0);
   });
 
-  it("keeps the answered state when the pane closes or the chat changes, from the queue", () => {
-    const first = renderCards([item({}), TASK]);
+  it("keeps the answered state when the pane closes or the chat changes, from the server's list", async () => {
+    const client = seeded([item({}), TASK]);
+    const first = renderCards([item({}), TASK], SID, client);
     fireEvent.click(screen.getAllByTestId("ae-q-choice")[0]);
+    await act(async () => {});
     first.unmount();
-    const again = renderCards([item({}), TASK]);
-    expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, in your queue (1st)");
-    for (const choice of screen.getAllByTestId("ae-q-choice")) expect(choice).toBeDisabled();
+    // The list the next render reads: the answered card sits in queued, no longer open.
+    const list = client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!;
+    expect(list.items.map((one) => one.id)).toEqual(["card_owners"]);
+    expect(list.queued.map((one) => one.id)).toEqual(["card_budget"]);
+    const again = renderCards(list.items, SID, client);
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
     again.rerender([item({ id: "card_elsewhere", session_id: "conv_other" })], "conv_other");
-    again.rerender([item({}), TASK], SID);
-    expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, in your queue (1st)");
-    fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
-    expect(queue()).toHaveLength(1);
+    again.rerender(list.items, SID);
+    expect(client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!.queued).toHaveLength(1);
+    expect(posts()).toHaveLength(1);
   });
 });
 
@@ -534,7 +585,8 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
     const explain = screen.getByTestId("ae-q-explain");
     expect(tiles.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(choices[0]!);
-    expect(texts()).toEqual([LINE("$10 a month")]);
+    await act(async () => {});
+    expect(posts()).toEqual([answerPost("$10 a month")]);
   });
 
   it("opens the stored words at once, with Still unclear asking the chat", async () => {
@@ -593,12 +645,8 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
     expect(reply).toHaveAttribute("placeholder", "Paste the vote line, or type an answer…");
     fireEvent.change(reply, { target: { value: "1B 2A" } });
     fireEvent.keyDown(reply, { key: "Enter" });
-    expect(queue()[0]!.aeAction).toEqual({
-      kind: "answer",
-      itemId: "card_vote",
-      sessionId: SID,
-      answer: "1B 2A",
-    });
+    await act(async () => {});
+    expect(posts()).toEqual([answerPost("1B 2A", "card_vote")]);
   });
 
   const viewerFor = (openFile: unknown, conversationId: string) =>
@@ -655,7 +703,8 @@ describe("AeQuestionCards: what each choice does, and Explain more", () => {
     // The one reply box is the results box; Done goes without results.
     expect(screen.getByTestId("ae-q-reply").tagName).toBe("TEXTAREA");
     fireEvent.click(screen.getByTestId("ae-q-nothing"));
-    expect(queue()[0]!.aeAction).toMatchObject({ kind: "answer", answer: "Done" });
+    await act(async () => {});
+    expect(posts()).toEqual([answerPost("Done", "card_run")]);
   });
 });
 
@@ -748,7 +797,6 @@ describe("AeQuestionCards round 3", () => {
   it("offers Undo on a card that replaced an older one, and Undo asks the server to restore it", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const now = Date.now() / 1000;
-    const { AE_WAITING_QUERY_KEY } = await import("@/lib/aeWaitingKey");
     client.setQueryData(AE_WAITING_QUERY_KEY, {
       items: [item({})],
       counts: {},

@@ -24,7 +24,6 @@ import { isAeSplitPane } from "@/lib/aeSplitLayout";
 import { getCurrentUserId, resolveIdentity } from "@/lib/identity";
 import { randomUUID } from "@/lib/randomUUID";
 import { readComposerDraft } from "@/lib/replyDraft";
-import { aeHideRestoredAnswers } from "@/lib/aeAnsweredHere";
 import { type AeQueuedAction, aeReadQueuedAction } from "@/lib/aeQueuedActions";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { useChatStore, type QueuedMessage } from "@/store/chatStore";
@@ -403,8 +402,6 @@ async function restore(): Promise<void> {
       ],
     }));
   }
-  // [ae] A card answered before the reload stays hidden while its answer waits in the queue.
-  aeHideRestoredAnswers(restored);
   writeQueue(useChatStore.getState().queuedMessages);
 
   const heldBack = restored.length - auto;

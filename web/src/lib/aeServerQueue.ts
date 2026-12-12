@@ -1,0 +1,135 @@
+// The owner's acts on the waiting list, recorded by the server at once (round 4, 2026-12-11).
+// Answer, Dismiss and Done post with deliver "queue": the server holds them and sends the chat's
+// queued acts as one message when it is free, and every tab and the phone read them in the list's
+// `queued` part. Here the item moves to `queued` in the cache the moment it is posted, the same
+// state the next read returns, so this tab never shows it open in between.
+
+import type { QueryClient } from "@tanstack/react-query";
+import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { authenticatedFetch } from "@/lib/identity";
+
+/** What the owner did: answered a card, cleared it, or marked a step done or dropped. */
+export type AeServerAct =
+  | { kind: "answer"; answer: string }
+  | { kind: "dismiss"; reason: string }
+  | { kind: "step"; stepId: string; reason: string; as: "done" | "dropped" };
+
+let client: QueryClient | null = null;
+
+/** The page's query client, bound by the list's hook so a plain function can update the list. */
+export function aeBindWaitingClient(queryClient: QueryClient): void {
+  client = queryClient;
+}
+
+/** The route and body for an act; every one asks the server to queue it. */
+export function aeActRoute(item: AeWaitingItem, act: AeServerAct): { path: string; body: unknown } {
+  const card = `/v1/ae/cards/${encodeURIComponent(item.id)}`;
+  switch (act.kind) {
+    case "answer":
+      return { path: `${card}/answer`, body: { answer: act.answer, deliver: "queue" } };
+    case "dismiss":
+      return { path: `${card}/dismiss`, body: { reason: act.reason, deliver: "queue" } };
+    case "step":
+      return {
+        path: "/v1/ae/steps/dismiss",
+        body: {
+          session_id: item.session_id,
+          step_id: act.stepId,
+          reason: act.reason,
+          as: act.as,
+          deliver: "queue",
+        },
+      };
+  }
+}
+
+/** The list with *itemId* moved from the open items to the queued ones, the count less one. */
+export function aeMoveToQueued(
+  list: AeWaitingList,
+  itemId: string,
+  line: string,
+  act: string,
+  queueId?: string,
+): AeWaitingList {
+  const item = list.items.find((one) => one.id === itemId);
+  const known = (list.queued ?? []).find((one) => one.id === itemId);
+  if (!item) {
+    if (!known || !queueId || known.queue_id) return list;
+    const queued = list.queued.map((one) => (one.id === itemId ? { ...one, queue_id: queueId } : one));
+    return { ...list, queued };
+  }
+  const sid = item.session_id ?? "";
+  const bySession = { ...list.counts_by_session };
+  if (sid && bySession[sid]) bySession[sid] = Math.max(0, bySession[sid] - 1);
+  const counts: Record<string, number> = { ...list.counts };
+  if (counts[item.kind]) counts[item.kind] = Math.max(0, counts[item.kind] - 1);
+  return {
+    ...list,
+    items: list.items.filter((one) => one.id !== itemId),
+    queued: [
+      ...(list.queued ?? []).filter((one) => one.id !== itemId),
+      {
+        ...item,
+        state: "queued",
+        queue_id: queueId,
+        queued_line: line,
+        queued_act: act,
+        queued_at: Date.now() / 1000,
+      },
+    ],
+    counts,
+    counts_by_session: bySession,
+    total: Math.max(0, list.total - 1),
+  };
+}
+
+async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
+  const res = await authenticatedFetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let data: Record<string, unknown> = {};
+  try {
+    data = ((await res.json()) as Record<string, unknown> | null) ?? {};
+  } catch {
+    // An empty body: the status says enough.
+  }
+  if (!res.ok) {
+    const detail = data.detail;
+    throw new Error(typeof detail === "string" ? detail : `the server answered ${res.status}`);
+  }
+  return data;
+}
+
+/**
+ * Record an act on the server. The item shows as queued at once; a refused act puts it back
+ * (the list is read again) and throws with the server's reason.
+ */
+export async function aeQueueAct(item: AeWaitingItem, act: AeServerAct, line: string): Promise<void> {
+  const qc = client;
+  const word = act.kind === "step" ? act.as : act.kind;
+  qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
+    list ? aeMoveToQueued(list, item.id, line, word) : list,
+  );
+  const { path, body } = aeActRoute(item, act);
+  try {
+    const data = await post(path, body);
+    const queueId = typeof data.queue_id === "string" ? data.queue_id : undefined;
+    qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
+      list ? aeMoveToQueued(list, item.id, line, word, queueId) : list,
+    );
+  } finally {
+    void qc?.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+  }
+}
+
+/** Take a queued act back before it sends; the item is open again on the next read. */
+export async function aeUndoQueued(queueId: string): Promise<void> {
+  try {
+    await post(`/v1/ae/queue/${encodeURIComponent(queueId)}/undo`, {});
+  } finally {
+    void client?.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+  }
+}

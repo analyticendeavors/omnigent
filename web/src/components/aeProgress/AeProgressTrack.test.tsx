@@ -805,6 +805,16 @@ describe("questions first in the open pane", () => {
   it("shows a child chat's card in its parent, by the child's name, and counts it", async () => {
     useChatStore.setState({ queuedMessages: [] });
     const { client } = setup(null, null, [childCard(), ...elsewhere()]);
+    // The server counts a child's card under the child's id; the parent's pill sums its family.
+    client.setQueryData(AE_WAITING_QUERY_KEY, {
+      items: [childCard(), ...elsewhere()],
+      counts: {},
+      total: 1 + elsewhere().length,
+      degraded: [],
+      queued: [],
+      counts_by_session: { [CHILD]: 1 },
+      counts_by_family: {},
+    });
     seedRows(client);
     expect(await screen.findByTestId("ae-progress-on-you")).toHaveTextContent("1 on you");
     fireEvent.click(await track());
@@ -814,10 +824,21 @@ describe("questions first in the open pane", () => {
     expect(within(cards).getByTestId("ae-q-jump")).toBeTruthy();
     expect(screen.queryByText(/H1 notes builder|Meet page widget/)).toBeNull();
     expect(screen.queryByTestId("ae-your-move-pill")).toBeNull();
-    // The answer is queued for the child's chat, never the parent's.
+    // The answer goes to the server's queue for the card (which names the child's chat), and
+    // nothing goes into this chat's browser queue.
+    fetched.mockClear();
+    fetched.mockImplementation(async () => Response.json({ queue_id: "qa_9" }));
     fireEvent.click(within(cards).getByText("This chat continues"));
-    expect(useChatStore.getState().queuedMessages.map((m) => m.conversationId)).toEqual([CHILD]);
-    useChatStore.setState({ queuedMessages: [] });
+    await waitFor(() => {
+      const posted = fetched.mock.calls.filter(([, init]) => init?.method === "POST");
+      expect(posted).toHaveLength(1);
+      expect(posted[0]![0]).toBe("/v1/ae/cards/card_child/answer");
+      expect(JSON.parse(posted[0]![1]!.body as string)).toEqual({
+        answer: "This chat continues",
+        deliver: "queue",
+      });
+    });
+    expect(useChatStore.getState().queuedMessages).toEqual([]);
   });
 
   it("counts a child's card beside this chat's own, naming only the child's", async () => {

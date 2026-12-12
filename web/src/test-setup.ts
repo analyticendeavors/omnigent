@@ -1,6 +1,5 @@
 import "@testing-library/jest-dom/vitest";
 import { beforeEach, vi } from "vitest";
-import { aeResetAnsweredHere } from "@/lib/aeAnsweredHere";
 import { useAeSessionRailStore } from "@/lib/aeSessionRail";
 
 // The @lobehub icon packages have broken nested-module resolution
@@ -150,7 +149,6 @@ vi.mock("@/lib/aeTablerAssetFetch", () => import("@/lib/aeTablerAssetFetch.disk"
 // Seeded in storage too, for reloaded modules.
 beforeEach(() => {
   // omnigent-ae: cards answered in this tab are a module-level set; each test starts clear.
-  aeResetAnsweredHere();
   localStorage.setItem("ae.sessionRail.v1", JSON.stringify({ sessionOpenView: "panel" }));
   useAeSessionRailStore.setState({ sessionOpenView: "panel" });
 });

@@ -1,12 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
-import { aeAnsweredHidden, aeResetAnsweredHere } from "@/lib/aeAnsweredHere";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
+
 import { useAeComposerAnswer } from "@/lib/aeComposerAnswer";
-import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { useChatStore } from "@/store/chatStore";
+
+let client: QueryClient;
 
 const look = (over: Partial<AeWaitingItem> = {}): AeWaitingItem => ({
   id: "card_look",
@@ -22,12 +27,14 @@ const look = (over: Partial<AeWaitingItem> = {}): AeWaitingItem => ({
 });
 
 function hook(items: AeWaitingItem[], sessionId = "s1") {
-  const client = new QueryClient();
+  client = new QueryClient();
   client.setQueryData(AE_WAITING_QUERY_KEY, {
     items,
     counts: {},
     total: items.length,
     degraded: [],
+    queued: [],
+    counts_by_session: { [sessionId]: items.length },
   });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -36,17 +43,25 @@ function hook(items: AeWaitingItem[], sessionId = "s1") {
 }
 
 beforeEach(() => {
-  aeResetAnsweredHere();
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ queue_id: "q1" }) });
   useChatStore.setState({ queuedMessages: [] });
 });
 
 describe("composer text equal to a choice", () => {
-  it("answers the one card that offers it: hidden here, its line queued with the marker", () => {
+  it("answers the one card that offers it: recorded on the server and queued in the list", () => {
     expect(hook([look()])("build as drawn")).toBe(true);
-    expect(aeAnsweredHidden("card_look")).toBe(true);
-    expect(useChatStore.getState().queuedMessages.map((m) => m.text)).toEqual([
-      expect.stringMatching(/Build as drawn \[card card_look\]$/),
-    ]);
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/ae/cards/card_look/answer");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      answer: "Build as drawn",
+      deliver: "queue",
+    });
+    const list = client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!;
+    expect(list.items).toEqual([]);
+    expect(list.queued.map((one) => [one.id, one.state])).toEqual([["card_look", "queued"]]);
+    expect(list.queued[0].queued_line).toMatch(/Build as drawn \[card card_look\]$/);
+    // The browser's chat queue no longer carries a card's answer.
+    expect(useChatStore.getState().queuedMessages).toEqual([]);
   });
 
   it("leaves the send alone when two cards offer it, files ride along, or nothing matches", () => {

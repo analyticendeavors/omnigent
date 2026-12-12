@@ -5,7 +5,8 @@
 // place through `POST /v1/ae/cards/{id}/answer`, which posts the answer into the asking chat. A
 // step, a merge or a stopped chat carries a prefixed id; only the rest are question cards.
 
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { aeBindWaitingClient } from "@/lib/aeServerQueue";
 import { fetchFileContent, fileContentToBlob } from "@/hooks/useFileContent";
 import { acquireChatImage, type ChatImageResult } from "@/lib/aeChatImageCache";
 import {
@@ -507,6 +508,7 @@ export function useAeReplacedBy(cardId: string, nowMs: number): AeReplacedRow[] 
 
 /** The whole list, following the sidebar's poller (this hook never reads the list itself). */
 export function useAeWaitingList() {
+  aeBindWaitingClient(useQueryClient());
   return useQuery(WAITING_CACHE);
 }
 

@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 
-import { AE_WAITING_POLL_MS, useAeOpenCardCounts, useAeOpenCards } from "./aeWaitingCards";
+import {
+  AE_WAITING_LIST_POLL_MS,
+  AE_WAITING_POLL_MS,
+  useAeOpenCardCounts,
+  useAeOpenCards,
+} from "./aeWaitingCards";
 
 const list = {
   items: [
@@ -92,10 +97,11 @@ describe("the waiting list has one poller", () => {
       // eslint-disable-next-line no-await-in-loop -- rows mount one after another
       await tick(0);
     }
-    // 48 s in: the one poller's timer fired once at 30 s.
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    await tick(AE_WAITING_POLL_MS);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // 48 s in: only the one poller's timer read it, every 5 s since round 4 (W3); rows add none.
+    const reads = 1 + Math.floor(48_000 / AE_WAITING_LIST_POLL_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(reads);
+    await tick(AE_WAITING_LIST_POLL_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(reads + 1);
   });
 
   it("reads nothing while the tab is hidden, rows mounting included", async () => {

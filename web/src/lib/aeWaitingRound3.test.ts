@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 
-import { aeAnsweredHidden, aeAnswerFailed, aeResetAnsweredHere } from "@/lib/aeAnsweredHere";
+import { QueryClient } from "@tanstack/react-query";
+import { aeBindWaitingClient } from "@/lib/aeServerQueue";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { aeActionNotSent, aeQueuedSent } from "@/lib/aeQueuedActions";
 import { type AePrCard, aePrConflicts } from "@/lib/aePrs";
 import { type AeWaitingItem, aeReplacedBy } from "@/lib/aeWaitingCards";
@@ -41,7 +43,6 @@ const queued = () => useChatStore.getState().queuedMessages.map((m) => m.text);
 
 beforeEach(() => {
   fetchMock.mockReset();
-  aeResetAnsweredHere();
   useChatStore.setState({ queuedMessages: [] });
 });
 
@@ -63,10 +64,24 @@ describe("composer text as a card's answer", () => {
     expect(aeComposerAnswer("Build as drawn", [item()], null)).toBeNull();
   });
 
-  it("answering hides the card here at once and queues the line with its marker", () => {
+  it("answering records it on the server and shows the card as queued at once", () => {
+    fetchMock.mockResolvedValue(respond(200, { queue_id: "q1" }));
+    const qc = new QueryClient();
+    qc.setQueryData(AE_WAITING_QUERY_KEY, {
+      items: [item()],
+      queued: [],
+      counts: {},
+      counts_by_session: { s1: 1 },
+      total: 1,
+      degraded: [],
+    });
+    aeBindWaitingClient(qc);
     aeAnswerItem(item(), "Build as drawn");
-    expect(aeAnsweredHidden("card_a")).toBe(true);
-    expect(queued()).toEqual([expect.stringMatching(/\[card card_a\]$/)]);
+    const list = qc.getQueryData<{ items: unknown[]; queued: AeWaitingItem[] }>(AE_WAITING_QUERY_KEY)!;
+    expect(list.items).toEqual([]);
+    expect(list.queued[0].queued_line).toMatch(/\[card card_a\]$/);
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/ae/cards/card_a/answer");
+    expect(queued()).toEqual([]);
   });
 });
 
@@ -85,9 +100,7 @@ describe("round 3 review fixes", () => {
       sessionId: "s1",
       lineOnly: true,
     });
-    expect(aeAnsweredHidden("card_a")).toBe(true);
     aeActionNotSent(queuedLine.aeAction!);
-    expect(aeAnswerFailed("card_a")).toBe(true);
     // Sent, it posts nothing: the line alone carries the answer.
     await aeQueuedSent(queuedLine.aeAction!, null);
     expect(fetchMock).not.toHaveBeenCalled();

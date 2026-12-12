@@ -1,0 +1,89 @@
+// The owner's answered acts the server holds for this chat until it is free (round 4, 2B with 1A):
+// "3 answered · sends when the chat is free · Show · Undo". Show lists each act with its own
+// Undo; Undo on the line takes them all back. Read from the waiting list, so every tab agrees.
+
+import { useState } from "react";
+import { showToast } from "@/components/ui/toast";
+import { AE_BTN, AE_BTN_OTHER } from "@/lib/aeButtonLook";
+import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import { aeUndoQueued } from "@/lib/aeServerQueue";
+import { cn } from "@/lib/utils";
+
+const LINK = "shrink-0 font-semibold text-amber-700 hover:underline dark:text-[#e8a23a]";
+
+/** "3 answered · sends when the chat is free", the dock's words for the held acts. */
+export function aeQueuedLine(count: number): string {
+  return `${count} answered · sends when the chat is free`;
+}
+
+function undo(ids: readonly string[]) {
+  Promise.all(ids.map((id) => aeUndoQueued(id))).catch((error: unknown) =>
+    showToast(
+      `Could not take it back: ${error instanceof Error ? error.message : "try again"}. It may be sending now.`,
+    ),
+  );
+}
+
+export function AeQueuedAnswers({ queued }: { queued: readonly AeWaitingItem[] }) {
+  const [shown, setShown] = useState(false);
+  if (queued.length === 0) return null;
+  const ids = queued.flatMap((one) => (one.queue_id ? [one.queue_id] : []));
+  return (
+    <div className="relative flex min-w-0 items-center gap-2" data-testid="ae-queued-answers">
+      <span className="min-w-0 truncate text-muted-foreground" data-testid="ae-queued-line">
+        {aeQueuedLine(queued.length)}
+      </span>
+      <button
+        type="button"
+        className={LINK}
+        aria-expanded={shown}
+        onClick={() => setShown((was) => !was)}
+        data-testid="ae-queued-show"
+      >
+        {shown ? "Hide" : "Show"}
+      </button>
+      <button
+        type="button"
+        className={LINK}
+        disabled={ids.length === 0}
+        onClick={() => undo(ids)}
+        data-testid="ae-queued-undo-all"
+      >
+        Undo
+      </button>
+      {shown && (
+        <ul
+          className="absolute right-0 bottom-full z-20 mb-1 w-[min(360px,90vw)] rounded-xl border border-amber-500/40 bg-popover p-2 shadow-lg"
+          data-testid="ae-queued-list"
+        >
+          <li className="px-1 pb-1 text-[11.5px] text-muted-foreground">
+            {queued.length === 1 ? "1 answer" : `${queued.length} answers`} queued, sent as one
+            message when the chat is free
+          </li>
+          {queued.map((one) => (
+            <li
+              key={one.id}
+              className="flex min-w-0 items-center gap-2 px-1 py-1"
+              data-testid="ae-queued-item"
+              data-item={one.id}
+            >
+              <span className="min-w-0 flex-1 truncate" title={one.queued_line ?? one.text}>
+                {one.session_title ? `${one.session_title}: ` : ""}
+                {one.queued_line ?? one.text}
+              </span>
+              <button
+                type="button"
+                className={cn(AE_BTN, AE_BTN_OTHER, "shrink-0")}
+                disabled={!one.queue_id}
+                onClick={() => undo([one.queue_id!])}
+                data-testid="ae-queued-undo"
+              >
+                Undo
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

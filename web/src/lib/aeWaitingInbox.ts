@@ -26,7 +26,8 @@ import {
   aeStepDoneLine,
   aeStepIdOf,
 } from "@/lib/aeWaitingActions";
-import { aeHideAnswered } from "@/lib/aeAnsweredHere";
+import { aeQueueAct } from "@/lib/aeServerQueue";
+import { showToast } from "@/components/ui/toast";
 import { authenticatedFetch } from "@/lib/identity";
 import { useChatStore } from "@/store/chatStore";
 
@@ -173,27 +174,40 @@ export function aeDeliver(sessionId: string, line: string, action?: AeQueuedActi
   useChatStore.getState().enqueueFor(sessionId, line, action);
 }
 
+/** A refused act: the item is open again, and the toast says why. */
+function refused(error: unknown) {
+  showToast(
+    `Could not record it: ${error instanceof Error ? error.message : "try again"}. It is open again.`,
+  );
+}
+
 /**
- * Answer a card or report on a step: the chat's line is queued, and a card's answer is recorded
- * on the server only when that line sends. Results too long for the answer route go as the line
- * alone; its marker still ticks the card once the chat has it.
+ * Answer a card or mark a step done: the server records it at once and sends it with the chat's
+ * other queued acts when the chat is free. A step's pasted results, and an answer too long for
+ * the route, still go as the chat's line.
  */
 export function aeAnswerItem(item: AeWaitingItem, text: string): void {
   const sessionId = item.session_id;
   if (!sessionId) throw new Error("This item names no chat.");
   if (!aeWaitingIsCard(item)) {
-    aeDeliver(sessionId, aeStepDoneLine(item, text === "Done" ? "" : text));
+    const done = text === "Done";
+    if (done && aeIsStepId(item.id)) {
+      const act = { kind: "step", stepId: aeStepIdOf(item), reason: "already_done", as: "done" } as const;
+      aeQueueAct(item, act, aeStepDoneLine(item, "")).catch(refused);
+      return;
+    }
+    aeDeliver(sessionId, aeStepDoneLine(item, done ? "" : text));
     return;
   }
   const line = aeAnswerLine(item, text);
-  // Hidden here at once: the line may wait in the queue while the chat works.
-  aeHideAnswered(item.id);
-  if (text.length > AE_CARD_ANSWER_MAX) {
-    // The line alone carries it; the action only reports a failed send, so the card comes back.
-    aeDeliver(sessionId, line, { kind: "answer", itemId: item.id, sessionId, lineOnly: true });
+  if (text.length <= AE_CARD_ANSWER_MAX) {
+    aeQueueAct(item, { kind: "answer", answer: text }, line).catch(refused);
     return;
   }
-  aeDeliver(sessionId, line, { kind: "answer", itemId: item.id, sessionId, answer: text });
+  {
+    // The line alone carries it; the action only reports a failed send, so the card comes back.
+    aeDeliver(sessionId, line, { kind: "answer", itemId: item.id, sessionId, lineOnly: true });
+  }
 }
 
 /** Ask the chat to explain a card more; the card's explain stamp is posted when the line sends. */
@@ -209,22 +223,11 @@ export function aeClearItem(item: AeWaitingItem, reason: AeDismissReason): void 
   if (!sessionId || !aeCanClear(item)) return;
   if (aeIsStepId(item.id)) {
     const stepId = aeStepIdOf(item);
-    aeDeliver(sessionId, aeStepClearedLine(item.text, stepId, reason), {
-      kind: "step-dismiss",
-      itemId: item.id,
-      sessionId,
-      stepId,
-      stepName: item.text,
-      reason,
-    });
+    const act = { kind: "step", stepId, reason, as: "dropped" } as const;
+    aeQueueAct(item, act, aeStepClearedLine(item.text, stepId, reason)).catch(refused);
     return;
   }
-  aeDeliver(sessionId, aeCardClearedLine(item, reason), {
-    kind: "dismiss",
-    itemId: item.id,
-    sessionId,
-    reason,
-  });
+  aeQueueAct(item, { kind: "dismiss", reason }, aeCardClearedLine(item, reason)).catch(refused);
 }
 
 /**

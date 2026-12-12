@@ -19,11 +19,13 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { ConfirmMerge, MERGED_TEXT } from "@/components/AePrCards";
 import { AeDockChildPrompt } from "@/components/AeDockChildPrompt";
+import { AeQueuedAnswers } from "@/components/aeProgress/AeQueuedAnswers";
 import { AeProgressSheet } from "@/components/aeProgress/AeProgressSheet";
 import { AeProgressTrack, useAeProgressNow } from "@/components/aeProgress/AeProgressTrack";
 import { AeYourMovePill } from "@/components/aeProgress/AeYourMovePill";
@@ -937,6 +939,11 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const onYou = aeOnYouCount(waitingList, sessionId, family, progress?.plan?.onYou ?? 0);
   // The first thing on the owner, named on the track when no finish can be told.
   const firstOwn = aeWaitingOrder(waiting ?? []).find((i) => aeWaitingIsOwn(i, sessionId, family));
+  // The owner's acts the server holds for this chat and its helpers until they are free.
+  const ownQueued = useMemo(
+    () => (waitingList?.queued ?? []).filter((i) => aeWaitingIsOwn(i, sessionId, family)),
+    [waitingList, sessionId, family],
+  );
   const firstWait = firstOwn
     ? aeWaitWord(firstOwn.id.startsWith("prstep:") ? "merge" : firstOwn.kind)
     : null;
@@ -1128,6 +1135,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
         />
       )}
+      <AeQueuedAnswers queued={ownQueued} />
       {!pane && othersWaiting > 0 && (
         <AeYourMovePill
           ref={trackRef}

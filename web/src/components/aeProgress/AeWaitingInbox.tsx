@@ -39,7 +39,6 @@ import {
   aeWaitingKindLabel,
   useAeWaitingShown,
 } from "@/lib/aeWaitingCards";
-import { aeAnswerFailed, useAeAnsweredHere } from "@/lib/aeAnsweredHere";
 import {
   type AeInboxGroup,
   aeAnswerItem,
@@ -451,7 +450,6 @@ export function AeWaitingRow({
   onClear: (reason: AeDismissReason) => void;
 }) {
   useAeActionsInFlight();
-  useAeAnsweredHere();
   const here = useContext(HereChat);
   const [box, setBox] = useState<Box>(null);
   const [asking, setAsking] = useState(false);
@@ -486,7 +484,8 @@ export function AeWaitingRow({
   };
   const when = item.asked_at ? aeClock(item.asked_at, undefined, nowMs) : "";
   const prompt = item.kind === "run" ? item.more?.trim() : undefined;
-  const failed = aeAnswerFailed(item.id);
+  // The server could not send this act with the chat's queue: the item is open again.
+  const failed = Boolean(item.queue_error);
   // A merge wait the server read: its facts and Merge for me need the full card.
   const pr = aeMergePr(item.pr);
   // A step or a task with nothing to choose: one line from a 600 px card, wrapping below (5A).
@@ -542,7 +541,7 @@ export function AeWaitingRow({
   );
   const failedLine = failed && (
     <p className="mt-1 text-[12.5px] text-red-600 dark:text-red-400" data-testid="ae-row-not-sent">
-      Your answer did not send; it waits in your queue to retry.
+      Your answer did not send; answer again.
     </p>
   );
   if (oneLine) {

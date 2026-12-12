@@ -46,7 +46,6 @@ import {
   AE_TILE,
   AE_TILE_MAIN,
 } from "@/lib/aeButtonLook";
-import { aeAnswerFailed, useAeAnsweredHere } from "@/lib/aeAnsweredHere";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
 import { aeOrdinal, aeQueuedExplain, aeQueuedPosition } from "@/lib/aeWaitingActions";
 import { aeAnswerItem, aeExplainItem, aeRestoreCard } from "@/lib/aeWaitingInbox";
@@ -323,8 +322,8 @@ export function QuestionCard({
 }) {
   const queued = useChatStore((st) => st.queuedMessages);
   useAeActionsInFlight();
-  useAeAnsweredHere();
-  const failed = aeAnswerFailed(item.id);
+  // The server could not send this act with the chat's queue: the item is open again.
+  const failed = Boolean(item.queue_error);
   const openPage = useAeOpenPage();
   const replyRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const answerRow = useRef<HTMLDivElement>(null);
@@ -534,7 +533,7 @@ export function QuestionCard({
           className="mt-1 text-[12.5px] text-red-600 dark:text-red-400"
           data-testid="ae-q-not-sent"
         >
-          Your answer did not send; answer again or it waits in your queue to retry.
+          Your answer did not send; answer again.
         </p>
       )}
       {words.detail && (
