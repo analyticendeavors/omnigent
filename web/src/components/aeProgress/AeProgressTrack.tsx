@@ -13,6 +13,7 @@ import {
   aeLeftSegments,
   aeTrackFinish,
   aeTrackLabel,
+  aeTrackWaitLine,
   type AeProgressView,
 } from "@/lib/aeProgress";
 import { cn } from "@/lib/utils";
@@ -27,7 +28,10 @@ import { AeProgressBar } from "./AeProgressMarks";
 const FINISH_GONE = "@max-[260px]:hidden";
 const BLOCKS_GONE = "@max-[200px]:hidden";
 const LINE_SHOWN = "hidden @max-[200px]:flex";
-const ROW_ABOVE_LINE = "@max-[200px]:pb-1";
+// The 3 px line sits 1 px off the 24 px button's bottom (top at 20 px). The row ends 8 px up
+// and the pill is 16 px tall there, so 4 px stay clear between the pill and the line.
+const ROW_ABOVE_LINE = "@max-[200px]:pb-2 @max-[200px]:leading-4";
+const PILL_ABOVE_LINE = "@max-[200px]:leading-[14px]";
 const PILL_GONE = "@max-[110px]:hidden";
 
 function OnYouPill({ onYou, className }: { onYou: number; className?: string }) {
@@ -36,6 +40,7 @@ function OnYouPill({ onYou, className }: { onYou: number; className?: string }) 
       data-testid="ae-progress-on-you"
       className={cn(
         "min-w-0 shrink-0 truncate rounded-full border border-warning px-2 text-[13px] leading-[18px] font-semibold @max-[200px]:shrink",
+        PILL_ABOVE_LINE,
         AE_PROGRESS_WARN_TEXT,
         className,
       )}
@@ -52,6 +57,7 @@ function PausedPill({ paused, className }: { paused: number; className?: string 
       data-testid="ae-progress-paused"
       className={cn(
         "shrink-0 rounded-full border border-brand-accent bg-brand-accent px-2 text-[13px] leading-[18px] font-semibold whitespace-nowrap text-white",
+        PILL_ABOVE_LINE,
         className,
       )}
     >
@@ -65,11 +71,13 @@ function TrackRow({
   nowMs,
   onYou,
   paused,
+  wait,
 }: {
   view: AeProgressView | null;
   nowMs: number;
   onYou: number;
   paused: number;
+  wait?: string | null;
 }) {
   if (!view) {
     return (
@@ -80,7 +88,8 @@ function TrackRow({
     );
   }
   const segments = aeLeftSegments(view);
-  const finish = aeTrackFinish(view, undefined, nowMs);
+  // With no finish to tell, the counts and what holds the work up take its place (vote 3A).
+  const finish = aeTrackWaitLine(view.plan, wait) ?? aeTrackFinish(view, undefined, nowMs);
   return (
     <>
       <span
@@ -149,12 +158,17 @@ export const AeProgressTrack = forwardRef<
     onYou: number;
     /** This chat's pop-ups, which pause it: the pink pill's count. */
     paused?: number;
+    /** What the first wait on the owner is ("vote", "merge"), for the line with no finish. */
+    wait?: string | null;
     open: boolean;
     /** The tray's id, while it is open. */
     controls?: string;
     onClick: () => void;
   }
->(function AeProgressTrack({ view, nowMs, onYou, paused = 0, open, controls, onClick }, ref) {
+>(function AeProgressTrack(
+  { view, nowMs, onYou, paused = 0, wait = null, open, controls, onClick },
+  ref,
+) {
   return (
     // type="button": this sits inside the composer's form. The container
     // queries inside measure this button, so its row is a child.
@@ -168,7 +182,7 @@ export const AeProgressTrack = forwardRef<
       onClick={onClick}
       className="@container relative order-first flex h-6 min-w-0 flex-1 cursor-pointer rounded-md text-left text-sm text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <TrackRow view={view} nowMs={nowMs} onYou={onYou} paused={paused} />
+      <TrackRow view={view} nowMs={nowMs} onYou={onYou} paused={paused} wait={wait} />
     </button>
   );
 });

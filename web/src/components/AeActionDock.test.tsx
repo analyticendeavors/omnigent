@@ -2030,6 +2030,7 @@ describe("the dock with this chat's open questions", () => {
     progress: object | null,
     items: AeWaitingItem[],
     pending: Question[] = [],
+    bySession?: Record<string, number>,
   ) {
     serve({});
     const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
@@ -2047,6 +2048,7 @@ describe("the dock with this chat's open questions", () => {
         counts: {},
         total: items.length,
         degraded: [],
+        ...(bySession ? { counts_by_session: bySession } : {}),
       });
     });
     return view;
@@ -2096,7 +2098,8 @@ describe("the dock with this chat's open questions", () => {
   });
 
   it("opens the tray on the questions and the chat's steps, the Timeline fold after them", async () => {
-    renderWithQuestions(PLAN_WITH_CARD, [ask(), OWNERS]);
+    // The two cards and the step s17 no card covers: the server counts 3 for this chat.
+    renderWithQuestions(PLAN_WITH_CARD, [ask(), OWNERS], [], { s1: 3 });
     await screen.findByTestId("ae-progress-left");
     const track = screen.getByTestId("ae-progress-track");
     expect(within(track).getByTestId("ae-progress-on-you")).toHaveTextContent("3 on you");

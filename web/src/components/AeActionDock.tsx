@@ -91,11 +91,14 @@ import {
   postAeHandoffSnooze,
 } from "@/lib/aeCompactSuggestion";
 import { aeLimitGateShort, aeLimitGateText } from "@/lib/aeLimitGate";
-import { aeProgressShows } from "@/lib/aeProgress";
+import { aeProgressShows, aeWaitWord } from "@/lib/aeProgress";
 import {
   aeChatQuestions,
   aeOnYouCount,
+  aeWaitingIsOwn,
+  aeWaitingOrder,
   useAeCardHold,
+  useAeWaitingList,
   useAeWaitingShown,
 } from "@/lib/aeWaitingCards";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
@@ -908,14 +911,14 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const progress = aeProgressShows(view) ? view : null;
   // This chat's open questions, from the list the sidebar already polls: they open the tray
   // first, and with no record they alone make the track and the tray.
-  const waiting = useAeWaitingShown();
+  const waitingList = useAeWaitingList().data;
+  const waiting = waitingList?.items;
   // Other chats' waits show only in the master chat; every other chat lists its own and those
   // of the family chats it started.
   const masterId = useAeMasterChatIdIfCached();
   const isMaster = Boolean(sessionId) && sessionId === masterId;
   const family = useAeFamilyChildIds(isMaster ? null : sessionId, waiting);
   const questions = aeChatQuestions(waiting, sessionId, family);
-  const cardsOnYou = aeOnYouCount(progress, waiting, sessionId, family);
   // A card held after the list dropped it (answered elsewhere under a typed reply) keeps the
   // pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
@@ -930,7 +933,13 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   });
   // A chat paused on a pop-up gets the track and tray with no cards: its band and paused pill.
   const pane = hasCards || rowsOnYou > 0 || popups.length > 0;
-  const onYou = cardsOnYou + rowsOnYou;
+  // The server's one count for this chat and its family: every surface shows the same number.
+  const onYou = aeOnYouCount(waitingList, sessionId, family, progress?.plan?.onYou ?? 0);
+  // The first thing on the owner, named on the track when no finish can be told.
+  const firstOwn = aeWaitingOrder(waiting ?? []).find((i) => aeWaitingIsOwn(i, sessionId, family));
+  const firstWait = firstOwn
+    ? aeWaitWord(firstOwn.id.startsWith("prstep:") ? "merge" : firstOwn.kind)
+    : null;
   // A master chat with nothing of its own shows just a "Your move · N" pill for every chat's
   // waits, which opens the same tray at the inbox; no strip.
   const othersWaiting = !pane && isMaster ? inbox.length : 0;
@@ -1113,6 +1122,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           nowMs={nowMs}
           onYou={onYou}
           paused={popups.length}
+          wait={firstWait}
           open={timelineOpen}
           controls={timelineOpen ? trayId : undefined}
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}

@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,9 +92,25 @@ beforeEach(() => {
     status: 200,
     json: async () => listOf([]),
   }));
+  // The poller's read on mount still finds the card open; the provider's reread finds it gone.
+  fetchMock.mockImplementationOnce(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => listOf([card]),
+  }));
 });
 
-afterEach(() => cleanup());
+// The tab sits in the background so the 5 s poll is paused: past the poller's one read on mount,
+// every read counted below is the provider's own.
+beforeEach(() => focusManager.setFocused(false));
+afterEach(() => {
+  focusManager.setFocused(undefined);
+  cleanup();
+});
+async function settled(): Promise<number> {
+  await waitFor(() => expect(waitingReads()).toBe(1));
+  return waitingReads();
+}
 
 describe("SessionUpdatesProvider and open question cards", () => {
   it("rereads the waiting list once when a marked chat changes, and the mark clears", async () => {
@@ -110,10 +126,11 @@ describe("SessionUpdatesProvider and open question cards", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByTestId("mark").textContent).toBe("1");
+    const base = await settled();
     const handler = frameHandler();
     // A chat with no card changing reads nothing.
     act(() => handler(changed("conv_b", "idle")));
-    expect(waitingReads()).toBe(0);
+    expect(waitingReads()).toBe(base);
     // A burst of updates for the marked chat reads the list once.
     act(() => {
       handler(changed("conv_a", "idle"));
@@ -127,7 +144,7 @@ describe("SessionUpdatesProvider and open question cards", () => {
         setTimeout(r, 5_100);
       });
     });
-    expect(waitingReads()).toBe(1);
+    expect(waitingReads()).toBe(base + 1);
   }, 10_000);
 
   it("reads a marked chat's changes at most once per 5 s while its card stays open", async () => {
@@ -149,6 +166,10 @@ describe("SessionUpdatesProvider and open question cards", () => {
           </MemoryRouter>
         </QueryClientProvider>,
       );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const base = waitingReads();
       const handler = frameHandler();
       for (let i = 0; i < 10; i += 1) {
         act(() => handler(changed("conv_a", "idle")));
@@ -158,7 +179,7 @@ describe("SessionUpdatesProvider and open question cards", () => {
         });
       }
       // 10 s of streaming: the first change, then one read per 5 s gap.
-      expect(waitingReads()).toBe(3);
+      expect(waitingReads()).toBe(base + 3);
     } finally {
       vi.useRealTimers();
     }
@@ -176,9 +197,10 @@ describe("SessionUpdatesProvider and open question cards", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
+    const base = await settled();
     const handler = frameHandler();
     act(() => handler(changed("conv_a")));
     await waitFor(() => expect(screen.getByTestId("mark").textContent).toBe("0"));
-    expect(waitingReads()).toBe(1);
+    expect(waitingReads()).toBe(base + 1);
   });
 });

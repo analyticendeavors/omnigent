@@ -377,7 +377,7 @@ describe("open question card marker", () => {
       screen.getByRole("link", { name: new RegExp(`Session ${id}`) }).closest("li")!,
     ).queryAllByTestId("session-state-badge");
 
-  it("marks a chat with an open card like a pending pop-up, and not one with only a step", () => {
+  it("marks a chat with an open card like a pending pop-up, and one with only a step as the server counts it", () => {
     mockConversations([conv("c"), conv("s"), conv("p", { pending_elicitations_count: 1 })]);
     renderSidebar([], [waitingItem("card_1", "c"), waitingItem("step:s:t1", "s", "task")]);
     const [card] = badgeOf("c");
@@ -385,7 +385,8 @@ describe("open question card marker", () => {
     expect(card).toHaveAccessibleName("Waiting on you, chat keeps working. 1 question");
     expect(within(card).getByTestId("ae-awaiting-marker")).toBeInTheDocument();
     expect(badgeOf("p")[0]).toHaveAccessibleName("Paused until you answer. 1 approval prompt");
-    expect(badgeOf("s")).toHaveLength(0);
+    // Round 4 W1: the list's count is the one rule, and a step on the owner counts in it.
+    expect(badgeOf("s")[0]).toHaveAttribute("data-state", "awaiting");
   });
 
   it("opens the marker's own tooltip on a pointer hover, after the row's card", async () => {

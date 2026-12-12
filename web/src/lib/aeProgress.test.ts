@@ -295,6 +295,10 @@ describe("the plan from a newer server", () => {
       machineFinishAt: AE_PROGRESS_PLAN_SAMPLE.machine_finish_at,
       machineUnknown: 0,
       onYouAfter: 4,
+      finishBasis: null,
+      behindYou: 0,
+      overdue: 0,
+      idle: 0,
     });
     expect(aeBucketCounts(view.plan!)).toEqual({ running: 5, onYou: 2, waiting: 8 });
     // An older server counted later waits in on_you: only on_you_now is on the user.

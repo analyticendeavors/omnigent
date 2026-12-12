@@ -84,6 +84,14 @@ export interface AeProgressPlan {
   machineUnknown: number | null;
   /** The user's steps the machine work reaches, now or later: the forecast after its finish. */
   onYouAfter: number;
+  /** "measured" when the machine finish covers all the work left; "lower_bound" otherwise. */
+  finishBasis?: "measured" | "lower_bound" | null;
+  /** Open machine steps behind a wait on the user or a merge. */
+  behindYou?: number;
+  /** Machine steps past their guessed time. */
+  overdue?: number;
+  /** Machine steps nobody is working on. */
+  idle?: number;
 }
 
 export interface AeProgressUnplaced {
@@ -168,7 +176,50 @@ function parsePlan(counts: Json, raw: Json): AeProgressPlan | null {
     machineUnknown,
     // An older server's on_you counted every open user step, the nearest forecast it sends.
     onYouAfter: num(raw.on_you_after) ?? sent,
+    finishBasis:
+      raw.finish_basis === "measured" || raw.finish_basis === "lower_bound"
+        ? raw.finish_basis
+        : null,
+    behindYou: num(raw.behind_you) ?? 0,
+    overdue: num(raw.overdue) ?? 0,
+    idle: num(raw.idle) ?? 0,
   };
+}
+
+/** What the owner's wait is, by the waiting item's kind: "vote", "merge", "answer". */
+export function aeWaitWord(kind: string | null | undefined): string {
+  switch (kind) {
+    case "vote":
+      return "vote";
+    case "merge":
+    case "conflict":
+      return "merge";
+    case "look":
+      return "look";
+    case "run":
+      return "desktop run";
+    case "task":
+      return "step";
+    case "stopped":
+    case "stuck":
+      return "restart";
+    default:
+      return "answer";
+  }
+}
+
+/**
+ * The track's line when no finish can be told (vote 3A): the counts and what holds the work up,
+ * "1 overdue · after your vote". `wait` names the first thing on the owner; null when the finish
+ * is measured or nothing late or held is known.
+ */
+export function aeTrackWaitLine(plan: AeProgressPlan | null, wait?: string | null): string | null {
+  if (!plan || plan.finishBasis !== "lower_bound") return null;
+  const parts: string[] = [];
+  if (plan.overdue) parts.push(`${plan.overdue} overdue`);
+  if (plan.idle) parts.push(`${plan.idle} idle`);
+  if (plan.behindYou && wait) parts.push(`after your ${wait}`);
+  return parts.length ? parts.join(" · ") : null;
 }
 
 /** The steps the counts, the dots and the bar cover: all but dropped and parked. */

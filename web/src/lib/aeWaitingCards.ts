@@ -16,7 +16,6 @@ import {
 } from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
-import { aeAnsweredHidden, aeShownItems, useAeAnsweredHere } from "@/lib/aeAnsweredHere";
 
 export type AeWaitingKind =
   "decide" | "task" | "look" | "vote" | "run" | "merge" | "conflict" | "stopped";
@@ -68,6 +67,24 @@ export interface AeWaitingItem {
   merge_pr?: unknown;
   /** A merge wait's pull request facts as the server read them (`prstep:` items); else null. */
   pr?: unknown;
+  /** The chat this item's family hangs from (its lead, or itself). */
+  family_root?: string | null;
+  /** "open", or "queued" in the list's `queued` array: the owner acted, the chat has not heard. */
+  state?: "open" | "queued";
+  /** A queued item's entry in the server's answer queue, for Undo. */
+  queue_id?: string;
+  /** The line the queued act posts. */
+  queued_line?: string;
+  /** Epoch seconds the act was queued. */
+  queued_at?: number;
+  /** "answer", "dismiss" or "step". */
+  queued_act?: string;
+  /** An act that came back from a failed send: what went wrong. */
+  queue_error?: string;
+  /** A `prompt` item: the pop-up's elicitation id. */
+  elicitation_id?: string;
+  /** A `prompt` item: the tool that asks. */
+  tool_name?: string | null;
 }
 
 /** A card a newer one replaced, restorable until `undo_until` (epoch seconds). */
@@ -91,11 +108,18 @@ export interface AeWaitingList {
   degraded: string[];
   /** Replaced cards still restorable; never counted. */
   replaced?: AeReplacedRow[];
+  /** Acts the owner made that wait to be posted; never counted. */
+  queued: AeWaitingItem[];
+  /** The server's one count rule, per chat and per family root. */
+  counts_by_session: Record<string, number>;
+  counts_by_family: Record<string, number>;
 }
 
 export { AE_WAITING_QUERY_KEY };
 /** The dock's own cadence for its pull request cards (AE_PR_POLL_MS); never faster. */
 export const AE_WAITING_POLL_MS = 30_000;
+/** The waiting list's own read while the tab is visible: an unchanged list costs a 304. */
+export const AE_WAITING_LIST_POLL_MS = 5_000;
 /** A notification's body is cut here, like the approval toast's line. */
 export const AE_WAITING_NOTIFY_CHARS = 120;
 /**
@@ -235,14 +259,13 @@ export function aeMovesWithoutCard(
   );
 }
 
-/** A listed card covers its step, and so does its card answered in this tab (hidden, not gone). */
+/** A listed card covers its step. */
 function coveredBy(
   questions: readonly AeWaitingItem[],
   sessionId: string | null | undefined,
   step: AeProgressCheckpoint,
   family?: ReadonlySet<string>,
 ): boolean {
-  if (step.cardId && aeAnsweredHidden(step.cardId)) return true;
   return aeWaitingForStep(questions, sessionId, step, family) !== null;
 }
 
@@ -262,21 +285,48 @@ export function aeMergeWaitIds(
 }
 
 /**
- * The track's "N on you": the open questions this chat lists plus the server's reachable steps on the
- * user less those a listed question covers, so a step and its card count once.
+ * The list's per-chat counts: the server's `counts_by_session`, or, from a server that sends
+ * none, the same fold it makes (every listed item that names a chat counts once).
  */
-export function aeOnYouCount(
-  view: AeProgressView | null | undefined,
-  items: readonly AeWaitingItem[] | undefined,
+export function aeCountsBySession(
+  list: Partial<Pick<AeWaitingList, "counts_by_session" | "items">> | undefined,
+): Record<string, number> {
+  if (!list) return {};
+  if (list.counts_by_session) return list.counts_by_session;
+  const out: Record<string, number> = {};
+  for (const item of list.items ?? []) {
+    if (item.session_id) out[item.session_id] = (out[item.session_id] ?? 0) + 1;
+  }
+  return out;
+}
+
+/** The server's count for a chat and the chats it started: the one rule every surface reads. */
+export function aeListCount(
+  list: Partial<Pick<AeWaitingList, "counts_by_session" | "items">> | undefined,
   sessionId: string | null | undefined,
   family?: ReadonlySet<string>,
 ): number {
-  const questions = aeChatQuestions(items, sessionId, family);
-  if (!view?.plan) return questions.length;
-  const covered = aeYourMoves(view).filter((step) =>
-    coveredBy(questions, sessionId, step, family),
-  ).length;
-  return questions.length + Math.max(0, view.plan.onYou - covered);
+  if (!list || !sessionId) return 0;
+  const ids = new Set([sessionId, ...(family ?? [])]);
+  let total = 0;
+  const counts = aeCountsBySession(list);
+  for (const id of ids) total += counts[id] ?? 0;
+  return total;
+}
+
+/**
+ * The track's "N on you": the list's count for this chat and its family, nothing of its own.
+ * Before the first read of the list it shows `unread`, the progress record's own count, which
+ * the server builds from the same list (round 4 S1.7).
+ */
+export function aeOnYouCount(
+  list: Partial<Pick<AeWaitingList, "counts_by_session" | "items">> | undefined,
+  sessionId: string | null | undefined,
+  family?: ReadonlySet<string>,
+  unread = 0,
+): number {
+  if (!list) return sessionId ? unread : 0;
+  return aeListCount(list, sessionId, family);
 }
 
 /** Where a step's Jump goes: the message that set its ask; null when none is named. */
@@ -311,11 +361,15 @@ async function readJson(res: Response): Promise<unknown> {
   }
 }
 
-export async function fetchAeWaiting(): Promise<AeWaitingList> {
-  // `conflicts=1`: this page draws the conflict kind (an older page would draw it as a question).
-  const res = await authenticatedFetch("/v1/ae/cards/waiting?conflicts=1", { method: "GET" });
-  if (!res.ok) throw new Error(`Could not read what waits on you (${res.status})`);
-  const body = (await readJson(res)) as Partial<AeWaitingList> | null;
+// The last full answer and its tag: a 304 hands back the same object, so nothing re-renders.
+let lastTag: string | null = null;
+let lastList: AeWaitingList | null = null;
+
+const record = (raw: unknown): Record<string, number> =>
+  raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, number>) : {};
+
+/** The list as the server sent it, every field defaulted. */
+export function aeReadWaitingList(body: Partial<AeWaitingList> | null): AeWaitingList {
   const items = Array.isArray(body?.items) ? body.items : [];
   return {
     items,
@@ -323,31 +377,61 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
     total: typeof body?.total === "number" ? body.total : items.length,
     degraded: Array.isArray(body?.degraded) ? body.degraded : [],
     replaced: Array.isArray(body?.replaced) ? body.replaced : [],
+    queued: Array.isArray(body?.queued) ? body.queued : [],
+    counts_by_session: aeCountsBySession({
+      items,
+      counts_by_session: body?.counts_by_session ? record(body.counts_by_session) : undefined,
+    }),
+    counts_by_family: record(body?.counts_by_family),
   };
 }
 
-/** Open question cards by chat id: real cards of kind `decide`, `task` or `look`. */
-export function aeOpenCardCounts(items: readonly AeWaitingItem[]): Map<string, number> {
+export async function fetchAeWaiting(): Promise<AeWaitingList> {
+  const headers: Record<string, string> = {};
+  if (lastTag && lastList) headers["If-None-Match"] = lastTag;
+  const res = await authenticatedFetch("/v1/ae/cards/waiting", { method: "GET", headers });
+  if (res.status === 304 && lastList) return lastList;
+  if (!res.ok) throw new Error(`Could not read what waits on you (${res.status})`);
+  const list = aeReadWaitingList((await readJson(res)) as Partial<AeWaitingList> | null);
+  lastTag = res.headers?.get?.("ETag") ?? null;
+  lastList = list;
+  return list;
+}
+
+/** Test seam: forget the last tag. */
+export function aeResetWaitingTag(): void {
+  lastTag = null;
+  lastList = null;
+}
+
+/**
+ * What waits on the owner by chat id, from the server's `counts_by_session`. A pop-up is left
+ * out here because the row already shows it as paused (its own count); every other kind counts.
+ */
+export function aeOpenCardCounts(
+  list: Partial<Pick<AeWaitingList, "items" | "counts_by_session">>,
+): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const item of items) {
-    if (!item.session_id || !CARD_KINDS.has(item.kind) || !aeWaitingIsCard(item)) continue;
-    counts.set(item.session_id, (counts.get(item.session_id) ?? 0) + 1);
+  for (const [id, n] of Object.entries(aeCountsBySession(list))) if (n > 0) counts.set(id, n);
+  for (const item of list.items ?? []) {
+    if (item.kind !== "prompt" || !item.session_id) continue;
+    const left = (counts.get(item.session_id) ?? 0) - 1;
+    if (left > 0) counts.set(item.session_id, left);
+    else counts.delete(item.session_id);
   }
   return counts;
 }
 
 const NO_CARDS: ReadonlyMap<string, number> = new Map();
 // One count per read of the list, however many sidebar rows ask.
-// Keyed on the shown items, so a card answered in this tab drops out of the count at once.
-const countsByList = new WeakMap<readonly AeWaitingItem[], Map<string, number>>();
+const countsByList = new WeakMap<AeWaitingList, Map<string, number>>();
 
 function countsOf(list: AeWaitingList | undefined): ReadonlyMap<string, number> {
   if (!list) return NO_CARDS;
-  const shown = aeShownItems(list.items, list.degraded.length === 0);
-  let counts = countsByList.get(shown);
+  let counts = countsByList.get(list);
   if (!counts) {
-    counts = aeOpenCardCounts(shown);
-    countsByList.set(shown, counts);
+    counts = aeOpenCardCounts(list);
+    countsByList.set(list, counts);
   }
   return counts;
 }
@@ -356,10 +440,10 @@ function countsOf(list: AeWaitingList | undefined): ReadonlyMap<string, number> 
 const WAITING_POLL = {
   queryKey: AE_WAITING_QUERY_KEY,
   queryFn: fetchAeWaiting,
-  refetchInterval: AE_WAITING_POLL_MS,
+  refetchInterval: AE_WAITING_LIST_POLL_MS,
   refetchIntervalInBackground: false,
-  refetchOnWindowFocus: true,
-  staleTime: 10_000,
+  refetchOnWindowFocus: "always",
+  staleTime: 0,
   retry: false,
 } as const;
 
@@ -378,30 +462,19 @@ const WAITING_CACHE = {
  * Exactly one caller passes `poll` (the sidebar's session list); the rest follow its reads.
  */
 export function useAeOpenCardCounts({ poll = false } = {}): ReadonlyMap<string, number> {
-  useAeAnsweredHere();
   return countsOf(useQuery(poll ? WAITING_POLL : WAITING_CACHE).data);
 }
 
 /** One chat's open question cards, from the same shared list. */
 export function useAeOpenCards(sessionId: string): number {
-  const answered = useAeAnsweredHere();
   return (
-    useQuery({
-      ...WAITING_CACHE,
-      // The answered version keys the select, so a hide here re-runs it.
-      select: (list) => (answered >= 0 ? (countsOf(list).get(sessionId) ?? 0) : 0),
-    }).data ?? 0
+    useQuery({ ...WAITING_CACHE, select: (list) => countsOf(list).get(sessionId) ?? 0 }).data ?? 0
   );
 }
 
-/**
- * The list's items less the cards answered in this tab: what the dock, the track and the inbox
- * draw. The queued-answer chip reads the whole list, since it names the card it answers.
- */
+/** The list's open items: what the dock, the track and the inbox draw. Queued acts are apart. */
 export function useAeWaitingShown(): readonly AeWaitingItem[] | undefined {
-  useAeAnsweredHere();
-  const list = useAeWaitingList().data;
-  return list ? aeShownItems(list.items, list.degraded.length === 0) : undefined;
+  return useAeWaitingList().data?.items;
 }
 
 /** The older cards `cardId` replaced that can still be put back, as of `nowSec`. */

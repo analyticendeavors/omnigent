@@ -2,7 +2,6 @@
 // A per-tab stand-in, kept in this one hook so it can go once the server records answers itself.
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { aeShownItems } from "@/lib/aeAnsweredHere";
 import { AE_WAITING_QUERY_KEY, type AeWaitingList } from "@/lib/aeWaitingCards";
 import { aeAnswerItem, aeComposerAnswer } from "@/lib/aeWaitingInbox";
 
@@ -17,7 +16,7 @@ export function useAeComposerAnswer(sessionId: string | null | undefined) {
     (text: string, files?: readonly File[]): boolean => {
       if (files && files.length > 0) return false;
       const list = queryClient.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY);
-      const shown = list ? aeShownItems(list.items, list.degraded.length === 0) : undefined;
+      const shown = list?.items;
       const hit = aeComposerAnswer(text, shown, sessionId);
       if (!hit) return false;
       try {

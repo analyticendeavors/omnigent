@@ -705,8 +705,12 @@ describe("questions first in the open pane", () => {
   });
 
   it("counts a card plus a step no card covers, and a covered step once", async () => {
-    // Two reachable steps on the user (s11, s17); s11 waits on the listed card.
-    setup(plan({ cards: { s11: "card_budget" } }), null, [question()]);
+    // Two reachable steps on the user (s11, s17); s11 waits on the listed card, so the server
+    // lists the card and the step s17: 2 for this chat.
+    setup(plan({ cards: { s11: "card_budget" } }), null, [
+      question(),
+      question({ id: "step:conv_progress_track:s17", kind: "task" }),
+    ]);
     // The pill shows the card alone until the record arrives.
     await screen.findByTestId("ae-progress-left");
     expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent(/^2 on you$/);
@@ -714,7 +718,11 @@ describe("questions first in the open pane", () => {
   });
 
   it("adds a card no step names to the steps on the user", async () => {
-    setup(AE_PROGRESS_PLAN_SAMPLE, null, [question()]);
+    setup(AE_PROGRESS_PLAN_SAMPLE, null, [
+      question(),
+      question({ id: "step:conv_progress_track:s11", kind: "task" }),
+      question({ id: "step:conv_progress_track:s17", kind: "task" }),
+    ]);
     await screen.findByTestId("ae-progress-left");
     expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent(/^3 on you$/);
   });
@@ -725,7 +733,7 @@ describe("questions first in the open pane", () => {
       question({ id: "step:conv_progress_track:s17", kind: "task" }),
     ]);
     await screen.findByTestId("ae-progress-left");
-    expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent(/^2 on you$/);
+    expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent(/^1 on you$/);
   });
 
   it("shows the pill alone with open questions and no progress record", async () => {
