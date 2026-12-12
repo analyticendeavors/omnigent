@@ -13,6 +13,8 @@ export type ConversationProps = ComponentProps<typeof StickToBottom>;
 /** StickToBottom's bottom-lock controls, for descendants that reposition the scroll. */
 export interface ConversationScrollLock {
   stopScroll: () => void;
+  /** Follow the bottom again (AE: the next card after an answer, useAeRevealTop). */
+  scrollToBottom?: (animation?: "instant" | "smooth") => unknown;
   state: { isAtBottom: boolean; escapedFromLock: boolean };
 }
 
@@ -47,8 +49,8 @@ const ScrollLockBridge = ({ children }: { children: ReactNode }) => {
   const ctx = useStickToBottomContext() as ReturnType<typeof useStickToBottomContext> &
     ConversationScrollLock;
   const value = useMemo(
-    () => ({ stopScroll: ctx.stopScroll, state: ctx.state }),
-    [ctx.stopScroll, ctx.state],
+    () => ({ stopScroll: ctx.stopScroll, scrollToBottom: ctx.scrollToBottom, state: ctx.state }),
+    [ctx.stopScroll, ctx.scrollToBottom, ctx.state],
   );
   // Layout so the module handle is live before sibling/parent useEffects
   // (message deep links) try to scroll away from the bottom.

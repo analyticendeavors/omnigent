@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -125,6 +127,28 @@ describe("the jump pill follows geometry (2026-12-02)", () => {
     act(() => ros.forEach((r) => r.cb()));
     flush();
     expect(screen.queryByTestId(JUMP)).toBeNull();
+  });
+
+  it("hides the chat's Go to bottom arrow while the pill shows (2026-12-12)", () => {
+    const css = readFileSync(resolve(__dirname, "AeReadFirst.css"), "utf8");
+    const rule = /([^{}]*Go to bottom[^{}]*)\{\s*display:\s*none;?\s*\}/.exec(css);
+    const selector = rule?.[1]?.replace(/\/\*[\s\S]*?\*\//g, "").trim() ?? "";
+    expect(selector).not.toBe("");
+    setup();
+    // The chat pane as Transcript draws it: the scroller and the arrow inside [data-ae-main-chat].
+    const chat = document.createElement("div");
+    chat.setAttribute("data-ae-main-chat", "");
+    document.body.appendChild(chat);
+    chat.appendChild(scroller);
+    const arrow = chat.appendChild(document.createElement("button"));
+    arrow.setAttribute("aria-label", "Go to bottom");
+    expect(screen.queryByTestId(JUMP)).not.toBeNull();
+    expect(arrow.matches(selector)).toBe(true);
+    rects.target = 300;
+    scrollScroller();
+    expect(screen.queryByTestId(JUMP)).toBeNull();
+    expect(arrow.matches(selector)).toBe(false);
+    chat.remove();
   });
 
   it("counts the faded last 32 px of the chat as below the view", () => {

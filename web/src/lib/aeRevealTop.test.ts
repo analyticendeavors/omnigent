@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { aeShouldHoldTop, aeShouldRevealTop } from "./aeRevealTop";
+import {
+  AE_ANSWER_HANDOFF_MS,
+  aeFollowsAnswer,
+  aeShouldHoldTop,
+  aeShouldRevealTop,
+} from "./aeRevealTop";
 
 const base = { atBottom: true, cardHeight: 900, viewHeight: 600, done: false, userScrolled: false };
 
@@ -56,5 +61,26 @@ describe("aeShouldHoldTop", () => {
   });
   it("leaves a view the person scrolled by hand", () => {
     expect(aeShouldHoldTop({ ...held, userScrolled: true })).toBe(false);
+  });
+});
+
+describe("aeFollowsAnswer", () => {
+  const answered = { now: 10_000, handoffAt: 9_000, handScrolledSince: false };
+  it("follows within the window after an answer", () => {
+    expect(aeFollowsAnswer(answered)).toBe(true);
+    expect(aeFollowsAnswer({ ...answered, now: 9_000 + AE_ANSWER_HANDOFF_MS - 1 })).toBe(true);
+  });
+  it("leaves the view once the window is over", () => {
+    expect(aeFollowsAnswer({ ...answered, now: 9_000 + AE_ANSWER_HANDOFF_MS })).toBe(false);
+    expect(aeFollowsAnswer({ ...answered, now: 60_000 })).toBe(false);
+  });
+  it("leaves the view after a scroll by hand since the answer", () => {
+    expect(aeFollowsAnswer({ ...answered, handScrolledSince: true })).toBe(false);
+  });
+  it("needs an answer to follow", () => {
+    expect(aeFollowsAnswer({ ...answered, handoffAt: null })).toBe(false);
+  });
+  it("is five seconds", () => {
+    expect(AE_ANSWER_HANDOFF_MS).toBe(5000);
   });
 });

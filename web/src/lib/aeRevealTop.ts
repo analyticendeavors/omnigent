@@ -45,3 +45,24 @@ export function aeShouldHoldTop(args: {
     Math.abs(args.topOffset) > 1
   );
 }
+
+/** How long after an answer the next pending card still brings itself into view (2026-12-12). */
+export const AE_ANSWER_HANDOFF_MS = 5000;
+
+/**
+ * After a pending card in view was answered (or left the pending stack): the next pending card
+ * comes into view even though the reveal released the bottom follow, unless the window is over
+ * or the person scrolled by hand since. Without it each next card opened under the composer.
+ */
+export function aeFollowsAnswer(args: {
+  now: number;
+  /** When the card in view was answered; null when none was. */
+  handoffAt: number | null;
+  handScrolledSince: boolean;
+}): boolean {
+  return (
+    args.handoffAt !== null &&
+    !args.handScrolledSince &&
+    args.now - args.handoffAt < AE_ANSWER_HANDOFF_MS
+  );
+}

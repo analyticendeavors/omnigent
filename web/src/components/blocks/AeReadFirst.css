@@ -78,3 +78,9 @@
 .ae-read-clipped {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1.75rem), transparent);
 }
+
+/* The "Jump to the question" pill and the round "Go to bottom" arrow sit on the same spot at the
+ * bottom of the chat (omnigent-ae, 2026-12-12): while the pill shows, the arrow steps aside. */
+[data-ae-main-chat]:has([data-testid="ask-user-question-jump"]) [aria-label="Go to bottom"] {
+  display: none;
+}

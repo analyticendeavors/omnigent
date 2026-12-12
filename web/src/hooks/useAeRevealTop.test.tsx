@@ -180,3 +180,96 @@ describe("useAeRevealTop", () => {
     s.view.unmount();
   });
 });
+
+// One chat scroller that answered cards leave and new cards join (the handoff, 2026-12-12).
+function Stack({ lock, cards }: { lock: ConversationScrollLock; cards: [string, number][] }) {
+  return (
+    <ConversationScrollLockContext.Provider value={lock}>
+      <div data-testid="chat" style={{ overflowY: "auto" }}>
+        <div>
+          {cards.map(([id, height]) => (
+            <StackCard key={id} id={id} height={height} />
+          ))}
+        </div>
+      </div>
+    </ConversationScrollLockContext.Provider>
+  );
+}
+
+function StackCard({ id, height }: { id: string; height: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useAeRevealTop(ref, true, id);
+  return (
+    <div data-testid={id} data-h={height}>
+      <span ref={ref} />
+    </div>
+  );
+}
+
+describe("useAeRevealTop after an answer", () => {
+  beforeEach(() => {
+    // Each card's height comes from its data-h; everything sits at the top of a 600 px view.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const h = Number(this.dataset.h ?? 0);
+      return { top: 0, bottom: h, height: h } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function answerThenNext(nextHeight: number, between?: (chat: HTMLElement) => void) {
+    const n = idCounter++;
+    const [a, b] = [`handoff-a-${n}`, `handoff-b-${n}`];
+    const lock: ConversationScrollLock = {
+      stopScroll: vi.fn(),
+      scrollToBottom: vi.fn(),
+      state: { isAtBottom: true, escapedFromLock: false },
+    };
+    const view = render(<Stack lock={lock} cards={[[a, 700]]} />);
+    const chat = view.getByTestId("chat");
+    Object.defineProperty(chat, "clientHeight", { value: 600 });
+    runFrame();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(lock.state.isAtBottom).toBe(false);
+    // The answer is a tap on the card: it must not count as a scroll by hand.
+    fireEvent.pointerDown(view.getByTestId(a));
+    view.rerender(<Stack lock={lock} cards={[]} />);
+    between?.(chat);
+    scrollIntoView.mockClear();
+    view.rerender(<Stack lock={lock} cards={[[b, nextHeight]]} />);
+    runFrame();
+    runFrame();
+    return { view, lock };
+  }
+
+  it("opens the next tall card at its top", () => {
+    const { view, lock } = answerThenNext(900);
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(lock.scrollToBottom).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("brings the bottom follow back for the next card that fits", () => {
+    const { view, lock } = answerThenNext(300);
+    expect(lock.scrollToBottom).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("leaves the view alone after a scroll by hand since the answer", () => {
+    for (const hand of [fireEvent.wheel, fireEvent.touchMove, fireEvent.keyDown]) {
+      const { view, lock } = answerThenNext(900, (chat) => void hand(chat));
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(lock.scrollToBottom).not.toHaveBeenCalled();
+      view.unmount();
+    }
+  });
+
+  it("leaves the view alone once the window is over", () => {
+    const { view, lock } = answerThenNext(300, () => void vi.advanceTimersByTime(5001));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(lock.scrollToBottom).not.toHaveBeenCalled();
+    view.unmount();
+  });
+});
