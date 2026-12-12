@@ -70,7 +70,9 @@ export function aeInboxItems(
     (item) =>
       !own.has(item.id) &&
       !merging.has(item.id) &&
-      !(sessionId && item.session_id === sessionId && item.id.startsWith("merge:")),
+      !(sessionId && item.session_id === sessionId && item.id.startsWith("merge:")) &&
+      // This chat's own pop-up already shows as its card in the chat and the paused band.
+      !(sessionId && item.session_id === sessionId && item.kind === "prompt"),
   );
   if (!sessionId || !view) return listed;
   const ids = new Set(listed.map((item) => item.id));

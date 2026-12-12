@@ -18,7 +18,16 @@ import { authenticatedFetch } from "@/lib/identity";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 
 export type AeWaitingKind =
-  "decide" | "task" | "look" | "vote" | "run" | "merge" | "conflict" | "stopped";
+  | "decide"
+  | "task"
+  | "look"
+  | "vote"
+  | "run"
+  | "merge"
+  | "conflict"
+  | "stopped"
+  | "prompt"
+  | "stuck";
 
 export interface AeWaitingPicture {
   path: string;
@@ -85,6 +94,8 @@ export interface AeWaitingItem {
   elicitation_id?: string;
   /** A `prompt` item: the tool that asks. */
   tool_name?: string | null;
+  /** A `prompt` item: a question that needs words, not a tool approval. */
+  is_question?: boolean;
 }
 
 /** A card a newer one replaced, restorable until `undo_until` (epoch seconds). */
@@ -136,6 +147,8 @@ export const AE_WAITING_KIND_LABEL: Record<AeWaitingKind, string> = {
   look: "LOOK",
   vote: "VOTE",
   run: "DESKTOP",
+  prompt: "POP-UP",
+  stuck: "STUCK",
   merge: "MERGE",
   conflict: "CONFLICT",
   stopped: "STOPPED",
@@ -148,7 +161,8 @@ export function aeWaitingKindLabel(kind: string): string {
 const CARD_KINDS: ReadonlySet<string> = new Set(["decide", "task", "look", "vote", "run"]);
 const CARD_ORDER: Record<string, number> = { decide: 0, vote: 1, run: 2, task: 3, look: 4 };
 // A `conflict:` item is a pull request's state, never a card: nothing answers or clears it.
-const PREFIXES = ["step:", "prstep:", "merge:", "conflict:", "stopped:"];
+// A pop-up (`prompt:`) or a chat whose pop-up is gone (`stuck:`) is answered in its chat, never as a card.
+const PREFIXES = ["step:", "prstep:", "merge:", "conflict:", "stopped:", "prompt:", "stuck:"];
 
 /** A progress step, never a card: a step on the user, or a merge wait the server read (`prstep:`). */
 export const aeIsStepId = (id: string) => id.startsWith("step:") || id.startsWith("prstep:");

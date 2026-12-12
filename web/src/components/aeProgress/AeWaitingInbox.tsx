@@ -16,7 +16,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { showToast } from "@/components/ui/toast";
+import { aeCanAllow, aeResolvePrompt } from "@/lib/aePromptItem";
 import { aeClock } from "@/lib/aeProgress";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
 import {
@@ -121,6 +123,9 @@ function KindButtons({
   const here = useContext(HereChat);
   const isStep = aeIsStepId(item.id);
   if (item.kind === "merge" || item.kind === "stopped") return null;
+  if (item.kind === "prompt" || item.kind === "stuck") {
+    return <PromptActions item={item} here={here} />;
+  }
   if (item.kind === "conflict") {
     return (
       <span className="contents">
@@ -713,6 +718,55 @@ function RowExplain({ item }: { item: AeWaitingItem }) {
 }
 
 /** Jump: a chat link in the app, a pull request in a new tab. */
+/** A pop-up's Allow and Deny, answered in the chat that owns it; Open chat for the rest. */
+function PromptActions({ item, here }: { item: AeWaitingItem; here: string | null }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const press = (allow: boolean) => {
+    setBusy(true);
+    aeResolvePrompt(queryClient, item, allow)
+      .catch(() => showToast("Could not answer the pop-up; open the chat and answer it there."))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <span className="contents">
+      {aeCanAllow(item) && (
+        <>
+          <button
+            type="button"
+            className={MAIN_BTN}
+            disabled={busy}
+            onClick={() => press(true)}
+            data-testid="ae-row-allow"
+          >
+            Allow
+          </button>
+          <button
+            type="button"
+            className={OTHER_BTN}
+            disabled={busy}
+            onClick={() => press(false)}
+            data-testid="ae-row-deny"
+          >
+            Deny
+          </button>
+        </>
+      )}
+      {item.session_id && item.session_id !== here && (
+        <button
+          type="button"
+          className={OTHER_BTN}
+          onClick={() => navigate(`/c/${encodeURIComponent(item.session_id!)}`)}
+          data-testid="ae-row-open-chat"
+        >
+          Open chat ›
+        </button>
+      )}
+    </span>
+  );
+}
+
 function RowJump({ item }: { item: AeWaitingItem }) {
   const external = /^https?:/.test(item.url);
   return (
