@@ -2097,6 +2097,98 @@ describe("the dock with this chat's open questions", () => {
     ).toHaveTextContent("1 paused");
   });
 
+  describe("W9: the tray closes after the owner's last card", () => {
+    // The answer posts, the cache moves and the list rereads: room for a loaded full run.
+    const WAIT = { timeout: 5_000 };
+    // With a progress record the track and its tray stay after the cards go: the case that broke.
+    /** Answer posts succeed; the list read hands back whatever `left` holds then. */
+    function answerable(view: { qc: QueryClient }, left: () => AeWaitingItem[]) {
+      const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
+      vi.mocked(authenticatedFetch).mockImplementation((input, init) => {
+        const path = String(input);
+        if (/\/v1\/ae\/cards\/[^/]+\/answer$/.test(path)) return json({ ok: true, queue_id: "q1" });
+        if (path.startsWith("/v1/ae/cards/waiting")) {
+          const items = left();
+          return json({
+            items,
+            queued: [],
+            counts: {},
+            counts_by_session: { s1: items.length },
+            total: items.length,
+            degraded: [],
+          });
+        }
+        return routes(input, init);
+      });
+      return view;
+    }
+
+    it("closes when the last of one card is answered", async () => {
+      const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [ask()], [], { s1: 1 });
+      answerable(view, () => []);
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      const tray = within(screen.getByTestId("ae-dock-tray"));
+      fireEvent.click(tray.getByRole("button", { name: /Keep \$5/ }));
+      await vi.waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull(), WAIT);
+    });
+
+    it("stays open on the next card when one of three is answered", async () => {
+      const three = [
+        ask(),
+        OWNERS,
+        ask({ id: "card_third", text: "Which picture source first?", choices: ["Pexels", "Unsplash"] }),
+      ];
+      const view = renderWithQuestions(AE_PROGRESS_SAMPLE, three, [], { s1: 3 });
+      answerable(view, () => three.slice(1));
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      const tray = within(screen.getByTestId("ae-dock-tray"));
+      fireEvent.click(tray.getByRole("button", { name: /Keep \$5/ }));
+      await vi.waitFor(
+        () => expect(screen.queryByText(/What monthly picture budget/)).toBeNull(),
+        WAIT,
+      );
+      expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+      expect(screen.getByText(/Which picture source first/)).toBeTruthy();
+    });
+
+    it("closes when the last card is cleared in another tab", async () => {
+      const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [ask()], [], { s1: 1 });
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+      act(() => {
+        view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
+          items: [],
+          queued: [],
+          counts: {},
+          counts_by_session: {},
+          total: 0,
+          degraded: [],
+        });
+      });
+      await vi.waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull(), WAIT);
+    });
+
+    it("leaves a timeline opened with no cards open when the list is read again", async () => {
+      const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [], [], {});
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+      act(() => {
+        view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
+          items: [],
+          queued: [],
+          counts: {},
+          counts_by_session: {},
+          total: 0,
+          degraded: [],
+        });
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+    });
+  });
+
   it("opens the tray on the questions and the chat's steps, the Timeline fold after them", async () => {
     // The two cards and the step s17 no card covers: the server counts 3 for this chat.
     renderWithQuestions(PLAN_WITH_CARD, [ask(), OWNERS], [], { s1: 3 });

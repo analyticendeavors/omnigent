@@ -1041,6 +1041,15 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     // openTray too: a reveal can ask for the list while it is already empty.
     if (listEmptied && openTray && openTray !== "timeline") setOpenTray(null);
   }, [listEmptied, openTray]);
+  // The owner's open cards, rows and pop-ups here. When the last one goes (answered, dismissed,
+  // or cleared in another tab) the tray closes, the timeline included; one opened with none stays.
+  const openOwn = questions.length + rowsOnYou + popups.length;
+  const openOwnBefore = useRef(openOwn);
+  useEffect(() => {
+    const before = openOwnBefore.current;
+    openOwnBefore.current = openOwn;
+    if (before > 0 && openOwn === 0 && hold === null) setOpenTray(null);
+  }, [openOwn, hold]);
   // A timeline left open must not come back by itself with a later record or question.
   useEffect(() => {
     if (!sheet) setOpenTray((was) => (was === "timeline" ? null : was));
