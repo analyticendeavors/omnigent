@@ -30,8 +30,37 @@ function json(status: number, body: unknown): Response {
 
 let current: Record<string, unknown> = { mode: "ready", default: false, lead_id: null };
 let refuse: { status: number; body: unknown } | null = null;
+// The chat's tracked pull requests and the ones the store holds a Merge for me yes on.
+let tracked: string[] = [];
+const yeses = new Map<string, string>();
+const HEAD = "4f2a9c1d0123456789abcdef0123456789abcdef";
+const GITHUB_INFO = `/v1/sessions/${SESSION}/resources/github`;
 
 function route(url: string, init?: RequestInit): Response {
+  if (url === GITHUB_INFO) {
+    return json(200, {
+      object: "session.github.info",
+      available: true,
+      tracking_available: true,
+      prs: tracked.map((pr) => ({
+        url: pr,
+        host: "github.com",
+        repository: pr.split("/").slice(3, 5).join("/"),
+        number: Number(pr.split("/").pop()),
+        relationship: "created",
+      })),
+    });
+  }
+  if (url.startsWith("/v1/ae/git-mode?")) {
+    const pr = new URLSearchParams(url.split("?")[1]).get("pr")!;
+    const head = yeses.get(pr);
+    return json(200, { pr, mode: "ask", owner_yes: !!head, head: head ?? HEAD });
+  }
+  const yesPath = /^\/v1\/ae\/prs\/([^/]+)\/([^/]+)\/(\d+)\/yes$/.exec(url);
+  if (yesPath && init?.method === "DELETE") {
+    yeses.delete(`https://github.com/${yesPath[1]}/${yesPath[2]}/pull/${yesPath[3]}`);
+    return json(200, { taken_back: true });
+  }
   if (url !== URL) return json(404, {});
   if (init?.method === "PUT") {
     if (refuse) return json(refuse.status, refuse.body);
@@ -77,6 +106,8 @@ describe("AeComposerModeSplit", () => {
   beforeEach(() => {
     current = { mode: "ready", default: false, lead_id: null };
     refuse = null;
+    tracked = [];
+    yeses.clear();
     mocks.fetch.mockReset();
     mocks.fetch.mockImplementation((url: string, init?: RequestInit) =>
       Promise.resolve(route(url, init)),
@@ -251,5 +282,40 @@ describe("AeComposerModeSplit", () => {
     renderSplit(false);
     await screen.findByTestId("composer-git-mode-chip");
     expect(screen.queryByTestId("perm")).toBeNull();
+  });
+  it("lists a stored yes on the chat's pull requests and takes it back, step row or not", async () => {
+    const pr = "https://github.com/acme/widgets/pull/378";
+    tracked = [pr, "https://github.com/acme/widgets/pull/12"];
+    yeses.set(pr, HEAD);
+    renderSplit();
+    await openMenu();
+    const row = await screen.findByTestId("composer-git-mode-yes");
+    expect(row).toHaveTextContent("Your yes: acme/widgets#378 at 4f2a9c1");
+    expect(row).toHaveTextContent("Take it back");
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(
+        mocks.fetch.mock.calls.some(([, init]) => (init as RequestInit)?.method === "DELETE"),
+      ).toBe(true),
+    );
+    const [url, init] = mocks.fetch.mock.calls.find(
+      ([, i]) => (i as RequestInit)?.method === "DELETE",
+    ) as [string, RequestInit];
+    expect(url).toBe("/v1/ae/prs/acme/widgets/378/yes");
+    expect(init.credentials).toBe("same-origin");
+    expect(new Headers(init.headers).has("Authorization")).toBe(false);
+    await waitFor(() => expect(screen.queryByTestId("composer-git-mode-yes")).toBeNull());
+  });
+
+  it("asks about at most ten pull requests, and only once the menu opens", async () => {
+    tracked = Array.from({ length: 14 }, (_, i) => `https://github.com/acme/widgets/pull/${i + 1}`);
+    renderSplit();
+    await screen.findByTestId("composer-git-mode-chip");
+    const reads = () =>
+      mocks.fetch.mock.calls.filter(([u]) => String(u).startsWith("/v1/ae/git-mode?")).length;
+    expect(reads()).toBe(0);
+    await openMenu();
+    await waitFor(() => expect(reads()).toBe(10));
+    expect(screen.queryByTestId("composer-git-mode-yes")).toBeNull();
   });
 });

@@ -29,6 +29,7 @@ import {
   type AeGitMode,
 } from "@/lib/aeGitMode";
 import { cn } from "@/lib/utils";
+import { AeChatYeses } from "./AeChatYeses";
 
 /** Each mode's icon and its tint, so the closed chip shows the state without words. */
 const MODE_ICON: Record<AeGitMode, { Icon: LucideIcon; tint: string; menuTint: string }> = {
@@ -162,6 +163,7 @@ function GitModeHalf({ sessionId }: { sessionId: string }) {
             {failure}
           </p>
         )}
+        <AeChatYeses sessionId={sessionId} />
         <div
           className="mx-0.5 mt-1.5 flex gap-1.5 border-t border-border px-1.5 pt-2 pb-0.5 text-xs leading-snug text-muted-foreground"
           data-testid="composer-git-mode-footer"

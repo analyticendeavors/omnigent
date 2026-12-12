@@ -3,17 +3,22 @@ import { useQueryClient } from "@tanstack/react-query";
 import { GitMergeIcon } from "lucide-react";
 import { AE_BTN, AE_BTN_OTHER } from "@/lib/aeButtonLook";
 import {
+  AE_MERGE_FOR_ME_CHECKING,
   AE_MERGE_FOR_ME_COOL_MS,
   AE_MERGE_FOR_ME_HELP,
   AE_MERGE_FOR_ME_LABEL,
   AE_MERGE_FOR_ME_MOVED,
   AE_MERGE_FOR_ME_TAKE_BACK,
+  AeMergeYesError,
   type AeMergePr,
+  type AeOwnerYes,
   aeArmedText,
+  aeMayHaveYes,
   aeMergeFacts,
   aeMergeForMeAria,
   aeMergeForMeBlocked,
   aeMergeForMeState,
+  aeNoteUnsureYes,
   aeNoteYes,
   sayAeMergeYes,
   takeBackAeMergeYes,
@@ -81,9 +86,16 @@ export function AeMergeForMe({
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  // Set before the first await, so a double click sends one request.
+  const inFlight = useRef(false);
+  const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
   const [cooling, setCooling] = useState(false);
-  const state = aeMergeForMeState(pr);
+  // The yes this tab's press stored, shown at once; the waiting list's own read replaces it once
+  // a refresh lands after the press (a failed refresh leaves it showing).
+  const [posted, setPosted] = useState<{ yes: AeOwnerYes; atMs: number } | null>(null);
+  const listAt = client.getQueryState(AE_WAITING_QUERY_KEY)?.dataUpdatedAt ?? 0;
+  const local = posted && !pr.yes && listAt <= posted.atMs ? posted.yes : null;
+  const state = aeMergeForMeState(pr, local);
   const lastHead = useRef(pr.head);
   // A head that moved under the card turns the button off for a few seconds (and on a moved yes).
   useEffect(() => {
@@ -95,20 +107,25 @@ export function AeMergeForMe({
     return () => clearTimeout(timer);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs per head, not per poll
   }, [pr.head]);
+  const yesHead = pr.yes?.head ?? null;
   useEffect(() => {
-    if (state === "armed") aeNoteYes(pr.url, pr.yes?.head ?? null);
-  }, [state, pr.url, pr.yes?.head]);
+    if (yesHead) aeNoteYes(pr.url, yesHead);
+  }, [pr.url, yesHead]);
 
   const refresh = () => void client.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
-  const run = (work: () => Promise<void>, after: () => void) => {
-    if (busy) return;
+  const run = (work: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setFailure(null);
     work()
-      .then(after, (error: unknown) =>
-        setFailure(error instanceof Error ? error.message : String(error)),
-      )
+      .catch((error: unknown) => {
+        const unsure = error instanceof AeMergeYesError && error.unsure;
+        if (unsure) aeNoteUnsureYes(pr.url);
+        setFailure({ text: error instanceof Error ? error.message : String(error), unsure });
+      })
       .finally(() => {
+        inFlight.current = false;
         setBusy(false);
         refresh();
       });
@@ -116,20 +133,25 @@ export function AeMergeForMe({
   const shownHead = pr.head;
   const press = () => {
     if (!shownHead || !sessionId) return;
-    run(
-      () => sayAeMergeYes(pr, shownHead, sessionId),
-      () => aeNoteYes(pr.url, shownHead),
-    );
+    run(async () => {
+      const yes = await sayAeMergeYes(pr, shownHead, sessionId);
+      aeNoteYes(pr.url, yes.head);
+      setPosted({ yes, atMs: Date.now() });
+    });
   };
   const takeBack = () =>
-    run(
-      () => takeBackAeMergeYes(pr),
-      () => aeNoteYes(pr.url, null),
-    );
+    run(async () => {
+      await takeBackAeMergeYes(pr);
+      aeNoteYes(pr.url, null);
+      setPosted(null);
+    });
 
   const blocked = aeMergeForMeBlocked(pr) ?? (sessionId ? null : "This step names no chat.");
-  const armed = state === "armed" && pr.yes;
-  const text = armed ? aeArmedText(pr, aeClock(pr.yes!.at, undefined, nowMs)) : null;
+  const shownYes = pr.yes ?? local;
+  const armed = state === "armed" && shownYes !== null;
+  const text = armed ? aeArmedText(pr, aeClock(shownYes.at, undefined, nowMs)) : null;
+  // Take it back shows whenever a yes may exist, not only while it is armed.
+  const canTakeBack = armed || aeMayHaveYes(pr, local);
   return (
     <div data-testid="ae-merge-for-me" data-state={state}>
       <AeMergeFacts pr={pr} />
@@ -146,6 +168,14 @@ export function AeMergeForMe({
           </div>
         </div>
       )}
+      {state === "checking" && (
+        <p
+          className="mt-1.5 mb-0 text-[12.5px] text-muted-foreground"
+          data-testid="ae-merge-checking"
+        >
+          {AE_MERGE_FOR_ME_CHECKING}
+        </p>
+      )}
       {state === "moved" && (
         <p
           className="mt-1.5 mb-0 text-[12.5px] font-semibold text-amber-700 dark:text-[#e8a23a]"
@@ -155,17 +185,7 @@ export function AeMergeForMe({
         </p>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {armed ? (
-          <button
-            type="button"
-            className={OTHER_BTN}
-            disabled={busy}
-            onClick={takeBack}
-            data-testid="ae-merge-take-back"
-          >
-            {AE_MERGE_FOR_ME_TAKE_BACK}
-          </button>
-        ) : (
+        {!armed && (
           <>
             <button
               type="button"
@@ -184,6 +204,17 @@ export function AeMergeForMe({
             </button>
           </>
         )}
+        {canTakeBack && (
+          <button
+            type="button"
+            className={OTHER_BTN}
+            disabled={busy}
+            onClick={takeBack}
+            data-testid="ae-merge-take-back"
+          >
+            {AE_MERGE_FOR_ME_TAKE_BACK}
+          </button>
+        )}
         <button
           type="button"
           className={OTHER_BTN}
@@ -195,7 +226,7 @@ export function AeMergeForMe({
         <span className="flex-1" />
         {jump}
       </div>
-      {!armed && (
+      {!armed && state !== "checking" && (
         <p className="mt-1.5 mb-0 text-[12.5px] text-muted-foreground" data-testid="ae-merge-help">
           {blocked ?? AE_MERGE_FOR_ME_HELP}
         </p>
@@ -203,10 +234,16 @@ export function AeMergeForMe({
       {failure && (
         <p
           role="alert"
-          className="mt-1 mb-0 text-[12.5px] text-red-600 dark:text-red-400"
+          className={cn(
+            "mt-1 mb-0 text-[12.5px]",
+            failure.unsure
+              ? "font-semibold text-amber-700 dark:text-[#e8a23a]"
+              : "text-red-600 dark:text-red-400",
+          )}
           data-testid="ae-merge-error"
+          data-unsure={failure.unsure || undefined}
         >
-          {failure}
+          {failure.text}
         </p>
       )}
     </div>

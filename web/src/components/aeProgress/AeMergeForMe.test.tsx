@@ -29,8 +29,10 @@ vi.mock("@/store/chatStore", async () => {
 
 import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
 import {
+  AE_MERGE_FOR_ME_CHECKING,
   AE_MERGE_FOR_ME_HELP,
   AE_MERGE_FOR_ME_MOVED,
+  AE_MERGE_FOR_ME_UNSURE,
   aeArmedText,
   aeMergeFacts,
   aeMergeForMeState,
@@ -239,6 +241,62 @@ describe("Merge for me on the waiting list", () => {
     expect(button).toBeDisabled();
     act(() => vi.advanceTimersByTime(4100));
     expect(screen.getByTestId("ae-merge-for-me-button")).toBeEnabled();
+  });
+
+  it("arms at once from the POST answer, before (or without) a waiting-list refresh", async () => {
+    fetchMock.mockResolvedValue(json(200, { yes: true, sha: HEAD, at: 100, covers_look: false }));
+    renderStep(PR);
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    // No refresh lands in this test: the list still says no yes, as when the refresh fails.
+    expect(await screen.findByTestId("ae-merge-armed")).toHaveTextContent(
+      /This chat merges #378 at commit 4f2a9c1/,
+    );
+    expect(screen.getByTestId("ae-merge-take-back")).toBeEnabled();
+    expect(screen.queryByTestId("ae-merge-for-me-button")).toBeNull();
+  });
+
+  it("never says nothing was recorded when the answer was lost, and offers Take it back", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderStep(PR);
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    const error = await screen.findByTestId("ae-merge-error");
+    expect(error.textContent).toBe(AE_MERGE_FOR_ME_UNSURE);
+    expect(error.textContent).not.toMatch(/no yes was recorded|nothing was recorded/i);
+    expect(screen.getByTestId("ae-merge-take-back")).toBeEnabled();
+    cleanup();
+    aeResetSeenYes();
+    // A 5xx may come after the store wrote: the same unsure answer.
+    fetchMock.mockResolvedValue(json(502, { error: { message: "Bad gateway" } }));
+    renderStep(PR);
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    expect((await screen.findByTestId("ae-merge-error")).textContent).toBe(AE_MERGE_FOR_ME_UNSURE);
+    expect(screen.getByTestId("ae-merge-take-back")).toBeInTheDocument();
+  });
+
+  it("keeps Take it back after a new commit, and while the head is not read says it is checking", () => {
+    aeNoteYes(PR.url, HEAD);
+    renderStep({ ...PR, head: NEW_HEAD });
+    expect(screen.getByTestId("ae-merge-moved")).toHaveTextContent(AE_MERGE_FOR_ME_MOVED);
+    expect(screen.getByTestId("ae-merge-take-back")).toBeInTheDocument();
+    cleanup();
+    renderStep({ ...PR, head: null });
+    expect(screen.queryByTestId("ae-merge-moved")).toBeNull();
+    expect(screen.getByTestId("ae-merge-checking")).toHaveTextContent(AE_MERGE_FOR_ME_CHECKING);
+    expect(screen.getByTestId("ae-merge-take-back")).toBeInTheDocument();
+    expect(aeMergeForMeState(aeMergePr({ ...PR, head: null })!)).toBe("checking");
+  });
+
+  it("sends one POST for a fast double click", async () => {
+    fetchMock.mockReturnValue(new Promise<Response>(() => {}));
+    renderStep(PR);
+    const button = screen.getByTestId("ae-merge-for-me-button");
+    // Both clicks land before React re-renders the button disabled.
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the plain step's buttons when the item carries no pull request", () => {
