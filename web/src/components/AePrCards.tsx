@@ -116,7 +116,7 @@ import {
 } from "@/lib/aePrReceipt";
 import { cn } from "@/lib/utils";
 import { useAeLowestOpenReceipt } from "@/lib/aeLastOpenReceipt";
-import { aeMoreOpenText, useAeReviewOffer } from "@/lib/aeReviewOffer";
+import { aeMoreOpenText, aeStepsLeftText, useAeReviewOffer } from "@/lib/aeReviewOffer";
 import { aeSessionDoneText, markAeSessionDone } from "@/lib/aeSessionDone";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import type { AeTablerIconNode } from "@/lib/aeTablerIconData";
@@ -323,6 +323,11 @@ function MergedNote({
       {offer.kind === "open" && (
         <span className="text-muted-foreground" data-testid="ae-pr-more-open">
           {aeMoreOpenText(offer.count)}.
+        </span>
+      )}
+      {offer.kind === "steps" && (
+        <span className="text-muted-foreground" data-testid="ae-pr-steps-left">
+          {aeStepsLeftText(offer.count)}.
         </span>
       )}
       {sessionId &&
@@ -769,7 +774,7 @@ export function AePrCardView({
   // Derived while rendering, so the frame that first says "merged" is already
   // open (an effect left one collapsed frame, which flaked CI, 2026-11-09).
   const inlineMerge = variant === "inline" && result?.session?.offer_review ? result : null;
-  const offer = useAeReviewOffer(inlineMerge ? sessionId : undefined, inlineMerge, tracked);
+  const offer = useAeReviewOffer(variant === "inline" ? sessionId : undefined, inlineMerge, tracked);
   const offersDone = !!sessionId && !!inlineMerge && offer.kind === "offer";
   const [receiptEl, setReceiptEl] = useState<HTMLElement | null>(null);
   const autoOpen = useAeLowestOpenReceipt(receiptEl, offersDone);

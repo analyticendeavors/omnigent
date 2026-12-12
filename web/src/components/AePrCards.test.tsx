@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 
 import { authenticatedFetch } from "@/lib/identity";
+import { AE_PROGRESS_PLAN_SAMPLE } from "@/components/aeProgress/aeProgressSample";
 import { type AePrCard, parseAePrUrl } from "@/lib/aePrs";
 import { aeReceiptClock } from "@/lib/aePrReceipt";
 import { AePrCards, AePrCardView } from "./AePrCards";
@@ -38,11 +39,17 @@ const json = (body: unknown, status = 200) =>
 
 type Route = (path: string, init?: RequestInit) => Promise<Response>;
 
+/** A chat with no progress record unless the route answers its progress itself (W8). */
 function serve(route: Route) {
-  vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
-    route(String(input), init as RequestInit | undefined),
-  );
+  vi.mocked(authenticatedFetch).mockImplementation((input, init) => {
+    const path = String(input);
+    if (/^\/v1\/ae\/sessions\/[^/]+\/progress$/.test(path) && !progressServed) {
+      return json({ detail: "no record" }, 404);
+    }
+    return route(path, init as RequestInit | undefined);
+  });
 }
+let progressServed = false;
 
 function renderCards(
   prs: { url: string }[],
@@ -212,7 +219,7 @@ describe("AePrCards", () => {
       method: "merge",
       session_id: "s1",
     });
-    const markDone = screen.getByRole("button", { name: "Mark session done" });
+    const markDone = await screen.findByRole("button", { name: "Mark session done" });
     expect(markDone.getAttribute("title")).toBe(
       "Set this session's status to Review (done), which frees one of your slots, and ask it whether to clean up its temporary files",
     );
@@ -225,6 +232,58 @@ describe("AePrCards", () => {
     // The route takes no words from the page, and the page writes no label of its own.
     expect(sent.init?.body).toBeUndefined();
     expect(calls.some((call) => call.path === "/v1/sessions/s1")).toBe(false);
+  });
+
+  describe("W8: Mark session done waits for the chat's steps", () => {
+    afterEach(() => {
+      progressServed = false;
+    });
+    function mergeWith(progress: unknown) {
+      progressServed = true;
+      serve((path) => {
+        if (path === "/v1/ae/sessions/s1/progress") {
+          return progress ? json(progress) : json({ detail: "no record" }, 404);
+        }
+        if (path.endsWith("/merge")) {
+          return json({
+            merged: true,
+            repo: REPO,
+            number: 8,
+            method: "squash",
+            sha: "m3rg3d0000",
+            message: "merged",
+            session: { id: "s1", status: "working", offer_review: true },
+          });
+        }
+        return json(card(8));
+      });
+      renderCards([{ url: url(8) }]);
+    }
+    async function merge() {
+      fireEvent.click(await screen.findByRole("button", { name: "Merge" }));
+      const group = screen.getByRole("group", { name: "Confirm merge" });
+      fireEvent.click(within(group).getByRole("button", { name: "Squash into main" }));
+      await screen.findByTestId("ae-pr-merged");
+    }
+
+    it("shows no Mark session done after a merge while the progress record has steps left", async () => {
+      mergeWith(AE_PROGRESS_PLAN_SAMPLE);
+      await merge();
+      const left = await screen.findByTestId("ae-pr-steps-left");
+      expect(left.textContent).toMatch(/^\d+ steps? left in this session\.$/);
+      expect(screen.queryByRole("button", { name: "Mark session done" })).toBeNull();
+    });
+
+    it("offers Mark session done once nothing is left", async () => {
+      const done = {
+        ...AE_PROGRESS_PLAN_SAMPLE,
+        counts: { done: 21, running: 0, total: 21, left: 0, on_you: 0, on_you_now: 0, waiting: 0 },
+      };
+      mergeWith(done);
+      await merge();
+      expect(await screen.findByRole("button", { name: "Mark session done" })).toBeTruthy();
+      expect(screen.queryByTestId("ae-pr-steps-left")).toBeNull();
+    });
   });
 
   // 2026-09-25: a session with four pull requests offered review after the

@@ -11,11 +11,22 @@
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { useAeProgress } from "@/hooks/useAeProgress";
 import { fetchPullRequestInfo } from "@/hooks/usePullRequests";
 import { type AePrCard, fetchAePrCard, parseAePrUrl } from "@/lib/aePrs";
 
 export type AeReviewOffer =
-  { kind: "offer" } | { kind: "open"; count: number } | { kind: "unknown" };
+  | { kind: "offer" }
+  | { kind: "open"; count: number }
+  | { kind: "steps"; count: number }
+  | { kind: "unknown" };
+
+/**
+ * The chat's open steps from its progress record, the count the track bar shows: a number, null
+ * for a chat with no record, "unknown" while it is read. Round 4 W8 (2026-12-11): a merged card
+ * offered "Mark session done" while the track still said "2 left".
+ */
+export type AeStepsLeft = number | null | "unknown";
 
 interface PrRef {
   repo: string;
@@ -50,12 +61,19 @@ export function aeOtherTrackedPrs(tracked: readonly { url: string }[], merged: P
  */
 export function aeReviewOffer(
   others: readonly (AePrCard["state"] | undefined)[] | undefined,
+  stepsLeft: AeStepsLeft = null,
 ): AeReviewOffer {
-  if (!others) return { kind: "unknown" };
+  if (typeof stepsLeft === "number" && stepsLeft > 0) return { kind: "steps", count: stepsLeft };
+  if (stepsLeft === "unknown" || !others) return { kind: "unknown" };
   const count = others.filter((state) => state === "open").length;
   if (count > 0) return { kind: "open", count };
   if (others.some((state) => state === undefined)) return { kind: "unknown" };
   return { kind: "offer" };
+}
+
+/** "1 step left in this session", "2 steps left in this session". */
+export function aeStepsLeftText(count: number): string {
+  return `${count} step${count === 1 ? "" : "s"} left in this session`;
 }
 
 /** "1 more open pull request in this session", "3 more open pull requests in this session". */
@@ -92,5 +110,19 @@ export function useAeReviewOffer(
       retry: false,
     })),
   });
-  return aeReviewOffer(others && cards.map((query) => query.data?.state));
+  // Read before the merge (the dock's track shares this cache) so the merged frame already knows.
+  const progress = useAeProgress(sessionId ?? null);
+  const view = progress.data;
+  const stepsLeft: AeStepsLeft =
+    view === undefined
+      ? progress.isError
+        ? null
+        : "unknown"
+      : view === null
+        ? null
+        : (view.plan?.left ?? Math.max(0, view.counts.total - view.counts.done));
+  return aeReviewOffer(
+    others && cards.map((query) => query.data?.state),
+    merged && sessionId ? stepsLeft : null,
+  );
 }

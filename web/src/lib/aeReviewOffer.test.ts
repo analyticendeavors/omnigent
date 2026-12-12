@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aeMoreOpenText, aeOtherTrackedPrs, aeReviewOffer } from "./aeReviewOffer";
+import { aeMoreOpenText, aeOtherTrackedPrs, aeReviewOffer, aeStepsLeftText } from "./aeReviewOffer";
 
 const REPO = "analyticendeavors/omnigent-ae";
 const url = (n: number, repo = REPO) => `https://github.com/${repo}/pull/${n}`;
@@ -55,5 +55,20 @@ describe("aeMoreOpenText", () => {
   it("counts in words that read on a phone", () => {
     expect(aeMoreOpenText(1)).toBe("1 more open pull request in this session");
     expect(aeMoreOpenText(3)).toBe("3 more open pull requests in this session");
+  });
+});
+
+describe("W8: Mark session done waits for the chat's steps", () => {
+  it("holds the offer while the progress record has steps left, and says how many", () => {
+    expect(aeReviewOffer([], 2)).toEqual({ kind: "steps", count: 2 });
+    expect(aeReviewOffer(["merged"], 1)).toEqual({ kind: "steps", count: 1 });
+    expect(aeStepsLeftText(2)).toBe("2 steps left in this session");
+    expect(aeStepsLeftText(1)).toBe("1 step left in this session");
+  });
+
+  it("offers it with nothing left, or with no record, and says nothing while the record is read", () => {
+    expect(aeReviewOffer([], 0)).toEqual({ kind: "offer" });
+    expect(aeReviewOffer([], null)).toEqual({ kind: "offer" });
+    expect(aeReviewOffer([], "unknown")).toEqual({ kind: "unknown" });
   });
 });

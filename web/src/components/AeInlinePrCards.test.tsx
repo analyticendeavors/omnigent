@@ -117,8 +117,11 @@ describe("AeInlinePrCards", () => {
       "Open pull request#41 PR 41ready",
     );
     expect(screen.getAllByTestId("ae-pr-inline")).toHaveLength(1);
-    expect(authenticatedFetch).toHaveBeenCalledTimes(1);
-    expect(authenticatedFetch).toHaveBeenCalledWith(`/v1/ae/prs/${REPO}/41`, { method: "GET" });
+    // One pull request read; the chat's progress read (Mark session done waits on it) is apart.
+    const prReads = vi
+      .mocked(authenticatedFetch)
+      .mock.calls.filter(([u]) => String(u).startsWith("/v1/ae/prs/"));
+    expect(prReads).toEqual([[`/v1/ae/prs/${REPO}/41`, { method: "GET" }]]);
   });
 
   it("stays silent when the card cannot be read", async () => {
@@ -184,10 +187,18 @@ describe("AeInlinePrCards", () => {
           });
         }
         if (String(input).endsWith("/deploy")) return json({ state: "waiting" });
+        // No progress record: nothing holds the offer back.
+        if (String(input).endsWith("/progress")) return json({}, 404);
         return json(card(41));
       });
       renderText(`Opened ${url(41)}`, [url(41)], card(41));
       await screen.findByTestId("ae-pr-receipt");
+      // The chat's progress is read before the merge, as the dock's track has it in the app.
+      await vi.waitFor(() =>
+        expect(
+          vi.mocked(authenticatedFetch).mock.calls.some(([u]) => String(u).endsWith("/progress")),
+        ).toBe(true),
+      );
       // Read the receipt the moment it first says "merged": it is open already,
       // never one collapsed frame first (that frame flaked CI on 2026-11-09).
       const firstMerged: (string | null)[] = [];
