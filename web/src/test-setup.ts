@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { beforeEach, vi } from "vitest";
 import { useAeSessionRailStore } from "@/lib/aeSessionRail";
+import { aeResetWaitingMemo } from "@/lib/aeWaitingMemo";
 
 // The @lobehub icon packages have broken nested-module resolution
 // under vitest; stub presentational glyphs so component modules that
@@ -151,4 +152,6 @@ beforeEach(() => {
   // omnigent-ae: cards answered in this tab are a module-level set; each test starts clear.
   localStorage.setItem("ae.sessionRail.v1", JSON.stringify({ sessionOpenView: "panel" }));
   useAeSessionRailStore.setState({ sessionOpenView: "panel" });
+  // omnigent-ae: the waiting list's last tag and acts in flight start clear, as on a fresh page.
+  aeResetWaitingMemo();
 });

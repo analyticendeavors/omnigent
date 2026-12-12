@@ -8,6 +8,7 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { aeBindWaitingClient, aeHoldLineAnswers } from "@/lib/aeServerQueue";
 import { AeOpenCounts, aePromptsOf } from "@/lib/aeOpenCounts";
+import { aeResetWaitingMemo, aeWaitingMemo } from "@/lib/aeWaitingMemo";
 import { fetchFileContent, fileContentToBlob } from "@/hooks/useFileContent";
 import { acquireChatImage, type ChatImageResult } from "@/lib/aeChatImageCache";
 import {
@@ -401,8 +402,6 @@ async function readJson(res: Response): Promise<unknown> {
 }
 
 // The last full answer and its tag: a 304 hands back the same object, so nothing re-renders.
-let lastTag: string | null = null;
-let lastList: AeWaitingList | null = null;
 
 const record = (raw: unknown): Record<string, number> =>
   raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, number>) : {};
@@ -427,21 +426,21 @@ export function aeReadWaitingList(body: Partial<AeWaitingList> | null): AeWaitin
 
 export async function fetchAeWaiting(): Promise<AeWaitingList> {
   const headers: Record<string, string> = {};
-  if (lastTag && lastList) headers["If-None-Match"] = lastTag;
+  const memo = aeWaitingMemo;
+  if (memo.tag && memo.list) headers["If-None-Match"] = memo.tag;
   const res = await authenticatedFetch("/v1/ae/cards/waiting", { method: "GET", headers });
   // Items a line in this tab's queue answers stay queued until it sends (aeHoldLineAnswers).
-  if (res.status === 304 && lastList) return aeHoldLineAnswers(lastList);
+  if (res.status === 304 && memo.list) return aeHoldLineAnswers(memo.list);
   if (!res.ok) throw new Error(`Could not read what waits on you (${res.status})`);
   const list = aeReadWaitingList((await readJson(res)) as Partial<AeWaitingList> | null);
-  lastTag = res.headers?.get?.("ETag") ?? null;
-  lastList = list;
+  memo.tag = res.headers?.get?.("ETag") ?? null;
+  memo.list = list;
   return aeHoldLineAnswers(list);
 }
 
 /** Test seam: forget the last tag. */
 export function aeResetWaitingTag(): void {
-  lastTag = null;
-  lastList = null;
+  aeResetWaitingMemo();
 }
 
 /**

@@ -7,6 +7,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { aeActsInFlight } from "@/lib/aeWaitingMemo";
 import { authenticatedFetch } from "@/lib/identity";
 
 /** What the owner did: answered a card, cleared it, or marked a step done or dropped. */
@@ -181,8 +182,7 @@ export function aeTakeBackQueued(
   };
 }
 
-// The acts posted and not yet answered, by item id: the item is queued, but not settled.
-const inFlight = new Set<string>();
+const inFlight = aeActsInFlight;
 
 /** Whether an act on this item is still on its way to the server. */
 export function aeActInFlight(itemId: string): boolean {

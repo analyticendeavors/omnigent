@@ -9,6 +9,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 import {
   AE_WAITING_LIST_POLL_MS,
   AE_WAITING_POLL_MS,
+  fetchAeWaiting,
   useAeOpenCardCounts,
   useAeOpenCards,
 } from "./aeWaitingCards";
@@ -114,5 +115,26 @@ describe("the waiting list has one poller", () => {
     act(() => addRow?.());
     await tick(AE_WAITING_POLL_MS);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Review round 1, G6: the list's last tag is module state; it carried from one test into the next
+// as If-None-Match. Each test now starts with none, as a fresh page does.
+describe("G6: each test starts with no tag of the list", () => {
+  it("a read that brings a tag keeps it for the next read", async () => {
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ ETag: '"v1"' }),
+      json: async () => list,
+    }));
+    await fetchAeWaiting();
+    await fetchAeWaiting();
+    expect(fetchMock.mock.calls[1]![1].headers).toEqual({ "If-None-Match": '"v1"' });
+  });
+
+  it("the next test's first read sends no tag", async () => {
+    await fetchAeWaiting();
+    expect(fetchMock.mock.calls[0]![1].headers).toEqual({});
   });
 });
