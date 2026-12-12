@@ -184,30 +184,31 @@ function refused(error: unknown) {
 /**
  * Answer a card or mark a step done: the server records it at once and sends it with the chat's
  * other queued acts when the chat is free. A step's pasted results, and an answer too long for
- * the route, still go as the chat's line.
+ * the route, go as the chat's line; the list shows the item queued until that line sends.
  */
 export function aeAnswerItem(item: AeWaitingItem, text: string): void {
   const sessionId = item.session_id;
   if (!sessionId) throw new Error("This item names no chat.");
-  if (!aeWaitingIsCard(item)) {
-    const done = text === "Done";
-    if (done && aeIsStepId(item.id)) {
-      const act = { kind: "step", stepId: aeStepIdOf(item), reason: "already_done", as: "done" } as const;
-      aeQueueAct(item, act, aeStepDoneLine(item, "")).catch(refused);
-      return;
-    }
-    aeDeliver(sessionId, aeStepDoneLine(item, done ? "" : text));
+  const done = text === "Done";
+  if (!aeWaitingIsCard(item) && done && aeIsStepId(item.id)) {
+    const act = {
+      kind: "step",
+      stepId: aeStepIdOf(item),
+      reason: "already_done",
+      as: "done",
+    } as const;
+    aeQueueAct(item, act, aeStepDoneLine(item, "")).catch(refused);
     return;
   }
-  const line = aeAnswerLine(item, text);
-  if (text.length <= AE_CARD_ANSWER_MAX) {
-    aeQueueAct(item, { kind: "answer", answer: text }, line).catch(refused);
+  if (aeWaitingIsCard(item) && text.length <= AE_CARD_ANSWER_MAX) {
+    aeQueueAct(item, { kind: "answer", answer: text }, aeAnswerLine(item, text)).catch(refused);
     return;
   }
-  {
-    // The line alone carries it; the action only reports a failed send, so the card comes back.
-    aeDeliver(sessionId, line, { kind: "answer", itemId: item.id, sessionId, lineOnly: true });
-  }
+  const line = aeWaitingIsCard(item)
+    ? aeAnswerLine(item, text)
+    : aeStepDoneLine(item, done ? "" : text);
+  // The line alone carries it; the action holds the item and reports a failed send.
+  aeDeliver(sessionId, line, { kind: "answer", itemId: item.id, sessionId, lineOnly: true });
 }
 
 /** Ask the chat to explain a card more; the card's explain stamp is posted when the line sends. */

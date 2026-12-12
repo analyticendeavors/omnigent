@@ -56,7 +56,9 @@ export function aeMoveToQueued(
   const known = (list.queued ?? []).find((one) => one.id === itemId);
   if (!item) {
     if (!known || !queueId || known.queue_id) return list;
-    const queued = list.queued.map((one) => (one.id === itemId ? { ...one, queue_id: queueId } : one));
+    const queued = list.queued.map((one) =>
+      one.id === itemId ? { ...one, queue_id: queueId } : one,
+    );
     return { ...list, queued };
   }
   const sid = item.session_id ?? "";
@@ -84,6 +86,35 @@ export function aeMoveToQueued(
   };
 }
 
+// An answer over the route's limit, or a step's pasted results, goes as the chat's own line,
+// which the server cannot hold. The item it answers shows as queued until that line sends or
+// is removed, by item id: the line's words.
+let lineHeld: ReadonlyMap<string, string> = new Map();
+
+/** A line in the chat store's queue, as far as holding its item goes. */
+export interface AeHeldLine {
+  text: string;
+  aeAction?: { itemId: string; lineOnly?: boolean };
+}
+
+/** The chat store's queue changed: hold what its waiting lines answer, and read the list again. */
+export function aeQueuedLinesChanged(lines: readonly AeHeldLine[]): void {
+  const next = new Map<string, string>();
+  for (const line of lines) if (line.aeAction?.lineOnly) next.set(line.aeAction.itemId, line.text);
+  const same =
+    next.size === lineHeld.size && [...next].every(([id, text]) => lineHeld.get(id) === text);
+  if (same) return;
+  lineHeld = next;
+  void client?.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+}
+
+/** The list with every item a waiting line answers moved to queued, so no surface counts it. */
+export function aeHoldLineAnswers(list: AeWaitingList): AeWaitingList {
+  let held = list;
+  for (const [itemId, line] of lineHeld) held = aeMoveToQueued(held, itemId, line, "answer");
+  return held;
+}
+
 async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
   const res = await authenticatedFetch(path, {
     method: "POST",
@@ -107,7 +138,11 @@ async function post(path: string, body: unknown): Promise<Record<string, unknown
  * Record an act on the server. The item shows as queued at once; a refused act puts it back
  * (the list is read again) and throws with the server's reason.
  */
-export async function aeQueueAct(item: AeWaitingItem, act: AeServerAct, line: string): Promise<void> {
+export async function aeQueueAct(
+  item: AeWaitingItem,
+  act: AeServerAct,
+  line: string,
+): Promise<void> {
   const qc = client;
   const word = act.kind === "step" ? act.as : act.kind;
   qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>

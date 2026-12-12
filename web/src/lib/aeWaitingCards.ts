@@ -6,7 +6,7 @@
 // step, a merge or a stopped chat carries a prefixed id; only the rest are question cards.
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { aeBindWaitingClient } from "@/lib/aeServerQueue";
+import { aeBindWaitingClient, aeHoldLineAnswers } from "@/lib/aeServerQueue";
 import { fetchFileContent, fileContentToBlob } from "@/hooks/useFileContent";
 import { acquireChatImage, type ChatImageResult } from "@/lib/aeChatImageCache";
 import {
@@ -405,12 +405,13 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
   const headers: Record<string, string> = {};
   if (lastTag && lastList) headers["If-None-Match"] = lastTag;
   const res = await authenticatedFetch("/v1/ae/cards/waiting", { method: "GET", headers });
-  if (res.status === 304 && lastList) return lastList;
+  // Items a line in this tab's queue answers stay queued until it sends (aeHoldLineAnswers).
+  if (res.status === 304 && lastList) return aeHoldLineAnswers(lastList);
   if (!res.ok) throw new Error(`Could not read what waits on you (${res.status})`);
   const list = aeReadWaitingList((await readJson(res)) as Partial<AeWaitingList> | null);
   lastTag = res.headers?.get?.("ETag") ?? null;
   lastList = list;
-  return list;
+  return aeHoldLineAnswers(list);
 }
 
 /** Test seam: forget the last tag. */

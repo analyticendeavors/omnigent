@@ -72,6 +72,7 @@ import {
   aeActionSending,
   aeQueuedSent,
 } from "@/lib/aeQueuedActions";
+import { aeQueuedLinesChanged } from "@/lib/aeServerQueue";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import { isMessageItem, type ConversationItem, type MessageItem } from "@/lib/conversationItems";
 import { buildBubbles } from "@/lib/renderItems";
@@ -3459,6 +3460,11 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     }
   },
 }));
+
+// Every queue change: the waiting list holds the items a queued line answers until it sends.
+useChatStore.subscribe((state, prev) => {
+  if (state.queuedMessages !== prev.queuedMessages) aeQueuedLinesChanged(state.queuedMessages);
+});
 
 // ── Store-action setter ──────────────────────────────────
 //

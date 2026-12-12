@@ -1,5 +1,5 @@
 // Round 4 part W: every counter reads the server's one waiting list.
-import type { AeWaitingList } from "@/lib/aeWaitingCards";
+import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
@@ -13,6 +13,8 @@ import {
   fetchAeWaiting,
 } from "@/lib/aeWaitingCards";
 import { aeTrackWaitLine, aeWaitWord, type AeProgressPlan } from "@/lib/aeProgress";
+import { aeAnswerItem, aeComposerAnswer } from "@/lib/aeWaitingInbox";
+import { useChatStore } from "@/store/chatStore";
 
 const fetched = vi.mocked(authenticatedFetch);
 
@@ -87,5 +89,70 @@ describe("W6: the track line names counts and what it waits on (vote 3A)", () =>
 
   it("says nothing of its own when the finish is measured", () => {
     expect(aeTrackWaitLine(plan({ finishBasis: "measured" }), "vote")).toBeNull();
+  });
+});
+
+// Review round 1, G1: an answer over the route's limit, or a step's pasted results, goes as the
+// chat's line, which the server's queue cannot hold. Until that line sends, every surface shows
+// the item as answered: not open, not counted, not answerable a second time.
+describe("G1: a line the server cannot hold keeps its item answered", () => {
+  const card = {
+    id: "card_a",
+    kind: "decide",
+    text: "Which picture budget?",
+    choices: ["$10", "$20"],
+    pictures: [],
+    session_id: "s1",
+    session_title: "Drizzle",
+    asked_at: 0,
+    url: "/c/s1",
+  } as AeWaitingItem;
+  const step = { ...card, id: "step:s1:s4", kind: "task", text: "Paste the smoke results" };
+  const serve = (items: AeWaitingItem[]) =>
+    fetched.mockImplementation(async (path) =>
+      String(path).startsWith("/v1/ae/cards/waiting")
+        ? Response.json({
+            items,
+            queued: [],
+            counts: { decide: items.length },
+            counts_by_session: { s1: items.length },
+            counts_by_family: { s1: items.length },
+            total: items.length,
+            degraded: [],
+          })
+        : // The chat is busy: no send gets through.
+          new Promise<Response>(() => {}),
+    );
+  afterEach(() => useChatStore.setState({ queuedMessages: [] }));
+
+  it("a 3000-character answer on a busy chat leaves the card not answerable and not counted", async () => {
+    serve([card]);
+    aeAnswerItem(card, "x".repeat(3000));
+    expect(useChatStore.getState().queuedMessages).toHaveLength(1);
+    const list = await fetchAeWaiting();
+    expect(list.items.map((one) => one.id)).not.toContain("card_a");
+    expect(list.queued.map((one) => one.id)).toContain("card_a");
+    expect(aeOnYouCount(list, "s1")).toBe(0);
+    expect(aeOpenCardCounts(list).get("s1")).toBeUndefined();
+    expect(aeComposerAnswer("$10", list.items, "s1")).toBeNull();
+  });
+
+  it("holds a step whose results go as the line the same way", async () => {
+    serve([step]);
+    aeAnswerItem(step, "All 12 smoke checks passed; log attached.");
+    const list = await fetchAeWaiting();
+    expect(list.items).toHaveLength(0);
+    expect(list.queued.map((one) => one.id)).toEqual(["step:s1:s4"]);
+    expect(aeOnYouCount(list, "s1")).toBe(0);
+  });
+
+  it("opens the card again once the line is removed from the chat's queue", async () => {
+    serve([card]);
+    aeAnswerItem(card, "x".repeat(3000));
+    const [line] = useChatStore.getState().queuedMessages;
+    useChatStore.getState().dequeueMessage(line.queueId);
+    const list = await fetchAeWaiting();
+    expect(list.items.map((one) => one.id)).toEqual(["card_a"]);
+    expect(aeOnYouCount(list, "s1")).toBe(1);
   });
 });
