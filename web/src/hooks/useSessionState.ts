@@ -32,8 +32,10 @@ export function getSessionState(
   conversation: Pick<Conversation, "status" | "pending_elicitations_count"> | undefined | null,
   latestError: LatestSessionError | null = null,
   openCards = 0,
+  // The chat's pop-ups on the waiting list; its own count only before the list is read.
+  listPrompts?: number,
 ): SessionState | null {
-  const pending = conversation?.pending_elicitations_count ?? 0;
+  const pending = listPrompts ?? conversation?.pending_elicitations_count ?? 0;
   const running = conversation?.status === "running";
   if (pending > 0 || openCards > 0) return aeAwaitingState(pending, openCards, running);
   if (running) return { kind: "running" };

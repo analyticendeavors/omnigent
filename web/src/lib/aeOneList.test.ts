@@ -8,6 +8,7 @@ import { authenticatedFetch } from "@/lib/identity";
 import {
   AE_WAITING_LIST_POLL_MS,
   aeOnYouCount,
+  aeOnYouParts,
   aeOpenCardCounts,
   aeResetWaitingTag,
   fetchAeWaiting,
@@ -15,6 +16,8 @@ import {
 import { aeTrackWaitLine, aeWaitWord, type AeProgressPlan } from "@/lib/aeProgress";
 import { aeAnswerItem, aeComposerAnswer } from "@/lib/aeWaitingInbox";
 import { useChatStore } from "@/store/chatStore";
+import { getSessionState } from "@/hooks/useSessionState";
+import { aePromptsOf } from "@/lib/aeOpenCounts";
 
 const fetched = vi.mocked(authenticatedFetch);
 
@@ -154,5 +157,39 @@ describe("G1: a line the server cannot hold keeps its item answered", () => {
     const list = await fetchAeWaiting();
     expect(list.items.map((one) => one.id)).toEqual(["card_a"]);
     expect(aeOnYouCount(list, "s1")).toBe(1);
+  });
+});
+
+// Review round 1, G2 and C4: a chat paused on one tool approval showed "1 on you" and "1 paused" on
+// the track and nothing on its sidebar row. The server counts the pop-up once in counts_by_session;
+// every surface now splits that one number into pop-ups and the rest, read from the list.
+describe("G2: one tool-approval pop-up is one wait everywhere", () => {
+  const list = {
+    items: [{ id: "prompt:el_1", kind: "prompt", session_id: "s1" }],
+    counts_by_session: { s1: 1 },
+  } as unknown as AeWaitingList;
+
+  it("the sidebar row reads it from the list, paused, even when the session row says 0", () => {
+    const counts = aeOpenCardCounts(list);
+    const state = getSessionState(
+      { status: "running", pending_elicitations_count: 0 },
+      null,
+      counts.get("s1"),
+      aePromptsOf(counts, "s1"),
+    );
+    expect(state).toMatchObject({ kind: "awaiting", count: 1 });
+    expect(state && "cards" in state ? state.cards : undefined).toBeUndefined();
+  });
+
+  it("the track shows it as 1 paused and no on-you pill: the same one wait", () => {
+    expect(aeOnYouParts(list, "s1", undefined, 0, 1)).toEqual({ paused: 1, onYou: 0 });
+    expect(aeOnYouCount(list, "s1")).toBe(1);
+  });
+
+  it("before the list is read, the session's own pop-up count stands in", () => {
+    const counts = aeOpenCardCounts({});
+    expect(aePromptsOf(new Map(), "s1")).toBeUndefined();
+    expect(aePromptsOf(counts, "s1")).toBe(0);
+    expect(aeOnYouParts(undefined, "s1", undefined, 2, 1)).toEqual({ paused: 1, onYou: 2 });
   });
 });

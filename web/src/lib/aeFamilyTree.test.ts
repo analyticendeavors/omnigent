@@ -144,6 +144,19 @@ describe("aeFamilyTree", () => {
     expect(lead.waiting).toEqual({ count: 2, cards: 2 });
   });
 
+  // Review round 1, C4: a hidden child paused on a pop-up the list holds, while its session row
+  // still says 0 pending, counted 0 here and 1 in the dock.
+  it("rolls up a hidden child's pop-up from the waiting list, not the session's own count", async () => {
+    const { aeOpenCardCounts } = await import("./aeWaitingCards");
+    const ordered = [row("lead"), row("pops", orch("lead"), { pending_elicitations_count: 0 })];
+    const openCards = aeOpenCardCounts({
+      items: [{ id: "prompt:el_1", kind: "prompt", session_id: "pops" }] as never,
+      counts_by_session: { pops: 1 },
+    });
+    const lead = build(ordered, { folded: ["lead"], openCards }).tree.leads.get("lead")!;
+    expect(lead.waiting).toEqual({ count: 1, cards: 0 });
+  });
+
   it("rolls nothing up for an open family", () => {
     const ordered = [row("lead"), row("pops", orch("lead"), { pending_elicitations_count: 1 })];
     expect(build(ordered).tree.leads.get("lead")!.waiting).toEqual({ count: 0, cards: 0 });

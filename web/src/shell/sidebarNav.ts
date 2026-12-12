@@ -260,8 +260,10 @@ export function statusBucket(
   unseen: boolean,
   hasDraft: boolean,
   openCards = 0,
+  listPrompts?: number,
 ): StatusBucket {
-  if ((c.pending_elicitations_count ?? 0) > 0 || openCards > 0 || c.status === "failed") {
+  const pending = listPrompts ?? c.pending_elicitations_count ?? 0;
+  if (pending > 0 || openCards > 0 || c.status === "failed") {
     return "Needs attention";
   }
   if (c.status === "running") return "Working";

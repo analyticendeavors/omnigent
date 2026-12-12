@@ -7,6 +7,7 @@
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { aeBindWaitingClient, aeHoldLineAnswers } from "@/lib/aeServerQueue";
+import { AeOpenCounts, aePromptsOf } from "@/lib/aeOpenCounts";
 import { fetchFileContent, fileContentToBlob } from "@/hooks/useFileContent";
 import { acquireChatImage, type ChatImageResult } from "@/lib/aeChatImageCache";
 import {
@@ -344,6 +345,29 @@ export function aeOnYouCount(
   return aeListCount(list, sessionId, family);
 }
 
+/**
+ * The track's two pills for this chat and its family, out of the one count: `paused`, the
+ * pop-ups on the list (or the chat's own, `popups`, while the list lags), and `onYou`, the rest.
+ */
+export function aeOnYouParts(
+  list: Partial<Pick<AeWaitingList, "counts_by_session" | "items">> | undefined,
+  sessionId: string | null | undefined,
+  family: ReadonlySet<string> | undefined,
+  unread: number,
+  popups: number,
+): { paused: number; onYou: number } {
+  if (!list || !sessionId)
+    return { paused: popups, onYou: aeOnYouCount(list, sessionId, family, unread) };
+  const counts = aeOpenCardCounts(list);
+  let listed = 0;
+  let rest = 0;
+  for (const id of new Set([sessionId, ...(family ?? [])])) {
+    listed += counts.prompts.get(id) ?? 0;
+    rest += counts.get(id) ?? 0;
+  }
+  return { paused: Math.max(listed, popups), onYou: rest };
+}
+
 /** Where a step's Jump goes: the message that set its ask; null when none is named. */
 export function aeStepMessageUrl(
   view: AeProgressView,
@@ -421,19 +445,24 @@ export function aeResetWaitingTag(): void {
 }
 
 /**
- * What waits on the owner by chat id, from the server's `counts_by_session`. A pop-up is left
- * out here because the row already shows it as paused (its own count); every other kind counts.
+ * What waits on the owner by chat id: the server's `counts_by_session` split in two. The map holds
+ * what is not a pop-up; `prompts` holds the pop-ups, which pause the chat. The two add up to the
+ * server's count, so every surface shows the one number (review round 1, G2).
  */
 export function aeOpenCardCounts(
   list: Partial<Pick<AeWaitingList, "items" | "counts_by_session">>,
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const [id, n] of Object.entries(aeCountsBySession(list))) if (n > 0) counts.set(id, n);
+): AeOpenCounts {
+  const popups = new Map<string, number>();
   for (const item of list.items ?? []) {
-    if (item.kind !== "prompt" || !item.session_id) continue;
-    const left = (counts.get(item.session_id) ?? 0) - 1;
-    if (left > 0) counts.set(item.session_id, left);
-    else counts.delete(item.session_id);
+    if (item.kind === "prompt" && item.session_id) {
+      popups.set(item.session_id, (popups.get(item.session_id) ?? 0) + 1);
+    }
+  }
+  const counts = new AeOpenCounts();
+  for (const [id, n] of Object.entries(aeCountsBySession(list))) {
+    const paused = Math.min(popups.get(id) ?? 0, n);
+    if (paused > 0) counts.prompts.set(id, paused);
+    if (n > paused) counts.set(id, n - paused);
   }
   return counts;
 }
@@ -486,6 +515,12 @@ export function useAeOpenCards(sessionId: string): number {
   return (
     useQuery({ ...WAITING_CACHE, select: (list) => countsOf(list).get(sessionId) ?? 0 }).data ?? 0
   );
+}
+
+/** One chat's pop-ups on the shared list; undefined until the list is read. */
+export function useAeOpenPrompts(sessionId: string): number | undefined {
+  return useQuery({ ...WAITING_CACHE, select: (list) => aePromptsOf(countsOf(list), sessionId) })
+    .data;
 }
 
 /** The list's open items: what the dock, the track and the inbox draw. Queued acts are apart. */

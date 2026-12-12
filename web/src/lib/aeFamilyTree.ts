@@ -7,6 +7,7 @@
 
 import { useMemo, useRef, useSyncExternalStore } from "react";
 import type { Conversation } from "@/hooks/useConversations";
+import { aePromptsOf } from "@/lib/aeOpenCounts";
 import { AE_FORK_SOURCE_KEY, type AeFamilies, type AeFamily, aeOrchParent } from "@/lib/aeFamily";
 import {
   AE_CLOSED_SHOWN,
@@ -108,7 +109,7 @@ function waitingOf(hidden: readonly Conversation[], openCards?: ReadonlyMap<stri
   let count = 0;
   let cards = 0;
   for (const c of hidden) {
-    count += c.pending_elicitations_count ?? 0;
+    count += (openCards && aePromptsOf(openCards, c.id)) ?? c.pending_elicitations_count ?? 0;
     cards += openCards?.get(c.id) ?? 0;
   }
   return { count, cards };

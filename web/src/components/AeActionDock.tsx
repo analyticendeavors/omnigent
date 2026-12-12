@@ -96,7 +96,7 @@ import { aeLimitGateShort, aeLimitGateText } from "@/lib/aeLimitGate";
 import { aeProgressShows, aeWaitWord } from "@/lib/aeProgress";
 import {
   aeChatQuestions,
-  aeOnYouCount,
+  aeOnYouParts,
   aeWaitingIsOwn,
   aeWaitingOrder,
   useAeCardHold,
@@ -936,7 +936,14 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // A chat paused on a pop-up gets the track and tray with no cards: its band and paused pill.
   const pane = hasCards || rowsOnYou > 0 || popups.length > 0;
   // The server's one count for this chat and its family: every surface shows the same number.
-  const onYou = aeOnYouCount(waitingList, sessionId, family, progress?.plan?.onYou ?? 0);
+  // Its pop-ups show as paused, the rest as on you: two parts of that one count.
+  const { paused, onYou } = aeOnYouParts(
+    waitingList,
+    sessionId,
+    family,
+    progress?.plan?.onYou ?? 0,
+    popups.length,
+  );
   // The first thing on the owner, named on the track when no finish can be told.
   const firstOwn = aeWaitingOrder(waiting ?? []).find((i) => aeWaitingIsOwn(i, sessionId, family));
   // The owner's acts the server holds for this chat and its helpers until they are free.
@@ -1137,7 +1144,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           view={progress}
           nowMs={nowMs}
           onYou={onYou}
-          paused={popups.length}
+          paused={paused}
           wait={firstWait}
           open={timelineOpen}
           controls={timelineOpen ? trayId : undefined}

@@ -342,7 +342,8 @@ import {
   sessionBelongsToProject,
   sessionsListAcceptsDrop,
 } from "./sidebarNav";
-import { useAeOpenCardCounts, useAeOpenCards } from "@/lib/aeWaitingCards";
+import { aePromptsOf } from "@/lib/aeOpenCounts";
+import { useAeOpenCardCounts, useAeOpenCards, useAeOpenPrompts } from "@/lib/aeWaitingCards";
 import { SidebarServerPicker } from "./SidebarServerPicker";
 import { ComposerAgentIcon } from "@/components/ComposerAgentIcon";
 import {
@@ -2115,7 +2116,13 @@ function ConversationList({
       const frozen = frozenStatus?.get(c.id);
       if (frozen) return frozen;
       const unseen = isConversationUnseen(c.id, c.updated_at, c.status);
-      const bucket = statusBucket(c, unseen, hasSessionDraft(c.id), openCards.get(c.id));
+      const bucket = statusBucket(
+        c,
+        unseen,
+        hasSessionDraft(c.id),
+        openCards.get(c.id),
+        aePromptsOf(openCards, c.id),
+      );
       // Like the row's spinner, the open session is Working while it starts up.
       const live = bucket !== "Needs attention" && c.id === startingId ? "Working" : bucket;
       frozenStatus?.set(c.id, live);
@@ -3349,7 +3356,7 @@ function projectMarkerState(
   let disconnected = false;
   let unseen = false;
   for (const [i, c] of conversations.entries()) {
-    const state = getSessionState(c, errors[i], openCards.get(c.id));
+    const state = getSessionState(c, errors[i], openCards.get(c.id), aePromptsOf(openCards, c.id));
     if (state?.kind === "awaiting") {
       awaiting += state.count;
       cards += state.cards ?? 0;
@@ -5073,9 +5080,10 @@ function ConversationRowImpl({
   const errorConversations = useMemo(() => [conversation], [conversation]);
   const [latestError] = useSessionErrorStates(errorConversations);
   const openCards = useAeOpenCards(conversation.id);
+  const openPrompts = useAeOpenPrompts(conversation.id);
   const aeState = useAeSessionRowState(
     conversation,
-    getSessionState(conversation, latestError, openCards),
+    getSessionState(conversation, latestError, openCards, openPrompts),
   );
   // A folded lead shows the strongest level in its family, with a count (omnigent-ae).
   const derivedState = aeFamilyAwaiting(aeState.state, AeTree.useAeFamilyWaiting(conversation.id));

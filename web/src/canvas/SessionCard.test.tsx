@@ -43,7 +43,16 @@ function renderCard(
     kind: "decide",
     session_id: data.conversation.id,
   }));
-  client.setQueryData(AE_WAITING_QUERY_KEY, { items, counts: {}, total: openCards, degraded: [] });
+  // A pop-up reaches the card as the list's prompt item, the one count (round 4 G2).
+  for (let i = 0; i < (data.conversation.pending_elicitations_count ?? 0); i++) {
+    items.push({ id: `prompt:el_${i}`, kind: "prompt", session_id: data.conversation.id });
+  }
+  client.setQueryData(AE_WAITING_QUERY_KEY, {
+    items,
+    counts: {},
+    total: items.length,
+    degraded: [],
+  });
   const props = {
     id: data.conversation.id,
     data: { pullRequest: null, onOpen: vi.fn(), ...data },

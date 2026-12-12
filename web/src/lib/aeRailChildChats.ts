@@ -5,6 +5,7 @@
 
 import type { Conversation } from "@/hooks/useConversations";
 import { getSessionState } from "@/hooks/useSessionState";
+import { aePromptsOf } from "@/lib/aeOpenCounts";
 import { AE_FORK_SOURCE_KEY, aeOrchParent } from "@/lib/aeFamily";
 import { aeIsClosedMember } from "@/lib/aeFamilyClosed";
 
@@ -29,8 +30,12 @@ export interface AeChildChatsModel {
 
 const ORDER: Record<AeChildChatStatus, number> = { needs: 0, working: 1, error: 2, done: 2 };
 
-export function aeChildChatStatus(row: Conversation, openCards = 0): AeChildChatStatus {
-  const state = getSessionState(row, null, openCards);
+export function aeChildChatStatus(
+  row: Conversation,
+  openCards = 0,
+  listPrompts?: number,
+): AeChildChatStatus {
+  const state = getSessionState(row, null, openCards, listPrompts);
   if (state?.kind === "awaiting") return "needs";
   if (state?.kind === "running" || state?.kind === "starting") return "working";
   if (state?.kind === "error" || state?.kind === "disconnected") return "error";
@@ -56,7 +61,14 @@ export function buildAeChildChats(
   const newestFirst = (a: Conversation, b: Conversation) => b.updated_at - a.updated_at;
   const open = children
     .filter((row) => !aeIsClosedMember(row))
-    .map((row) => ({ row, status: aeChildChatStatus(row, openCards?.get(row.id)) }))
+    .map((row) => ({
+      row,
+      status: aeChildChatStatus(
+        row,
+        openCards?.get(row.id),
+        openCards && aePromptsOf(openCards, row.id),
+      ),
+    }))
     .sort((a, b) => ORDER[a.status] - ORDER[b.status] || newestFirst(a.row, b.row));
   const closed = children.filter(aeIsClosedMember).sort(newestFirst);
   return {

@@ -2079,6 +2079,17 @@ describe("the dock with this chat's open questions", () => {
     expect(screen.queryByTestId("ae-q-card")).toBeNull();
   });
 
+  // Review round 1, G2: the server counts this pop-up once, and the track drew it twice.
+  it("counts its own pop-up once: 1 paused and no on-you pill, the band in the tray", async () => {
+    const popup = ask({ id: "prompt:el_1", kind: "prompt", choices: [], text: "wants Bash" });
+    renderWithQuestions(null, [popup], [question], { s1: 1 });
+    const track = await screen.findByTestId("ae-progress-track");
+    expect(within(track).getByTestId("ae-progress-paused")).toHaveTextContent("1 paused");
+    expect(within(track).queryByTestId("ae-progress-on-you")).toBeNull();
+    pressQuietly(track);
+    expect(within(screen.getByTestId("ae-dock-tray")).getByTestId("ae-paused-band")).toBeTruthy();
+  });
+
   it("keeps the band and its Jump link after the last card is answered, while the pop-up holds", async () => {
     const view = renderWithQuestions(null, [ask()], [question]);
     pressQuietly(await screen.findByTestId("ae-progress-track"));

@@ -18,6 +18,8 @@ import { AeSessionHoverStatus } from "./AeSessionHoverStatus";
 
 // Open question cards by chat id, seeded into each render's waiting list.
 let openCardsSeed: Record<string, number> = {};
+// Chats paused on a pop-up, seeded as the list's prompt items (the one count, round 4 G2).
+let promptSeed: string[] = [];
 
 function QueryWrapper({ children }: { children: ReactNode }) {
   const [client] = useState(() => {
@@ -29,6 +31,8 @@ function QueryWrapper({ children }: { children: ReactNode }) {
         session_id: sid,
       })),
     );
+    for (const sid of promptSeed)
+      items.push({ id: `prompt:${sid}`, kind: "prompt", session_id: sid });
     qc.setQueryData(AE_WAITING_QUERY_KEY, { items, counts: {}, total: items.length, degraded: [] });
     return qc;
   });
@@ -59,6 +63,7 @@ const NOW = Date.now();
 
 beforeEach(() => {
   openCardsSeed = {};
+  promptSeed = [];
   vi.mocked(authenticatedFetch).mockReset();
   // These cases cover cost mode; tokens is the default.
   window.localStorage.setItem("omnigent:ae-spend-display", "cost");
@@ -440,6 +445,7 @@ describe("AeSessionHoverStatus", () => {
 
     it("lists a lead's open sessions, waiting first, then working, and counts the rest", () => {
       answerUsage();
+      promptSeed = ["c"];
       hover(
         [
           row("lead", {}, "PR3 lead"),

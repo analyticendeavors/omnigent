@@ -379,7 +379,15 @@ describe("open question card marker", () => {
 
   it("marks a chat with an open card like a pending pop-up, and one with only a step as the server counts it", () => {
     mockConversations([conv("c"), conv("s"), conv("p", { pending_elicitations_count: 1 })]);
-    renderSidebar([], [waitingItem("card_1", "c"), waitingItem("step:s:t1", "s", "task")]);
+    // Round 4 review round 1, G2: the pop-up reaches every surface as the list's prompt item.
+    renderSidebar(
+      [],
+      [
+        waitingItem("card_1", "c"),
+        waitingItem("step:s:t1", "s", "task"),
+        waitingItem("prompt:el_p", "p", "prompt"),
+      ],
+    );
     const [card] = badgeOf("c");
     expect(card).toHaveAttribute("data-state", "awaiting");
     expect(card).toHaveAccessibleName("Waiting on you, chat keeps working. 1 question");
@@ -396,7 +404,9 @@ describe("open question card marker", () => {
     const link = screen.getByRole("link", { name: /Session h/ });
     // The pointer crosses the row first, so its session card opens.
     await user.hover(link);
-    expect(await screen.findByRole("tooltip", {}, { timeout: 2000 })).not.toHaveTextContent("2 questions");
+    expect(await screen.findByRole("tooltip", {}, { timeout: 2000 })).not.toHaveTextContent(
+      "2 questions",
+    );
     // Then onto the marker: its own tooltip takes over, the row's card closes.
     await user.hover(within(link.closest("li")!).getByTestId("session-state-badge"));
     expect(
@@ -413,7 +423,14 @@ describe("open question card marker", () => {
 
   it("gives a chat with a pop-up and a card one marker", () => {
     mockConversations([conv("b", { pending_elicitations_count: 1 })]);
-    renderSidebar([], [waitingItem("card_1", "b"), waitingItem("card_2", "b", "look")]);
+    renderSidebar(
+      [],
+      [
+        waitingItem("card_1", "b"),
+        waitingItem("card_2", "b", "look"),
+        waitingItem("prompt:el_b", "b", "prompt"),
+      ],
+    );
     const badges = badgeOf("b");
     expect(badges).toHaveLength(1);
     expect(badges[0]).toHaveAccessibleName(
@@ -444,12 +461,9 @@ describe("open question card marker", () => {
 
   it("lets a pop-up outrank the cards: paused, still beside the spinner", () => {
     mockConversations([conv("q", { status: "running", pending_elicitations_count: 1 })]);
-    renderSidebar([], [waitingItem("card_1", "q")]);
+    renderSidebar([], [waitingItem("card_1", "q"), waitingItem("prompt:el_q", "q", "prompt")]);
     const [badge] = badgeOf("q");
-    expect(within(badge).getByTestId("ae-awaiting-marker")).toHaveAttribute(
-      "data-level",
-      "paused",
-    );
+    expect(within(badge).getByTestId("ae-awaiting-marker")).toHaveAttribute("data-level", "paused");
     expect(within(rowOf("q")).getByTestId("ae-awaiting-spinner")).toBeInTheDocument();
   });
 
@@ -462,7 +476,7 @@ describe("open question card marker", () => {
   it("names the level in the marker's tooltip, with the count under it", async () => {
     const user = userEvent.setup();
     mockConversations([conv("t", { pending_elicitations_count: 1 })]);
-    renderSidebar([], []);
+    renderSidebar([], [waitingItem("prompt:el_t", "t", "prompt")]);
     await user.hover(within(rowOf("t")).getByTestId("session-state-badge"));
     const tip = await screen.findByRole("tooltip", {}, { timeout: 2000 });
     expect(tip).toHaveTextContent("Paused until you answer");
