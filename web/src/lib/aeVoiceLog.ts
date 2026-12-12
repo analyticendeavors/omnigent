@@ -3,6 +3,7 @@
 // last two minutes into the message box. The log goes to the server only when Voice mode
 // hits trouble or ends, or when the user taps "Send voice log" (uploadVoiceLog, below).
 
+import { AE_COMPOSER_INSERT_EVENT, aeComposerInsert } from "@/lib/aeComposerInsert";
 import { useEffect, useRef } from "react";
 import { showToast } from "@/components/ui/toast";
 import { authenticatedFetch } from "./identity";
@@ -16,7 +17,7 @@ interface VoiceLogEntry {
 
 const MAX_ENTRIES = 300;
 const MAX_DETAIL = 80;
-const INSERT_EVENT = "ae-voice-log-insert";
+const INSERT_EVENT = AE_COMPOSER_INSERT_EVENT;
 
 let entries: VoiceLogEntry[] = [];
 
@@ -216,8 +217,7 @@ export function formatVoiceLog(windowMs = VOICE_LOG_WINDOW_MS): string {
 }
 
 export function requestVoiceLogInsert(): void {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent(INSERT_EVENT, { detail: { text: formatVoiceLog() } }));
+  aeComposerInsert(formatVoiceLog());
 }
 
 /** Appends the voice log to the message box when the speaker menu asks for it. */

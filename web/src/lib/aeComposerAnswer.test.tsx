@@ -7,6 +7,7 @@ const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 
 import { useAeComposerAnswer } from "@/lib/aeComposerAnswer";
+import { AE_COMPOSER_INSERT_EVENT } from "@/lib/aeComposerInsert";
 import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { useChatStore } from "@/store/chatStore";
@@ -75,5 +76,25 @@ describe("composer text equal to a choice", () => {
     const send = hook([look()]);
     expect(send("Build as drawn")).toBe(true);
     expect(send("Change it")).toBe(false);
+  });
+});
+
+// Review round 1, G7: a refused answer cleared what the owner typed and only toasted.
+describe("G7: a refused answer from the composer", () => {
+  it("puts the typed words back in the message box", async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ detail: "This card was closed" }),
+    });
+    const inserted: string[] = [];
+    const onInsert = (e: Event) => inserted.push((e as CustomEvent<{ text: string }>).detail.text);
+    window.addEventListener(AE_COMPOSER_INSERT_EVENT, onInsert);
+    try {
+      expect(hook([look()])("build as drawn ")).toBe(true);
+      await vi.waitFor(() => expect(inserted).toEqual(["build as drawn "]));
+    } finally {
+      window.removeEventListener(AE_COMPOSER_INSERT_EVENT, onInsert);
+    }
   });
 });

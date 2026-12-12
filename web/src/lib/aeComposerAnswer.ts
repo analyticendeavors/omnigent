@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { AE_WAITING_QUERY_KEY, type AeWaitingList } from "@/lib/aeWaitingCards";
 import { aeAnswerItem, aeComposerAnswer } from "@/lib/aeWaitingInbox";
 import { aeBindWaitingClient } from "@/lib/aeServerQueue";
+import { aeComposerInsert } from "@/lib/aeComposerInsert";
 
 /**
  * Returns a send hook: true when `text` (no files) equals, trimmed and case-insensitive, one
@@ -21,7 +22,8 @@ export function useAeComposerAnswer(sessionId: string | null | undefined) {
       const hit = aeComposerAnswer(text, shown, sessionId);
       if (!hit) return false;
       try {
-        aeAnswerItem(hit.item, hit.choice);
+        // Refused: the typed words go back in the box, not lost behind a toast.
+        aeAnswerItem(hit.item, hit.choice, () => aeComposerInsert(text));
         return true;
       } catch {
         return false;

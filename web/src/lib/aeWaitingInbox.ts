@@ -188,7 +188,12 @@ function refused(error: unknown) {
  * other queued acts when the chat is free. A step's pasted results, and an answer too long for
  * the route, go as the chat's line; the list shows the item queued until that line sends.
  */
-export function aeAnswerItem(item: AeWaitingItem, text: string): void {
+export function aeAnswerItem(
+  item: AeWaitingItem,
+  text: string,
+  // A refused answer: what to do besides the toast (the composer takes its words back).
+  onRefused?: () => void,
+): void {
   const sessionId = item.session_id;
   if (!sessionId) throw new Error("This item names no chat.");
   const done = text === "Done";
@@ -203,7 +208,10 @@ export function aeAnswerItem(item: AeWaitingItem, text: string): void {
     return;
   }
   if (aeWaitingIsCard(item) && text.length <= AE_CARD_ANSWER_MAX) {
-    aeQueueAct(item, { kind: "answer", answer: text }, aeAnswerLine(item, text)).catch(refused);
+    aeQueueAct(item, { kind: "answer", answer: text }, aeAnswerLine(item, text)).catch((error) => {
+      refused(error);
+      onRefused?.();
+    });
     return;
   }
   const line = aeWaitingIsCard(item)
