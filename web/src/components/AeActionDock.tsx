@@ -1063,7 +1063,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       ? `${listOpen}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}`
       : "",
   );
-  if (!summary && !sheet) return null;
+  if (!summary && !sheet && ownQueued.length === 0) return null;
   const toggle = (
     next: "timeline" | "list" | null,
     opener: HTMLElement | null = null,
@@ -1144,7 +1144,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
         />
       )}
-      <AeQueuedAnswers queued={ownQueued} />
+      {!pane && <AeQueuedAnswers queued={ownQueued} inBar />}
       {!pane && othersWaiting > 0 && (
         <AeYourMovePill
           ref={trackRef}
@@ -1255,6 +1255,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           data-testid="ae-dock-tray"
           data-ae-tray={timelineOpen ? "timeline" : "dock"}
         >
+          {pane && <AeQueuedAnswers queued={ownQueued} />}
           <div
             ref={scrollerRef}
             className={

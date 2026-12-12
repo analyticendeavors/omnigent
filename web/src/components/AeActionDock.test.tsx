@@ -2097,18 +2097,67 @@ describe("the dock with this chat's open questions", () => {
     ).toHaveTextContent("1 paused");
   });
 
+  describe("W4: the queued line has its own row (vote 2B)", () => {
+    const QUEUED = {
+      ...ask({ id: "card_done" }),
+      queue_id: "q1",
+      queued_line: "$20 a month",
+      queued_at: 1,
+      queued_act: "answer",
+    } as AeWaitingItem;
+    function withQueued(view: { qc: QueryClient }) {
+      act(() => {
+        view.qc.setQueryData(AE_WAITING_QUERY_KEY, (list: object | undefined) => ({
+          ...list,
+          queued: [QUEUED],
+        }));
+      });
+    }
+
+    it("sits at the top of the tray, never in the bar beside the track", async () => {
+      const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [OWNERS], [], { s1: 1 });
+      withQueued(view);
+      const track = await screen.findByTestId("ae-progress-track");
+      expect(screen.queryByTestId("ae-queued-answers")).toBeNull();
+      pressQuietly(track);
+      const tray = screen.getByTestId("ae-dock-tray");
+      const line = within(tray).getByTestId("ae-queued-answers");
+      expect(tray.firstElementChild).toBe(line);
+      expect(within(line).getByTestId("ae-queued-line").textContent).toBe(
+        "1 answered · sends when the chat is free",
+      );
+      // Show opens the list in place, inside the tray, not as a popover past its edge.
+      fireEvent.click(within(line).getByTestId("ae-queued-show"));
+      expect(within(line).getByTestId("ae-queued-list").className).not.toMatch(/\babsolute\b/);
+    });
+
+    it("sits in the bar when the chat has no track to open a tray", async () => {
+      const view = renderWithQuestions(null, [], [], {});
+      withQueued(view);
+      const line = await screen.findByTestId("ae-queued-answers");
+      expect(screen.queryByTestId("ae-dock-tray")).toBeNull();
+      expect(line.textContent).toContain("1 answered");
+    });
+  });
+
   describe("W9: the tray closes after the owner's last card", () => {
-    // The answer posts, the cache moves and the list rereads: room for a loaded full run.
-    const WAIT = { timeout: 5_000 };
     // With a progress record the track and its tray stay after the cards go: the case that broke.
-    /** Answer posts succeed; the list read hands back whatever `left` holds then. */
-    function answerable(view: { qc: QueryClient }, left: () => AeWaitingItem[]) {
+    /** Answer posts succeed; list reads give `before` until one does, then `after`. */
+    function answerable(
+      view: { qc: QueryClient },
+      before: AeWaitingItem[],
+      after: AeWaitingItem[],
+    ) {
+      let answered = false;
       const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
       vi.mocked(authenticatedFetch).mockImplementation((input, init) => {
         const path = String(input);
-        if (/\/v1\/ae\/cards\/[^/]+\/answer$/.test(path)) return json({ ok: true, queue_id: "q1" });
+        if (/\/v1\/ae\/cards\/[^/]+\/answer$/.test(path)) {
+          answered = true;
+          return json({ ok: true, queue_id: "q1" });
+        }
         if (path.startsWith("/v1/ae/cards/waiting")) {
-          const items = left();
+          const items = answered ? after : before;
           return json({
             items,
             queued: [],
@@ -2125,11 +2174,11 @@ describe("the dock with this chat's open questions", () => {
 
     it("closes when the last of one card is answered", async () => {
       const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [ask()], [], { s1: 1 });
-      answerable(view, () => []);
+      answerable(view, [ask()], []);
       pressQuietly(await screen.findByTestId("ae-progress-track"));
       const tray = within(screen.getByTestId("ae-dock-tray"));
       fireEvent.click(tray.getByRole("button", { name: /Keep \$5/ }));
-      await vi.waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull(), WAIT);
+      await vi.waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
     });
 
     it("stays open on the next card when one of three is answered", async () => {
@@ -2139,13 +2188,12 @@ describe("the dock with this chat's open questions", () => {
         ask({ id: "card_third", text: "Which picture source first?", choices: ["Pexels", "Unsplash"] }),
       ];
       const view = renderWithQuestions(AE_PROGRESS_SAMPLE, three, [], { s1: 3 });
-      answerable(view, () => three.slice(1));
+      answerable(view, three, three.slice(1));
       pressQuietly(await screen.findByTestId("ae-progress-track"));
       const tray = within(screen.getByTestId("ae-dock-tray"));
       fireEvent.click(tray.getByRole("button", { name: /Keep \$5/ }));
-      await vi.waitFor(
-        () => expect(screen.queryByText(/What monthly picture budget/)).toBeNull(),
-        WAIT,
+      await vi.waitFor(() =>
+        expect(screen.queryByText(/What monthly picture budget/)).toBeNull(),
       );
       expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
       expect(screen.getByText(/Which picture source first/)).toBeTruthy();
@@ -2165,7 +2213,7 @@ describe("the dock with this chat's open questions", () => {
           degraded: [],
         });
       });
-      await vi.waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull(), WAIT);
+      await vi.waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
     });
 
     it("leaves a timeline opened with no cards open when the list is read again", async () => {
