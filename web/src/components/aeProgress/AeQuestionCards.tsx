@@ -561,7 +561,12 @@ export function QuestionCard({
         </div>
       )}
       {item.kind === "look" && lookBinding && !gone && (
-        <AeLookApprove cardId={item.id} binding={lookBinding} answered={done} />
+        <AeLookApprove
+          cardId={item.id}
+          binding={lookBinding}
+          sessionId={item.session_id}
+          answered={done}
+        />
       )}
       {prompt && (
         <div className="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5" data-testid="ae-q-run">

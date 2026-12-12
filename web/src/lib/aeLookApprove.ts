@@ -51,3 +51,55 @@ export async function approveAeLook(cardId: string): Promise<void> {
     );
   }
 }
+
+/** The two-button form's words (the look card on a pull request that merges on Ask me to merge). */
+export const AE_LOOK_MERGE_LABEL = "Looks good, merge for me";
+export const AE_LOOK_APPROVE_ONLY = "Approve only";
+export const AE_LOOK_MERGE_HELP =
+  "One time, for this commit only. It still waits for green checks and the recorded review.";
+
+/** The green box once the look and the yes are in; `clock` is null for a yes read on load. */
+export function aeLookArmedText(
+  b: AeLookBinding,
+  clock: string | null,
+): { title: string; body: string } {
+  return {
+    title: clock ? `Your look and your yes, given ${clock}` : "Your look and your yes are in",
+    body: `Commit ${aeLookShortSha(b)} merges once all checks pass and the review is recorded.`,
+  };
+}
+
+/** What the gate's read says about the card's pull request, as far as the card needs it. */
+export interface AeLookGate {
+  /** The pull request merges on Ask me to merge because of a chat's mode (not a read failure). */
+  askMode: boolean;
+  /** A yes is stored and valid for GitHub's head now. */
+  ownerYes: boolean;
+  head: string | null;
+}
+
+/** The gate read's answer for the card, or null when it is not one. */
+export function aeLookGate(raw: unknown): AeLookGate | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { mode, ask_reason, owner_yes, head } = raw as Record<string, unknown>;
+  if (typeof mode !== "string") return null;
+  return {
+    askMode: mode === "ask" && ask_reason === "mode",
+    ownerYes: owner_yes === true,
+    head: typeof head === "string" && /^[0-9a-f]{40}$/i.test(head) ? head : null,
+  };
+}
+
+export const aeLookPrUrl = (b: AeLookBinding) => `https://github.com/${b.repo}/pull/${b.number}`;
+
+/** `GET /v1/ae/git-mode?pr=` for the card's pull request. Throws when it cannot be read. */
+export async function fetchAeLookGate(b: AeLookBinding): Promise<AeLookGate> {
+  const res = await authenticatedFetch(
+    `/v1/ae/git-mode?${new URLSearchParams({ pr: aeLookPrUrl(b) })}`,
+    { credentials: "same-origin" },
+  );
+  if (!res.ok) throw new Error(`The gate read failed (${res.status}).`);
+  const gate = aeLookGate(await res.json().catch(() => null));
+  if (!gate) throw new Error("The gate read gave no answer.");
+  return gate;
+}

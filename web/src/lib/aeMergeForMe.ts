@@ -263,7 +263,7 @@ async function send(
  * Throws the server's sentence, or an unsure error when the answer was lost.
  */
 export async function sayAeMergeYes(
-  pr: AeMergePr,
+  pr: AeYesTarget,
   sha: string,
   sessionId: string,
   coversLook = false,
