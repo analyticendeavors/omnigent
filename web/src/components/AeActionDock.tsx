@@ -925,7 +925,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // A card held after the list dropped it (answered elsewhere under a typed reply) keeps the
   // pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
-  const inbox = aeInboxItems(waiting, progress, sessionId, family);
+  const inbox = aeInboxItems(waiting, progress, sessionId, family, waitingList?.queued);
   const hasCards = progress !== null || questions.length > 0 || hold !== null;
   // This chat's own and its family's rows make a pane too, and count (aeOwnRowsOnYou: with a plan
   // the server's count above already holds this chat's own plan steps).

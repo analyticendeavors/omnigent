@@ -2315,6 +2315,25 @@ describe("the dock with this chat's open questions", () => {
       expect(after.getAllByTestId("ae-progress-move").length).toBeGreaterThan(0);
     });
 
+    // Review round 1, C1: a step marked done came back from the record as open, Done and all.
+    it("C1: drops a step marked done from the list at once, and closes after the last", async () => {
+      renderWithQuestions(AE_PROGRESS_PLAN_SAMPLE, [], [], { s1: 2 });
+      const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
+      vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
+        String(input).endsWith("/v1/ae/steps/dismiss") && init?.method === "POST"
+          ? json({ ok: true, queue_id: "q2" })
+          : routes(input, init),
+      );
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      const moves = () =>
+        within(screen.getByTestId("ae-progress-your-move")).queryAllByTestId("ae-progress-move");
+      expect(moves()).toHaveLength(2);
+      fireEvent.click(within(moves()[0]!).getByTestId("ae-row-done"));
+      await vi.waitFor(() => expect(moves()).toHaveLength(1));
+      fireEvent.click(within(moves()[0]!).getByTestId("ae-row-done"));
+      await vi.waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
+    });
+
     it("leaves a timeline opened with no cards open when the list is read again", async () => {
       const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [], [], {});
       pressQuietly(await screen.findByTestId("ae-progress-track"));

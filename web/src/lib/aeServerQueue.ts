@@ -51,9 +51,22 @@ export function aeMoveToQueued(
   line: string,
   act: string,
   queueId?: string,
+  // A step the list has not read yet, rebuilt from the chat's record: queued, counted nowhere.
+  unlisted?: AeWaitingItem,
 ): AeWaitingList {
   const item = list.items.find((one) => one.id === itemId);
   const known = (list.queued ?? []).find((one) => one.id === itemId);
+  if (!item && !known && unlisted) {
+    const queued: AeWaitingItem = {
+      ...unlisted,
+      state: "queued",
+      queue_id: queueId,
+      queued_line: line,
+      queued_act: act,
+      queued_at: Date.now() / 1000,
+    };
+    return { ...list, queued: [...(list.queued ?? []), queued] };
+  }
   if (!item) {
     if (!known || !queueId || known.queue_id) return list;
     const queued = list.queued.map((one) =>
@@ -135,9 +148,15 @@ async function post(path: string, body: unknown): Promise<Record<string, unknown
 }
 
 /** The list with a refused act's item open again, where it was before the act moved it. */
-export function aeTakeBackQueued(list: AeWaitingList, item: AeWaitingItem): AeWaitingList {
+export function aeTakeBackQueued(
+  list: AeWaitingList,
+  item: AeWaitingItem,
+  listed = true,
+): AeWaitingList {
   const known = (list.queued ?? []).find((one) => one.id === item.id);
   if (!known || known.queue_id || list.items.some((one) => one.id === item.id)) return list;
+  // A step rebuilt from the record was never on the list: it only leaves the queued part.
+  if (!listed) return { ...list, queued: list.queued.filter((one) => one.id !== item.id) };
   const sid = item.session_id ?? "";
   const bySession = { ...list.counts_by_session };
   if (sid) bySession[sid] = (bySession[sid] ?? 0) + 1;
@@ -173,9 +192,12 @@ export async function aeQueueAct(
   const qc = client;
   const word = act.kind === "step" ? act.as : act.kind;
   inFlight.add(item.id);
-  qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
-    list ? aeMoveToQueued(list, item.id, line, word) : list,
-  );
+  let listed = true;
+  qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) => {
+    if (!list) return list;
+    listed = list.items.some((one) => one.id === item.id);
+    return aeMoveToQueued(list, item.id, line, word, undefined, item);
+  });
   const { path, body } = aeActRoute(item, act);
   try {
     const data = await post(path, body);
@@ -188,7 +210,7 @@ export async function aeQueueAct(
     // Refused: the item is open again here at once, not only after the next read.
     inFlight.delete(item.id);
     qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
-      list ? aeTakeBackQueued(list, item) : list,
+      list ? aeTakeBackQueued(list, item, listed) : list,
     );
     throw failure;
   } finally {

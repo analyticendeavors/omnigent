@@ -47,6 +47,7 @@ import {
   type AeWaitingItem,
   aeWaitingIsOwn,
   useAeCardHold,
+  useAeWaitingList,
   useAeWaitingShown,
 } from "@/lib/aeWaitingCards";
 import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
@@ -692,10 +693,12 @@ export function AeProgressSheet({
   // A card the list dropped while held (a typed reply) keeps the section open.
   const hold = useAeCardHold(sessionId);
   const waiting = useAeWaitingShown();
+  // The owner's acts the list holds: a step acted on is not rebuilt as open.
+  const acted = useAeWaitingList().data?.queued;
   const masterId = useAeMasterChatIdIfCached();
   const isMaster = Boolean(sessionId) && sessionId === masterId;
   const family = useAeFamilyChildIds(isMaster ? null : sessionId, waiting);
-  const all = aeInboxItems(waiting, view, sessionId, family);
+  const all = aeInboxItems(waiting, view, sessionId, family, acted);
   const inbox = isMaster ? all : all.filter((item) => aeWaitingIsOwn(item, sessionId, family));
   // A pop-up that pauses the chat opens the list too, cards or not, for its band.
   const list =
