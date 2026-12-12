@@ -18,7 +18,6 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { showToast } from "@/components/ui/toast";
-import { aeCanAllow, aeResolvePrompt } from "@/lib/aePromptItem";
 import { aeDismissStopped } from "@/lib/aeStoppedDismiss";
 import { aeClock } from "@/lib/aeProgress";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
@@ -755,52 +754,20 @@ function StoppedActions({ item, here }: { item: AeWaitingItem; here: string | nu
   );
 }
 
-/** A pop-up's Allow and Deny, answered in the chat that owns it; Open chat for the rest. */
+/** A pop-up is answered where its ApprovalCard shows what it would run: its chat, or the dock's
+ * helper card. The row shows only "wants to call Bash", so it offers Open chat, never Allow. */
 function PromptActions({ item, here }: { item: AeWaitingItem; here: string | null }) {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const press = (allow: boolean) => {
-    setBusy(true);
-    aeResolvePrompt(queryClient, item, allow)
-      .catch(() => showToast("Could not answer the pop-up; open the chat and answer it there."))
-      .finally(() => setBusy(false));
-  };
+  if (!item.session_id || item.session_id === here) return null;
   return (
-    <span className="contents">
-      {aeCanAllow(item) && (
-        <>
-          <button
-            type="button"
-            className={MAIN_BTN}
-            disabled={busy}
-            onClick={() => press(true)}
-            data-testid="ae-row-allow"
-          >
-            Allow
-          </button>
-          <button
-            type="button"
-            className={OTHER_BTN}
-            disabled={busy}
-            onClick={() => press(false)}
-            data-testid="ae-row-deny"
-          >
-            Deny
-          </button>
-        </>
-      )}
-      {item.session_id && item.session_id !== here && (
-        <button
-          type="button"
-          className={OTHER_BTN}
-          onClick={() => navigate(`/c/${encodeURIComponent(item.session_id!)}`)}
-          data-testid="ae-row-open-chat"
-        >
-          Open chat ›
-        </button>
-      )}
-    </span>
+    <button
+      type="button"
+      className={OTHER_BTN}
+      onClick={() => navigate(`/c/${encodeURIComponent(item.session_id!)}`)}
+      data-testid="ae-row-open-chat"
+    >
+      Open chat ›
+    </button>
   );
 }
 

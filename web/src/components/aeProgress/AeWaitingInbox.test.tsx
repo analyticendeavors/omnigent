@@ -596,3 +596,28 @@ describe("W5: a stopped chat's row (vote 4A)", () => {
     expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ session_id: "conv_s" });
   });
 });
+
+// Review round 1, S1: the row draws only "Helper wants to call Bash", never the command, so an
+// Allow there approved a tool call unseen. Allow lives only where the ApprovalCard shows it.
+describe("S1: a helper's tool pop-up on the list", () => {
+  const BASH = item({
+    id: "prompt:el_1",
+    kind: "prompt",
+    text: "Helper wants to call **Bash**",
+    choices: [],
+    session_id: "child_1",
+    session_title: "Picture helper",
+    elicitation_id: "el_1",
+    is_question: false,
+  });
+
+  it("offers Open chat, and no Allow or Deny, since the row cannot show the command", () => {
+    renderInbox([BASH], "lead_1");
+    const line = screen.getByTestId("ae-progress-move");
+    expect(within(line).queryByTestId("ae-row-allow")).toBeNull();
+    expect(within(line).queryByTestId("ae-row-deny")).toBeNull();
+    expect(within(line).queryByRole("button", { name: /allow|approve/i })).toBeNull();
+    fireEvent.click(within(line).getByTestId("ae-row-open-chat"));
+    expect(navigateMock).toHaveBeenCalledWith("/c/child_1");
+  });
+});

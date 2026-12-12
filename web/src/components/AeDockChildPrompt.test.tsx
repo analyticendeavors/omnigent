@@ -52,6 +52,13 @@ afterEach(() => {
 });
 
 describe("AeDockChildPrompt — a child's cut permission preview", () => {
+  // Review round 1, S1: the dock's Approve is drawn only beside the command it approves.
+  it("shows the command beside Approve once", () => {
+    renderDock(block({ contentTruncated: true }));
+    const approve = screen.getByRole("button", { name: "Approve once" });
+    expect(approve.closest('[data-testid="approval-card"]')).toHaveTextContent(/pnpm install/);
+  });
+
   it("offers Approve once and Reject only when the server flagged a whole preview as cut", () => {
     renderDock(block({ contentTruncated: true }));
     expect(screen.getByRole("button", { name: "Approve once" })).toBeDefined();
