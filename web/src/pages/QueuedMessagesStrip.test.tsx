@@ -408,3 +408,27 @@ describe("QueuedMessagesStrip", () => {
     );
   });
 });
+
+describe("W10: the queued row's icons keep their own column", () => {
+  it("clips the words' column and keeps Edit, Send now and Remove out of it", () => {
+    render(
+      <TooltipProvider>
+        <QueuedMessagesStrip
+          messages={[msg("q_1", "Answer to your question. ".repeat(12))]}
+          onDelete={vi.fn()}
+          onEdit={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    const body = screen.getByTestId("queued-message-body");
+    const actions = screen.getByTestId("queued-message-actions");
+    expect(body.className).toMatch(/\bmin-w-0\b/);
+    expect(body.className).toMatch(/\boverflow-hidden\b/);
+    expect(actions.className).toMatch(/\bshrink-0\b/);
+    // The icons are the body's sibling, never inside the words' column.
+    expect(body.contains(actions)).toBe(false);
+    expect(body.nextElementSibling === actions || body.parentElement === actions.parentElement).toBe(
+      true,
+    );
+  });
+});

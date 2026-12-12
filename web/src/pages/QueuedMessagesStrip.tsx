@@ -131,7 +131,10 @@ function QueuedRow({
           aria-hidden="true"
         />
       )}
-      <div className="flex min-w-0 flex-1 items-center gap-2 max-md:flex-col max-md:items-start max-md:gap-0.5">
+      <div
+        className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden max-md:flex-col max-md:items-start max-md:gap-0.5"
+        data-testid="queued-message-body"
+      >
         <AeQueuedText message={message} />
         {attachmentNames.length > 0 && (
           <Badge
@@ -167,7 +170,7 @@ function QueuedRow({
       )}
       {/* Always visible (not hover-gated) so the actions are discoverable;
           they brighten on hover/focus. */}
-      <span className="flex shrink-0 items-center gap-0">
+      <span className="flex shrink-0 items-center gap-0" data-testid="queued-message-actions">
         <Button
           type="button"
           variant="ghost"

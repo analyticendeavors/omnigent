@@ -64,3 +64,17 @@ describe("the Your move pill", () => {
     expect(screen.queryByTestId("ae-your-move-pill")).toBeNull();
   });
 });
+
+describe("W10: the answer chip stays in its column on a phone", () => {
+  it("truncates a long chip inside the words' column instead of keeping its full width", () => {
+    renderText(`${"A long typed answer ".repeat(8)}[vote holiday-nav]`);
+    const chip = screen.getByTestId("queued-message-answers");
+    // A shrink-0, no-wrap chip kept its full width and ran under the row's icons.
+    expect(chip.className).not.toMatch(/\bshrink-0\b/);
+    expect(chip.className).not.toMatch(/\bwhitespace-nowrap\b/);
+    expect(chip.className).toMatch(/\bmin-w-0\b/);
+    expect(chip.className).toMatch(/\bmax-w-full\b/);
+    expect(chip.className).toMatch(/\btruncate\b/);
+    expect(chip).toHaveAttribute("title", "answers: Holiday navigation vote");
+  });
+});

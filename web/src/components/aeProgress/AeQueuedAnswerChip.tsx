@@ -43,10 +43,18 @@ function WithAnswer({ message }: { message: QueuedMessage }) {
   );
 }
 
+/**
+ * The chip truncates inside its column: on a phone the row stacks the words over the chip, and a
+ * chip that kept its full width ran under the row's Edit, Send now and Remove icons.
+ */
+export const AE_ANSWER_CHIP_CLASS =
+  "min-w-0 max-w-full truncate rounded-full border border-blue-500 px-2 text-[11.5px] text-blue-600 dark:border-[#60a5fa] dark:text-[#93c5fd]";
+
 function AnswerChip({ name }: { name: string }) {
   return (
     <span
-      className="shrink-0 rounded-full border border-blue-500 px-2 text-[11.5px] whitespace-nowrap text-blue-600 dark:border-[#60a5fa] dark:text-[#93c5fd]"
+      className={AE_ANSWER_CHIP_CLASS}
+      title={`answers: ${name}`}
       data-testid="queued-message-answers"
     >
       answers: {name}
