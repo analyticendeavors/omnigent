@@ -404,7 +404,7 @@ export function ApprovalCard({
   const isCodexCommandApproval = codexCommand !== null && codexCommand !== undefined;
   // A pending card taller than the chat view opens at its top (AE).
   const cardRef = useRef<HTMLSpanElement>(null);
-  useAeRevealTop(cardRef, status === "pending", elicitationId);
+  useAeRevealTop(cardRef, status === "pending", elicitationId, conversationId);
   // External URL: the elicitation points to a third-party page (OAuth,
   // external MCP server, etc.) — show a link. Our own /approve/...
   // paths are handled inline with approve/reject buttons.

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { TRANSCRIPT_SCROLLBAR_DRAG_EVENT } from "@/pages/TranscriptScrollbar";
 import {
   AE_ANSWER_HANDOFF_MS,
+  AE_SCROLLBAR_DRAG_EVENT,
   aeFollowsAnswer,
   aeShouldHoldTop,
   aeShouldRevealTop,
@@ -82,5 +84,11 @@ describe("aeFollowsAnswer", () => {
   });
   it("is five seconds", () => {
     expect(AE_ANSWER_HANDOFF_MS).toBe(5000);
+  });
+});
+
+describe("AE_SCROLLBAR_DRAG_EVENT", () => {
+  it("is the transcript scrollbar's drag event", () => {
+    expect(AE_SCROLLBAR_DRAG_EVENT).toBe(TRANSCRIPT_SCROLLBAR_DRAG_EVENT);
   });
 });

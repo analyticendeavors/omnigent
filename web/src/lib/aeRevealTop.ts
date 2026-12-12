@@ -66,3 +66,6 @@ export function aeFollowsAnswer(args: {
     args.now - args.handoffAt < AE_ANSWER_HANDOFF_MS
   );
 }
+
+/** `TRANSCRIPT_SCROLLBAR_DRAG_EVENT` (pages/TranscriptScrollbar.tsx): a scrollbar drag counts as a scroll by hand. */
+export const AE_SCROLLBAR_DRAG_EVENT = "transcript-scrollbar-drag";
