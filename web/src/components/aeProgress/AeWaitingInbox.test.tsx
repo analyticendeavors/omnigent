@@ -435,7 +435,9 @@ describe("clearing a row", () => {
     expect(queue()).toEqual([]);
   });
 
-  it("drops a clear waiting on Undo when the page hides, so a restored page shows the row", async () => {
+  // Review round 1, C2: a clear waiting on Undo was cancelled when the page hid or the box
+  // closed, so it never reached the server and every other tab kept the row.
+  it("C2: posts a clear waiting on Undo when the page hides", async () => {
     vi.useFakeTimers();
     renderInbox([RUN]);
     fireEvent.click(within(row("card_run")).getByTestId("ae-row-x"));
@@ -443,27 +445,30 @@ describe("clearing a row", () => {
     act(() => {
       window.dispatchEvent(new Event("pagehide"));
     });
-    // A back-forward cache restore wakes the same page: the row is back, with no stale Undo.
-    act(() => {
-      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-    });
-    expect(row("card_run")).toBeTruthy();
+    await act(async () => {});
+    expect(posts()).toEqual([
+      { path: "/v1/ae/cards/card_run/dismiss", body: { reason: "not_needed", deliver: "queue" } },
+    ]);
     expect(screen.queryByRole("status")).toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(queue()).toEqual([]);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(posts()).toHaveLength(1);
   });
 
-  it("drops a clear waiting on Undo when the box closes", async () => {
+  it("C2: posts a clear waiting on Undo when the box closes", async () => {
     vi.useFakeTimers();
     const first = renderInbox([VOTE]);
     fireEvent.click(within(row("card_vote")).getByTestId("ae-row-x"));
     fireEvent.click(screen.getByText("Ask was wrong"));
     first.unmount();
+    await act(async () => {});
+    expect(posts()).toEqual([
+      {
+        path: "/v1/ae/cards/card_vote/dismiss",
+        body: { reason: "wrong_ask", deliver: "queue" },
+      },
+    ]);
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(queue()).toEqual([]);
-    renderInbox([VOTE]);
-    expect(row("card_vote")).toBeTruthy();
+    expect(posts()).toHaveLength(1);
   });
 });
 

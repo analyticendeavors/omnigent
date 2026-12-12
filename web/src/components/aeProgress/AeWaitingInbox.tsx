@@ -841,21 +841,20 @@ export function AeWaitingInbox({
     window.clearTimeout(clear.timer);
     aeClearItem(clear.item, clear.reason);
   };
-  // Leaving the page (a back-forward cache stores it as it is) or closing the box drops a clear
-  // still waiting on Undo: nothing is queued, and a restored page shows the row with no toast.
+  // Leaving the page or closing the box posts a clear still waiting on Undo: Undo is the only
+  // way to take one back, and every other tab reads it from the server.
   useEffect(() => {
-    const drop = () => {
+    const flush = () => {
       const was = pendingRef.current;
       if (!was) return;
-      was.done = true;
-      window.clearTimeout(was.timer);
+      commit(was);
       pendingRef.current = null;
       setPending(null);
     };
-    window.addEventListener("pagehide", drop);
+    window.addEventListener("pagehide", flush);
     return () => {
-      window.removeEventListener("pagehide", drop);
-      drop();
+      window.removeEventListener("pagehide", flush);
+      flush();
     };
   }, []);
   // A reason pick moves the focus to the toast's Undo.
