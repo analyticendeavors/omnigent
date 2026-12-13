@@ -6,7 +6,12 @@ import asyncio
 
 import pytest
 
-from omnigent.runner.ingest_gate import IngestCondition, ordered_ingest
+from omnigent.runner.ingest_gate import (
+    IngestCondition,
+    IngestGateClosed,
+    close_ingest_gate,
+    ordered_ingest,
+)
 
 
 class _Gate:
@@ -178,3 +183,58 @@ async def test_teardown_does_not_poison_recreated_session(cancel_a: bool) -> Non
     await asyncio.gather(a, return_exceptions=True)
     await asyncio.wait_for(g.run("fresh"), timeout=1.0)
     assert g.order == ["A", "fresh"]
+
+
+def _tear_down(g: _Gate) -> IngestCondition:
+    """Pop the per-key state like session teardown and return the old condition."""
+    g.next_seq.pop("c1", None)
+    g.now_serving.pop("c1", None)
+    return g.conds.pop("c1")
+
+
+@pytest.mark.asyncio
+async def test_teardown_wakes_waiter_which_raises_closed() -> None:
+    """A waiter on the old condition raises instead of sleeping forever."""
+    g = _Gate()
+    release_a = asyncio.Event()
+    a = asyncio.create_task(g.run("A", release_a))
+    await _settle()
+    b = asyncio.create_task(g.run("B"))
+    await _settle()
+    old = _tear_down(g)
+    await close_ingest_gate(old)
+    with pytest.raises(IngestGateClosed):
+        await asyncio.wait_for(b, timeout=1.0)
+    release_a.set()
+    await a
+    await asyncio.wait_for(g.run("fresh"), timeout=1.0)
+    assert g.order == ["A", "fresh"]
+    assert g.now_serving == {"c1": 1}
+    assert g.next_seq == {"c1": 1}
+    assert not g.conds["c1"].abandoned
+
+
+@pytest.mark.asyncio
+async def test_closed_waiter_never_runs_beside_new_generation() -> None:
+    """Even once the new generation reaches seq 1, the old waiter must not run."""
+    g = _Gate()
+    release_a = asyncio.Event()
+    a = asyncio.create_task(g.run("A", release_a))
+    await _settle()
+    b = asyncio.create_task(g.run("B"))
+    await _settle()
+    old = _tear_down(g)
+    # New generation takes ticket 0 and finishes, so now_serving is 1 (B's seq).
+    await asyncio.wait_for(g.run("fresh0"), timeout=1.0)
+    assert g.now_serving == {"c1": 1}
+    new_hold = asyncio.Event()
+    fresh1 = asyncio.create_task(g.run("fresh1", new_hold))
+    await _settle()
+    await close_ingest_gate(old)
+    with pytest.raises(IngestGateClosed):
+        await asyncio.wait_for(b, timeout=1.0)
+    new_hold.set()
+    release_a.set()
+    await asyncio.gather(a, fresh1)
+    assert g.order == ["A", "fresh0", "fresh1"]
+    assert g.now_serving == {"c1": 2}

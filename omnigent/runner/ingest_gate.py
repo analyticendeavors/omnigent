@@ -15,6 +15,10 @@ from collections.abc import AsyncIterator, MutableMapping
 from contextlib import asynccontextmanager
 
 
+class IngestGateClosed(RuntimeError):
+    """The session was torn down while this ticket was still waiting."""
+
+
 class IngestCondition(asyncio.Condition):
     """A condition that also remembers abandoned (cancelled) tickets."""
 
@@ -50,7 +54,13 @@ async def ordered_ingest(
     served = False
     try:
         async with cond:
-            while now_serving.get(key, 0) != seq:
+            while True:
+                if conds.get(key) is not cond:
+                    # Teardown dropped this generation; never run beside the
+                    # recreated session's tickets.
+                    raise IngestGateClosed(key)
+                if now_serving.get(key, 0) == seq:
+                    break
                 await cond.wait()
         served = True
         yield
@@ -66,3 +76,10 @@ async def ordered_ingest(
                 if current:
                     _advance(now_serving, key, cond, seq)
                 cond.notify_all()
+
+
+async def close_ingest_gate(cond: IngestCondition | None) -> None:
+    """Wake waiters on a popped condition so they see the key is gone."""
+    if cond is not None:
+        async with cond:
+            cond.notify_all()

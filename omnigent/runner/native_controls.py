@@ -30,7 +30,7 @@ from omnigent.runner.app_support import (
     _client_safe_error_detail,
     _SpecEntry,
 )
-from omnigent.runner.ingest_gate import IngestCondition, ordered_ingest
+from omnigent.runner.ingest_gate import IngestCondition, IngestGateClosed, ordered_ingest
 from omnigent.runner.native import (
     _AUTO_OPENCODE_SERVERS,
     _SESSION_METADATA_PARAMS,
@@ -1934,55 +1934,68 @@ def build_native_controls(
         # the slot — the two turns then clobber each other's `_active_turns`
         # entry and race the single live SDK client. Under the gate one reaches
         # its bind before the other's check, so the loser buffers instead.
-        async with ordered_ingest(_ingest_next_seq, _ingest_now_serving, _ingest_cond, conv_id):
-            # A turn is already running: buffer so /compact runs as the next turn
-            # rather than racing the live one; the buffer drains via
-            # _check_and_start_next_turn once the active turn ends. The buffered
-            # compact's own in_progress comes from the executor when it later runs
-            # — publishing an up-front spinner here would show "Compacting…" while
-            # the prior turn is still working, so only the idle path does that.
-            if conv_id in _active_turns:
-                _session_message_buffers.setdefault(conv_id, []).append(compact_body)
-                return Response(status_code=200)
+        try:
+            async with ordered_ingest(
+                _ingest_next_seq, _ingest_now_serving, _ingest_cond, conv_id
+            ):
+                # A turn is already running: buffer so /compact runs as the next turn
+                # rather than racing the live one; the buffer drains via
+                # _check_and_start_next_turn once the active turn ends. The buffered
+                # compact's own in_progress comes from the executor when it later runs
+                # — publishing an up-front spinner here would show "Compacting…" while
+                # the prior turn is still working, so only the idle path does that.
+                if conv_id in _active_turns:
+                    _session_message_buffers.setdefault(conv_id, []).append(compact_body)
+                    return Response(status_code=200)
 
-            # Publish the compaction spinner up front so the UI shows "Compacting
-            # conversation…" immediately, like the native handlers — the executor's
-            # own in_progress fires only once the SDK PreCompact hook hits (mid-turn),
-            # by which point the generic running status has shown "Working…". The
-            # relay swallows the executor's later duplicate; `completed` (or the
-            # turn-end `failed` fallback in _on_proxy_stream_end) clears the spinner.
-            _publish_event(
-                conv_id, {"type": "response.compaction.in_progress", "task_id": conv_id}
-            )
-            _sdk_compact_inprogress.add(conv_id)
-            try:
-                new_item: _JsonObject = {
-                    "type": "message",
-                    "role": "user",
-                    "content": compact_body["content"],
-                }
-                if conv_id in _session_histories:
-                    _session_histories[conv_id].append(new_item)
-                else:
-                    loaded = await _load_history_as_input(conv_id)
-                    loaded.append(new_item)
-                    _session_histories[conv_id] = loaded
-
-                _begin_turn_slot(conv_id)
-                _publish_turn_status(conv_id, "running")
-                _turn_task = asyncio.create_task(
-                    _run_turn_bg(compact_body, conv_id),
-                    name=f"compact-{conv_id}",
+                # Publish the compaction spinner up front so the UI shows "Compacting
+                # conversation…" immediately, like the native handlers — the executor's
+                # own in_progress fires only once the SDK PreCompact hook hits (mid-turn),
+                # by which point the generic running status has shown "Working…". The
+                # relay swallows the executor's later duplicate; `completed` (or the
+                # turn-end `failed` fallback in _on_proxy_stream_end) clears the spinner.
+                _publish_event(
+                    conv_id, {"type": "response.compaction.in_progress", "task_id": conv_id}
                 )
-                _active_turns[conv_id] = _turn_task
-                _turn_task.add_done_callback(_background_tasks.discard)
-                _background_tasks.add(_turn_task)
-            except Exception:
-                # Never strand the spinner if the turn fails to start.
-                _sdk_compact_inprogress.discard(conv_id)
-                _publish_event(conv_id, {"type": "response.compaction.failed", "task_id": conv_id})
-                raise
-            return Response(status_code=200)
+                _sdk_compact_inprogress.add(conv_id)
+                try:
+                    new_item: _JsonObject = {
+                        "type": "message",
+                        "role": "user",
+                        "content": compact_body["content"],
+                    }
+                    if conv_id in _session_histories:
+                        _session_histories[conv_id].append(new_item)
+                    else:
+                        loaded = await _load_history_as_input(conv_id)
+                        loaded.append(new_item)
+                        _session_histories[conv_id] = loaded
+
+                    _begin_turn_slot(conv_id)
+                    _publish_turn_status(conv_id, "running")
+                    _turn_task = asyncio.create_task(
+                        _run_turn_bg(compact_body, conv_id),
+                        name=f"compact-{conv_id}",
+                    )
+                    _active_turns[conv_id] = _turn_task
+                    _turn_task.add_done_callback(_background_tasks.discard)
+                    _background_tasks.add(_turn_task)
+                except Exception:
+                    # Never strand the spinner if the turn fails to start.
+                    _sdk_compact_inprogress.discard(conv_id)
+                    _publish_event(
+                        conv_id, {"type": "response.compaction.failed", "task_id": conv_id}
+                    )
+                    raise
+                return Response(status_code=200)
+        except IngestGateClosed:
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "error": "session_closed",
+                    "detail": "The session was closed while this message waited.",
+                },
+            )
 
     async def _handle_claude_native_cost_popup(
         conv_id: str,
