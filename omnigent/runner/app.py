@@ -3342,7 +3342,6 @@ def create_runner_app(
         _ingest_next_seq.pop(session_id, None)
         _ingest_now_serving.pop(session_id, None)
         _closed_ingest_cond = _ingest_cond.pop(session_id, None)
-        await close_ingest_gate(_closed_ingest_cond)
         _codex_terminal_ensure_locks.pop(session_id, None)
         _claude_terminal_ensure_locks.pop(session_id, None)
         _pi_terminal_ensure_locks.pop(session_id, None)
@@ -3355,6 +3354,9 @@ def create_runner_app(
         _hermes_terminal_ensure_locks.pop(session_id, None)
         _repl_terminal_ensure_locks.pop(session_id, None)
         _interrupted_sessions.discard(session_id)
+        # Wake orphaned ingest waiters only after the synchronous pops, so a
+        # yield here cannot interleave with a recreated session's state.
+        await close_ingest_gate(_closed_ingest_cond)
         await _cancel_auto_forwarder_task(session_id)
         # Close any OpenCode server that no forwarder adopted.
         await _native_runtime.teardown_opencode_native_server(session_id)
