@@ -30,6 +30,7 @@ from omnigent.runner.app_support import (
     _client_safe_error_detail,
     _SpecEntry,
 )
+from omnigent.runner.ingest_gate import IngestCondition, ordered_ingest
 from omnigent.runner.native import (
     _AUTO_OPENCODE_SERVERS,
     _SESSION_METADATA_PARAMS,
@@ -232,7 +233,7 @@ def build_native_controls(
     _ensure_comment_relay_started: _EnsureCommentRelayStartedFn,
     _ensure_native_terminal_for_turn: Callable[[str, str | None], Coroutine[Any, Any, None]],
     _fetch_session_model_override: Callable[[str], Coroutine[Any, Any, str | None]],
-    _ingest_cond: dict[str, asyncio.Condition],
+    _ingest_cond: dict[str, IngestCondition],
     _ingest_next_seq: dict[str, int],
     _ingest_now_serving: dict[str, int],
     _load_history_as_input: _LoadHistoryAsInputFn,
@@ -1933,16 +1934,7 @@ def build_native_controls(
         # the slot — the two turns then clobber each other's `_active_turns`
         # entry and race the single live SDK client. Under the gate one reaches
         # its bind before the other's check, so the loser buffers instead.
-        _seq = _ingest_next_seq.get(conv_id, 0)
-        _ingest_next_seq[conv_id] = _seq + 1
-        _cond = _ingest_cond.get(conv_id)
-        if _cond is None:
-            _cond = asyncio.Condition()
-            _ingest_cond[conv_id] = _cond
-        async with _cond:
-            while _ingest_now_serving.get(conv_id, 0) != _seq:
-                await _cond.wait()
-        try:
+        async with ordered_ingest(_ingest_next_seq, _ingest_now_serving, _ingest_cond, conv_id):
             # A turn is already running: buffer so /compact runs as the next turn
             # rather than racing the live one; the buffer drains via
             # _check_and_start_next_turn once the active turn ends. The buffered
@@ -1991,10 +1983,6 @@ def build_native_controls(
                 _publish_event(conv_id, {"type": "response.compaction.failed", "task_id": conv_id})
                 raise
             return Response(status_code=200)
-        finally:
-            async with _cond:
-                _ingest_now_serving[conv_id] = _seq + 1
-                _cond.notify_all()
 
     async def _handle_claude_native_cost_popup(
         conv_id: str,

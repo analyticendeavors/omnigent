@@ -105,6 +105,7 @@ from omnigent.runner.background_titles import (
 )
 from omnigent.runner.background_titles.service import BACKGROUND_TITLE_MAX_PROMPT_CHARS
 from omnigent.runner.codex.goal import CodexGoalRunner
+from omnigent.runner.ingest_gate import IngestCondition, ordered_ingest
 from omnigent.runner.launch_failure import FailureDiagnosis, classify_terminal_failure
 from omnigent.runner.mcp_execution_registry import (
     McpExecutionRegistry,
@@ -1376,7 +1377,7 @@ def create_runner_app(
     _author_attribution_sessions: set[str] = set()
     _ingest_next_seq: dict[str, int] = {}
     _ingest_now_serving: dict[str, int] = {}
-    _ingest_cond: dict[str, asyncio.Condition] = {}
+    _ingest_cond: dict[str, IngestCondition] = {}
     _interrupted_sessions: set[str] = set()
     app.state.interrupted_sessions = _interrupted_sessions
     # Desynced conversations; cleared when a fresh turn binds.
@@ -4247,16 +4248,7 @@ def create_runner_app(
     async def _check_and_start_next_turn(
         session_id: str,
     ) -> None:
-        _seq = _ingest_next_seq.get(session_id, 0)
-        _ingest_next_seq[session_id] = _seq + 1
-        _cond = _ingest_cond.get(session_id)
-        if _cond is None:
-            _cond = asyncio.Condition()
-            _ingest_cond[session_id] = _cond
-        async with _cond:
-            while _ingest_now_serving.get(session_id, 0) != _seq:
-                await _cond.wait()
-        try:
+        async with ordered_ingest(_ingest_next_seq, _ingest_now_serving, _ingest_cond, session_id):
             if session_id in _active_turns:
                 return
 
@@ -4332,10 +4324,6 @@ def create_runner_app(
                 _background_tasks.discard,
             )
             _background_tasks.add(_turn_task)
-        finally:
-            async with _cond:
-                _ingest_now_serving[session_id] = _seq + 1
-                _cond.notify_all()
 
     app.state.check_and_start_next_turn = _check_and_start_next_turn
 
@@ -6332,16 +6320,9 @@ def create_runner_app(
             if _is_native_harness(conversation_id):
                 resource_registry.note_session_turn_started(conversation_id)
 
-            _seq = _ingest_next_seq.get(conversation_id, 0)
-            _ingest_next_seq[conversation_id] = _seq + 1
-            _cond = _ingest_cond.get(conversation_id)
-            if _cond is None:
-                _cond = asyncio.Condition()
-                _ingest_cond[conversation_id] = _cond
-            async with _cond:
-                while _ingest_now_serving.get(conversation_id, 0) != _seq:
-                    await _cond.wait()
-            try:
+            async with ordered_ingest(
+                _ingest_next_seq, _ingest_now_serving, _ingest_cond, conversation_id
+            ):
                 _raw_content = message_body.get("content")
                 if isinstance(_raw_content, list):
                     message_body["content"] = await _resolve_forwarded_message_content(
@@ -6495,10 +6476,6 @@ def create_runner_app(
                         "detail": "Turn started.",
                     },
                 )
-            finally:
-                async with _cond:
-                    _ingest_now_serving[conversation_id] = _seq + 1
-                    _cond.notify_all()
 
         if body_type == "interrupt":
             _cancel_claude_prompt_waiter(conversation_id)

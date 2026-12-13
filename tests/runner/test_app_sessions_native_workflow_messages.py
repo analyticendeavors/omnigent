@@ -867,6 +867,60 @@ async def test_messages_reach_harness_in_submission_order() -> None:
 
 
 @pytest.mark.asyncio
+async def test_cancelled_waiting_message_does_not_block_later_messages() -> None:
+    """A message cancelled while waiting at the ingest gate must not leak its ticket.
+
+    Alpha holds the gate (parked in content resolution), bravo waits behind
+    it and is cancelled (a dropped tunnel cancels in-flight handlers), then
+    charlie is posted. Before the fix bravo's ticket was never consumed, so
+    charlie waited forever.
+    """
+    hc = _ScriptedHarnessClient(
+        [
+            _sse({"type": "response.created", "response": {"id": "resp_1"}}),
+            _sse({"type": "response.completed", "response": {"id": "resp_1"}}),
+        ]
+    )
+    pm = _FakeProcessManager(hc)
+    server = _GatedFileServerClient()
+    app = create_runner_app(
+        process_manager=pm,  # type: ignore[arg-type]
+        server_client=server,  # type: ignore[arg-type]
+    )
+    url = "/v1/sessions/ea532aed7642ec833ab31a5649c3495b/events"
+
+    def _plain(text: str) -> dict[str, Any]:
+        return {
+            "type": "message",
+            "role": "user",
+            "model": "test-agent",
+            "content": [{"type": "input_text", "text": text}],
+            "harness": "openai-agents",
+        }
+
+    async with _runner_client(app) as client:
+        alpha_body = _plain("alpha")
+        alpha_body["content"] = [
+            {
+                "type": "input_image",
+                "file_id": "c531a3c97ad5fca15709d73d1f734a0c",
+                "filename": "a.png",
+            }
+        ]
+        alpha = asyncio.create_task(client.post(url, json=alpha_body))
+        await asyncio.wait_for(server.meta_fetch_started.wait(), timeout=5.0)
+        bravo = asyncio.create_task(client.post(url, json=_plain("bravo")))
+        await asyncio.sleep(0.05)
+        bravo.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await bravo
+        server.release.set()
+        assert (await asyncio.wait_for(alpha, timeout=5.0)).status_code == 202
+        charlie = await asyncio.wait_for(client.post(url, json=_plain("charlie")), timeout=5.0)
+        assert charlie.status_code == 202
+
+
+@pytest.mark.asyncio
 async def test_forwarded_model_override_reaches_the_harness() -> None:
     """A routed model rides the forwarded message all the way to the harness.
 
