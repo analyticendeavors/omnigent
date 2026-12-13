@@ -1191,9 +1191,13 @@ describe("the inline receipt (2026-10-21)", () => {
     expect(screen.getByTestId("ae-pr-receipt-word")).toHaveClass("text-muted-foreground");
   });
 
-  it("ends at merged outside the release repo, without asking for a deploy", async () => {
+  it("ends at merged outside the release repo, where the server answers unknown", async () => {
     const other = "analyticendeavors/agents-and-automation";
-    serve(() => json({ ...card(9, { state: "merged", merged_at: MERGED_AT }), repo: other }));
+    serve((path) =>
+      path.endsWith("/deploy")
+        ? json({ state: "unknown", error: "not the release repository" })
+        : json({ ...card(9, { state: "merged", merged_at: MERGED_AT }), repo: other }),
+    );
     renderReceipt(other, 9);
     await waitFor(() =>
       expect(screen.getByTestId("ae-pr-receipt")).toHaveAttribute("data-tone", "done"),
@@ -1201,9 +1205,6 @@ describe("the inline receipt (2026-10-21)", () => {
     expect(screen.getByTestId("ae-pr-receipt-word").textContent).toBe(
       `merged ${aeReceiptClock(MERGED_AT)}`,
     );
-    expect(
-      vi.mocked(authenticatedFetch).mock.calls.some(([path]) => String(path).endsWith("/deploy")),
-    ).toBe(false);
   });
 
   it("colors the icon and the word alike, and dims a closed title", async () => {

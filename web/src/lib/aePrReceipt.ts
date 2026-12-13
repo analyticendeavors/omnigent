@@ -11,7 +11,7 @@
 // "live" names no release: the server cannot tell which one first shipped it.
 // omnigent-ae, 2026-10-21.
 
-import { type AePrDeploy, aeHasDeployState } from "@/lib/aePrDeploy";
+import type { AePrDeploy } from "@/lib/aePrDeploy";
 import { type AePrCard, aeReadyToMerge } from "@/lib/aePrs";
 
 /**
@@ -78,8 +78,8 @@ export function aePrReceipt(
   if (mergedHere || card.state === "merged") {
     const clock = aeReceiptClock(card.merged_at ?? deploy?.merged_at);
     const merged = clock ? `merged ${clock}` : "merged";
-    // Outside the release repo the merge is the end of the story.
-    if (!aeHasDeployState(card.repo)) return receipt(merged, "done", "filled");
+    // The server answers `unknown` for a repo that is not the release repo: the merge is the end of the story.
+    if (deploy?.state === "unknown") return receipt(merged, "done", "filled");
     if (deploy?.state === "live") return receipt("live", "done", "filled");
     return receipt(merged, "purple");
   }

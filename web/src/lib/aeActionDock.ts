@@ -5,7 +5,7 @@
 import type { AeLimitWindow } from "@/components/AePlanLimits";
 import { aeCompactTokens } from "@/lib/aeCompactSuggestion";
 import { type AeAccountChoice, type AeLimitGate, aeLimitGateShort } from "@/lib/aeLimitGate";
-import { type AePrDeploy, aeHasDeployState } from "@/lib/aePrDeploy";
+import type { AePrDeploy } from "@/lib/aePrDeploy";
 import { type AePrReceipt, aePrReceipt } from "@/lib/aePrReceipt";
 import { type AePrCard, aeCiText, aeReadyToMerge, parseAePrUrl } from "@/lib/aePrs";
 import { aeSplitReading } from "@/lib/aeReadFirst";
@@ -322,7 +322,7 @@ export function aeDockDeploys(
 ): AeDockDeploy[] {
   const items: AeDockDeploy[] = [];
   prs.forEach((pr, order) => {
-    if (pr.card?.state !== "merged" || !aeHasDeployState(pr.repo)) return;
+    if (pr.card?.state !== "merged") return;
     const anchor = aeDockPrAnchor(pr.repo, pr.number);
     const deploy = deploys.get(anchor);
     const seen = track[anchor];

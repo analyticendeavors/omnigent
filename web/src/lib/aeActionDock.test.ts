@@ -291,7 +291,7 @@ describe("deploy lifecycle", () => {
       [anchor(9), deploy()],
       [anchor(10), deploy({ state: "live" })],
       [anchor(11), deploy({ state: "unknown" })],
-      [aeDockPrAnchor("o/other", 12), deploy()],
+      [aeDockPrAnchor("o/other", 12), deploy({ state: "unknown" })],
       [anchor(13), deploy()],
     ]);
     const track = {

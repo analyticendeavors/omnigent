@@ -203,9 +203,10 @@ describe("aePrReceipt", () => {
         icon: "ring",
         dim: false,
       });
-      // Not read yet, or GitHub off: still waiting as far as the receipt knows.
+      // Not read yet: still waiting as far as the receipt knows.
       expect(aePrReceipt(merged).tone).toBe("purple");
-      expect(aePrReceipt(merged, { deploy: deploy("unknown") }).tone).toBe("purple");
+      // `unknown` (not the release repo, or GitHub off): the merge is the end of the story.
+      expect(aePrReceipt(merged, { deploy: deploy("unknown") }).tone).toBe("done");
     });
 
     it("says live, solid and quiet, naming no release", () => {
@@ -234,7 +235,7 @@ describe("aePrReceipt", () => {
 
   it("ends at merged, solid and quiet, outside the release repo", () => {
     const other = card({ repo: "analyticendeavors/agents-and-automation", state: "merged" });
-    expect(aePrReceipt({ ...other, merged_at: MERGED_AT })).toEqual({
+    expect(aePrReceipt({ ...other, merged_at: MERGED_AT }, { deploy: deploy("unknown") })).toEqual({
       word: `merged ${clock}`,
       tone: "done",
       icon: "filled",

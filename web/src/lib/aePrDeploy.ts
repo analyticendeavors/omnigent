@@ -19,18 +19,11 @@ export interface AePrDeploy {
   error: string | null;
 }
 
-/** Only pull requests in the release repo get a deploy state. */
-export const AE_RELEASE_REPO = "analyticendeavors/omnigent-ae";
-
 /** The Admin Center, where the deploy hold is set and lifted. */
 export const AE_ADMIN_CENTER_PATH = "/extensions/analyticendeavors.parking-lot/fabric";
 
 /** How often a waiting pull request asks again. */
 export const AE_DEPLOY_POLL_MS = 60_000;
-
-export function aeHasDeployState(repo: string): boolean {
-  return repo.toLowerCase() === AE_RELEASE_REPO;
-}
 
 export async function fetchAePrDeploy(repo: string, number: number): Promise<AePrDeploy> {
   const res = await authenticatedFetch(`/v1/ae/prs/${repo}/${number}/deploy`, { method: "GET" });

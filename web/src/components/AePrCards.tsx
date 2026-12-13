@@ -75,7 +75,7 @@ import { Button } from "@/components/ui/button";
 import { useAeMarkReady } from "@/hooks/useAeMarkReady";
 import { useAeUpdateBranchMutation } from "@/hooks/useAeUpdateBranch";
 import { AE_ICON_CHEVRON_RIGHT } from "@/lib/aeAgentsIcons";
-import { aeHasDeployState, aePrDeployQuery } from "@/lib/aePrDeploy";
+import { aePrDeployQuery } from "@/lib/aePrDeploy";
 import {
   AE_ICON_ALERT_CIRCLE,
   AE_ICON_CHECK,
@@ -804,7 +804,7 @@ export function AePrCardView({
   // The dock's deploy query: the receipt says "live" once the release runs the merge.
   const merged = result !== null || query.data?.state === "merged";
   const deploy = useQuery(
-    aePrDeployQuery(repo, number, variant === "inline" && merged && aeHasDeployState(repo)),
+    aePrDeployQuery(repo, number, variant === "inline" && merged),
   );
   const update = useAeUpdateBranchMutation(repo, number);
   useEffect(() => {

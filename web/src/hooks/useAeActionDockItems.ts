@@ -30,7 +30,7 @@ import {
   aeDockQuestions,
   aeDockTrackedPrs,
 } from "@/lib/aeActionDock";
-import { type AePrDeploy, aeHasDeployState, aePrDeployQuery } from "@/lib/aePrDeploy";
+import { type AePrDeploy, aePrDeployQuery } from "@/lib/aePrDeploy";
 import { type AePrCard, fetchAePrCard } from "@/lib/aePrs";
 import { aeFamilyPrompts } from "@/lib/aeFamilyPrompts";
 import { aeSplitReading } from "@/lib/aeReadFirst";
@@ -229,7 +229,6 @@ export function useAeActionDockItems(
   // A deploy this page saw waiting is asked about through its live line, however old the merge.
   const mergedRelease = withCards.filter(
     (pr) =>
-      aeHasDeployState(pr.repo) &&
       (aeDockDeployRecent(pr, Date.now(), TRACK_KEEP_MS) ||
         (pr.card?.state === "merged" && aeDockPrAnchor(pr.repo, pr.number) in track)),
   );

@@ -7,7 +7,7 @@ import { useQueries } from "@tanstack/react-query";
 import { MERGED_TEXT } from "@/components/AePrCards";
 import { AE_ICON_ROCKET } from "@/lib/aeActionDockIcons";
 import { AE_ICON_CHECK } from "@/lib/aePrIcons";
-import { aeHasDeployState, aePrDeployQuery } from "@/lib/aePrDeploy";
+import { aePrDeployQuery } from "@/lib/aePrDeploy";
 import type { AePrCard } from "@/lib/aePrs";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import { cn } from "@/lib/utils";
@@ -17,7 +17,7 @@ export function AePrDeployStatus({
 }: {
   prs: readonly { repo: string; number: number; card: AePrCard }[];
 }) {
-  const merged = prs.filter((pr) => pr.card.state === "merged" && aeHasDeployState(pr.repo));
+  const merged = prs.filter((pr) => pr.card.state === "merged");
   const results = useQueries({
     queries: merged.map((pr) => aePrDeployQuery(pr.repo, pr.number)),
   });
