@@ -55,10 +55,14 @@ async def ordered_ingest(
         served = True
         yield
     finally:
-        if not served and now_serving.get(key, 0) != seq:
+        # Teardown pops the per-key state; a generation that no longer owns the
+        # key must not write back into a recreated session's counters.
+        current = conds.get(key) is cond
+        if current and not served and now_serving.get(key, 0) != seq:
             # Not at the head: leave a marker so the head skips this ticket.
             cond.abandoned.add(seq)
         else:
             async with cond:
-                _advance(now_serving, key, cond, seq)
+                if current:
+                    _advance(now_serving, key, cond, seq)
                 cond.notify_all()

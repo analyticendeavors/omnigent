@@ -48,6 +48,7 @@ async def test_unfinished_waiter_cancelled_does_not_block_later_ticket() -> None
     release_a.set()
     await asyncio.wait_for(asyncio.gather(a, c), timeout=1.0)
     assert g.order == ["A", "C"]
+    assert not g.conds["c1"].abandoned
 
 
 @pytest.mark.asyncio
@@ -65,6 +66,7 @@ async def test_cancel_served_and_waiting_tickets_then_next_gets_through() -> Non
     await asyncio.gather(a, b, return_exceptions=True)
     await asyncio.wait_for(c, timeout=1.0)
     assert g.order == ["A", "C"]
+    assert not g.conds["c1"].abandoned
 
 
 @pytest.mark.asyncio
@@ -83,6 +85,7 @@ async def test_cancelled_head_waiter_hands_off_to_next_in_line() -> None:
     await asyncio.wait_for(c, timeout=1.0)
     assert g.order[0] == "A"
     assert g.order[-1] == "C"
+    assert not g.conds["c1"].abandoned
 
 
 @pytest.mark.asyncio
@@ -98,6 +101,7 @@ async def test_uncancelled_tickets_run_strictly_in_order() -> None:
     release_a.set()
     await asyncio.wait_for(asyncio.gather(*tasks), timeout=1.0)
     assert g.order == ["A", "B", "C"]
+    assert not g.conds["c1"].abandoned
 
 
 @pytest.mark.asyncio
@@ -113,3 +117,64 @@ async def test_body_exception_still_advances() -> None:
         await boom()
     await asyncio.wait_for(g.run("B"), timeout=1.0)
     assert g.order == ["B"]
+
+
+@pytest.mark.asyncio
+async def test_woken_then_cancelled_waiter_is_skipped() -> None:
+    """B is woken by A's release but cancelled before it runs; C still gets through."""
+    g = _Gate()
+    release_a = asyncio.Event()
+    a = asyncio.create_task(g.run("A", release_a))
+    await _settle()
+    b = asyncio.create_task(g.run("B"))
+    await _settle()
+    c = asyncio.create_task(g.run("C"))
+    await _settle()
+    release_a.set()
+    await asyncio.sleep(0)
+    b.cancel()
+    await asyncio.gather(a, b, return_exceptions=True)
+    await asyncio.wait_for(c, timeout=1.0)
+    assert g.order[0] == "A"
+    assert g.order[-1] == "C"
+    assert not g.conds["c1"].abandoned
+
+
+@pytest.mark.asyncio
+async def test_consecutive_abandoned_tickets_are_all_skipped() -> None:
+    """Cancel B, C, D while A holds; E gets through and the abandoned set drains."""
+    g = _Gate()
+    release_a = asyncio.Event()
+    a = asyncio.create_task(g.run("A", release_a))
+    await _settle()
+    waiters = []
+    for name in "BCDE":
+        waiters.append(asyncio.create_task(g.run(name)))
+        await _settle()
+    for w in waiters[:3]:
+        w.cancel()
+    await asyncio.gather(*waiters[:3], return_exceptions=True)
+    release_a.set()
+    await asyncio.wait_for(asyncio.gather(a, waiters[3]), timeout=1.0)
+    assert g.order == ["A", "E"]
+    assert not g.conds["c1"].abandoned
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_a", [False, True])
+async def test_teardown_does_not_poison_recreated_session(cancel_a: bool) -> None:
+    """State popped at teardown is not written back when the old holder exits."""
+    g = _Gate()
+    release_a = asyncio.Event()
+    a = asyncio.create_task(g.run("A", release_a))
+    await _settle()
+    g.next_seq.pop("c1", None)
+    g.now_serving.pop("c1", None)
+    g.conds.pop("c1", None)
+    if cancel_a:
+        a.cancel()
+    else:
+        release_a.set()
+    await asyncio.gather(a, return_exceptions=True)
+    await asyncio.wait_for(g.run("fresh"), timeout=1.0)
+    assert g.order == ["A", "fresh"]
