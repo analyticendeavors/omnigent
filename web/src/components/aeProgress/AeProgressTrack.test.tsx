@@ -12,6 +12,7 @@ import { AeActionDock } from "@/components/AeActionDock";
 import { useChatStore } from "@/store/chatStore";
 import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
 import { AeProgressTrack } from "@/components/aeProgress/AeProgressTrack";
+import { parseAeProgress } from "@/lib/aeProgress";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_LONG_ASK_SAMPLE,
@@ -1051,5 +1052,44 @@ describe("AeProgressTrack paused pill", () => {
   it("draws no paused pill without a pop-up", () => {
     render(<AeProgressTrack view={null} nowMs={0} onYou={2} open={false} onClick={() => {}} />);
     expect(screen.queryByTestId("ae-progress-paused")).toBeNull();
+    expect(screen.queryByTestId("ae-progress-joined")).toBeNull();
+  });
+
+  it("joins both pills into one pink total under 215 px, so a phone's track reads", () => {
+    const view = parseAeProgress(AE_PROGRESS_PLAN_SAMPLE)!;
+    render(
+      <AeProgressTrack
+        view={view}
+        nowMs={0}
+        onYou={2}
+        paused={1}
+        open={false}
+        onClick={() => {}}
+      />,
+    );
+    const joined = screen.getByTestId("ae-progress-joined");
+    expect(joined.textContent).toBe("3 on you");
+    expect(joined.className).toContain("hidden @max-[215px]:inline-block");
+    expect(joined.className).toContain("@max-[110px]:hidden");
+    expect(screen.getByTestId("ae-progress-paused").className).toContain("@max-[215px]:hidden");
+    expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[215px]:hidden");
+    // The blocks give way to the line sooner while the paused pill takes room.
+    expect(screen.getByTestId("ae-progress-line").className).toContain("@max-[270px]:flex");
+  });
+
+  it("keeps the paused pill whole with nothing else on you", () => {
+    const view = parseAeProgress(AE_PROGRESS_PLAN_SAMPLE)!;
+    render(
+      <AeProgressTrack
+        view={view}
+        nowMs={0}
+        onYou={0}
+        paused={1}
+        open={false}
+        onClick={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("ae-progress-joined")).toBeNull();
+    expect(screen.getByTestId("ae-progress-paused").className).not.toContain("@max-[215px]:hidden");
   });
 });
