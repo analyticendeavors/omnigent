@@ -47,18 +47,18 @@ const JOINED_SHOWN = "hidden @max-[215px]:inline-block";
 function OnYouPill({
   onYou,
   className,
-  held = false,
+  leading = PILL_ABOVE_LINE,
 }: {
   onYou: number;
   className?: string;
-  held?: boolean;
+  leading?: string;
 }) {
   return (
     <span
       data-testid="ae-progress-on-you"
       className={cn(
         "min-w-0 shrink-0 truncate rounded-full border border-warning px-2 text-[13px] leading-[18px] font-semibold @max-[200px]:shrink",
-        held ? HELD_PILL_ABOVE_LINE : PILL_ABOVE_LINE,
+        leading,
         AE_PROGRESS_WARN_TEXT,
         className,
       )}
@@ -69,13 +69,21 @@ function OnYouPill({
 }
 
 /** The chat's pop-ups hold it (vote 3A): a filled pink pill, before the on-you pill. */
-function PausedPill({ paused, className }: { paused: number; className?: string }) {
+function PausedPill({
+  paused,
+  className,
+  leading,
+}: {
+  paused: number;
+  className?: string;
+  leading: string;
+}) {
   return (
     <span
       data-testid="ae-progress-paused"
       className={cn(
         "shrink-0 rounded-full border border-brand-accent bg-brand-accent px-2 text-[13px] leading-[18px] font-semibold whitespace-nowrap text-white",
-        HELD_PILL_ABOVE_LINE,
+        leading,
         className,
       )}
     >
@@ -85,13 +93,21 @@ function PausedPill({ paused, className }: { paused: number; className?: string 
 }
 
 /** Both pills, shown on a narrow track: the pop-ups and the rest in one pink pill. */
-function JoinedPill({ count, className }: { count: number; className?: string }) {
+function JoinedPill({
+  count,
+  className,
+  leading,
+}: {
+  count: number;
+  className?: string;
+  leading: string;
+}) {
   return (
     <span
       data-testid="ae-progress-joined"
       className={cn(
         "min-w-0 shrink truncate rounded-full border border-brand-accent bg-brand-accent px-1.5 text-[13px] leading-[18px] font-semibold text-white @max-[160px]:px-1",
-        HELD_PILL_ABOVE_LINE,
+        leading,
         JOINED_SHOWN,
         className,
       )}
@@ -102,24 +118,36 @@ function JoinedPill({ count, className }: { count: number; className?: string })
   );
 }
 
-/** The paused and on-you pills; with both, a narrow track shows them joined. */
+/**
+ * The paused and on-you pills; with both, a narrow track shows them joined. `lined`: the row
+ * sits above the progress line, which shows under 270 px while paused, else under 200 px.
+ */
 function Pills({
   paused,
   onYou,
   className,
+  lined = false,
 }: {
   paused: number;
   onYou: number;
   className?: string;
+  lined?: boolean;
 }) {
   const both = paused > 0 && onYou > 0;
+  const leading = lined && paused > 0 ? HELD_PILL_ABOVE_LINE : PILL_ABOVE_LINE;
   return (
     <>
-      {paused > 0 && <PausedPill paused={paused} className={cn(className, both && SPLIT_GONE)} />}
-      {onYou > 0 && (
-        <OnYouPill onYou={onYou} held={paused > 0} className={cn(className, both && SPLIT_GONE)} />
+      {paused > 0 && (
+        <PausedPill
+          paused={paused}
+          leading={leading}
+          className={cn(className, both && SPLIT_GONE)}
+        />
       )}
-      {both && <JoinedPill count={paused + onYou} className={className} />}
+      {onYou > 0 && (
+        <OnYouPill onYou={onYou} leading={leading} className={cn(className, both && SPLIT_GONE)} />
+      )}
+      {both && <JoinedPill count={paused + onYou} leading={leading} className={className} />}
     </>
   );
 }
@@ -170,7 +198,7 @@ function TrackRow({
         <span data-testid="ae-progress-left" className="shrink-0 font-semibold text-foreground">
           {aeLeftText(aeLeft(view))}
         </span>
-        <Pills paused={paused} onYou={onYou} className={PILL_GONE} />
+        <Pills paused={paused} onYou={onYou} className={PILL_GONE} lined={segments.length > 0} />
         {finish !== null && (
           <span
             data-testid="ae-progress-finish"

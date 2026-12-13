@@ -1075,6 +1075,25 @@ describe("AeProgressTrack paused pill", () => {
     expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[215px]:hidden");
     // The blocks give way to the line sooner while the paused pill takes room.
     expect(screen.getByTestId("ae-progress-line").className).toContain("@max-[270px]:flex");
+    expect(joined.className).toContain("@max-[270px]:leading-[14px]");
+  });
+
+  it("keeps the pills' 200 px leading with no record, where no line is drawn", () => {
+    render(
+      <AeProgressTrack
+        view={null}
+        nowMs={0}
+        onYou={2}
+        paused={1}
+        open={false}
+        onClick={() => {}}
+      />,
+    );
+    for (const id of ["ae-progress-paused", "ae-progress-on-you", "ae-progress-joined"]) {
+      const cls = screen.getByTestId(id).className;
+      expect(cls).toContain("@max-[200px]:leading-[14px]");
+      expect(cls).not.toContain("@max-[270px]:leading");
+    }
   });
 
   it("keeps the paused pill whole with nothing else on you", () => {
