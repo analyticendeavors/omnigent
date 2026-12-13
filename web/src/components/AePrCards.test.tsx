@@ -1195,7 +1195,7 @@ describe("the inline receipt (2026-10-21)", () => {
     const other = "analyticendeavors/agents-and-automation";
     serve((path) =>
       path.endsWith("/deploy")
-        ? json({ state: "unknown", error: "not the release repository" })
+        ? json({ state: "unknown", release: false, error: "not the release repository" })
         : json({ ...card(9, { state: "merged", merged_at: MERGED_AT }), repo: other }),
     );
     renderReceipt(other, 9);
@@ -1205,6 +1205,10 @@ describe("the inline receipt (2026-10-21)", () => {
     expect(screen.getByTestId("ae-pr-receipt-word").textContent).toBe(
       `merged ${aeReceiptClock(MERGED_AT)}`,
     );
+    const asked = vi
+      .mocked(authenticatedFetch)
+      .mock.calls.filter(([path]) => String(path).endsWith("/deploy"));
+    expect(asked).toHaveLength(1);
   });
 
   it("colors the icon and the word alike, and dims a closed title", async () => {

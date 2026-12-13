@@ -21,7 +21,10 @@ export function AePrDeployStatus({
   const results = useQueries({
     queries: merged.map((pr) => aePrDeployQuery(pr.repo, pr.number)),
   });
-  const states = results.map((result) => result.data);
+  // A repo with no deploy state (`release: false`) takes no part in the badge.
+  const states = results.flatMap((result) =>
+    result.data && result.data.release !== false ? [result.data] : [],
+  );
   const waiting = states.some((data) => data?.state === "waiting");
   const live = states.length > 0 && states.every((data) => data?.state === "live");
   if (!waiting && !live) return null;

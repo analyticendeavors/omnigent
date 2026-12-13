@@ -78,8 +78,9 @@ export function aePrReceipt(
   if (mergedHere || card.state === "merged") {
     const clock = aeReceiptClock(card.merged_at ?? deploy?.merged_at);
     const merged = clock ? `merged ${clock}` : "merged";
-    // The server answers `unknown` for a repo that is not the release repo: the merge is the end of the story.
-    if (deploy?.state === "unknown") return receipt(merged, "done", "filled");
+    // The server says `release: false` for a repo that never gets a deploy state: the merge is the end of the story.
+    if (deploy?.state === "unknown" && deploy.release === false)
+      return receipt(merged, "done", "filled");
     if (deploy?.state === "live") return receipt("live", "done", "filled");
     return receipt(merged, "purple");
   }

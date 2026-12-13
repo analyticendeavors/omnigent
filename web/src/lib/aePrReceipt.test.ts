@@ -26,9 +26,10 @@ function card(overrides: Partial<AePrCard> = {}): AePrCard {
   };
 }
 
-function deploy(state: AePrDeploy["state"]): AePrDeploy {
+function deploy(state: AePrDeploy["state"], release?: boolean): AePrDeploy {
   return {
     state,
+    ...(release === undefined ? {} : { release }),
     running: "ae-v0.18.0.59",
     latest: "ae-v0.18.0.59",
     mid_turn: 0,
@@ -205,8 +206,11 @@ describe("aePrReceipt", () => {
       });
       // Not read yet: still waiting as far as the receipt knows.
       expect(aePrReceipt(merged).tone).toBe("purple");
-      // `unknown` (not the release repo, or GitHub off): the merge is the end of the story.
-      expect(aePrReceipt(merged, { deploy: deploy("unknown") }).tone).toBe("done");
+      // `unknown` on the release repo (GitHub off, no token, an older server without the
+      // flag): still pending, and it turns waiting once GitHub answers.
+      expect(aePrReceipt(merged, { deploy: deploy("unknown") }).tone).toBe("purple");
+      expect(aePrReceipt(merged, { deploy: deploy("unknown", true) }).tone).toBe("purple");
+      expect(aePrReceipt(merged, { deploy: deploy("waiting", true) }).tone).toBe("purple");
     });
 
     it("says live, solid and quiet, naming no release", () => {
@@ -235,7 +239,9 @@ describe("aePrReceipt", () => {
 
   it("ends at merged, solid and quiet, outside the release repo", () => {
     const other = card({ repo: "analyticendeavors/agents-and-automation", state: "merged" });
-    expect(aePrReceipt({ ...other, merged_at: MERGED_AT }, { deploy: deploy("unknown") })).toEqual({
+    expect(
+      aePrReceipt({ ...other, merged_at: MERGED_AT }, { deploy: deploy("unknown", false) }),
+    ).toEqual({
       word: `merged ${clock}`,
       tone: "done",
       icon: "filled",

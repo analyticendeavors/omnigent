@@ -17,6 +17,8 @@ export interface AePrDeploy {
   hold_by: string | null;
   merged_at: string | null;
   error: string | null;
+  /** `false`: this repo is not the release repo, so no deploy state ever. Absent on an older server. */
+  release?: boolean;
 }
 
 /** The Admin Center, where the deploy hold is set and lifted. */
