@@ -55,8 +55,14 @@ import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
-import { aeInboxItems } from "@/lib/aeWaitingInbox";
+import {
+  type AeMergingRow as AeMergingFacts,
+  aeInboxItems,
+  aeMergingRows,
+} from "@/lib/aeWaitingInbox";
+import { aeMergingWhen } from "@/lib/aeMergeForMe";
 import type { AeDockQuestion } from "@/lib/aeActionDock";
+import { AeMergingRow } from "./AeMergeForMe";
 import { AeQuestionCards } from "./AeQuestionCards";
 import { AeWaitingInbox } from "./AeWaitingInbox";
 
@@ -324,9 +330,10 @@ function SinceBand({ seen, nowMs }: { seen: AeProgressSeen | null; nowMs: number
 function PlanHeader({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
   const plan = view.plan!;
   const done = aeDoneToday(view, nowMs).length;
-  const { running, onYou, waiting } = aeBucketCounts(plan);
+  const { running, merging, onYou, waiting } = aeBucketCounts(plan);
   const parts: ReactNode[] = [];
   if (running > 0) parts.push(<span className="text-brand-accent">{running} running</span>);
+  if (merging > 0) parts.push(<span className="text-success">{merging} merging when green</span>);
   if (onYou > 0) parts.push(<span className={AE_PROGRESS_WARN_TEXT}>{onYou} on you</span>);
   if (waiting > 0) parts.push(`${waiting} waiting to start`);
   return (
@@ -384,15 +391,22 @@ function OldHeader({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
 
 const LINE = "flex items-baseline justify-between gap-2.5";
 
-/** When the machine work is done, what then waits on the user, and how far it moved. */
+/**
+ * When the machine work is done, the merges that wait only on their checks, what then waits on
+ * the user, and how far it moved.
+ */
 function MachineFinish({
   view,
   seen,
   nowMs,
+  sessionId,
+  merging,
 }: {
   view: AeProgressView;
   seen: AeProgressSeen | null;
   nowMs: number;
+  sessionId: string | null;
+  merging: readonly AeMergingFacts[];
 }) {
   const plan = view.plan!;
   const finish = aeMachineFinishText(view, undefined, nowMs);
@@ -405,7 +419,9 @@ function MachineFinish({
         : null;
   const starts = aeAnswerStarts(view, nowMs);
   const moved = aeMovedSince(seen, undefined, nowMs);
-  if (finish === null && plan.onYouAfter === 0 && moved === null) return null;
+  if (finish === null && plan.onYouAfter === 0 && moved === null && merging.length === 0) {
+    return null;
+  }
   return (
     <section
       aria-label="Machine finish"
@@ -413,15 +429,24 @@ function MachineFinish({
       className="mt-2.5 px-1.5 py-1"
     >
       <div className={LINE}>
-        <span>{finish === null ? "Machine work is done" : "Machine work done"}</span>
-        {finish !== null && (
+        <span>
+          {finish === null && merging.length === 0 ? "Machine work is done" : "Machine work done"}
+        </span>
+        {finish !== null ? (
           <span
             className={cn("whitespace-nowrap", finish !== "unknown" && "text-[15px] font-semibold")}
           >
             {finish}
           </span>
+        ) : (
+          merging.length > 0 && (
+            <span className="whitespace-nowrap">{aeMergingWhen(merging.map((m) => m.pr))}</span>
+          )
         )}
       </div>
+      {merging.map(({ item, pr }) => (
+        <AeMergingRow key={item.id} pr={pr} sessionId={sessionId} nowMs={nowMs} />
+      ))}
       {unknown !== null && unknown !== "Finish unknown" && (
         <p className="text-[12.5px] text-muted-foreground">{unknown}</p>
       )}
@@ -719,7 +744,13 @@ export function AeProgressSheet({
       {view.plan ? (
         <>
           <PlanHeader view={view} nowMs={nowMs} />
-          <MachineFinish view={view} seen={seen} nowMs={nowMs} />
+          <MachineFinish
+            view={view}
+            seen={seen}
+            nowMs={nowMs}
+            sessionId={sessionId ?? null}
+            merging={aeMergingRows(waiting, sessionId)}
+          />
           {inboxBox}
         </>
       ) : (

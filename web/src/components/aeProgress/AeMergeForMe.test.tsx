@@ -37,6 +37,8 @@ import {
   aeMergeFacts,
   aeMergeForMeState,
   aeMergePr,
+  aeMergingText,
+  aeMergingWhen,
   aeNoteYes,
   aeResetSeenYes,
 } from "@/lib/aeMergeForMe";
@@ -44,6 +46,7 @@ import type { AeWaitingItem } from "@/lib/aeWaitingCards";
 import { aeCanClear, aeItemMarker } from "@/lib/aeWaitingActions";
 import { aeWaitingIsCard } from "@/lib/aeWaitingCards";
 import { useChatStore } from "@/store/chatStore";
+import { AeMergingRow } from "./AeMergeForMe";
 import { AeWaitingInbox } from "./AeWaitingInbox";
 
 const HEAD = "4f2a9c1d0123456789abcdef0123456789abcdef";
@@ -303,5 +306,53 @@ describe("Merge for me on the waiting list", () => {
     renderStep(null);
     expect(screen.queryByTestId("ae-merge-for-me")).toBeNull();
     expect(screen.getByTestId("ae-row-done")).toBeInTheDocument();
+  });
+});
+
+describe("a merge that merges on its own", () => {
+  const armed = { ...PR, checks_passed: 1, checks_total: 4, yes: { at: 1, head: HEAD } };
+
+  it("says what merges, its checks and when the yes came in", () => {
+    const pr = aeMergePr(armed)!;
+    expect(aeMergingText(pr, "10:14 AM")).toEqual({
+      title: "#378 merges on its own",
+      detail: "checks 1 of 4 · your yes 10:14 AM",
+    });
+    expect(aeMergingWhen([pr])).toBe("when 4 checks pass");
+    expect(aeMergingWhen([aeMergePr({ ...armed, checks_total: 1 })!])).toBe("when 1 check passes");
+    expect(aeMergingWhen([pr, pr])).toBe("when checks pass");
+    expect(aeMergingWhen([aeMergePr({ ...armed, checks_total: null })!])).toBe("when checks pass");
+  });
+
+  function renderRow() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AeMergingRow pr={aeMergePr(armed)!} sessionId="conv_a" nowMs={0} />
+      </QueryClientProvider>,
+    );
+    return within(screen.getByTestId("ae-merging-row")).getByTestId("ae-merging-take-back");
+  }
+
+  it("Take it back sends one DELETE with the cookie, however often it is pressed", async () => {
+    const button = renderRow();
+    expect(button).toHaveAccessibleName("Take it back: your yes to merge acme/widgets#378");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/v1/ae/prs/acme/widgets/378/yes");
+    expect(init.method).toBe("DELETE");
+    expect(init.credentials).toBe("same-origin");
+  });
+
+  it("shows a failed take back under the row and keeps the button", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const button = renderRow();
+    fireEvent.click(button);
+    const error = await screen.findByTestId("ae-merge-error");
+    expect(screen.getByTestId("ae-merging-row")).toContainElement(error);
+    expect(error).not.toHaveAttribute("data-unsure");
+    await waitFor(() => expect(button).toBeEnabled());
   });
 });

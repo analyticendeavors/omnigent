@@ -79,6 +79,8 @@ export interface AeWaitingItem {
   merge_pr?: unknown;
   /** A merge wait's pull request facts as the server read them (`prstep:` items); else null. */
   pr?: unknown;
+  /** A merge wait whose Merge for me yes is in at the head: listed, never counted or on the owner. */
+  merging?: boolean;
   /** The chat this item's family hangs from (its lead, or itself). */
   family_root?: string | null;
   /** "open", or "queued" in the list's `queued` array: the owner acted, the chat has not heard. */
@@ -312,7 +314,7 @@ export function aeCountsBySession(
   if (list.counts_by_session) return list.counts_by_session;
   const out: Record<string, number> = {};
   for (const item of list.items ?? []) {
-    if (item.session_id) out[item.session_id] = (out[item.session_id] ?? 0) + 1;
+    if (item.session_id && !item.merging) out[item.session_id] = (out[item.session_id] ?? 0) + 1;
   }
   return out;
 }

@@ -61,6 +61,7 @@ export function AeProgressMark({
 const SEGMENT: Record<AeProgressSegment, string> = {
   done: "bg-success",
   running: "bg-brand-accent",
+  merging: "bg-emerald-500",
   you: "bg-warning",
   waiting: "bg-muted-foreground/25",
 };

@@ -18,12 +18,16 @@ import {
   aeMergeForMeAria,
   aeMergeForMeBlocked,
   aeMergeForMeState,
+  aeMergeRef,
+  aeMergingText,
   aeNoteUnsureYes,
   aeNoteYes,
   sayAeMergeYes,
   takeBackAeMergeYes,
 } from "@/lib/aeMergeForMe";
+import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { aeClock } from "@/lib/aeProgress";
+import type { AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +70,120 @@ export function AeMergeFacts({ pr }: { pr: AeMergePr }) {
 }
 
 /**
+ * One call on the owner's yes at a time: a double click sends one request, a lost answer is
+ * noted so Take it back stays offered, and the waiting list and the chat's timeline are read
+ * again after it, whatever the outcome.
+ */
+export function useAeMergeYesCall(pr: AeMergePr, sessionId: string | null) {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  // Set before the first await, so a double click sends one request.
+  const inFlight = useRef(false);
+  const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
+  const run = (work: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setFailure(null);
+    work()
+      .catch((error: unknown) => {
+        const unsure = error instanceof AeMergeYesError && error.unsure;
+        if (unsure) aeNoteUnsureYes(pr.url);
+        setFailure({ text: error instanceof Error ? error.message : String(error), unsure });
+      })
+      .finally(() => {
+        inFlight.current = false;
+        setBusy(false);
+        void client.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+        if (sessionId) void client.invalidateQueries({ queryKey: aeProgressQueryKey(sessionId) });
+      });
+  };
+  // DELETE, then forget the yes this tab saw, so the card offers Merge for me again. The
+  // cached list drops its merging mark too: on a phone no poller may be mounted to refetch it.
+  const takeBack = (after?: () => void) =>
+    run(async () => {
+      await takeBackAeMergeYes(pr);
+      aeNoteYes(pr.url, null);
+      client.setQueryData<AeWaitingList>(
+        AE_WAITING_QUERY_KEY,
+        (list) => list && { ...list, items: list.items.map((item) => aeWithoutYes(item, pr.url)) },
+      );
+      after?.();
+    });
+  return { busy, failure, run, takeBack };
+}
+
+/** The item as the server lists it once its yes is gone: no merging mark, no yes. */
+function aeWithoutYes(item: AeWaitingList["items"][number], url: string) {
+  const pr = item.pr as Record<string, unknown> | null | undefined;
+  if (!pr || pr.url !== url) return item;
+  const { merging: _merging, ...rest } = item;
+  return { ...rest, pr: { ...pr, yes: null } };
+}
+
+/** A failed or unsure call on the yes, under its button. */
+function AeMergeYesFailure({ failure }: { failure: { text: string; unsure: boolean } | null }) {
+  if (!failure) return null;
+  return (
+    <p
+      role="alert"
+      className={cn(
+        "mt-1 mb-0 text-[12.5px]",
+        failure.unsure
+          ? "font-semibold text-amber-700 dark:text-[#e8a23a]"
+          : "text-red-600 dark:text-red-400",
+      )}
+      data-testid="ae-merge-error"
+      data-unsure={failure.unsure || undefined}
+    >
+      {failure.text}
+    </p>
+  );
+}
+
+/**
+ * The timeline's line for a merge wait whose yes is in at the head: it merges on its own once
+ * its checks pass, so it is not on the owner. Take it back sends the card's own DELETE; the step
+ * then lists in Your move again with Merge for me.
+ */
+export function AeMergingRow({
+  pr,
+  sessionId,
+  nowMs,
+}: {
+  pr: AeMergePr;
+  sessionId: string | null;
+  nowMs: number;
+}) {
+  const { busy, failure, takeBack } = useAeMergeYesCall(pr, sessionId);
+  const text = aeMergingText(pr, pr.yes ? aeClock(pr.yes.at, undefined, nowMs) : null);
+  return (
+    <div data-testid="ae-merging-row">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground">
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-emerald-500" />
+        <span className="min-w-0 flex-1">
+          <b className="font-semibold text-foreground dark:text-[#f1f1f3]" title={aeMergeRef(pr)}>
+            {text.title}
+          </b>
+          {` · ${text.detail}`}
+        </span>
+        <button
+          type="button"
+          className="shrink-0 cursor-pointer font-semibold text-link hover:underline disabled:cursor-default disabled:opacity-60 max-md:min-h-11"
+          disabled={busy}
+          aria-label={`${AE_MERGE_FOR_ME_TAKE_BACK}: your yes to merge ${aeMergeRef(pr)}`}
+          onClick={() => takeBack()}
+          data-testid="ae-merging-take-back"
+        >
+          {AE_MERGE_FOR_ME_TAKE_BACK}
+        </button>
+      </div>
+      <AeMergeYesFailure failure={failure} />
+    </div>
+  );
+}
+
+/**
  * A merge wait's actions: Merge for me beside Done and Paste results, or, once the yes is in,
  * the green box with Take it back. The press sends exactly the head the facts line shows.
  */
@@ -85,10 +203,7 @@ export function AeMergeForMe({
   jump: ReactNode;
 }) {
   const client = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  // Set before the first await, so a double click sends one request.
-  const inFlight = useRef(false);
-  const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
+  const { busy, failure, run, takeBack: takeBackYes } = useAeMergeYesCall(pr, sessionId);
   const [cooling, setCooling] = useState(false);
   // The yes this tab's press stored, shown at once; the waiting list's own read replaces it once
   // a refresh lands after the press (a failed refresh leaves it showing).
@@ -112,24 +227,6 @@ export function AeMergeForMe({
     if (yesHead) aeNoteYes(pr.url, yesHead);
   }, [pr.url, yesHead]);
 
-  const refresh = () => void client.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
-  const run = (work: () => Promise<void>) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setFailure(null);
-    work()
-      .catch((error: unknown) => {
-        const unsure = error instanceof AeMergeYesError && error.unsure;
-        if (unsure) aeNoteUnsureYes(pr.url);
-        setFailure({ text: error instanceof Error ? error.message : String(error), unsure });
-      })
-      .finally(() => {
-        inFlight.current = false;
-        setBusy(false);
-        refresh();
-      });
-  };
   const shownHead = pr.head;
   const press = () => {
     if (!shownHead || !sessionId) return;
@@ -139,12 +236,7 @@ export function AeMergeForMe({
       setPosted({ yes, atMs: Date.now() });
     });
   };
-  const takeBack = () =>
-    run(async () => {
-      await takeBackAeMergeYes(pr);
-      aeNoteYes(pr.url, null);
-      setPosted(null);
-    });
+  const takeBack = () => takeBackYes(() => setPosted(null));
 
   const blocked = aeMergeForMeBlocked(pr) ?? (sessionId ? null : "This step names no chat.");
   const shownYes = pr.yes ?? local;
@@ -231,21 +323,7 @@ export function AeMergeForMe({
           {blocked ?? AE_MERGE_FOR_ME_HELP}
         </p>
       )}
-      {failure && (
-        <p
-          role="alert"
-          className={cn(
-            "mt-1 mb-0 text-[12.5px]",
-            failure.unsure
-              ? "font-semibold text-amber-700 dark:text-[#e8a23a]"
-              : "text-red-600 dark:text-red-400",
-          )}
-          data-testid="ae-merge-error"
-          data-unsure={failure.unsure || undefined}
-        >
-          {failure.text}
-        </p>
-      )}
+      <AeMergeYesFailure failure={failure} />
     </div>
   );
 }

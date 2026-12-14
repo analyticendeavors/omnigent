@@ -31,6 +31,8 @@ export interface AeProgressRow {
   count: [number, number] | null;
   /** Held for the user with no question behind it (the server's mark): it only waits. */
   unasked?: boolean;
+  /** A merge wait whose one-time Merge for me yes is in at the head: it merges on its own. */
+  merging?: boolean;
 }
 
 export interface AeProgressCheckpoint extends AeProgressRow {
@@ -78,6 +80,8 @@ export interface AeProgressPlan {
   /** The user's steps they can act on now; one still behind open work counts as waiting. */
   onYou: number;
   waiting: number;
+  /** Merge waits the owner said yes to at the head: they merge when checks are green. */
+  merging?: number;
   /** When the measured open machine work not behind a wait on the user is done. */
   machineFinishAt: number | null;
   /** Reachable machine steps with no measured time, which the finish leaves out; null when old. */
@@ -145,6 +149,7 @@ function parseRow(raw: Json): AeProgressRow {
     endedAt: num(raw.ended_at),
     count: at != null && of != null ? [at, of] : null,
     ...(raw.unasked === true ? { unasked: true } : {}),
+    ...(raw.merging === true ? { merging: true } : {}),
   };
 }
 
@@ -172,6 +177,7 @@ function parsePlan(counts: Json, raw: Json): AeProgressPlan | null {
     left,
     onYou,
     waiting: (num(counts.waiting) ?? 0) + sent - onYou,
+    merging: num(counts.merging) ?? 0,
     machineFinishAt: num(raw.machine_finish_at),
     machineUnknown,
     // An older server's on_you counted every open user step, the nearest forecast it sends.
@@ -485,17 +491,19 @@ export function aeUnplacedText(at: number | null, locale?: string, nowMs?: numbe
 // ---------------------------------------------------------------------------
 // The plan: buckets, the machine finish, the user's moves and what finished.
 
-/** A bar segment, sorted: done, running, on the user, waiting to start. */
-export type AeProgressSegment = "done" | "running" | "you" | "waiting";
+/** A bar segment, sorted: done, running, merging when green, on the user, waiting to start. */
+export type AeProgressSegment = "done" | "running" | "merging" | "you" | "waiting";
 
-const SEGMENT_ORDER: AeProgressSegment[] = ["done", "running", "you", "waiting"];
+const SEGMENT_ORDER: AeProgressSegment[] = ["done", "running", "merging", "you", "waiting"];
 
 /**
  * A step the user ends: theirs, marked as theirs, or a wait on a pull request's merge. One
- * the server marks `unasked` has no question behind it, so there is nothing to end yet.
+ * the server marks `unasked` has no question behind it, so there is nothing to end yet; one
+ * marked `merging` has the owner's yes and merges on its own.
  */
 export const aeOnYou = (step: AeProgressRow) =>
   !step.unasked &&
+  !step.merging &&
   (step.owner === "user" ||
     step.state === "needs_you" ||
     (step.kind === "wait" && step.owner.startsWith("pr:")));
@@ -504,6 +512,7 @@ const isOpen = (step: AeProgressRow) => isCounted(step) && step.state !== "done"
 
 function bucket(step: AeProgressRow): AeProgressSegment {
   if (step.state === "done") return "done";
+  if (step.merging) return "merging";
   if (aeOnYou(step)) return "you";
   return step.state === "running" ? "running" : "waiting";
 }
@@ -575,12 +584,13 @@ export function aeFinishedAsks(view: AeProgressView, done: AeDoneStep[]): number
 export function aeProgressSegments(view: AeProgressView, nowMs: number): AeProgressSegment[] {
   const { plan } = view;
   if (!plan) return sortSegments(aeProgressSteps(view).filter(isCounted).map(bucket));
-  const running = plan.left - plan.onYou - plan.waiting;
+  const { running, merging, onYou, waiting } = aeBucketCounts(plan);
   return [
     ...repeat("done", aeDoneToday(view, nowMs).length),
     ...repeat("running", running),
-    ...repeat("you", plan.onYou),
-    ...repeat("waiting", plan.waiting),
+    ...repeat("merging", merging),
+    ...repeat("you", onYou),
+    ...repeat("waiting", waiting),
   ];
 }
 
@@ -598,8 +608,13 @@ export function aeLeftSegments(view: AeProgressView): AeProgressSegment[] {
       open.map((s) => (aeOnYou(s) && !aeReachable(s, steps) ? "waiting" : bucket(s))),
     );
   }
-  const { running, onYou, waiting } = aeBucketCounts(plan);
-  return [...repeat("running", running), ...repeat("you", onYou), ...repeat("waiting", waiting)];
+  const { running, merging, onYou, waiting } = aeBucketCounts(plan);
+  return [
+    ...repeat("running", running),
+    ...repeat("merging", merging),
+    ...repeat("you", onYou),
+    ...repeat("waiting", waiting),
+  ];
 }
 
 /** Most segments each bar draws, so a long chat's blocks stay at least about 1 px wide. */
@@ -642,10 +657,15 @@ export function aeLeftText(left: number): string {
   return left === 0 ? "All done" : `${left} left`;
 }
 
-/** "5 running", "4 on you", "6 waiting to start": the header's second line. */
+/**
+ * "5 running", "1 merging when green", "4 on you", "6 waiting to start": the header's
+ * second line.
+ */
 export function aeBucketCounts(plan: AeProgressPlan) {
+  const merging = plan.merging ?? 0;
   return {
-    running: Math.max(0, plan.left - plan.onYou - plan.waiting),
+    running: Math.max(0, plan.left - plan.onYou - plan.waiting - merging),
+    merging,
     onYou: plan.onYou,
     waiting: plan.waiting,
   };

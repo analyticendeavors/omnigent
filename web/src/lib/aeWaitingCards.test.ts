@@ -7,6 +7,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 import {
   type AeWaitingItem,
   aeChatQuestions,
+  aeCountsBySession,
   aeMovesWithoutCard,
   aeOnYouCount,
   aeStepMessageUrl,
@@ -35,7 +36,7 @@ const item = (over: Partial<AeWaitingItem>): AeWaitingItem => ({
 
 import { AE_PROGRESS_PLAN_SAMPLE } from "@/components/aeProgress/aeProgressSample";
 import { aeProgressSteps, parseAeProgress } from "@/lib/aeProgress";
-import { aeInboxItems } from "@/lib/aeWaitingInbox";
+import { aeInboxItems, aeMergingRows } from "@/lib/aeWaitingInbox";
 
 beforeEach(() => fetchMock.mockReset());
 
@@ -266,5 +267,35 @@ describe("a wait on a pull request's merge", () => {
 
   it("still counts as on the user, as the server counts it", () => {
     expect(aeOnYouCount({ counts_by_session: { s1: 2 } }, "s1")).toBe(2);
+  });
+});
+
+describe("a merge wait that merges on its own", () => {
+  const pr = {
+    url: "https://github.com/o/r/pull/625",
+    repo: "o/r",
+    number: 625,
+    head: "a".repeat(40),
+    state: "open",
+    checks_passed: 1,
+    checks_total: 4,
+  };
+  const merging = item({ id: "prstep:s1:m", kind: "task", pr, merging: true });
+  const other = item({ id: "prstep:s2:m", kind: "task", pr, merging: true, session_id: "s2" });
+  const plain = item({ id: "prstep:s1:n", kind: "task", pr });
+
+  it("is no item on the owner, here or in another chat's list", () => {
+    expect(aeInboxItems([merging, other, plain], null, "s1").map((i) => i.id)).toEqual([
+      "prstep:s1:n",
+    ]);
+    expect(aeCountsBySession({ items: [merging, other, plain] })).toEqual({ s1: 1 });
+  });
+
+  it("is a merging row in its own chat only", () => {
+    const rows = aeMergingRows([merging, other, plain], "s1");
+    expect(rows.map((row) => [row.item.id, row.pr.number, row.pr.checksTotal])).toEqual([
+      ["prstep:s1:m", 625, 4],
+    ]);
+    expect(aeMergingRows([merging], null)).toEqual([]);
   });
 });
