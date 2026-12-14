@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AE_PROGRESS_MERGING_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_PLAN_NOW_MS as EVENING,
   AE_PROGRESS_PLAN_SAMPLE,
@@ -292,6 +293,7 @@ describe("the plan from a newer server", () => {
       left: 15,
       onYou: 2,
       waiting: 8,
+      merging: 0,
       machineFinishAt: AE_PROGRESS_PLAN_SAMPLE.machine_finish_at,
       machineUnknown: 0,
       onYouAfter: 4,
@@ -300,7 +302,7 @@ describe("the plan from a newer server", () => {
       overdue: 0,
       idle: 0,
     });
-    expect(aeBucketCounts(view.plan!)).toEqual({ running: 5, onYou: 2, waiting: 8 });
+    expect(aeBucketCounts(view.plan!)).toEqual({ running: 5, merging: 0, onYou: 2, waiting: 8 });
     // An older server counted later waits in on_you: only on_you_now is on the user.
     const counts = { ...AE_PROGRESS_PLAN_SAMPLE.counts, on_you: 4, waiting: 6 };
     const old = {
@@ -581,5 +583,24 @@ describe("a step with no question behind it", () => {
   it("reads as waiting where a user's step reads as yours", () => {
     expect(aeStepTime(asked!, EVENING)).toBe("yours");
     expect(aeStepTime(quiet!, EVENING)).toBe("waiting");
+  });
+});
+
+describe("a merge wait with the owner's yes at its head", () => {
+  const view = parseAeProgress(AE_PROGRESS_MERGING_SAMPLE)!;
+  const merge = aeProgressSteps(view).find((one) => one.id === "m")!;
+
+  it("is its own bucket, merging when green, never on the owner", () => {
+    expect(view.plan).toMatchObject({ left: 3, onYou: 0, waiting: 2, merging: 1 });
+    expect(aeBucketCounts(view.plan!)).toEqual({ running: 0, merging: 1, onYou: 0, waiting: 2 });
+    expect(merge.merging).toBe(true);
+    expect(aeOnYou(merge)).toBe(false);
+    expect(aeLeftSegments(view)).toEqual(["merging", "waiting", "waiting"]);
+  });
+
+  it("reads 0 merging from a server that does not send the count", () => {
+    const { merging: _merging, ...counts } = AE_PROGRESS_MERGING_SAMPLE.counts;
+    const old = parseAeProgress({ ...AE_PROGRESS_MERGING_SAMPLE, counts })!;
+    expect(old.plan!.merging).toBe(0);
   });
 });

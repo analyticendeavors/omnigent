@@ -8,12 +8,15 @@ import { ComposerPrLink } from "@/components/composer/ComposerPrLink";
 import { ComposerWorkspaceStatus } from "@/components/composer/ComposerWorkspaceStatus";
 import { parseAeProgress } from "@/lib/aeProgress";
 import type { AePrCard } from "@/lib/aePrs";
+import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
 import { useChatStore } from "@/store/chatStore";
 import { AeProgressTrack } from "./AeProgressTrack";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_LEFT_SAMPLE,
   AE_PROGRESS_LONG_ASK_SAMPLE,
+  AE_PROGRESS_MERGING_NOW_MS,
+  AE_PROGRESS_MERGING_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_PLAN_NOW_MS,
@@ -26,6 +29,7 @@ import {
   AE_PROGRESS_SEEN_SAMPLE,
   AE_PROGRESS_UNKNOWN_SAMPLE,
   AE_PROGRESS_WAIT_AHEAD_SAMPLE,
+  aeMergingItemSample,
 } from "./aeProgressSample";
 
 const SESSION = "conv_progress_story";
@@ -76,10 +80,19 @@ interface FrameProps {
   seen?: object;
   /** The story's clock. */
   nowMs?: number;
+  /** The waiting list the sidebar polls; the dock only follows its cache. */
+  waiting?: AeWaitingItem[];
 }
 
 /** The workspace bar as the chat mounts it, answered from samples at its 1:55 PM. */
-function Frame({ answer, prs, open, seen, nowMs = AE_PROGRESS_SAMPLE_NOW_MS }: FrameProps) {
+function Frame({
+  answer,
+  prs,
+  open,
+  seen,
+  nowMs = AE_PROGRESS_SAMPLE_NOW_MS,
+  waiting,
+}: FrameProps) {
   const [real] = useState(() => {
     const saved = { fetch: window.fetch, now: Date.now };
     Date.now = () => nowMs;
@@ -128,6 +141,14 @@ function Frame({ answer, prs, open, seen, nowMs = AE_PROGRESS_SAMPLE_NOW_MS }: F
       available: true,
       prs: prs.map((one) => ({ url: one.url })),
     });
+    if (waiting) {
+      made.setQueryData(AE_WAITING_QUERY_KEY, {
+        items: waiting,
+        counts: {},
+        total: 0,
+        degraded: [],
+      });
+    }
     return made;
   });
   // The trays start shut in the app, so an open story clicks its opener once it is there.
@@ -248,3 +269,14 @@ export const PlanLeft: Story = {
   args: { ...PLAN, answer: AE_PROGRESS_LEFT_SAMPLE, prs: [draft(594)] },
 };
 export const PlanLeftOpen: Story = { args: { ...PlanLeft.args, open: "timeline" } };
+
+/** A merge with the owner's yes at its head: it merges on its own once its 4 checks pass. */
+export const MergingOpen: Story = {
+  args: {
+    answer: AE_PROGRESS_MERGING_SAMPLE,
+    nowMs: AE_PROGRESS_MERGING_NOW_MS,
+    prs: [],
+    waiting: [aeMergingItemSample(SESSION) as AeWaitingItem],
+    open: "timeline",
+  },
+};

@@ -4,6 +4,7 @@
 // come from its progress record. What the user does to a row is queued as the chat's line.
 
 import type { AeProgressCheckpoint, AeProgressView } from "@/lib/aeProgress";
+import { type AeMergePr, aeMergePr } from "@/lib/aeMergeForMe";
 import {
   AE_CARD_ANSWER_MAX,
   type AeWaitingItem,
@@ -55,7 +56,7 @@ export function aeStepAsItem(
 /**
  * What the inbox lists: every waiting item but this chat's and its family's question cards
  * (drawn in full above), this chat's merges (the dock has its own line for them) and its steps
- * that wait on a merge, plus this chat's steps on the user that the list has not read yet and
+ * that wait on a merge, any chat's merge wait whose yes is in (it merges on its own), plus this chat's steps on the user that the list has not read yet and
  * the owner has not acted on (`queued`, the list's queued part); a queued card still covers its
  * step, so an answered question whose answer waits in the queue leaves no Done row.
  */
@@ -74,6 +75,7 @@ export function aeInboxItems(
     (item) =>
       !own.has(item.id) &&
       !merging.has(item.id) &&
+      !item.merging &&
       !(sessionId && item.session_id === sessionId && item.id.startsWith("merge:")) &&
       // This chat's own pop-up already shows as its card in the chat and the paused band.
       !(sessionId && item.session_id === sessionId && item.kind === "prompt"),
@@ -84,6 +86,24 @@ export function aeInboxItems(
     .map((step) => aeStepAsItem(view, sessionId, step))
     .filter((item) => !ids.has(item.id));
   return [...listed, ...steps];
+}
+
+/** A merge wait of this chat that merges on its own, with its pull request's facts. */
+export interface AeMergingRow {
+  item: AeWaitingItem;
+  pr: AeMergePr;
+}
+
+/** This chat's merge waits whose yes is in at the head: the timeline's merging rows. */
+export function aeMergingRows(
+  items: readonly AeWaitingItem[] | undefined,
+  sessionId: string | null | undefined,
+): AeMergingRow[] {
+  if (!items || !sessionId) return [];
+  return items.flatMap((item) => {
+    const pr = item.merging && item.session_id === sessionId ? aeMergePr(item.pr) : null;
+    return pr ? [{ item, pr }] : [];
+  });
 }
 
 /**

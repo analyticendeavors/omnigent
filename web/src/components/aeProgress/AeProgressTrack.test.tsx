@@ -16,6 +16,9 @@ import { parseAeProgress } from "@/lib/aeProgress";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
   AE_PROGRESS_LONG_ASK_SAMPLE,
+  AE_PROGRESS_MERGE_ON_YOU_SAMPLE,
+  AE_PROGRESS_MERGING_NOW_MS,
+  AE_PROGRESS_MERGING_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
   AE_PROGRESS_PLAN_NOW_MS,
@@ -26,6 +29,7 @@ import {
   AE_PROGRESS_SEEN_SAMPLE,
   AE_PROGRESS_UNKNOWN_SAMPLE,
   AE_PROGRESS_WAIT_AHEAD_SAMPLE,
+  aeMergingItemSample,
 } from "./aeProgressSample";
 
 const fetched = vi.mocked(authenticatedFetch);
@@ -1110,5 +1114,86 @@ describe("AeProgressTrack paused pill", () => {
     );
     expect(screen.queryByTestId("ae-progress-joined")).toBeNull();
     expect(screen.getByTestId("ae-progress-paused").className).not.toContain("@max-[215px]:hidden");
+  });
+});
+
+describe("a merge wait with the owner's yes at its head", () => {
+  const SID = "conv_progress_track";
+  const merging = () => aeMergingItemSample(SID) as AeWaitingItem;
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_MERGING_NOW_MS);
+  });
+
+  it("counts as merging when green, not on the owner, and leaves Your move", async () => {
+    setup(AE_PROGRESS_MERGING_SAMPLE, null, [merging()]);
+    const sheet = await openSheet();
+    expect(within(sheet).getByRole("heading", { level: 3, name: "3 left" })).toBeInTheDocument();
+    expect(sheet).toHaveTextContent("1 merging when green · 2 waiting to start");
+    expect(within(sheet).getByText("1 merging when green")).toHaveClass("text-success");
+    expect(sheet).not.toHaveTextContent("on you");
+    const [, header] = screen.getAllByTestId("ae-progress-bar");
+    const segments = [...header!.children].map((one) => one.getAttribute("data-segment"));
+    expect(segments).toEqual(["merging", "waiting", "waiting"]);
+    expect(header!.children[0]).toHaveClass("bg-emerald-500");
+    const block = screen.getByTestId("ae-progress-machine");
+    expect(block).toHaveTextContent(/^Machine work done\s*when 4 checks pass/);
+    expect(block).not.toHaveTextContent("Then");
+    const row = within(block).getByTestId("ae-merging-row");
+    expect(row).toHaveTextContent("#625 merges on its own · checks 1 of 4 · your yes 10:14 AM");
+    expect(within(row).getByRole("button", { name: /^Take it back/ })).toHaveClass(
+      "text-link",
+      "max-md:min-h-11",
+    );
+    expect(screen.queryByText(/Your move/)).toBeNull();
+    expect(screen.queryByTestId("ae-merge-for-me-button")).toBeNull();
+    expect(screen.queryByTestId("ae-progress-on-you")).toBeNull();
+  });
+
+  it("Take it back sends one DELETE, and the step is back in Your move with Merge for me", async () => {
+    const { client } = setup(AE_PROGRESS_MERGING_SAMPLE, null, [merging()]);
+    await openSheet();
+    const deletes: string[] = [];
+    let taken = false;
+    fetched.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.method === "DELETE") {
+        deletes.push(url);
+        taken = true;
+        return Response.json({});
+      }
+      if (url.endsWith("/progress/seen")) return new Response("{}", { status: 404 });
+      if (url.includes("/progress")) {
+        return Response.json(taken ? AE_PROGRESS_MERGE_ON_YOU_SAMPLE : AE_PROGRESS_MERGING_SAMPLE);
+      }
+      if (url.includes("/cards/waiting")) {
+        const items = [aeMergingItemSample(SID, !taken)];
+        return Response.json({ items, counts: {}, total: taken ? 1 : 0, degraded: [] });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    const button = within(screen.getByTestId("ae-merging-row")).getByRole("button", {
+      name: /^Take it back/,
+    });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByTestId("ae-merging-row")).toBeNull());
+    expect(deletes).toEqual(["/v1/ae/prs/example/policies/625/yes"]);
+    expect(await screen.findByText("Your move · 1")).toBeInTheDocument();
+    expect(screen.getByTestId("ae-merge-for-me-button")).toBeInTheDocument();
+    // The progress route answers again: the header and the pill count it on the owner.
+    expect(await screen.findAllByText("1 on you")).toHaveLength(2);
+    const list = client.getQueryData<{ items: AeWaitingItem[] }>(AE_WAITING_QUERY_KEY);
+    expect(list!.items[0]).not.toHaveProperty("merging");
+  });
+
+  it("a yes a new push voided counts on the owner as before", async () => {
+    setup(AE_PROGRESS_MERGE_ON_YOU_SAMPLE, null, [
+      aeMergingItemSample(SID, false) as AeWaitingItem,
+    ]);
+    const sheet = await openSheet();
+    expect(sheet).toHaveTextContent("1 on you · 2 waiting to start");
+    expect(screen.queryByTestId("ae-merging-row")).toBeNull();
+    expect(screen.getByText("Your move · 1")).toBeInTheDocument();
+    expect(screen.getByTestId("ae-merge-for-me-button")).toBeInTheDocument();
   });
 });

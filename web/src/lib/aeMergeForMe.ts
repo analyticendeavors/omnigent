@@ -196,6 +196,25 @@ export function aeArmedText(pr: AeMergePr, clock: string): { title: string; body
   };
 }
 
+/**
+ * The timeline's row for a merge that waits only on its checks: "#625 merges on its own", then
+ * "checks 1 of 4 · your yes 10:14 AM" (`clock` is the yes's time, null when none is read).
+ */
+export function aeMergingText(
+  pr: AeMergePr,
+  clock: string | null,
+): { title: string; detail: string } {
+  const parts = [aeMergeFacts(pr).checks, ...(clock ? [`your yes ${clock}`] : [])];
+  return { title: `#${pr.number} merges on its own`, detail: parts.join(" · ") };
+}
+
+/** The machine finish's right side while merges wait only on checks: "when 4 checks pass". */
+export function aeMergingWhen(prs: readonly Pick<AeMergePr, "checksTotal">[]): string {
+  const total = prs.length === 1 ? prs[0].checksTotal : null;
+  if (!total) return "when checks pass";
+  return `when ${total} ${total === 1 ? "check passes" : "checks pass"}`;
+}
+
 /** The button's accessible name: what exactly the press says yes to. */
 export const aeMergeForMeAria = (pr: AeMergePr) =>
   `${AE_MERGE_FOR_ME_LABEL}: ${aeMergeRef(pr)} at commit ${pr.head ? aeShortSha(pr.head) : "unknown"}`;

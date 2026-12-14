@@ -538,3 +538,112 @@ export const AE_PROGRESS_LEFT_SAMPLE = {
     checkpoints: ask.checkpoints.filter((one) => one.id !== "s21"),
   })),
 };
+
+// ---------------------------------------------------------------------------
+// A merge that merges on its own: the owner's Merge for me yes is in at the head (10:14 AM)
+// and 1 of 4 checks passed. 3 left: the merge wait, merging when green, and 2 steps waiting
+// to start; 17 done today. The clock is 10:30 AM on 2026-12-14, viewer's zone.
+
+const dec14 = (hour: number, minute: number) => pm(hour, minute, 14);
+
+export const AE_PROGRESS_MERGING_NOW_MS = dec14(10, 30) * 1000;
+const MERGE_HEAD = `e7d2667${"0".repeat(33)}`;
+
+export const AE_PROGRESS_MERGING_SAMPLE = {
+  has_record: true,
+  counts: {
+    done: 17,
+    running: 0,
+    total: 20,
+    left: 3,
+    on_you: 0,
+    on_you_now: 0,
+    waiting: 2,
+    merging: 1,
+  },
+  finish_at: null,
+  machine_finish_at: null,
+  machine_unknown: 0,
+  on_you_after: 0,
+  finish_unknown: false,
+  unknown_step: null,
+  waits_on_user: false,
+  moved: null,
+  asks: [
+    {
+      id: "p1",
+      title: "Policy cleanup",
+      message_id: null,
+      at: dec14(8, 0),
+      added_min: null,
+      finish_at: null,
+      waits_on_you: false,
+      checkpoints: [
+        ...Array.from({ length: 17 }, (_, i) =>
+          done(`d${i}`, "p1", `Policy step ${i + 1}`, dec14(8, 10 + i * 3)),
+        ),
+        plan("m", "p1", "Merge policy PR 625", "next", {
+          kind: "wait",
+          owner: "pr:example/policies#625",
+          owner_label: "PR example/policies#625",
+          unasked: true,
+          merging: true,
+        }),
+        plan("n1", "p1", "Deploy the policy", "next", { after: ["m"] }),
+        plan("n2", "p1", "Check the deploy", "next", { after: ["n1"] }),
+      ],
+    },
+  ],
+  rows: [],
+  unplaced: [],
+  finished: [],
+};
+
+/** The same chat once the yes is gone (taken back, or a new push): the merge is on the owner. */
+export const AE_PROGRESS_MERGE_ON_YOU_SAMPLE = {
+  ...AE_PROGRESS_MERGING_SAMPLE,
+  counts: { ...AE_PROGRESS_MERGING_SAMPLE.counts, on_you: 1, on_you_now: 1, merging: 0 },
+  on_you_after: 0,
+  waits_on_user: true,
+  asks: AE_PROGRESS_MERGING_SAMPLE.asks.map((ask) => ({
+    ...ask,
+    waits_on_you: true,
+    checkpoints: ask.checkpoints.map((one) =>
+      one.id === "m"
+        ? { ...one, unasked: undefined, merging: undefined, waiting_since: dec14(10, 2) }
+        : one,
+    ),
+  })),
+};
+
+/** The waiting list's item for that merge wait, in chat `sessionId`; `yes` false once it is gone. */
+export function aeMergingItemSample(sessionId: string, yes = true) {
+  return {
+    id: `prstep:${sessionId}:m`,
+    step_id: "m",
+    kind: "task",
+    text: "Merge policy PR 625",
+    choices: [],
+    pictures: [],
+    session_id: sessionId,
+    session_title: "Policy cleanup",
+    asked_at: dec14(10, 2),
+    url: `/c/${sessionId}`,
+    pr: {
+      url: "https://github.com/example/policies/pull/625",
+      repo: "example/policies",
+      number: 625,
+      title: "Tidy the policies",
+      head: MERGE_HEAD,
+      state: "open",
+      draft: false,
+      checks_passed: 1,
+      checks_total: 4,
+      review_recorded: false,
+      needs_look: null,
+      yes: yes ? { at: dec14(10, 14), head: MERGE_HEAD, covers_look: false } : null,
+      look_approved: false,
+    },
+    ...(yes ? { merging: true } : {}),
+  };
+}
