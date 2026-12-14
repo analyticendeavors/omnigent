@@ -493,7 +493,12 @@ describe("aeTrayMaxHeight", () => {
   it("stops below the chat header: a top of 56 lowers the cap by 56", () => {
     expect(aeTrayMaxHeight(900, 300, 5, 0.6, 56)).toBe(231);
     expect(aeTrayMaxHeight(900, 300, 5, 0.6, 0)).toBe(287);
-    expect(aeTrayMaxHeight(400, 100, 0, 0.6, 56)).toBe(96);
+    // Little room under the header: the floor stops at the header, never over it.
+    expect(aeTrayMaxHeight(400, 150, 5, 0.6, 56)).toBe(81);
+    expect(aeTrayMaxHeight(400, 100, 0, 0.6, 56)).toBe(36);
+    expect(aeTrayMaxHeight(400, 50, 0, 0.6, 56)).toBe(0);
+    // No header: the 96 px floor holds as before.
+    expect(aeTrayMaxHeight(400, 100, 0, 0.6, 0)).toBe(96);
   });
 
   it("says nothing before the bar is measured", () => {
