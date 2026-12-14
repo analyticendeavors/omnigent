@@ -56,7 +56,8 @@ export function aeStepAsItem(
  * What the inbox lists: every waiting item but this chat's and its family's question cards
  * (drawn in full above), this chat's merges (the dock has its own line for them) and its steps
  * that wait on a merge, plus this chat's steps on the user that the list has not read yet and
- * the owner has not acted on (`queued`, the list's queued part).
+ * the owner has not acted on (`queued`, the list's queued part); a queued card still covers its
+ * step, so an answered question whose answer waits in the queue leaves no Done row.
  */
 export function aeInboxItems(
   items: readonly AeWaitingItem[] | undefined,
@@ -79,7 +80,7 @@ export function aeInboxItems(
   );
   if (!sessionId || !view) return listed;
   const ids = new Set([...listed, ...(queued ?? [])].map((item) => item.id));
-  const steps = aeMovesWithoutCard(view, questions, sessionId, family)
+  const steps = aeMovesWithoutCard(view, [...questions, ...(queued ?? [])], sessionId, family)
     .map((step) => aeStepAsItem(view, sessionId, step))
     .filter((item) => !ids.has(item.id));
   return [...listed, ...steps];

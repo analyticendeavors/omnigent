@@ -194,6 +194,26 @@ describe("what is on the user in one chat", () => {
     expect(names(aeMovesWithoutCard(view({ s11: "card_gone" }), [budget], "s1"))).toHaveLength(2);
   });
 
+  it("keeps a step hidden while its card's answer is queued, but only for this chat or its family", () => {
+    const withCard = view({ s11: "card_budget" });
+    const stepIds = (rows: { id: string }[]) => rows.map((i) => i.id);
+    const queuedCard = item({ id: "card_budget", asked_at: 200 });
+    expect(stepIds(aeInboxItems([], withCard, "s1", undefined, [queuedCard]))).not.toContain(
+      "step:s1:s11",
+    );
+    expect(stepIds(aeInboxItems([], withCard, "s1"))).toContain("step:s1:s11");
+    const kid = item({ id: "card_budget", session_id: "kid", asked_at: 200 });
+    expect(stepIds(aeInboxItems([], withCard, "s1", new Set(["kid"]), [kid]))).not.toContain(
+      "step:s1:s11",
+    );
+    const stranger = item({ id: "card_budget", session_id: "s2", asked_at: 200 });
+    expect(stepIds(aeInboxItems([], withCard, "s1", undefined, [stranger]))).toContain(
+      "step:s1:s11",
+    );
+    const other = item({ id: "card_other", asked_at: 200 });
+    expect(stepIds(aeInboxItems([], withCard, "s1", undefined, [other]))).toContain("step:s1:s11");
+  });
+
   it("jumps a step to the message that set its ask, when the record names one", () => {
     const named = view({}, { r6: "item 7" });
     const step = (id: string) => aeProgressSteps(named).find((one) => one.id === id)!;
