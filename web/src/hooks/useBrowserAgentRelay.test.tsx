@@ -30,6 +30,14 @@ import { AE_AGENT_TAB_HIDDEN_HINT, aeResetBrowserHostActive } from "@/lib/aeBrow
 import { writeSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
 
 const CONV = "conv_relay";
+
+/** Mount the Browser pane marker BrowserPane renders for this chat; returns its remover. */
+const mountPane = (id = CONV) => {
+  const el = document.createElement("div");
+  el.setAttribute("data-browser-pane-conversation", id);
+  document.body.appendChild(el);
+  return () => el.remove();
+};
 const renderRelay = (visibleId: string | null | undefined = CONV, client = new QueryClient()) => {
   return renderHook(({ id }) => useBrowserAgentRelay(id), {
     initialProps: { id: visibleId },
@@ -793,6 +801,7 @@ describe("useBrowserAgentRelay — action dispatch", () => {
   });
 
   it("AE: screenshot reports a blank capture as an error that names the Browser pane", async () => {
+    const unmountPane = mountPane();
     installBridge({
       browserScreenshot: vi.fn().mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64," }),
     });
@@ -802,6 +811,18 @@ describe("useBrowserAgentRelay — action dispatch", () => {
     expect(result.data_url).toBeUndefined();
     expect(result.error).toMatch(/Browser pane/);
     expect(result.error).toMatch(/\[diag attempts=3 /);
+    unmountPane();
+  });
+
+  it("AE: screenshot with no pane for this chat fails fast with a pane= diag", async () => {
+    const shot = vi.fn().mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64," });
+    installBridge({ browserScreenshot: shot });
+    await runAction(actionEvent("screenshot"));
+    const result = postedResult().result as { ok: boolean; error: string };
+    expect(result.ok).toBe(false);
+    expect(shot).toHaveBeenCalledTimes(1);
+    expect(result.error).toMatch(/not shown in any Browser pane/);
+    expect(result.error).toMatch(/pane=none set=skipped mounted=same\]/);
   });
 
   it("AE: the relay sees an attach event fired before its first action", async () => {
@@ -815,6 +836,7 @@ describe("useBrowserAgentRelay — action dispatch", () => {
       }),
       browserSetActive: setActive,
     });
+    const unmountPane = mountPane();
     renderRelay(CONV, new QueryClient());
     fire?.({ conversationId: CONV });
     emitBrowserActionRequest(actionEvent("screenshot"), CONV);
@@ -828,7 +850,8 @@ describe("useBrowserAgentRelay — action dispatch", () => {
       },
       { timeout: 5000 },
     );
-    expect(setActive.mock.calls).toEqual([[null], [CONV]]);
+    expect(setActive.mock.calls).toEqual([[CONV], [null], [CONV]]);
+    unmountPane();
     expect((postedResult().result as { error: string }).error).toContain("attached=same");
   });
 

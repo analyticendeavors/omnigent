@@ -13,6 +13,13 @@
  * on both paths. When every attempt is blank, the error ends in a one-line
  * diagnostic of what this window saw (no ids, urls or titles), and a chat that is
  * on screen with its view attached gets one detach and re-attach and a last capture.
+ *
+ * AE (issue 905, 2026-12-14, live evidence): the 0.25 shell creates a view detached and
+ * only `browserSetActive(id)` attaches it, so an unattached view captures empty while
+ * the pane shows another entry. Before a screenshot of the chat whose Browser pane is
+ * on screen with the agent tab selected, the view is attached (idempotent in 0.25).
+ * When no pane in this window shows the chat's view, a blank capture fails at once with
+ * an error that says so, instead of retrying.
  */
 import { AE_BLANK_CAPTURE_ERROR, aeIsBlankCapture } from "@/lib/aeBrowserTypedAction";
 import { readSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
@@ -111,6 +118,21 @@ export function aeResetBrowserHostActive(): void {
   hostActiveSubscribed = false;
 }
 
+export const AE_NO_PANE_ERROR =
+  "This chat's browser page is not shown in any Browser pane in this window, so the desktop app cannot capture it. Ask the user to open this chat's Browser pane, then call browser_screenshot again.";
+
+type AeRel = "same" | "other" | "none";
+
+/** Which chat the Browser pane in this window shows, against the action's chat. */
+function aePaneRel(id: string): AeRel {
+  if (typeof document === "undefined") return "none";
+  const marks = Array.from(document.querySelectorAll("[data-browser-pane-conversation]")).map(
+    (el) => el.getAttribute("data-browser-pane-conversation"),
+  );
+  if (marks.length === 0) return "none";
+  return marks.includes(id) ? "same" : "other";
+}
+
 const yn = (v: boolean | undefined): string => (v === undefined ? "n/a" : v ? "yes" : "no");
 
 /** Capture the agent view. When the chat is on screen and its pane shows another
@@ -149,10 +171,50 @@ export async function aeCaptureAgentTab(
       return { ok: false, error: (e as Error).message };
     }
   };
+  const mountedRel = (): AeRel => {
+    const m = view.mounted();
+    return m == null ? "none" : m === sourceConversationId ? "same" : "other";
+  };
   const revealed = await reveal();
   if (!view.alive()) return stopped;
+  // Attach before capture: only for this chat's own pane with the agent tab selected.
+  let set = "skipped";
+  if (
+    typeof bridge?.browserSetActive === "function" &&
+    mountedRel() === "same" &&
+    aePaneRel(sourceConversationId) === "same" &&
+    !aePaneShowsOtherTab(sourceConversationId, agentTabId)
+  ) {
+    try {
+      const r = (await bridge.browserSetActive(sourceConversationId)) as
+        { ok?: boolean } | undefined;
+      set = r?.ok === false ? "err" : "ok";
+    } catch {
+      set = "err";
+    }
+    await nextFrame();
+    await nextFrame();
+    if (!view.alive()) return stopped;
+  }
+  const ctx = { set, pane: aePaneRel(sourceConversationId), mounted: mountedRel() };
   let result = await attempt();
   if (usable(result)) return result;
+  if (ctx.pane !== "same" && isBlankOk(result)) {
+    // No pane here shows this chat's view: retries and a re-attach cannot help.
+    const outcome = await aeDiagnoseBlank(
+      capture,
+      sourceConversationId,
+      view,
+      agentTabId,
+      bridge,
+      attempts,
+      result,
+      deadlineAt,
+      ctx,
+      false,
+    );
+    return { ok: false, error: `${AE_NO_PANE_ERROR} ${outcome.diag}` };
+  }
   if (revealed && !spent()) {
     await sleep(AE_REVEAL_RETRY_MS);
     if (!view.alive()) return stopped;
@@ -183,6 +245,8 @@ export async function aeCaptureAgentTab(
       attempts,
       result,
       deadlineAt,
+      ctx,
+      true,
     );
     if (outcome.good) return outcome.good;
     diag = ` ${outcome.diag}`;
@@ -207,6 +271,8 @@ async function aeDiagnoseBlank(
   attempts: number,
   last: AeCaptureResult,
   deadlineAt: number,
+  ctx: { set: string; pane: AeRel; mounted: AeRel },
+  recover: boolean,
 ): Promise<{ good?: AeCaptureResult; diag: string }> {
   let hasView = "n/a";
   let url = "n/a";
@@ -247,37 +313,42 @@ async function aeDiagnoseBlank(
   let len = last.dataUrl?.length ?? 0;
   let reattach = "skipped";
   let good: AeCaptureResult | undefined;
-  if (typeof bridge?.browserSetActive === "function" && canDetach()) {
-    let detached = false;
-    try {
-      detached = !failed(await bridge.browserSetActive(null));
-    } catch {
-      /* treated as not detached */
-    }
-    if (!detached) {
+  const attachAndCapture = async () => {
+    let attachedOk = await tryAttach();
+    if (!attachedOk && canAttach()) attachedOk = await tryAttach();
+    if (!attachedOk) {
       reattach = "failed";
-    } else if (canAttach()) {
-      let attachedOk = await tryAttach();
-      if (!attachedOk && canAttach()) attachedOk = await tryAttach();
-      if (!attachedOk) {
-        reattach = "failed";
+      return;
+    }
+    reattach = "nocapture";
+    await nextFrame();
+    await nextFrame();
+    if (view.alive() && Date.now() < deadlineAt) {
+      const r = await capture({ deadlineAt }).catch(
+        (e: Error) => ({ ok: false, error: e.message }) as AeCaptureResult,
+      );
+      if (usable(r)) {
+        good = r;
+        reattach = "good";
       } else {
-        reattach = "nocapture";
-        await nextFrame();
-        await nextFrame();
-        if (view.alive() && Date.now() < deadlineAt) {
-          const r = await capture({ deadlineAt }).catch(
-            (e: Error) => ({ ok: false, error: e.message }) as AeCaptureResult,
-          );
-          if (usable(r)) {
-            good = r;
-            reattach = "good";
-          } else {
-            reattach = "blank";
-            len = r?.dataUrl?.length ?? len;
-          }
-        }
+        reattach = "blank";
+        len = r?.dataUrl?.length ?? len;
       }
+    }
+  };
+  if (recover && typeof bridge?.browserSetActive === "function") {
+    if (canDetach()) {
+      let detached = false;
+      try {
+        detached = !failed(await bridge.browserSetActive(null));
+      } catch {
+        /* treated as not detached */
+      }
+      if (!detached) reattach = "failed";
+      else if (canAttach()) await attachAndCapture();
+    } else if (ctx.pane === "same" && (attached === "n/a" || attached === "none") && canAttach()) {
+      // Nothing is attached (or unknown): attach directly, no detach first.
+      await attachAndCapture();
     }
   }
   const vis =
@@ -285,7 +356,7 @@ async function aeDiagnoseBlank(
       ? "visible"
       : "hidden";
   const focus = typeof document !== "undefined" && document.hasFocus() ? "yes" : "no";
-  const diag = `[diag attempts=${attempts} len=${len} attached=${attached} hasView=${hasView} url=${url} vis=${vis} focus=${focus} reattach=${reattach}]`;
+  const diag = `[diag attempts=${attempts} len=${len} attached=${attached} hasView=${hasView} url=${url} vis=${vis} focus=${focus} reattach=${reattach} pane=${ctx.pane} set=${ctx.set} mounted=${ctx.mounted}]`;
   if (good) console.info("browser screenshot recovered after re-attach", diag);
   return { good, diag };
 }
