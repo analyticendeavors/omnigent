@@ -469,7 +469,13 @@ export function aeTrackLabel(
     : aeFinishText(view, locale, nowMs);
   const unmeasured = at !== null && view.plan ? aeMachineUnknownText(view.plan) : null;
   const plus = unmeasured && `plus ${unmeasured.slice(1)}`;
-  const parts = [aeLeftText(aeLeft(view)), held, onYou > 0 ? `${onYou} on you` : null, finish, plus];
+  const parts = [
+    aeLeftText(aeLeft(view)),
+    held,
+    onYou > 0 ? `${onYou} on you` : null,
+    finish,
+    plus,
+  ];
   return `Progress: ${parts.filter(Boolean).join(", ")}. ${open ? "Close" : "Open"} the timeline`;
 }
 
@@ -532,6 +538,46 @@ export function aeReachable(step: AeProgressCheckpoint, steps: AeProgressCheckpo
     const other = steps.find((one) => one.id === id);
     return !other || !isOpen(other);
   });
+}
+
+/**
+ * The view as the server will draw it once the owner's yes is in for the pull request named by
+ * *owner* (`pr:owner/repo#n`): each open, not yet merging wait on it is marked merging and moves
+ * out of the bucket it was counted in (on you when reachable, else waiting). Anything else is
+ * left as it is; the next read from the server replaces the guess.
+ */
+export function aeWithMerging(view: AeProgressView, owner: string): AeProgressView {
+  const steps = aeProgressSteps(view);
+  const want = owner.toLowerCase();
+  const moved = steps.filter(
+    (step) =>
+      isOpen(step) && step.kind === "wait" && !step.merging && step.owner.toLowerCase() === want,
+  );
+  if (moved.length === 0) return view;
+  const ids = new Set(moved.map((step) => step.id));
+  let onYou = 0;
+  let waiting = 0;
+  let after = 0;
+  for (const step of moved) {
+    const where = bucket(step);
+    if (where === "you") {
+      after += 1;
+      if (aeReachable(step, steps)) onYou += 1;
+      else waiting += 1;
+    } else if (where === "waiting") waiting += 1;
+  }
+  const asks = view.asks.map((ask) => ({
+    ...ask,
+    checkpoints: ask.checkpoints.map((cp) => (ids.has(cp.id) ? { ...cp, merging: true } : cp)),
+  }));
+  const plan = view.plan && {
+    ...view.plan,
+    onYou: Math.max(0, view.plan.onYou - onYou),
+    waiting: Math.max(0, view.plan.waiting - waiting),
+    merging: (view.plan.merging ?? 0) + moved.length,
+    onYouAfter: Math.max(0, view.plan.onYouAfter - after),
+  };
+  return { ...view, asks, plan };
 }
 
 const sameDay = (epochS: number, nowMs: number) =>

@@ -26,7 +26,7 @@ import {
   takeBackAeMergeYes,
 } from "@/lib/aeMergeForMe";
 import { aeProgressQueryKey } from "@/hooks/useAeProgress";
-import { aeClock, type AeProgressView } from "@/lib/aeProgress";
+import { aeClock, type AeProgressView, aeWithMerging } from "@/lib/aeProgress";
 import type { AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { cn } from "@/lib/utils";
@@ -120,9 +120,10 @@ export function useAeMergeYesCall(pr: AeMergePr, sessionId: string | null) {
 
 /**
  * A stored yes (the server answered 200) moves the step out of Your move at once: the cached
- * waiting list marks the item merging with that yes, and the cached progress view moves the
- * step from "on you" to "merging" in its counts. The refetches that follow replace the guess.
- * Never called for a refused or lost press.
+ * waiting list marks the item merging with that yes and refolds its counts the way the server
+ * does (merging items are never counted), and the cached progress view moves the step to
+ * "merging". The refetches that follow replace the guess. Never called for a refused or lost
+ * press; the caller keeps a failure here from reading as a lost yes.
  */
 function aeMarkMerging(
   client: ReturnType<typeof useQueryClient>,
@@ -130,43 +131,46 @@ function aeMarkMerging(
   yes: AeOwnerYes,
   sessionId: string | null,
 ) {
-  client.setQueryData<AeWaitingList>(
-    AE_WAITING_QUERY_KEY,
-    (list) =>
-      list && {
-        ...list,
-        items: list.items.map((item) => {
-          const raw = item.pr as Record<string, unknown> | null | undefined;
-          if (!raw || raw.url !== pr.url) return item;
-          return {
-            ...item,
-            merging: true,
-            pr: { ...raw, yes: { at: yes.at, head: yes.head, covers_look: yes.coversLook } },
-          };
-        }),
-      },
-  );
-  if (!sessionId) return;
-  const owner = `pr:${aeMergeRef(pr)}`.toLowerCase();
-  client.setQueryData<AeProgressView | "denied" | null>(aeProgressQueryKey(sessionId), (view) => {
-    if (!view || view === "denied") return view;
-    let moved = 0;
-    const asks = view.asks.map((ask) => ({
-      ...ask,
-      checkpoints: ask.checkpoints.map((cp) => {
-        if (cp.owner.toLowerCase() !== owner || cp.merging) return cp;
-        moved += 1;
-        return { ...cp, merging: true };
-      }),
-    }));
-    if (moved === 0) return view;
-    const plan = view.plan && {
-      ...view.plan,
-      onYou: Math.max(0, view.plan.onYou - moved),
-      merging: (view.plan.merging ?? 0) + moved,
+  client.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) => {
+    if (!list) return list;
+    const items = list.items.map((item) => {
+      const raw = item.pr as Record<string, unknown> | null | undefined;
+      if (!raw || raw.url !== pr.url) return item;
+      return {
+        ...item,
+        merging: true,
+        pr: { ...raw, yes: { at: yes.at, head: yes.head, covers_look: yes.coversLook } },
+      };
+    });
+    const counted = items.filter((item) => !item.merging);
+    const by = (key: "session_id" | "family_root") => {
+      const out: Record<string, number> = {};
+      for (const item of counted) {
+        const id = item.session_id;
+        const name = key === "family_root" ? (item.family_root ?? id) : id;
+        if (id && name) out[name] = (out[name] ?? 0) + 1;
+      }
+      return out;
     };
-    return { ...view, asks, plan };
+    return {
+      ...list,
+      items,
+      total: counted.length,
+      counts: Object.fromEntries(
+        Object.keys(list.counts).map((kind) => [
+          kind,
+          counted.filter((item) => item.kind === kind).length,
+        ]),
+      ),
+      counts_by_session: by("session_id"),
+      counts_by_family: by("family_root"),
+    };
   });
+  if (!sessionId) return;
+  const owner = `pr:${aeMergeRef(pr)}`;
+  client.setQueryData<AeProgressView | "denied" | null>(aeProgressQueryKey(sessionId), (view) =>
+    !view || view === "denied" ? view : aeWithMerging(view, owner),
+  );
 }
 
 /** The item as the server lists it once its yes is gone: no merging mark, no yes. */
@@ -285,7 +289,11 @@ export function AeMergeForMe({
       const yes = await sayAeMergeYes(pr, shownHead, sessionId);
       aeNoteYes(pr.url, yes.head);
       setPosted({ yes, atMs: Date.now() });
-      aeMarkMerging(client, pr, yes, sessionId);
+      try {
+        aeMarkMerging(client, pr, yes, sessionId);
+      } catch {
+        // Only the early guess is lost: the refetch after this call draws the merging row.
+      }
     });
   };
   const takeBack = () => takeBackYes(() => setPosted(null));
