@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { onAgentTabRevealRequest } from "@/lib/aeBrowserRevealAgentTab";
 import { onBrowserActionRequest } from "@/lib/browserActionBus";
 import { onInAppLinkOpen } from "@/lib/openLinkInApp";
 import { readSessionWorkspaceState, writeSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
@@ -97,7 +98,10 @@ export function useBrowserTabs(conversationId: string) {
       }
     });
     const unsubscribeLink = onInAppLinkOpen(selectAgentBrowser);
+    // AE: a screenshot of this chat selects the agent tab first (aeBrowserRevealAgentTab).
+    const unsubscribeReveal = onAgentTabRevealRequest(selectAgentBrowser);
     return () => {
+      unsubscribeReveal();
       unsubscribeAction();
       unsubscribeLink();
     };

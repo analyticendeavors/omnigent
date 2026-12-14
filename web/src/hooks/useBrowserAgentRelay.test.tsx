@@ -26,6 +26,11 @@ import { emitBrowserActionRequest } from "@/lib/browserActionBus";
 import type { BrowserActionRequestEvent } from "@/lib/events";
 import { SNAPSHOT_JS, useBrowserAgentRelay } from "./useBrowserAgentRelay";
 import { AE_DESKTOP_WALK_NOTE } from "@/lib/aeBrowserTypedAction";
+import {
+  AE_AGENT_TAB_HIDDEN_ERROR,
+  AE_OTHER_CHAT_ON_SCREEN_ERROR,
+} from "@/lib/aeBrowserRevealAgentTab";
+import { writeSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
 
 const CONV = "conv_relay";
 const renderRelay = (visibleId: string | null | undefined = CONV, client = new QueryClient()) => {
@@ -224,7 +229,7 @@ describe("useBrowserAgentRelay — claim-first protocol", () => {
     expect(resultUrl).toContain(`/v1/sessions/${BACKGROUND}/browser/action_result/`);
   });
 
-  it("completes the source session's screenshot when the visible session changes mid-claim", async () => {
+  it("AE: refuses the source session's screenshot with a clear error when another chat is on screen", async () => {
     const bridge = installBridge();
     let resolveClaim!: (response: Response) => void;
     authenticatedFetch
@@ -241,12 +246,9 @@ describe("useBrowserAgentRelay — claim-first protocol", () => {
     hook.rerender({ id: "conv_visible_B" });
     resolveClaim(WON);
     await vi.waitFor(() =>
-      expect(postedResult().result).toEqual({
-        ok: true,
-        data_url: "data:image/png;base64,AAA",
-      }),
+      expect(postedResult().result).toEqual({ ok: false, error: AE_OTHER_CHAT_ON_SCREEN_ERROR }),
     );
-    expect(bridge.browserScreenshot).toHaveBeenCalledWith("conv_background_A");
+    expect(bridge.browserScreenshot).not.toHaveBeenCalled();
     expect(authenticatedFetch.mock.calls[0][0]).toContain(
       "/v1/sessions/conv_background_A/browser/action_claim/",
     );
@@ -791,6 +793,29 @@ describe("useBrowserAgentRelay — action dispatch", () => {
     expect(result.ok).toBe(false);
     expect(result.data_url).toBeUndefined();
     expect(result.error).toMatch(/Browser pane/);
+  });
+
+  it("AE: screenshot selects the agent tab first when the pane shows another tab", async () => {
+    writeSessionWorkspaceState(CONV, {
+      openBrowsers: ["agent-browser", "t2"],
+      selectedBrowserId: "t2",
+    });
+    const bridge = installBridge();
+    await runAction(actionEvent("screenshot"));
+    expect(bridge.browserScreenshot).toHaveBeenCalledWith(CONV);
+    expect(postedResult().result).toEqual({ ok: true, data_url: "data:image/png;base64,AAA" });
+    writeSessionWorkspaceState(CONV, { openBrowsers: [], selectedBrowserId: null });
+  });
+
+  it("AE: a rejected capture names the hidden agent tab", async () => {
+    writeSessionWorkspaceState(CONV, {
+      openBrowsers: ["agent-browser", "t2"],
+      selectedBrowserId: "t2",
+    });
+    installBridge({ browserScreenshot: vi.fn().mockRejectedValue(new Error("UnknownVizError")) });
+    await runAction(actionEvent("screenshot"));
+    expect(postedResult().result).toEqual({ ok: false, error: AE_AGENT_TAB_HIDDEN_ERROR });
+    writeSessionWorkspaceState(CONV, { openBrowsers: [], selectedBrowserId: null });
   });
 
   // The real v0.21.0 shell returns `result` as the snapshot script's JSON string

@@ -8,7 +8,9 @@
  *  nothing and actions time out cleanly (no headless fallback). An older
  *  desktop build that predates the `browser*` bridge is treated as unsupported,
  *  so the relay never claims an action it couldn't fulfill. */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { aeCaptureAgentTab } from "@/lib/aeBrowserRevealAgentTab";
+import { AGENT_BROWSER_TAB_ID } from "@/hooks/useBrowserTabs";
 import {
   AE_BLANK_CAPTURE_ERROR,
   AE_DESKTOP_WALK_NOTE,
@@ -274,6 +276,7 @@ async function dispatch(
   sourceHostId: string | null,
   rememberedArcaHostId: string | null,
   sourceIsArcaHost: boolean,
+  mountedConversationId?: string | null,
 ): Promise<ActionResult> {
   try {
     switch (action) {
@@ -308,7 +311,14 @@ async function dispatch(
         if (!desktop.browserScreenshot) {
           return { ok: false, error: "this desktop shell does not support the browser pane" };
         }
-        const r = await desktop.browserScreenshot(conversationId);
+        // AE: show the agent tab first and turn a rejected capture into a clear error.
+        const shoot = desktop.browserScreenshot;
+        const r = await aeCaptureAgentTab(
+          () => shoot(conversationId),
+          conversationId,
+          mountedConversationId,
+          AGENT_BROWSER_TAB_ID,
+        );
         if (!r?.ok || !r.dataUrl) return { ok: false, error: r?.error ?? "No browser open" };
         if (aeIsBlankCapture(r.dataUrl)) return { ok: false, error: AE_BLANK_CAPTURE_ERROR };
         return { ok: true, data_url: r.dataUrl };
@@ -428,6 +438,8 @@ async function postResult(
 export function useBrowserAgentRelay(conversationId: string | null | undefined): void {
   const relayEnabled = !!conversationId;
   const queryClient = useQueryClient();
+  const mountedRef = useRef(conversationId);
+  mountedRef.current = conversationId;
   useEffect(() => {
     if (!relayEnabled) return;
     if (!supportsBrowser()) return;
@@ -488,6 +500,7 @@ export function useBrowserAgentRelay(conversationId: string | null | undefined):
             sourceHostId,
             rememberedArcaHostId,
             sourceIsArcaHost,
+            mountedRef.current,
           );
       await postResult(sourceConversationId, evt.actionId, claimToken, result);
     };

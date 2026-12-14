@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { aeCaptureAgentTab } from "@/lib/aeBrowserRevealAgentTab";
 import { emitBrowserActionRequest } from "@/lib/browserActionBus";
 import { readSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
 import {
@@ -155,6 +156,25 @@ describe("browser soft tabs", () => {
     expect(result.current.tabs).toEqual([selected, AGENT_BROWSER_TAB_ID]);
     expect(result.current.viewId).toBe("session-a");
     expect(result.current.agentBrowser).toBe(true);
+  });
+
+  it("AE: a screenshot request selects the agent tab of its own session only", async () => {
+    const { result } = renderHook(() => useBrowserTabs("session-a"));
+    act(() => result.current.add());
+    const selected = result.current.selected;
+    await act(async () => {
+      await aeCaptureAgentTab(async () => ({ ok: true }), "session-b", null, AGENT_BROWSER_TAB_ID);
+    });
+    expect(result.current.selected).toBe(selected);
+    await act(async () => {
+      await aeCaptureAgentTab(
+        async () => ({ ok: true }),
+        "session-a",
+        "session-a",
+        AGENT_BROWSER_TAB_ID,
+      );
+    });
+    expect(result.current.selected).toBe(AGENT_BROWSER_TAB_ID);
   });
 
   it("closes and later recreates the agent browser soft tab", async () => {

@@ -38,6 +38,13 @@ BROWSER_TOOL_NAMES: frozenset[str] = frozenset(
     }
 )
 
+# AE (issue 370): every browser tool acts on one fixed tab; say so in each description.
+AGENT_TAB_NOTE = (
+    " These tools act only on this chat's Agent tab. The owner's other browser tabs "
+    "share its sign-in, but the Agent tab keeps showing its old page after the owner "
+    "signs in elsewhere: call browser_navigate in the Agent tab to reload it."
+)
+
 
 class BrowserNavigateTool(Tool):
     """Open or navigate the embedded browser pane to a URL (schema only)."""
@@ -55,7 +62,7 @@ class BrowserNavigateTool(Tool):
             "browser pane to a URL. Auto-opens the pane if it isn't "
             "open yet. Requires the Omnigent desktop window to be "
             "running — fails cleanly otherwise. After a load settles, "
-            "call browser_snapshot to inspect what's on the page."
+            "call browser_snapshot to inspect what's on the page." + AGENT_TAB_NOTE
         )
 
     def get_schema(self) -> dict[str, Any]:
@@ -106,7 +113,7 @@ class BrowserSnapshotTool(Tool):
             "renderer can detect when the snapshot has been superseded "
             "by a newer one or invalidated by navigation. Refs are "
             "dramatically more stable than CSS selectors against "
-            "generated class names and Shadow DOM."
+            "generated class names and Shadow DOM." + AGENT_TAB_NOTE
         )
 
     def get_schema(self) -> dict[str, Any]:
@@ -287,7 +294,7 @@ class BrowserScreenshotTool(Tool):
             "browser_snapshot for picking elements to act on, since "
             "screenshots can't carry ref ids and you can't click a "
             "pixel location. Use this when you need to verify what "
-            "something looks like, not to plan an interaction."
+            "something looks like, not to plan an interaction." + AGENT_TAB_NOTE
         )
 
     def get_schema(self) -> dict[str, Any]:
