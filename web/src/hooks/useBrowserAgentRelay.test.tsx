@@ -26,7 +26,7 @@ import { emitBrowserActionRequest } from "@/lib/browserActionBus";
 import type { BrowserActionRequestEvent } from "@/lib/events";
 import { SNAPSHOT_JS, useBrowserAgentRelay } from "./useBrowserAgentRelay";
 import { AE_DESKTOP_WALK_NOTE } from "@/lib/aeBrowserTypedAction";
-import { AE_AGENT_TAB_HIDDEN_HINT } from "@/lib/aeBrowserRevealAgentTab";
+import { AE_AGENT_TAB_HIDDEN_HINT, aeResetBrowserHostActive } from "@/lib/aeBrowserRevealAgentTab";
 import { writeSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
 
 const CONV = "conv_relay";
@@ -119,6 +119,7 @@ function postedResult(): Record<string, unknown> {
 }
 
 beforeEach(() => {
+  aeResetBrowserHostActive();
   writeArcaHostId(null);
   authenticatedFetch.mockReset();
   getSessionSlim.mockReset().mockImplementation(async (id: string) => ({
@@ -253,7 +254,9 @@ describe("useBrowserAgentRelay — claim-first protocol", () => {
         data_url: "data:image/png;base64,AAA",
       }),
     );
-    expect(bridge.browserScreenshot).toHaveBeenCalledWith("conv_background_A");
+    expect(bridge.browserScreenshot).toHaveBeenCalledWith("conv_background_A", {
+      deadlineAt: expect.any(Number),
+    });
     expect(authenticatedFetch.mock.calls[0][0]).toContain(
       "/v1/sessions/conv_background_A/browser/action_claim/",
     );
@@ -801,6 +804,34 @@ describe("useBrowserAgentRelay — action dispatch", () => {
     expect(result.error).toMatch(/\[diag attempts=3 /);
   });
 
+  it("AE: the relay sees an attach event fired before its first action", async () => {
+    let fire: ((p: { conversationId: string | null }) => void) | undefined;
+    const setActive = vi.fn().mockResolvedValue({ ok: true });
+    installBridge({
+      browserScreenshot: vi.fn().mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64," }),
+      onBrowserHostActiveChanged: vi.fn((cb) => {
+        fire = cb;
+        return () => {};
+      }),
+      browserSetActive: setActive,
+    });
+    renderRelay(CONV, new QueryClient());
+    fire?.({ conversationId: CONV });
+    emitBrowserActionRequest(actionEvent("screenshot"), CONV);
+    await vi.waitFor(
+      () => {
+        expect(
+          authenticatedFetch.mock.calls.some((c) =>
+            String(c[0]).includes("/browser/action_result/"),
+          ),
+        ).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+    expect(setActive.mock.calls).toEqual([[null], [CONV]]);
+    expect((postedResult().result as { error: string }).error).toContain("attached=same");
+  });
+
   it("AE: screenshot selects the agent tab first when the pane shows another tab", async () => {
     writeSessionWorkspaceState(CONV, {
       openBrowsers: ["agent-browser", "t2"],
@@ -808,7 +839,9 @@ describe("useBrowserAgentRelay — action dispatch", () => {
     });
     const bridge = installBridge();
     await runAction(actionEvent("screenshot"));
-    expect(bridge.browserScreenshot).toHaveBeenCalledWith(CONV);
+    expect(bridge.browserScreenshot).toHaveBeenCalledWith(CONV, {
+      deadlineAt: expect.any(Number),
+    });
     expect(postedResult().result).toEqual({ ok: true, data_url: "data:image/png;base64,AAA" });
     writeSessionWorkspaceState(CONV, { openBrowsers: [], selectedBrowserId: null });
   });

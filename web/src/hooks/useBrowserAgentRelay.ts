@@ -52,6 +52,7 @@ interface BrowserDesktopBridge extends AeTypedBrowserBridge, AeDiagBridge {
   ) => Promise<{ ok: boolean; created?: boolean; error?: string }>;
   browserScreenshot?: (
     conversationId: string,
+    opts?: { deadlineAt?: number },
   ) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
   browserExecute?: (
     conversationId: string,
@@ -319,7 +320,7 @@ async function dispatch(
         // AE: show the agent tab first and turn a rejected capture into a clear error.
         const shoot = desktop.browserScreenshot;
         const r = await aeCaptureAgentTab(
-          () => shoot(conversationId),
+          (opts) => shoot(conversationId, opts),
           conversationId,
           view,
           AGENT_BROWSER_TAB_ID,
@@ -452,6 +453,10 @@ export function useBrowserAgentRelay(conversationId: string | null | undefined):
     return () => {
       aliveRef.current = false;
     };
+  }, []);
+  useEffect(() => {
+    // AE: see attach events from the pane's first mount (the shell does not replay them).
+    if (supportsBrowser()) aeTrackBrowserHostActive(getBrowserDesktop());
   }, []);
   useEffect(() => {
     if (!relayEnabled) return;

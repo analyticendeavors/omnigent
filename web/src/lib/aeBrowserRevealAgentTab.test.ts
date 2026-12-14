@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AE_AGENT_TAB_HIDDEN_HINT,
+  AE_CAPTURE_BUDGET_MS,
   AE_FRAME_WAIT_MS,
   aeCaptureAgentTab,
   aeResetBrowserHostActive,
@@ -262,6 +263,147 @@ describe("aeCaptureAgentTab", () => {
       );
       expect(capture).toHaveBeenCalledTimes(1);
       expect(r).toEqual({ ok: false, error: "browser relay context changed" });
+    });
+  });
+
+  describe("re-attach ownership and budget", () => {
+    let fire: ((p: { conversationId: string | null }) => void) | undefined;
+    const attachedTo = (id: string | null) => {
+      aeTrackBrowserHostActive({
+        onBrowserHostActiveChanged: (cb) => {
+          fire = cb;
+          return () => {};
+        },
+      });
+      fire?.({ conversationId: id });
+    };
+    const run = (
+      bridge: Parameters<typeof aeCaptureAgentTab>[4],
+      v: ReturnType<typeof viewing> = viewing(),
+      capture = vi.fn().mockResolvedValue(blank),
+    ) => aeCaptureAgentTab(capture, "c1", v, AGENT, bridge);
+
+    it("does not attach when the user switched chats during the detach", async () => {
+      attachedTo("c1");
+      let mounted = "c1";
+      const setActive = vi.fn(async (id: string | null) => {
+        if (id === null) {
+          mounted = "c2";
+          fire?.({ conversationId: null });
+        }
+        return { ok: true };
+      });
+      const r = await run(
+        { browserSetActive: setActive },
+        { mounted: () => mounted, alive: () => true },
+      );
+      expect(setActive.mock.calls).toEqual([[null]]);
+      expect(r.error).toContain("reattach=skipped");
+    });
+
+    it("skips recovery when the pane switched tabs during the hasView await", async () => {
+      attachedTo("c1");
+      const setActive = vi.fn();
+      const r = await run({
+        browserSetActive: setActive,
+        browserHasView: vi.fn(async () => {
+          writeSessionWorkspaceState("c1", {
+            openBrowsers: [AGENT, "t2"],
+            selectedBrowserId: "t2",
+          });
+          return { exists: true };
+        }),
+      });
+      expect(setActive).not.toHaveBeenCalled();
+      expect(r.error).toContain("reattach=skipped");
+    });
+
+    it("does not attach after the relay unmounted mid-recovery", async () => {
+      attachedTo("c1");
+      let alive = true;
+      const setActive = vi.fn(async () => {
+        alive = false;
+        return { ok: true };
+      });
+      await run(
+        { browserSetActive: setActive },
+        viewing("c1", () => alive),
+      );
+      expect(setActive.mock.calls).toEqual([[null]]);
+    });
+
+    it("tries the attach once more after a reject, and succeeds", async () => {
+      attachedTo("c1");
+      const setActive = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true })
+        .mockRejectedValueOnce(new Error("x"))
+        .mockResolvedValue({ ok: true });
+      const capture = vi.fn().mockResolvedValue(blank);
+      capture
+        .mockResolvedValueOnce(blank)
+        .mockResolvedValueOnce(blank)
+        .mockResolvedValueOnce(blank);
+      capture.mockResolvedValueOnce(ok);
+      const r = await run({ browserSetActive: setActive }, viewing(), capture);
+      expect(setActive.mock.calls).toEqual([[null], ["c1"], ["c1"]]);
+      expect(r).toEqual(ok);
+    });
+
+    it("reports reattach=failed after ok:false twice", async () => {
+      attachedTo("c1");
+      const setActive = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true })
+        .mockResolvedValue({ ok: false });
+      const r = await run({ browserSetActive: setActive });
+      expect(setActive.mock.calls).toEqual([[null], ["c1"], ["c1"]]);
+      expect(r.error).toContain("reattach=failed]");
+    });
+
+    it("does not continue after a failed detach", async () => {
+      attachedTo("c1");
+      const setActive = vi.fn().mockResolvedValue({ ok: false });
+      const r = await run({ browserSetActive: setActive });
+      expect(setActive.mock.calls).toEqual([[null]]);
+      expect(r.error).toContain("reattach=failed]");
+    });
+
+    it("skips the second attach when ownership is lost after the first fails", async () => {
+      attachedTo("c1");
+      let mounted = "c1";
+      const setActive = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true })
+        .mockImplementationOnce(async () => {
+          mounted = "c2";
+          return { ok: false };
+        });
+      const r = await run(
+        { browserSetActive: setActive },
+        { mounted: () => mounted, alive: () => true },
+      );
+      expect(setActive.mock.calls).toEqual([[null], ["c1"]]);
+      expect(r.error).toContain("reattach=failed]");
+    });
+
+    it("stops retrying and never re-attaches once the overall budget is spent", async () => {
+      vi.useFakeTimers();
+      try {
+        attachedTo("c1");
+        const setActive = vi.fn();
+        const capture = vi.fn(async () => {
+          vi.setSystemTime(Date.now() + AE_CAPTURE_BUDGET_MS + 1);
+          return blank;
+        });
+        const r = await run({ browserSetActive: setActive }, viewing(), capture);
+        expect(capture).toHaveBeenCalledTimes(1);
+        expect(setActive).not.toHaveBeenCalled();
+        expect(r.error).toContain("[diag attempts=1 ");
+        expect(capture).toHaveBeenCalledWith({ deadlineAt: expect.any(Number) });
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

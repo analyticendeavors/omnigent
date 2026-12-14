@@ -19,6 +19,13 @@ import { readSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
 
 export const AE_REVEAL_RETRY_MS = 300;
 
+/** Overall budget for one screenshot call, well under the server's 30 s action timeout. */
+export const AE_CAPTURE_BUDGET_MS = 20_000;
+
+export interface AeCaptureOpts {
+  deadlineAt?: number;
+}
+
 export const AE_AGENT_TAB_HIDDEN_HINT =
   "The pane is showing another tab; the agent tab was not visible. Retry, or open the Agent tab.";
 
@@ -112,12 +119,14 @@ const yn = (v: boolean | undefined): string => (v === undefined ? "n/a" : v ? "y
  *  to 3 attempts in all. A chat that is not on screen is captured directly, as
  *  before. Never throws. */
 export async function aeCaptureAgentTab(
-  capture: () => Promise<AeCaptureResult>,
+  capture: (opts?: AeCaptureOpts) => Promise<AeCaptureResult>,
   sourceConversationId: string,
   view: AeCaptureView,
   agentTabId: string,
   bridge?: AeDiagBridge,
 ): Promise<AeCaptureResult> {
+  const deadlineAt = Date.now() + AE_CAPTURE_BUDGET_MS;
+  const spent = () => Date.now() >= deadlineAt;
   const stopped: AeCaptureResult = { ok: false, error: "browser relay context changed" };
   const viewed = () => {
     const mounted = view.mounted();
@@ -134,7 +143,7 @@ export async function aeCaptureAgentTab(
   const attempt = async (): Promise<AeCaptureResult> => {
     attempts += 1;
     try {
-      const r = await capture();
+      const r = await capture({ deadlineAt });
       return r ?? { ok: false, error: "No browser open" };
     } catch (e) {
       return { ok: false, error: (e as Error).message };
@@ -144,7 +153,7 @@ export async function aeCaptureAgentTab(
   if (!view.alive()) return stopped;
   let result = await attempt();
   if (usable(result)) return result;
-  if (revealed) {
+  if (revealed && !spent()) {
     await sleep(AE_REVEAL_RETRY_MS);
     if (!view.alive()) return stopped;
     await reveal();
@@ -154,7 +163,7 @@ export async function aeCaptureAgentTab(
   }
   // Attempts so far (1 or 2) decide which gaps remain.
   for (const gap of AE_BLANK_RETRY_GAPS_MS.slice(attempts - 1)) {
-    if (!isBlankOk(result)) break;
+    if (!isBlankOk(result) || spent()) break;
     // oxlint-disable-next-line no-await-in-loop -- retries are sequential by design
     await sleep(gap);
     if (!view.alive()) return stopped;
@@ -169,9 +178,11 @@ export async function aeCaptureAgentTab(
       capture,
       sourceConversationId,
       view,
+      agentTabId,
       bridge,
       attempts,
       result,
+      deadlineAt,
     );
     if (outcome.good) return outcome.good;
     diag = ` ${outcome.diag}`;
@@ -183,22 +194,20 @@ export async function aeCaptureAgentTab(
 }
 
 /** Gather the diagnostic line for a persistent blank capture; for a chat that is on
- *  screen with its view attached, detach, re-attach and capture once more. */
+ *  screen with its view attached, detach, re-attach and capture once more. Ownership
+ *  (relay alive, chat on screen, agent tab selected, budget left, attach state) is
+ *  re-read right before each bridge call, so a switch during an await never attaches
+ *  the wrong view. */
 async function aeDiagnoseBlank(
-  capture: () => Promise<AeCaptureResult>,
+  capture: (opts?: AeCaptureOpts) => Promise<AeCaptureResult>,
   id: string,
   view: AeCaptureView,
+  agentTabId: string,
   bridge: AeDiagBridge | undefined,
   attempts: number,
   last: AeCaptureResult,
+  deadlineAt: number,
 ): Promise<{ good?: AeCaptureResult; diag: string }> {
-  const attached = !lastHostActive
-    ? "n/a"
-    : lastHostActive.id === null
-      ? "none"
-      : lastHostActive.id === id
-        ? "same"
-        : "other";
   let hasView = "n/a";
   let url = "n/a";
   if (typeof bridge?.browserHasView === "function") {
@@ -210,34 +219,66 @@ async function aeDiagnoseBlank(
       /* stays n/a */
     }
   }
+  const attachedNow = () =>
+    !lastHostActive
+      ? "n/a"
+      : lastHostActive.id === null
+        ? "none"
+        : lastHostActive.id === id
+          ? "same"
+          : "other";
+  const attached = attachedNow();
+  const onScreen = () =>
+    view.alive() &&
+    view.mounted() === id &&
+    !aePaneShowsOtherTab(id, agentTabId) &&
+    Date.now() < deadlineAt;
+  // Before the detach the chat's own view must be the attached one; after it, the
+  // pane may only be empty or already ours (another chat's attach means we lost).
+  const canDetach = () => onScreen() && attachedNow() === "same";
+  const canAttach = () =>
+    onScreen() && (!lastHostActive || lastHostActive.id === null || lastHostActive.id === id);
+  const failed = (r: unknown) => (r as { ok?: boolean } | undefined)?.ok === false;
+  const tryAttach = async (): Promise<boolean> => {
+    try {
+      return !failed(await bridge?.browserSetActive?.(id));
+    } catch {
+      return false;
+    }
+  };
   let len = last.dataUrl?.length ?? 0;
   let reattach = "skipped";
   let good: AeCaptureResult | undefined;
-  if (
-    attached === "same" &&
-    view.mounted() === id &&
-    view.alive() &&
-    typeof bridge?.browserSetActive === "function"
-  ) {
+  if (typeof bridge?.browserSetActive === "function" && canDetach()) {
+    let detached = false;
     try {
-      await bridge.browserSetActive(null);
-      await bridge.browserSetActive(id);
-      await nextFrame();
-      await nextFrame();
-      if (view.alive()) {
-        const r = await capture().catch(
-          (e: Error) => ({ ok: false, error: e.message }) as AeCaptureResult,
-        );
-        if (usable(r)) {
-          good = r;
-          reattach = "good";
-        } else {
-          reattach = "blank";
-          len = r?.dataUrl?.length ?? len;
+      detached = !failed(await bridge.browserSetActive(null));
+    } catch {
+      /* treated as not detached */
+    }
+    if (!detached) {
+      reattach = "failed";
+    } else if (canAttach()) {
+      let attachedOk = await tryAttach();
+      if (!attachedOk && canAttach()) attachedOk = await tryAttach();
+      if (!attachedOk) {
+        reattach = "failed";
+      } else {
+        await nextFrame();
+        await nextFrame();
+        if (view.alive()) {
+          const r = await capture({ deadlineAt }).catch(
+            (e: Error) => ({ ok: false, error: e.message }) as AeCaptureResult,
+          );
+          if (usable(r)) {
+            good = r;
+            reattach = "good";
+          } else {
+            reattach = "blank";
+            len = r?.dataUrl?.length ?? len;
+          }
         }
       }
-    } catch {
-      reattach = "blank";
     }
   }
   const vis =
