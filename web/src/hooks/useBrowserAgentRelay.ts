@@ -9,7 +9,7 @@
  *  desktop build that predates the `browser*` bridge is treated as unsupported,
  *  so the relay never claims an action it couldn't fulfill. */
 import { useEffect, useRef } from "react";
-import { aeCaptureAgentTab } from "@/lib/aeBrowserRevealAgentTab";
+import { aeCaptureAgentTab, type AeCaptureView } from "@/lib/aeBrowserRevealAgentTab";
 import { AGENT_BROWSER_TAB_ID } from "@/hooks/useBrowserTabs";
 import {
   AE_BLANK_CAPTURE_ERROR,
@@ -276,7 +276,7 @@ async function dispatch(
   sourceHostId: string | null,
   rememberedArcaHostId: string | null,
   sourceIsArcaHost: boolean,
-  mountedConversationId?: string | null,
+  view: AeCaptureView,
 ): Promise<ActionResult> {
   try {
     switch (action) {
@@ -316,7 +316,7 @@ async function dispatch(
         const r = await aeCaptureAgentTab(
           () => shoot(conversationId),
           conversationId,
-          mountedConversationId,
+          view,
           AGENT_BROWSER_TAB_ID,
         );
         if (!r?.ok || !r.dataUrl) return { ok: false, error: r?.error ?? "No browser open" };
@@ -440,6 +440,13 @@ export function useBrowserAgentRelay(conversationId: string | null | undefined):
   const queryClient = useQueryClient();
   const mountedRef = useRef(conversationId);
   mountedRef.current = conversationId;
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (!relayEnabled) return;
     if (!supportsBrowser()) return;
@@ -500,7 +507,7 @@ export function useBrowserAgentRelay(conversationId: string | null | undefined):
             sourceHostId,
             rememberedArcaHostId,
             sourceIsArcaHost,
-            mountedRef.current,
+            { mounted: () => mountedRef.current, alive: () => aliveRef.current },
           );
       await postResult(sourceConversationId, evt.actionId, claimToken, result);
     };

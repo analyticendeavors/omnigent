@@ -34,7 +34,7 @@ describe("SNAPSHOT_JS visibility walk", () => {
     document.body.innerHTML = `<h1>hello</h1><div data-size="0x0" style="position:absolute">${DIALOG}</div>`;
     const { tree } = snapshot();
     expect(tree).toContain('heading "hello"');
-    expect(tree).toContain('dialog');
+    expect(tree).toContain("dialog");
     expect(tree).toContain('heading "Add link"');
     expect(tree).toContain('radio "YouTube"');
     expect(tree).toContain('textbox "Title"');
@@ -81,8 +81,9 @@ describe("SNAPSHOT_JS visibility walk", () => {
     document.body.innerHTML = `<iframe></iframe>`;
     const frame = document.querySelector("iframe")!;
     // The frame is another realm: give its Element.prototype the same size stub.
-    (frame.contentWindow as unknown as Window & typeof globalThis).Element.prototype.getBoundingClientRect =
-      Element.prototype.getBoundingClientRect;
+    (
+      frame.contentWindow as unknown as Window & typeof globalThis
+    ).Element.prototype.getBoundingClientRect = Element.prototype.getBoundingClientRect;
     const doc = frame.contentDocument!;
     doc.body.innerHTML = `<button>InFrame</button>`;
     expect(snapshot().tree).toContain('button "InFrame"');
@@ -91,8 +92,9 @@ describe("SNAPSHOT_JS visibility walk", () => {
   it("skips the document of a visibility:hidden iframe", () => {
     document.body.innerHTML = `<iframe style="visibility:hidden"></iframe><button>Shown</button>`;
     const frame = document.querySelector("iframe")!;
-    (frame.contentWindow as unknown as Window & typeof globalThis).Element.prototype.getBoundingClientRect =
-      Element.prototype.getBoundingClientRect;
+    (
+      frame.contentWindow as unknown as Window & typeof globalThis
+    ).Element.prototype.getBoundingClientRect = Element.prototype.getBoundingClientRect;
     frame.contentDocument!.body.innerHTML = `<button>InHiddenFrame</button>`;
     const { tree } = snapshot();
     expect(tree).toContain('button "Shown"');

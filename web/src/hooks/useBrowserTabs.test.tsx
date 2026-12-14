@@ -163,14 +163,19 @@ describe("browser soft tabs", () => {
     act(() => result.current.add());
     const selected = result.current.selected;
     await act(async () => {
-      await aeCaptureAgentTab(async () => ({ ok: true }), "session-b", null, AGENT_BROWSER_TAB_ID);
+      await aeCaptureAgentTab(
+        async () => ({ ok: true, dataUrl: "data:image/png;base64,AA" }),
+        "session-b",
+        { mounted: () => "session-a", alive: () => true },
+        AGENT_BROWSER_TAB_ID,
+      );
     });
     expect(result.current.selected).toBe(selected);
     await act(async () => {
       await aeCaptureAgentTab(
-        async () => ({ ok: true }),
+        async () => ({ ok: true, dataUrl: "data:image/png;base64,AA" }),
         "session-a",
-        "session-a",
+        { mounted: () => "session-a", alive: () => true },
         AGENT_BROWSER_TAB_ID,
       );
     });
