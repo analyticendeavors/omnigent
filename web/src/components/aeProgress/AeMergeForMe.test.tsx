@@ -42,10 +42,13 @@ import {
   aeNoteYes,
   aeResetSeenYes,
 } from "@/lib/aeMergeForMe";
-import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { aeCanClear, aeItemMarker } from "@/lib/aeWaitingActions";
 import { aeWaitingIsCard } from "@/lib/aeWaitingCards";
 import { useChatStore } from "@/store/chatStore";
+import { aeProgressQueryKey } from "@/hooks/useAeProgress";
+import type { AeProgressView } from "@/lib/aeProgress";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { AeMergingRow } from "./AeMergeForMe";
 import { AeWaitingInbox } from "./AeWaitingInbox";
 
@@ -362,5 +365,65 @@ describe("a merge that merges on its own", () => {
     expect(screen.getByTestId("ae-merging-row")).toContainElement(error);
     expect(error).not.toHaveAttribute("data-unsure");
     await waitFor(() => expect(button).toBeEnabled());
+  });
+});
+
+describe("a press leaves Your move at once", () => {
+  const owner = "pr:acme/widgets#378";
+  const progress = () =>
+    ({
+      asks: [
+        {
+          checkpoints: [
+            { id: "s7", owner, merging: false },
+            { id: "s8", owner: "pr:acme/other#1", merging: false },
+          ],
+        },
+      ],
+      plan: { left: 2, onYou: 2, waiting: 0, merging: 0 },
+    }) as unknown as AeProgressView;
+  function seeded() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, {
+      items: [step(PR)],
+    } as unknown as AeWaitingList);
+    client.setQueryData(aeProgressQueryKey("conv_a"), progress());
+    render(
+      <QueryClientProvider client={client}>
+        <AeWaitingInbox items={[step(PR)]} sessionId="conv_x" nowMs={0} />
+      </QueryClientProvider>,
+    );
+    return client;
+  }
+  const cachedItem = (client: QueryClient) =>
+    client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!.items[0]!;
+
+  it("marks the cached item merging with the yes and moves the step in the counts", async () => {
+    fetchMock.mockResolvedValue(json(200, { yes: true, sha: HEAD, at: 100, covers_look: true }));
+    const client = seeded();
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    await waitFor(() => expect(cachedItem(client).merging).toBe(true));
+    expect((cachedItem(client).pr as { yes: unknown }).yes).toEqual({
+      at: 100,
+      head: HEAD,
+      covers_look: true,
+    });
+    const view = client.getQueryData<AeProgressView>(aeProgressQueryKey("conv_a"))!;
+    expect(view.plan).toMatchObject({ onYou: 1, merging: 1 });
+    expect(view.asks[0]!.checkpoints.map((c) => c.merging)).toEqual([true, false]);
+  });
+
+  it.each([
+    ["a refusal", () => fetchMock.mockResolvedValue(json(409, { error: { message: "Moved" } }))],
+    ["a lost answer", () => fetchMock.mockRejectedValue(new TypeError("Failed to fetch"))],
+    ["a 5xx", () => fetchMock.mockResolvedValue(json(502, { error: { message: "Bad" } }))],
+  ])("does not mark it merging after %s", async (_name, fail) => {
+    fail();
+    const client = seeded();
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    await screen.findByTestId("ae-merge-error");
+    expect(cachedItem(client).merging).toBeUndefined();
+    const view = client.getQueryData<AeProgressView>(aeProgressQueryKey("conv_a"))!;
+    expect(view.plan).toMatchObject({ onYou: 2, merging: 0 });
   });
 });
