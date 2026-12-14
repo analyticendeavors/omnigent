@@ -28,3 +28,13 @@ describe("Fix conflicts cooldown", () => {
     expect(screen.getByTestId("ae-fix-conflicts")).toBeEnabled();
   });
 });
+
+describe("Fix conflicts in the dock's row", () => {
+  it("small keeps the button 24 px on a phone: no 44 px minimum, no auto height", () => {
+    render(<AeFixConflicts sessionId="s1" prUrl="https://github.com/o/r/pull/5" nowMs={0} small />);
+    const cls = screen.getByTestId("ae-fix-conflicts").className.split(/\s+/);
+    expect(cls).toContain("max-md:min-h-0");
+    expect(cls).not.toContain("max-md:min-h-11");
+    expect(cls).not.toContain("max-md:h-auto");
+  });
+});

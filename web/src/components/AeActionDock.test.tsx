@@ -1687,6 +1687,36 @@ describe("the dock with the chat's progress", () => {
       }
     });
 
+    it("stops below the floating chat header when the keyboard shrinks the window", async () => {
+      vi.stubGlobal("ResizeObserver", undefined);
+      const visual = new EventTarget();
+      vi.stubGlobal("visualViewport", visual);
+      const header = document.createElement("div");
+      header.className = "chat-header";
+      document.body.append(header);
+      let barTop = 700;
+      const rect = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) {
+          return { top: 0, bottom: this === header ? 56 : barTop } as DOMRect;
+        });
+      try {
+        const { track } = await renderBoth();
+        fireEvent.click(track);
+        const scroll = screen.getByTestId("ae-dock-scroll");
+        barTop = 400;
+        act(() => {
+          visual.dispatchEvent(new Event("resize"));
+        });
+        // 400 above the bar, less the 56 px header and the 8 px gap.
+        expect(scroll.style.maxHeight).toBe("336px");
+      } finally {
+        rect.mockRestore();
+        header.remove();
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("a split pane keeps the desktop cap, though its frame is phone narrow", async () => {
       viewport.splitPane = true;
       const rect = vi

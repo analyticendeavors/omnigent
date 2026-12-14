@@ -24,7 +24,7 @@ export function AeFixConflicts({
   /** When the server last sent it for this head, epoch seconds. */
   sentAt?: number | null;
   nowMs: number;
-  /** The dock's one-line pull request row: a 24 px button (44 px on a phone). */
+  /** The dock's one-line pull request row: a 24 px button, also on a phone. */
   small?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
@@ -63,7 +63,7 @@ export function AeFixConflicts({
         AE_BTN,
         AE_BTN_MAIN,
         "shrink-0 whitespace-nowrap",
-        small && "h-6 px-2 py-0 text-xs max-md:h-auto",
+        small && "h-6 px-2 py-0 text-xs max-md:min-h-0",
         (busy || cooling) && "opacity-60",
       )}
       disabled={busy || cooling}

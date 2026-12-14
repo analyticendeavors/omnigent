@@ -810,7 +810,10 @@ function useAeTrayCap(ref: RefObject<HTMLDivElement | null>, open: boolean, phon
       // padding and border take room above the scroll area.
       const chrome = scroller.getBoundingClientRect().top - box.top;
       // As tall as its content, capped at a share of the window (the chat stays in view).
-      const cap = aeTrayMaxHeight(window.innerHeight, box.bottom, chrome, aeTrayShare(phone));
+      // The chat header floats over the column's top, so the tray stops below it.
+      const header = (aeChatColumn(tray) ?? document).querySelector(".chat-header");
+      const top = header ? header.getBoundingClientRect().bottom : 0;
+      const cap = aeTrayMaxHeight(window.innerHeight, box.bottom, chrome, aeTrayShare(phone), top);
       scroller.style.maxHeight = cap === null ? "" : `${cap}px`;
     };
     measure();

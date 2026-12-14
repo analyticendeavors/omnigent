@@ -501,16 +501,21 @@ const AE_TRAY_MIN_HEIGHT = 96;
 
 /**
  * The tray's scroll height in px: at most `share` of the viewport (60% unless told), and no
- * more than fits above the bar with a gap at the top. Null while the bar is unmeasured.
+ * more than fits between `top` (the floating chat header's bottom, 0 without one) and the
+ * bar, with a gap at the top. Null while the bar is unmeasured.
  */
 export function aeTrayMaxHeight(
   viewport: number,
   barTop: number,
   chrome: number,
   share = 0.6,
+  top = 0,
 ): number | null {
   if (barTop <= 0) return null;
-  return Math.max(AE_TRAY_MIN_HEIGHT, Math.floor(Math.min(viewport * share, barTop - 8 - chrome)));
+  return Math.max(
+    AE_TRAY_MIN_HEIGHT,
+    Math.floor(Math.min(viewport * share, barTop - top - 8 - chrome)),
+  );
 }
 
 /** The dock's header and accessible name: "3 waiting". */
