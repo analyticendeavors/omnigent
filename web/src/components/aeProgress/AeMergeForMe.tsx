@@ -80,6 +80,11 @@ export function useAeMergeYesCall(pr: AeMergePr, sessionId: string | null) {
   // Set before the first await, so a double click sends one request.
   const inFlight = useRef(false);
   const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
+  // Note the yes shown, so a later push in this tab still says it no longer applies.
+  const yesHead = pr.yes?.head ?? null;
+  useEffect(() => {
+    if (yesHead) aeNoteYes(pr.url, yesHead);
+  }, [pr.url, yesHead]);
   const run = (work: () => Promise<void>) => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -222,11 +227,6 @@ export function AeMergeForMe({
     return () => clearTimeout(timer);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs per head, not per poll
   }, [pr.head]);
-  const yesHead = pr.yes?.head ?? null;
-  useEffect(() => {
-    if (yesHead) aeNoteYes(pr.url, yesHead);
-  }, [pr.url, yesHead]);
-
   const shownHead = pr.head;
   const press = () => {
     if (!shownHead || !sessionId) return;

@@ -948,8 +948,11 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     progress?.plan?.onYou ?? 0,
     popups.length,
   );
-  // The first thing on the owner, named on the track when no finish can be told.
-  const firstOwn = aeWaitingOrder(waiting ?? []).find((i) => aeWaitingIsOwn(i, sessionId, family));
+  // The first thing on the owner, named on the track when no finish can be told. A merge with
+  // the owner's yes in is not on them: it merges on its own.
+  const firstOwn = aeWaitingOrder(waiting ?? []).find(
+    (i) => !i.merging && aeWaitingIsOwn(i, sessionId, family),
+  );
   // The owner's acts the server holds for this chat and its helpers until they are free.
   const ownQueued = useMemo(
     () => (waitingList?.queued ?? []).filter((i) => aeWaitingIsOwn(i, sessionId, family)),
