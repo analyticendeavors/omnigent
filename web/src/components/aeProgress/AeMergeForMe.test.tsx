@@ -346,6 +346,14 @@ describe("a merge that merges on its own", () => {
     expect(init.credentials).toBe("same-origin");
   });
 
+  it("notes the yes it shows, so after a new push the card says the yes no longer applies", () => {
+    renderRow();
+    cleanup();
+    renderStep({ ...PR, head: NEW_HEAD });
+    expect(screen.getByTestId("ae-merge-moved")).toHaveTextContent(AE_MERGE_FOR_ME_MOVED);
+    expect(screen.getByTestId("ae-merge-for-me-button")).toBeDisabled();
+  });
+
   it("shows a failed take back under the row and keeps the button", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     const button = renderRow();

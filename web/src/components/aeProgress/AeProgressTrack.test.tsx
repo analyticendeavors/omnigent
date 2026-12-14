@@ -1186,6 +1186,17 @@ describe("a merge wait with the owner's yes at its head", () => {
     expect(list!.items[0]).not.toHaveProperty("merging");
   });
 
+  it("never names a merging wait as what the track waits on", async () => {
+    // A server that still counts work behind it: the track does not blame the owner's merge.
+    const held = { ...AE_PROGRESS_MERGING_SAMPLE, finish_basis: "lower_bound", behind_you: 1 };
+    setup(held, null, [merging()]);
+    await waitFor(async () => expect(await track()).toHaveTextContent("3 left"));
+    expect(await track()).not.toHaveTextContent("after your");
+    cleanup();
+    setup(held, null, [aeMergingItemSample(SID, false) as AeWaitingItem]);
+    await waitFor(async () => expect(await track()).toHaveTextContent("after your merge"));
+  });
+
   it("a yes a new push voided counts on the owner as before", async () => {
     setup(AE_PROGRESS_MERGE_ON_YOU_SAMPLE, null, [
       aeMergingItemSample(SID, false) as AeWaitingItem,
