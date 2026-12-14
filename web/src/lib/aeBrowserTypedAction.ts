@@ -72,6 +72,5 @@ export function aeIsBlankCapture(dataUrl: string): boolean {
 }
 
 export const AE_BLANK_CAPTURE_ERROR =
-  "The desktop app returned a blank screenshot because this chat's browser page is not on " +
-  "screen. Ask the user to open the Browser pane on this chat, then call browser_screenshot " +
-  "again.";
+  "The desktop app returned a blank screenshot. If this chat's Browser pane is not on " +
+  "screen, ask the user to open it, then call browser_screenshot again.";

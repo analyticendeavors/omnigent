@@ -7,6 +7,12 @@
  * selects the agent tab first, waits for its bounds (two animation frames, one
  * retry after `AE_REVEAL_RETRY_MS`) and then captures. Other actions and chats
  * that are not on screen never switch tabs.
+ *
+ * AE (issue 905, 2026-12-14): the desktop shell can also return an empty image for
+ * a view that is on screen. A blank capture is retried (3 attempts over about 1 s)
+ * on both paths. When every attempt is blank, the error ends in a one-line
+ * diagnostic of what this window saw (no ids, urls or titles), and a chat that is
+ * on screen with its view attached gets one detach and re-attach and a last capture.
  */
 import { AE_BLANK_CAPTURE_ERROR, aeIsBlankCapture } from "@/lib/aeBrowserTypedAction";
 import { readSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
@@ -61,15 +67,56 @@ export interface AeCaptureView {
 const usable = (r: AeCaptureResult | undefined): boolean =>
   !!r?.ok && !!r.dataUrl && !aeIsBlankCapture(r.dataUrl);
 
+const isBlankOk = (r: AeCaptureResult): boolean =>
+  r.ok && !!r.dataUrl && aeIsBlankCapture(r.dataUrl);
+
+/** Gaps before attempt 2 and attempt 3 of a blank capture (about 1 s in all). */
+export const AE_BLANK_RETRY_GAPS_MS = [300, 700] as const;
+
+/** Desktop bridge methods the diagnostic uses; every one may be missing. */
+export interface AeDiagBridge {
+  browserHasView?: (conversationId: string) => Promise<{ exists: boolean; url?: string }>;
+  browserSetActive?: (conversationId: string | null) => Promise<unknown>;
+  onBrowserHostActiveChanged?: (
+    callback: (payload: { conversationId: string | null }) => void,
+  ) => () => void;
+}
+
+let lastHostActive: { id: string | null; at: number } | undefined;
+let hostActiveSubscribed = false;
+
+/** Record which chat's view the shell last attached (subscribes once, never throws). */
+export function aeTrackBrowserHostActive(bridge: AeDiagBridge | null | undefined): void {
+  if (hostActiveSubscribed || typeof bridge?.onBrowserHostActiveChanged !== "function") return;
+  try {
+    bridge.onBrowserHostActiveChanged((p) => {
+      lastHostActive = { id: p?.conversationId ?? null, at: Date.now() };
+    });
+    hostActiveSubscribed = true;
+  } catch {
+    /* an older shell: the diagnostic reports attached=n/a */
+  }
+}
+
+/** Test helper: forget the tracked attach state. */
+export function aeResetBrowserHostActive(): void {
+  lastHostActive = undefined;
+  hostActiveSubscribed = false;
+}
+
+const yn = (v: boolean | undefined): string => (v === undefined ? "n/a" : v ? "yes" : "no");
+
 /** Capture the agent view. When the chat is on screen and its pane shows another
  *  tab, select the agent tab first, wait for it to paint, capture, and retry once
- *  (re-selecting the tab if the user picked another). A chat that is not on screen
- *  is captured directly, as before. Never throws. */
+ *  (re-selecting the tab if the user picked another). A blank capture is retried up
+ *  to 3 attempts in all. A chat that is not on screen is captured directly, as
+ *  before. Never throws. */
 export async function aeCaptureAgentTab(
   capture: () => Promise<AeCaptureResult>,
   sourceConversationId: string,
   view: AeCaptureView,
   agentTabId: string,
+  bridge?: AeDiagBridge,
 ): Promise<AeCaptureResult> {
   const stopped: AeCaptureResult = { ok: false, error: "browser relay context changed" };
   const viewed = () => {
@@ -83,7 +130,9 @@ export async function aeCaptureAgentTab(
     await nextFrame();
     return true;
   };
+  let attempts = 0;
   const attempt = async (): Promise<AeCaptureResult> => {
+    attempts += 1;
     try {
       const r = await capture();
       return r ?? { ok: false, error: "No browser open" };
@@ -94,13 +143,109 @@ export async function aeCaptureAgentTab(
   const revealed = await reveal();
   if (!view.alive()) return stopped;
   let result = await attempt();
-  if (usable(result) || !revealed) return result;
-  await sleep(AE_REVEAL_RETRY_MS);
-  if (!view.alive()) return stopped;
-  await reveal();
-  if (!view.alive()) return stopped;
-  result = await attempt();
   if (usable(result)) return result;
+  if (revealed) {
+    await sleep(AE_REVEAL_RETRY_MS);
+    if (!view.alive()) return stopped;
+    await reveal();
+    if (!view.alive()) return stopped;
+    result = await attempt();
+    if (usable(result)) return result;
+  }
+  // Attempts so far (1 or 2) decide which gaps remain.
+  for (const gap of AE_BLANK_RETRY_GAPS_MS.slice(attempts - 1)) {
+    if (!isBlankOk(result)) break;
+    // oxlint-disable-next-line no-await-in-loop -- retries are sequential by design
+    await sleep(gap);
+    if (!view.alive()) return stopped;
+    // oxlint-disable-next-line no-await-in-loop -- retries are sequential by design
+    result = await attempt();
+    if (usable(result)) return result;
+  }
+  if (!revealed && !isBlankOk(result)) return result;
+  let diag = "";
+  if (isBlankOk(result)) {
+    const outcome = await aeDiagnoseBlank(
+      capture,
+      sourceConversationId,
+      view,
+      bridge,
+      attempts,
+      result,
+    );
+    if (outcome.good) return outcome.good;
+    diag = ` ${outcome.diag}`;
+    if (!view.alive()) return stopped;
+  }
   const why = result.ok ? AE_BLANK_CAPTURE_ERROR : (result.error ?? "No browser open");
-  return { ok: false, error: `Screenshot failed: ${why} ${AE_AGENT_TAB_HIDDEN_HINT}` };
+  if (!revealed) return { ok: false, error: `${why}${diag}` };
+  return { ok: false, error: `Screenshot failed: ${why} ${AE_AGENT_TAB_HIDDEN_HINT}${diag}` };
+}
+
+/** Gather the diagnostic line for a persistent blank capture; for a chat that is on
+ *  screen with its view attached, detach, re-attach and capture once more. */
+async function aeDiagnoseBlank(
+  capture: () => Promise<AeCaptureResult>,
+  id: string,
+  view: AeCaptureView,
+  bridge: AeDiagBridge | undefined,
+  attempts: number,
+  last: AeCaptureResult,
+): Promise<{ good?: AeCaptureResult; diag: string }> {
+  const attached = !lastHostActive
+    ? "n/a"
+    : lastHostActive.id === null
+      ? "none"
+      : lastHostActive.id === id
+        ? "same"
+        : "other";
+  let hasView = "n/a";
+  let url = "n/a";
+  if (typeof bridge?.browserHasView === "function") {
+    try {
+      const r = await bridge.browserHasView(id);
+      hasView = yn(!!r?.exists);
+      url = yn(!!r?.url);
+    } catch {
+      /* stays n/a */
+    }
+  }
+  let len = last.dataUrl?.length ?? 0;
+  let reattach = "skipped";
+  let good: AeCaptureResult | undefined;
+  if (
+    attached === "same" &&
+    view.mounted() === id &&
+    view.alive() &&
+    typeof bridge?.browserSetActive === "function"
+  ) {
+    try {
+      await bridge.browserSetActive(null);
+      await bridge.browserSetActive(id);
+      await nextFrame();
+      await nextFrame();
+      if (view.alive()) {
+        const r = await capture().catch(
+          (e: Error) => ({ ok: false, error: e.message }) as AeCaptureResult,
+        );
+        if (usable(r)) {
+          good = r;
+          reattach = "good";
+        } else {
+          reattach = "blank";
+          len = r?.dataUrl?.length ?? len;
+        }
+      }
+    } catch {
+      reattach = "blank";
+    }
+  }
+  const vis =
+    typeof document === "undefined" || document.visibilityState === "visible"
+      ? "visible"
+      : "hidden";
+  const focus = typeof document !== "undefined" && document.hasFocus() ? "yes" : "no";
+  const diag = `[diag attempts=${attempts} len=${len} attached=${attached} hasView=${hasView} url=${url} vis=${vis} focus=${focus} reattach=${reattach}]`;
+  if (good) console.info("browser screenshot recovered after re-attach", diag);
+  return { good, diag };
 }

@@ -83,11 +83,16 @@ async function runAction(
   renderRelay(CONV, client);
   emitBrowserActionRequest(evt, source);
   if (expectResult) {
-    await vi.waitFor(() => {
-      expect(
-        authenticatedFetch.mock.calls.some((c) => String(c[0]).includes("/browser/action_result/")),
-      ).toBe(true);
-    });
+    await vi.waitFor(
+      () => {
+        expect(
+          authenticatedFetch.mock.calls.some((c) =>
+            String(c[0]).includes("/browser/action_result/"),
+          ),
+        ).toBe(true);
+      },
+      { timeout: 5000 },
+    );
   } else {
     await vi.waitFor(() => expect(authenticatedFetch).toHaveBeenCalled());
     // Give the (dropped) handler a couple of turns to prove it does nothing more.
@@ -793,6 +798,7 @@ describe("useBrowserAgentRelay — action dispatch", () => {
     expect(result.ok).toBe(false);
     expect(result.data_url).toBeUndefined();
     expect(result.error).toMatch(/Browser pane/);
+    expect(result.error).toMatch(/\[diag attempts=3 /);
   });
 
   it("AE: screenshot selects the agent tab first when the pane shows another tab", async () => {

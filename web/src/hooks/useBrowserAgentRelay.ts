@@ -9,7 +9,12 @@
  *  desktop build that predates the `browser*` bridge is treated as unsupported,
  *  so the relay never claims an action it couldn't fulfill. */
 import { useEffect, useRef } from "react";
-import { aeCaptureAgentTab, type AeCaptureView } from "@/lib/aeBrowserRevealAgentTab";
+import {
+  aeCaptureAgentTab,
+  aeTrackBrowserHostActive,
+  type AeCaptureView,
+  type AeDiagBridge,
+} from "@/lib/aeBrowserRevealAgentTab";
 import { AGENT_BROWSER_TAB_ID } from "@/hooks/useBrowserTabs";
 import {
   AE_BLANK_CAPTURE_ERROR,
@@ -32,7 +37,7 @@ import type { Session } from "@/lib/types";
 /** Subset of `window.omnigentDesktop` the relay calls (typed locally, not via
  *  nativeBridge). All optional — an older shell may predate the feature, so the
  *  relay feature-detects before calling. */
-interface BrowserDesktopBridge extends AeTypedBrowserBridge {
+interface BrowserDesktopBridge extends AeTypedBrowserBridge, AeDiagBridge {
   browserOpenOrNavigate?: (
     conversationId: string,
     url: string,
@@ -318,6 +323,7 @@ async function dispatch(
           conversationId,
           view,
           AGENT_BROWSER_TAB_ID,
+          desktop,
         );
         if (!r?.ok || !r.dataUrl) return { ok: false, error: r?.error ?? "No browser open" };
         if (aeIsBlankCapture(r.dataUrl)) return { ok: false, error: AE_BLANK_CAPTURE_ERROR };
@@ -456,6 +462,7 @@ export function useBrowserAgentRelay(conversationId: string | null | undefined):
       if (!sourceConversationId) return; // no delivering session — nothing to target
       const desktop = getBrowserDesktop();
       if (!desktop) return; // no browser-capable shell — nothing to claim
+      aeTrackBrowserHostActive(desktop); // AE: remember which chat's view is attached
       // Claim FIRST — only the winner proceeds, so two windows can't double-execute.
       const claimToken = await claimAction(sourceConversationId, evt.actionId);
       if (!claimToken) return;
