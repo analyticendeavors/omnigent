@@ -229,13 +229,11 @@ async function aeDiagnoseBlank(
           : "other";
   const attached = attachedNow();
   const onScreen = () =>
-    view.alive() &&
-    view.mounted() === id &&
-    !aePaneShowsOtherTab(id, agentTabId) &&
-    Date.now() < deadlineAt;
+    view.alive() && view.mounted() === id && !aePaneShowsOtherTab(id, agentTabId);
   // Before the detach the chat's own view must be the attached one; after it, the
   // pane may only be empty or already ours (another chat's attach means we lost).
-  const canDetach = () => onScreen() && attachedNow() === "same";
+  // The budget never blocks the attach: a detached view would leave the pane empty.
+  const canDetach = () => onScreen() && Date.now() < deadlineAt && attachedNow() === "same";
   const canAttach = () =>
     onScreen() && (!lastHostActive || lastHostActive.id === null || lastHostActive.id === id);
   const failed = (r: unknown) => (r as { ok?: boolean } | undefined)?.ok === false;
@@ -264,9 +262,10 @@ async function aeDiagnoseBlank(
       if (!attachedOk) {
         reattach = "failed";
       } else {
+        reattach = "nocapture";
         await nextFrame();
         await nextFrame();
-        if (view.alive()) {
+        if (view.alive() && Date.now() < deadlineAt) {
           const r = await capture({ deadlineAt }).catch(
             (e: Error) => ({ ok: false, error: e.message }) as AeCaptureResult,
           );

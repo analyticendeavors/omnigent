@@ -387,6 +387,29 @@ describe("aeCaptureAgentTab", () => {
       expect(r.error).toContain("reattach=failed]");
     });
 
+    it("still re-attaches when the budget runs out during the detach, and captures no more", async () => {
+      vi.useFakeTimers();
+      try {
+        attachedTo("c1");
+        const setActive = vi.fn(async (id: string | null) => {
+          if (id === null) {
+            vi.setSystemTime(Date.now() + AE_CAPTURE_BUDGET_MS + 1);
+            fire?.({ conversationId: null });
+          }
+          return { ok: true };
+        });
+        const capture = vi.fn().mockResolvedValue(blank);
+        const pending = run({ browserSetActive: setActive }, viewing(), capture);
+        await vi.advanceTimersByTimeAsync(3000);
+        const r = await pending;
+        expect(setActive.mock.calls).toEqual([[null], ["c1"]]);
+        expect(capture).toHaveBeenCalledTimes(3);
+        expect(r.error).toContain("reattach=nocapture]");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("stops retrying and never re-attaches once the overall budget is spent", async () => {
       vi.useFakeTimers();
       try {
