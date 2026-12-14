@@ -186,6 +186,8 @@ describe("sidebar badge", () => {
     expect(badge.textContent).toBe(
       new Date(NINE).toLocaleTimeString(undefined, { hour: "numeric" }),
     );
+    // Blue, so a row with a check-in stands out from a plain review row.
+    expect(badge.querySelector('[data-ae-activity="scheduled"]')).toHaveClass("text-info");
   });
 
   it("leaves a plain running row on the upstream spinner", () => {

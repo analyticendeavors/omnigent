@@ -139,7 +139,7 @@ export function aeDescribeSessionState(state: AeSessionState, now = Date.now()):
       render: () => (
         <span
           data-ae-activity="scheduled"
-          className="inline-flex items-center gap-1 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums"
+          className="inline-flex items-center gap-1 text-[11px] whitespace-nowrap text-info tabular-nums"
         >
           <AeTablerSvg node={AE_ACTIVITY_ICONS.alarm} className="size-3.5 shrink-0" />
           {aeShortRunTime(state.at, now)}
