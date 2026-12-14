@@ -19,10 +19,16 @@ const viewing = (id: string | null = "c1", alive = () => true) => ({ mounted: ()
 const mountPane = (id = "c1") => {
   const el = document.createElement("div");
   el.setAttribute("data-browser-pane-conversation", id);
+  el.setAttribute("data-browser-pane-active", "true");
+  el.getClientRects = () => [{ width: 10, height: 10 }] as unknown as DOMRectList;
   document.body.appendChild(el);
+  return el;
 };
 /** setActive calls after the pre-capture attach (the first call when a pane is mounted). */
-const recoveryCalls = (fn: { mock: { calls: unknown[][] } }) => fn.mock.calls.slice(1);
+const recoveryCalls = (fn: { mock: { calls: unknown[][] } }, initial = true) => {
+  if (initial) expect(fn.mock.calls[0]).toEqual(["c1"]);
+  return initial ? fn.mock.calls.slice(1) : fn.mock.calls;
+};
 const showOther = () =>
   writeSessionWorkspaceState("c1", { openBrowsers: [AGENT, "t2"], selectedBrowserId: "t2" });
 
@@ -222,9 +228,9 @@ describe("aeCaptureAgentTab", () => {
     });
 
     it.each([
-      ["a chat that is off screen", "c2", "c1"],
-      ["another chat attached", "c1", "c2"],
-    ])("never re-attaches for %s", async (_label, mounted, attached) => {
+      ["a chat that is off screen", "c2", "c1", false],
+      ["another chat attached", "c1", "c2", true],
+    ])("never re-attaches for %s", async (_label, mounted, attached, initial) => {
       trackAttached(attached);
       const setActive = vi.fn();
       const r = await aeCaptureAgentTab(
@@ -234,7 +240,7 @@ describe("aeCaptureAgentTab", () => {
         AGENT,
         { browserSetActive: setActive },
       );
-      expect(recoveryCalls(setActive)).toEqual([]);
+      expect(recoveryCalls(setActive, initial)).toEqual([]);
       expect(r.error).toContain("reattach=skipped");
     });
 
@@ -532,6 +538,159 @@ describe("aeCaptureAgentTab", () => {
       mountPane();
       const r = await aeCaptureAgentTab(vi.fn().mockResolvedValue(blank), "c1", viewing(), AGENT);
       expect(r.error).toContain("pane=same set=skipped mounted=same]");
+    });
+  });
+  describe("pane ownership read fresh (fix round 1)", () => {
+    const calls = (fn: { mock: { calls: unknown[][] } }) => fn.mock.calls;
+    const agentShown = () =>
+      writeSessionWorkspaceState("c1", { openBrowsers: [AGENT], selectedBrowserId: AGENT });
+    const track = () => {
+      let fire: ((p: { conversationId: string | null }) => void) | undefined;
+      aeTrackBrowserHostActive({
+        onBrowserHostActiveChanged: (cb) => {
+          fire = cb;
+          return () => {};
+        },
+      });
+      return (id: string | null) => fire?.({ conversationId: id });
+    };
+
+    it.each([
+      ["an inactive pane", (el: HTMLElement) => el.removeAttribute("data-browser-pane-active")],
+      [
+        "a zero-size pane",
+        (el: HTMLElement) => {
+          el.getClientRects = () => [] as unknown as DOMRectList;
+        },
+      ],
+      [
+        "a pane in a closed rail",
+        (el: HTMLElement) => {
+          const rail = document.createElement("div");
+          rail.setAttribute("data-state", "closed");
+          document.body.appendChild(rail);
+          rail.appendChild(el);
+        },
+      ],
+      [
+        "an aria-hidden pane",
+        (el: HTMLElement) => {
+          const rail = document.createElement("div");
+          rail.setAttribute("aria-hidden", "true");
+          document.body.appendChild(rail);
+          rail.appendChild(el);
+        },
+      ],
+    ])("%s never attaches and fails fast", async (_l, hide) => {
+      hide(mountPane());
+      agentShown();
+      const setActive = vi.fn().mockResolvedValue({ ok: true });
+      const capture = vi.fn().mockResolvedValue(blank);
+      const r = await aeCaptureAgentTab(capture, "c1", viewing(), AGENT, {
+        browserSetActive: setActive,
+      });
+      expect(setActive).not.toHaveBeenCalled();
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(r.error).toContain("pane=none set=skipped");
+    });
+
+    it("a hidden matching marker never wins over a visible pane of another chat", async () => {
+      mountPane("c1").removeAttribute("data-browser-pane-active");
+      mountPane("c9");
+      const setActive = vi.fn().mockResolvedValue({ ok: true });
+      const r = await aeCaptureAgentTab(vi.fn().mockResolvedValue(blank), "c1", viewing(), AGENT, {
+        browserSetActive: setActive,
+      });
+      expect(setActive).not.toHaveBeenCalled();
+      expect(r.error).toContain("pane=other set=skipped");
+    });
+
+    it("stops recovery attaches when the pane is removed during the first capture", async () => {
+      const el = mountPane();
+      agentShown();
+      const setActive = vi.fn().mockResolvedValue({ ok: true });
+      const capture = vi.fn(async () => {
+        el.remove();
+        return blank;
+      });
+      const r = await aeCaptureAgentTab(capture, "c1", viewing(), AGENT, {
+        browserSetActive: setActive,
+      });
+      expect(calls(setActive)).toEqual([["c1"]]);
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(r.error).toContain("not shown in any Browser pane");
+      expect(r.error).toContain("pane=none set=ok");
+    });
+
+    it("goes the attach and retry path when the pane appears during the first capture", async () => {
+      const setActive = vi.fn().mockResolvedValue({ ok: true });
+      const capture = vi.fn(async () => {
+        if (!document.querySelector("[data-browser-pane-conversation]")) mountPane();
+        return blank;
+      });
+      const r = await aeCaptureAgentTab(capture, "c1", viewing(), AGENT, {
+        browserSetActive: setActive,
+      });
+      expect(capture.mock.calls.length).toBeGreaterThan(1);
+      expect(calls(setActive)).toEqual([["c1"]]);
+      expect(r.error).not.toContain("not shown in any Browser pane");
+      expect(r.error).toContain("reattach=blank pane=same set=skipped");
+    });
+
+    it("detaches when ownership is lost after the pre-capture attach and this chat is attached", async () => {
+      const fire = track();
+      const el = mountPane();
+      agentShown();
+      const setActive = vi.fn(async (id: string | null) => {
+        if (id === "c1") {
+          fire("c1");
+          el.remove();
+        }
+        return { ok: true };
+      });
+      const r = await aeCaptureAgentTab(vi.fn().mockResolvedValue(blank), "c1", viewing(), AGENT, {
+        browserSetActive: setActive,
+      });
+      expect(calls(setActive)).toEqual([["c1"], [null]]);
+      expect(r.error).toContain("pane=none");
+    });
+
+    it("does not detach when ownership is lost but another chat is attached", async () => {
+      const fire = track();
+      const el = mountPane();
+      agentShown();
+      const setActive = vi.fn(async (id: string | null) => {
+        if (id === "c1") {
+          fire("c2");
+          el.remove();
+        }
+        return { ok: true };
+      });
+      await aeCaptureAgentTab(vi.fn().mockResolvedValue(blank), "c1", viewing(), AGENT, {
+        browserSetActive: setActive,
+      });
+      expect(calls(setActive)).toEqual([["c1"]]);
+    });
+
+    it("direct recovery attach does not run once the budget is spent", async () => {
+      vi.useFakeTimers();
+      try {
+        mountPane();
+        const setActive = vi.fn().mockResolvedValue({ ok: true });
+        const capture = vi.fn(async () => {
+          vi.setSystemTime(Date.now() + AE_CAPTURE_BUDGET_MS + 1);
+          return blank;
+        });
+        const pending = aeCaptureAgentTab(capture, "c1", viewing(), AGENT, {
+          browserSetActive: setActive,
+        });
+        await vi.advanceTimersByTimeAsync(3000);
+        const r = await pending;
+        expect(calls(setActive)).toEqual([["c1"]]);
+        expect(r.error).toContain("reattach=skipped");
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

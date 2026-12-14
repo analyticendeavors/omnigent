@@ -35,6 +35,8 @@ const CONV = "conv_relay";
 const mountPane = (id = CONV) => {
   const el = document.createElement("div");
   el.setAttribute("data-browser-pane-conversation", id);
+  el.setAttribute("data-browser-pane-active", "true");
+  el.getClientRects = () => [{ width: 10, height: 10 }] as unknown as DOMRectList;
   document.body.appendChild(el);
   return () => el.remove();
 };

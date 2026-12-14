@@ -127,6 +127,27 @@ describe("BrowserPane cold-start (no view yet)", () => {
     expect(bridge.browserOpenOrNavigate).not.toHaveBeenCalled();
   });
 
+  it("marks the pane active only while it is active and has a view", async () => {
+    installBridge({
+      browserHasView: vi.fn().mockResolvedValue({ exists: true, url: "https://example.com" }),
+    });
+    const { container, rerender } = render(<BrowserPane conversationId="conv_mark" active />);
+    const pane = () => container.querySelector("[data-browser-pane-conversation]");
+    await waitFor(() => expect(pane()?.getAttribute("data-browser-pane-active")).toBe("true"));
+    rerender(<BrowserPane conversationId="conv_mark" active={false} />);
+    await waitFor(() => expect(pane()?.hasAttribute("data-browser-pane-active")).toBe(false));
+  });
+
+  it("does not mark a pane that has no view", async () => {
+    const { container } = render(<BrowserPane conversationId="conv_none" active />);
+    await screen.findByRole("textbox", { name: "Address bar" });
+    expect(
+      container
+        .querySelector("[data-browser-pane-conversation]")
+        ?.hasAttribute("data-browser-pane-active"),
+    ).toBe(false);
+  });
+
   it("reports native view-cap failures instead of silently leaving a blank tab", async () => {
     installBridge({
       browserOpenOrNavigate: vi
