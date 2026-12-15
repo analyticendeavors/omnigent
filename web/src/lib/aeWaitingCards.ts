@@ -19,6 +19,7 @@ import {
 } from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { aeStoppedPrune } from "@/lib/aeStoppedSent";
 
 export type AeWaitingKind =
   | "decide"
@@ -441,6 +442,8 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
   const list = aeReadWaitingList((await readJson(res)) as Partial<AeWaitingList> | null);
   memo.tag = res.headers?.get?.("ETag") ?? null;
   memo.list = list;
+  // A stopped chat that left the list starts clean when it stops again.
+  aeStoppedPrune(list);
   return aeHoldLineAnswers(list);
 }
 

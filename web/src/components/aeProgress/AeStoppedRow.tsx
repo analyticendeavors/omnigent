@@ -2,23 +2,21 @@
 // dot, the title on one line, the short cause in red, the time, then Retry (filled), Fix it,
 // Open and x. Below 560 px (the row's own width) it stacks: title and time, the cause, then the buttons.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircleIcon } from "lucide-react";
 import { showToast } from "@/components/ui/toast";
 import { AE_BTN, AE_BTN_MAIN, AE_BTN_OTHER } from "@/lib/aeButtonLook";
 import { aeClock } from "@/lib/aeProgress";
 import { aeDismissStopped } from "@/lib/aeStoppedDismiss";
+import { aeFixStopped, aeRetryStopped, aeStoppedParts, aeStoppedRetry } from "@/lib/aeStoppedRow";
 import {
-  aeFixStopped,
+  AE_STOPPED_HOLD_MS,
   aeMarkStoppedFixed,
   aeMarkStoppedSent,
-  aeRetryStopped,
-  aeStoppedFixed,
-  aeStoppedParts,
-  aeStoppedRetry,
+  aeStoppedFixedAt,
   aeStoppedSentAt,
-} from "@/lib/aeStoppedRow";
+} from "@/lib/aeStoppedSent";
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { useNavigate } from "@/lib/routing";
@@ -42,12 +40,20 @@ export function AeStoppedRow({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
-  // Sent and queued belong to this failure (its id and time), read on every draw: the same chat
-  // failing again shows Retry and Fix it again. The counter only draws the row once more.
+  // Sent and queued are held by chat (lib/aeStoppedSent), read on every draw; the counter only
+  // draws the row again, after a tap and when a hold ends.
   const [, redraw] = useState(0);
-  const sentAt = aeStoppedSentAt(item);
-  const fixed = aeStoppedFixed(item);
   const sessionId = item.session_id;
+  const sentAt = sessionId ? aeStoppedSentAt(sessionId) : null;
+  const fixedAt = sessionId ? aeStoppedFixedAt(sessionId) : null;
+  const fixed = fixedAt !== null;
+  const held = [sentAt, fixedAt].filter((at): at is number => at !== null);
+  const holdEnds = held.length > 0 ? Math.min(...held) + AE_STOPPED_HOLD_MS : 0;
+  useEffect(() => {
+    if (!holdEnds) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), Math.max(0, holdEnds - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [holdEnds]);
   if (!sessionId) return null;
   const { title, cause } = aeStoppedParts(item);
   const how = aeStoppedRetry(item);
@@ -61,7 +67,7 @@ export function AeStoppedRow({
         void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
         return;
       }
-      aeMarkStoppedSent(item, Date.now());
+      aeMarkStoppedSent(sessionId);
       redraw((n) => n + 1);
     } catch (error) {
       showToast(`Retry not sent: ${error instanceof Error ? error.message : "try again"}.`);
@@ -73,7 +79,7 @@ export function AeStoppedRow({
     if (!here) return;
     try {
       aeFixStopped(here, item);
-      aeMarkStoppedFixed(item);
+      aeMarkStoppedFixed(sessionId);
       redraw((n) => n + 1);
     } catch (error) {
       showToast(`Fix it not queued: ${error instanceof Error ? error.message : "try again"}.`);

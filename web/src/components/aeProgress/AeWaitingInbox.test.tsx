@@ -58,8 +58,8 @@ vi.mock("@/store/chatStore", async () => {
 import { FileViewerContext } from "@/shell/FileViewerContext";
 import { aeBindWaitingClient } from "@/lib/aeServerQueue";
 import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
-import { aeResetStoppedSent } from "@/lib/aeStoppedRow";
-import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
+import { aeResetStoppedSent } from "@/lib/aeStoppedSent";
+import { type AeWaitingItem, type AeWaitingList, fetchAeWaiting } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { aeInboxGroups, aeInboxItems } from "@/lib/aeWaitingInbox";
 import { useChatStore } from "@/store/chatStore";
@@ -654,19 +654,60 @@ describe("a stopped chat's one row (vote A)", () => {
     expect(stoppedRow().getByTestId("ae-stopped-retry")).toBeTruthy();
   });
 
-  it("a newer failure of the same chat shows Retry and Fix it again", async () => {
+  const redrawWith = (view: ReturnType<typeof renderInbox>, items: AeWaitingItem[]) =>
+    view.rerender(
+      <QueryClientProvider client={clientOf}>
+        <AeWaitingInbox items={items} sessionId="lead_1" nowMs={0} />
+      </QueryClientProvider>,
+    );
+  // A Retry moves the chat's updated_at, which is the item's asked_at.
+  const NEWER = { ...STOPPED, asked_at: STOPPED.asked_at + 5 };
+
+  it("keeps Retry sent through a poll that still shows the chat failed, with no second post", async () => {
     const view = renderInbox([STOPPED], "lead_1");
     fireEvent.click(stoppedRow().getByTestId("ae-stopped-retry"));
     await stoppedRow().findByTestId("ae-stopped-sent");
-    const again = { ...STOPPED, asked_at: STOPPED.asked_at + 600 };
-    view.rerender(
-      <QueryClientProvider client={clientOf}>
-        <AeWaitingInbox items={[again]} sessionId="lead_1" nowMs={0} />
-      </QueryClientProvider>,
+    redrawWith(view, [NEWER]);
+    expect(stoppedRow().getByTestId("ae-stopped-sent")).toBeTruthy();
+    expect(stoppedRow().queryByTestId("ae-stopped-retry")).toBeNull();
+    expect(stoppedRow().queryByTestId("ae-stopped-fix")).toBeNull();
+    expect(continueMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Fix it queued through a newer time within the hold", () => {
+    const view = renderInbox([STOPPED], "lead_1");
+    fireEvent.click(stoppedRow().getByTestId("ae-stopped-fix"));
+    redrawWith(view, [NEWER]);
+    expect(stoppedRow().getByTestId("ae-stopped-fix")).toBeDisabled();
+    expect(queue()).toHaveLength(1);
+  });
+
+  it("offers Retry again once the chat left the list and stopped again", async () => {
+    const view = renderInbox([STOPPED], "lead_1");
+    fireEvent.click(stoppedRow().getByTestId("ae-stopped-retry"));
+    await stoppedRow().findByTestId("ae-stopped-sent");
+    // The next poll has no stopped item for the chat: it recovered.
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [], degraded: [] }), { status: 200 }),
     );
+    await fetchAeWaiting();
+    redrawWith(view, []);
+    redrawWith(view, [{ ...STOPPED, asked_at: STOPPED.asked_at + 900 }]);
     expect(stoppedRow().queryByTestId("ae-stopped-sent")).toBeNull();
     expect(stoppedRow().getByTestId("ae-stopped-retry")).toBeTruthy();
     expect(stoppedRow().getByTestId("ae-stopped-fix")).not.toBeDisabled();
+  });
+
+  it("offers Retry and Fix it again 90 seconds after the tap", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderInbox([STOPPED], "lead_1");
+    fireEvent.click(stoppedRow().getByTestId("ae-stopped-retry"));
+    await stoppedRow().findByTestId("ae-stopped-sent");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(stoppedRow().getByTestId("ae-stopped-sent")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(31_000));
+    expect(stoppedRow().queryByTestId("ae-stopped-sent")).toBeNull();
+    expect(stoppedRow().getByTestId("ae-stopped-retry")).toBeTruthy();
   });
 
   it("Retry resumes a lost runner", async () => {

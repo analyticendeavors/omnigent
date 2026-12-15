@@ -112,28 +112,3 @@ export function aeStoppedFixLine(item: AeWaitingItem): string {
 export function aeFixStopped(here: string, item: AeWaitingItem): void {
   aeDeliver(here, aeStoppedFixLine(item));
 }
-
-// Retry's sent time and Fix it's queueing, per failure: a row drawn again keeps them, and the
-// same chat failing again (a new time) shows Retry and Fix it again.
-const sentAt = new Map<string, number>();
-const fixed = new Set<string>();
-const failureKey = (item: AeWaitingItem) => `${item.id}@${item.asked_at}`;
-
-export const aeStoppedSentAt = (item: AeWaitingItem): number | null =>
-  sentAt.get(failureKey(item)) ?? null;
-
-export function aeMarkStoppedSent(item: AeWaitingItem, atMs: number): void {
-  sentAt.set(failureKey(item), atMs);
-}
-
-export const aeStoppedFixed = (item: AeWaitingItem): boolean => fixed.has(failureKey(item));
-
-export function aeMarkStoppedFixed(item: AeWaitingItem): void {
-  fixed.add(failureKey(item));
-}
-
-/** Tests only. */
-export function aeResetStoppedSent(): void {
-  sentAt.clear();
-  fixed.clear();
-}
