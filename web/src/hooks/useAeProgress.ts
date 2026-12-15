@@ -4,7 +4,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type AeProgressView, parseAeProgress } from "@/lib/aeProgress";
-import { aeCardSettled, aeListedIds } from "@/lib/aeSettledCards";
+import { aeCardSettled, aeHealthyIds } from "@/lib/aeSettledCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import type { AnyBlock } from "@/lib/blocks";
 import { authenticatedFetch } from "@/lib/identity";
@@ -100,13 +100,21 @@ export function useAeProgress(sessionId: string | null, enabled = true) {
   // the progress view again now, not at the next timer, so the step is not rebuilt as a task row.
   useEffect(() => {
     if (!on) return;
-    let prev = aeListedIds(queryClient.getQueryData(AE_WAITING_QUERY_KEY));
+    // Healthy list to healthy list only: a degraded read neither compares nor moves the baseline.
+    let prev = aeHealthyIds(queryClient.getQueryData(AE_WAITING_QUERY_KEY));
     return queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== "updated" || event.query.queryKey[1] !== AE_WAITING_QUERY_KEY[1]) return;
-      const next = aeListedIds(event.query.state.data as Parameters<typeof aeListedIds>[0]);
-      const settled = aeCardSettled(prev, next);
+      const next = aeHealthyIds(event.query.state.data as Parameters<typeof aeHealthyIds>[0]);
+      if (!next) return;
+      const settled = prev !== null && aeCardSettled(prev, next);
       prev = next;
-      if (settled) void queryClient.invalidateQueries({ queryKey: aeProgressQueryKey(sessionId) });
+      // Every mounted subscriber sees the same departure; an in-flight read is reused, not restarted.
+      if (settled) {
+        void queryClient.invalidateQueries(
+          { queryKey: aeProgressQueryKey(sessionId) },
+          { cancelRefetch: false },
+        );
+      }
     });
   }, [on, sessionId, queryClient]);
 

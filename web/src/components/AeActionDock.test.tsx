@@ -2185,7 +2185,8 @@ describe("the dock with this chat's open questions", () => {
       expect(within(line).getByTestId("ae-queued-list").className).not.toMatch(/\babsolute\b/);
     });
 
-    it("holds no task row for the step whose card's answer is queued", async () => {
+    // Guards 0731's rule: a queued card covers the step that names it.
+    it("holds no task row for the step whose card's answer is queued (0731)", async () => {
       const view = renderWithQuestions(PLAN_WITH_CARD, [], [], { s1: 1 });
       withQueuedCard(view, "card_budget");
       pressQuietly(await screen.findByTestId("ae-progress-track"));
@@ -2195,6 +2196,54 @@ describe("the dock with this chat's open questions", () => {
         .queryAllByTestId("ae-progress-move")
         .map((row) => row.dataset.item);
       expect(rows).not.toContain("step:s1:s11");
+    });
+
+    // Patch 0753: the queued answer sent, the card left the list, and the progress view still
+    // says the step is open until it is read again. No task row shows once it is read.
+    it("reads the progress view again when the queued card leaves, with no task row after", async () => {
+      let settled = false;
+      const open = PLAN_WITH_CARD;
+      const closed = {
+        ...PLAN_WITH_CARD,
+        asks: PLAN_WITH_CARD.asks.map((one) => ({
+          ...one,
+          checkpoints: one.checkpoints.map((step) =>
+            step.id === "s11" ? { ...step, state: "done", card_id: null } : step,
+          ),
+        })),
+      };
+      const view = renderWithQuestions(open, [], [], { s1: 1 });
+      const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
+      vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
+        String(input).endsWith("/progress") ? json(settled ? closed : open) : routes(input, init),
+      );
+      withQueuedCard(view, "card_budget");
+      const track = await screen.findByTestId("ae-progress-track");
+      const rows = () => screen.queryAllByTestId("ae-progress-move").map((row) => row.dataset.item);
+      pressQuietly(track);
+      expect(rows()).not.toContain("step:s1:s11");
+      // The answer sends: the card leaves the queue while the stale view still says open.
+      settled = true;
+      act(() => {
+        view.qc.setQueryData(AE_WAITING_QUERY_KEY, {
+          items: [],
+          queued: [],
+          counts: {},
+          total: 0,
+          degraded: [],
+        });
+      });
+      await vi.waitFor(() =>
+        expect(
+          vi
+            .mocked(authenticatedFetch)
+            .mock.calls.filter(([path]) => String(path).endsWith("/progress")).length,
+        ).toBeGreaterThan(1),
+      );
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 100);
+      });
+      expect(rows()).not.toContain("step:s1:s11");
     });
 
     // Re-shoot after patch 0707: with a progress record the tray closes after the last card,

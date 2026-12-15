@@ -79,7 +79,7 @@ describe("useAeProgress", () => {
     await act(
       () =>
         new Promise<void>((resolve) => {
-          setTimeout(resolve, 50);
+          setTimeout(resolve, 150);
         }),
     );
     expect(fetched).toHaveBeenCalledTimes(1);
@@ -209,8 +209,47 @@ describe("useAeProgress and the waiting list", () => {
       }),
     );
     await new Promise<void>((resolve) => {
-      setTimeout(resolve, 50);
+      setTimeout(resolve, 150);
     });
     expect(fetched.mock.calls.length).toBe(reads);
+  });
+
+  it("ignores a degraded list: it neither reads nor moves the baseline", async () => {
+    const { client, hook } = setup();
+    await waitFor(() => expect(hook.result.current.data).toBeTruthy());
+    const reads = fetched.mock.calls.length;
+    // A degraded list omits the queued card A while it is still open: no read.
+    act(() =>
+      client.setQueryData(AE_WAITING_QUERY_KEY, { items: [], queued: [], degraded: ["queue"] }),
+    );
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 150);
+    });
+    expect(fetched.mock.calls.length).toBe(reads);
+    // The next healthy list lacks A: it settled, so the view is read, against the healthy baseline.
+    act(() => client.setQueryData(AE_WAITING_QUERY_KEY, { items: [], queued: [] }));
+    await waitFor(() => expect(fetched.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it("reads once for a departure however many subscribers are mounted", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    fetched.mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 40);
+      });
+      return Response.json(AE_PROGRESS_SAMPLE);
+    });
+    client.setQueryData(AE_WAITING_QUERY_KEY, { items: [], queued: [{ id: "card_a" }] });
+    const wrap = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const hooks = [1, 2, 3].map(() => renderHook(() => useAeProgress(CONV), { wrapper: wrap }));
+    await waitFor(() => expect(hooks[0]!.result.current.data).toBeTruthy());
+    const reads = fetched.mock.calls.length;
+    act(() => client.setQueryData(AE_WAITING_QUERY_KEY, { items: [], queued: [] }));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 300);
+    });
+    expect(fetched.mock.calls.length).toBe(reads + 1);
   });
 });
