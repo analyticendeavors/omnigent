@@ -18130,6 +18130,25 @@ describe("chatStore — background cross-session flush", () => {
     expect(uploads).toEqual(["/v1/sessions/conv_idle/resources/files"]);
   });
 
+  it("enqueueFor on an idle chat: a failed upload requeues the line for Retry with its files", async () => {
+    seedSession("conv_up", []);
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/resources/files")) {
+        return mockResponse({ detail: "upload refused" }, { ok: false, status: 500 });
+      }
+      return defaultFetchHandler(input, init);
+    });
+    await useChatStore.getState().switchTo("conv_up");
+    useChatStore.setState({ boundAgentId: "agent_xyz", queuedMessages: [] });
+    const file = new File(["png!"], "shot.png", { type: "image/png" });
+    const line = "see the attached file(s) [card c1]";
+    useChatStore.getState().enqueueFor("conv_up", line, undefined, [file]);
+    await vi.waitFor(() =>
+      expect(useChatStore.getState().queuedMessages[0]?.requiresRetry).toBe(true),
+    );
+    expect(useChatStore.getState().queuedMessages[0]).toMatchObject({ text: line, files: [file] });
+  });
+
   it("enqueueFor keeps a busy chat's files on the queued line until it sends", async () => {
     const file = new File(["png!"], "shot.png", { type: "image/png" });
     const uploads: string[] = [];

@@ -973,6 +973,33 @@ describe("AeQuestionCards round 3", () => {
       }
     });
 
+    it("shows a failed send as not sent, keeps its files, and reopens when the line is deleted", async () => {
+      renderCards([item({})]);
+      const reply = screen.getByTestId("ae-q-reply");
+      const shot = png();
+      paste(reply, { files: [shot] });
+      fireEvent.keyDown(reply, { key: "Enter" });
+      await act(async () => {});
+      // The upload failed: the store puts the line back for Retry, files and marker kept.
+      act(() =>
+        useChatStore.setState((st) => ({
+          queuedMessages: st.queuedMessages.map((m) => ({ ...m, requiresRetry: true })),
+        })),
+      );
+      const note = screen.getByTestId("ae-q-note");
+      expect(note.textContent).toBe("Not sent, in your queue (Retry)");
+      expect(note.className).toContain("text-amber-700");
+      expect(queue()[0].files).toEqual([shot]);
+      expect((screen.getAllByTestId("ae-q-choice")[0] as HTMLButtonElement).disabled).toBe(true);
+
+      act(() => useChatStore.setState({ queuedMessages: [] }));
+      expect(screen.queryByTestId("ae-q-note")).toBeNull();
+      fireEvent.change(reply, { target: { value: "Keep $5" } });
+      fireEvent.keyDown(reply, { key: "Enter" });
+      await act(async () => {});
+      expect(posts()).toEqual([answerPost("Keep $5")]);
+    });
+
     it("leaves a text paste to the box", () => {
       renderCards([item({})]);
       expect(paste(screen.getByTestId("ae-q-reply"), { text: "plain words" })).toBe(true);

@@ -13,6 +13,7 @@ import {
   aeQueuedClear,
   aeQueuedExplain,
   aeQueuedPosition,
+  aeQueuedRetry,
   aeStepClearedLine,
   aeStepDoneLine,
   aeStripFormatChars,
@@ -155,6 +156,15 @@ describe("the chat's lines match the server's words", () => {
       'The user cleared the step "Run the tests": already done. Mark it done or dropped in ' +
         "set_progress. [step s7]",
     );
+  });
+
+  it("counts a card's failed answer line for Retry apart from its queue position", () => {
+    const line = { conversationId: "conv_a", text: aeAnswerLine(card, "Yes"), requiresRetry: true };
+    expect(aeQueuedPosition(card, [line])).toBeNull();
+    expect(aeQueuedRetry(card, [line])).toBe(true);
+    expect(aeQueuedRetry(card, [{ ...line, requiresRetry: false }])).toBe(false);
+    expect(aeQueuedRetry(card, [{ ...line, conversationId: "conv_b" }])).toBe(false);
+    expect(aeQueuedRetry(card, [{ ...line, text: aeExplainLine(card) }])).toBe(false);
   });
 
   it("puts the marker on its own line under an answer of several lines, so a quoted last line still counts", () => {

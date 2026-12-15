@@ -47,7 +47,12 @@ import {
   AE_TILE_MAIN,
 } from "@/lib/aeButtonLook";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
-import { aeOrdinal, aeQueuedExplain, aeQueuedPosition } from "@/lib/aeWaitingActions";
+import {
+  aeOrdinal,
+  aeQueuedExplain,
+  aeQueuedPosition,
+  aeQueuedRetry,
+} from "@/lib/aeWaitingActions";
 import { aeAnswerItem, aeExplainItem, aeRestoreCard } from "@/lib/aeWaitingInbox";
 import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
 import { useChatStore } from "@/store/chatStore";
@@ -366,8 +371,10 @@ export function QuestionCard({
   // Answered while a line carrying its marker waits in the chat's queue, while that line is
   // sending, or once the server reports the chat has it; deleting the queued line undoes it.
   const queuedAt = aeQueuedPosition(item, queued);
+  // The answer's send failed and its line waits for Retry: not answered, yet not open either.
+  const retry = !queuedAt && aeQueuedRetry(item, queued);
   const sending = aeActionInFlight(item.id);
-  const done = Boolean(queuedAt || item.answered_pending || sending?.kind === "answer");
+  const done = Boolean(queuedAt || retry || item.answered_pending || sending?.kind === "answer");
   // Set on the tap itself, so a second tap before the queue re-renders the card queues nothing;
   // cleared once the card is answerable again (its queued line deleted).
   const queuedRef = useRef(false);
@@ -778,14 +785,16 @@ export function QuestionCard({
       {busy && (
         <p
           role="status"
-          className={cn("mt-1.5 text-xs", gone ? AMBER_TEXT : "text-muted-foreground")}
+          className={cn("mt-1.5 text-xs", gone || retry ? AMBER_TEXT : "text-muted-foreground")}
           data-testid="ae-q-note"
         >
           {gone
             ? "Answered elsewhere"
             : queuedAt
               ? `Answered, in your queue (${aeOrdinal(queuedAt)})`
-              : "Answered, the chat reads it next"}
+              : retry
+                ? "Not sent, in your queue (Retry)"
+                : "Answered, the chat reads it next"}
         </p>
       )}
       {viewer && (

@@ -151,6 +151,21 @@ export function aeQueuedPosition(
   return at === -1 ? null : at + 1;
 }
 
+/**
+ * Whether an answer of this item waits in its chat's queue for Retry after a failed send. Only
+ * the card's own display counts it; `aeQueuedPosition` and the holds leave such a line out.
+ */
+export function aeQueuedRetry(item: AeWaitingItem, queued: readonly AeQueuedLike[]): boolean {
+  if (!item.session_id || aeItemMarkers(item).length === 0) return false;
+  return queued.some(
+    (m) =>
+      m.conversationId === item.session_id &&
+      m.requiresRetry === true &&
+      lineKind(m.text) === "answer" &&
+      carries(item, m.text),
+  );
+}
+
 /** Whether a clear of this item waits in its chat's queue (its row is hidden meanwhile). */
 export function aeQueuedClear(item: AeWaitingItem, queued: readonly AeQueuedLike[]): boolean {
   if (!item.session_id) return false;
