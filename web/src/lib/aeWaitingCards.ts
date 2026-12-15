@@ -63,6 +63,10 @@ export interface AeWaitingItem {
   answered_pending?: boolean;
   /** The item's chat is stopped. */
   session_stopped?: boolean;
+  /** A `stopped` item: its last-error code ("" when none); missing from an older server. */
+  code?: string | null;
+  /** A `stopped` item: the bare cause phrase; missing from an older server. */
+  reason?: string | null;
   /** A step's own id and chat, apart from the prefixed `id`. */
   step_id?: string;
   /** The recommended choice's index; null or missing when the asker recommends none. */

@@ -16,9 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { showToast } from "@/components/ui/toast";
-import { aeDismissStopped } from "@/lib/aeStoppedDismiss";
 import { aeClock } from "@/lib/aeProgress";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
 import {
@@ -65,6 +63,7 @@ import {
   AE_EXPLAIN_Q,
 } from "@/lib/aeButtonLook";
 import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
+import { AeStoppedRow } from "@/components/aeProgress/AeStoppedRow";
 import { AeMergeForMe } from "@/components/aeProgress/AeMergeForMe";
 import { AE_MERGE_FOR_ME_WORDS, aeMergePr } from "@/lib/aeMergeForMe";
 
@@ -122,7 +121,6 @@ function KindButtons({
   const here = useContext(HereChat);
   const isStep = aeIsStepId(item.id);
   if (item.kind === "merge") return null;
-  if (item.kind === "stopped") return <StoppedActions item={item} here={here} />;
   if (item.kind === "prompt" || item.kind === "stuck") {
     return <PromptActions item={item} here={here} />;
   }
@@ -463,6 +461,7 @@ export function AeWaitingRow({
     xRef.current?.focus();
     setRefocusX(false);
   }, [refocusX, asking]);
+  if (item.kind === "stopped") return <AeStoppedRow item={item} here={here} nowMs={nowMs} />;
   const clearable = aeCanClear(item);
   // A line the queue took and is sending still counts as answered until the list is read again.
   const sending = aeActionInFlight(item.id)?.kind === "answer";
@@ -718,42 +717,6 @@ function RowExplain({ item }: { item: AeWaitingItem }) {
 }
 
 /** Jump: a chat link in the app, a pull request in a new tab. */
-/** A stopped chat's Open chat and Dismiss (vote 4A); Dismiss clears it on the server. */
-function StoppedActions({ item, here }: { item: AeWaitingItem; here: string | null }) {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const sessionId = item.session_id;
-  if (!sessionId) return null;
-  return (
-    <span className="contents">
-      {sessionId !== here && (
-        <button
-          type="button"
-          className={OTHER_BTN}
-          onClick={() => navigate(`/c/${encodeURIComponent(sessionId)}`)}
-          data-testid="ae-row-open-chat"
-        >
-          Open chat ›
-        </button>
-      )}
-      <button
-        type="button"
-        className={OTHER_BTN}
-        onClick={() =>
-          aeDismissStopped(queryClient, sessionId).catch((error: unknown) =>
-            showToast(
-              `Could not dismiss it: ${error instanceof Error ? error.message : "try again"}.`,
-            ),
-          )
-        }
-        data-testid="ae-row-dismiss-stopped"
-      >
-        Dismiss
-      </button>
-    </span>
-  );
-}
-
 /** A pop-up is answered where its ApprovalCard shows what it would run: its chat, or the dock's
  * helper card. The row shows only "wants to call Bash", so it offers Open chat, never Allow. */
 function PromptActions({ item, here }: { item: AeWaitingItem; here: string | null }) {
@@ -983,9 +946,16 @@ function Group({
   nowMs: number;
   onClear: (item: AeWaitingItem, reason: AeDismissReason) => void;
 }) {
+  // A stopped row carries its own dot and title, so a chat of only that needs no heading; a rule
+  // parts it from the row above, as the rows of one list.
+  const onlyStopped = group.items.every((item) => item.kind === "stopped");
   return (
-    <div data-testid="ae-inbox-group" data-stopped={group.stopped ? "" : undefined}>
-      {heading && (
+    <div
+      data-testid="ae-inbox-group"
+      data-stopped={group.stopped ? "" : undefined}
+      className={onlyStopped ? "border-t border-foreground/10 first-of-type:border-t-0" : undefined}
+    >
+      {heading && !onlyStopped && (
         <div className="mt-1.5 mb-px flex items-center gap-2 text-xs text-foreground/80 first:mt-0 dark:text-[#c9ccd4]">
           <span
             aria-hidden="true"

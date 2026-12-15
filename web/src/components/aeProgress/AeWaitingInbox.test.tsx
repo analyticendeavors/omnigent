@@ -14,6 +14,15 @@ vi.mock("@/lib/routing", () => ({
   ),
 }));
 const copyMock = vi.hoisted(() => vi.fn(async (_text: string) => {}));
+const continueMock = vi.hoisted(() => vi.fn(async (_sid: string) => {}));
+const retryMock = vi.hoisted(() =>
+  vi.fn(async (_sid: string) => ({ queued: true, recovered: true }) as Record<string, unknown>),
+);
+vi.mock("@/lib/sessionsApi", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  continueFailedTurn: continueMock,
+  retrySession: retryMock,
+}));
 vi.mock("@/lib/clipboard", () => ({ copyText: copyMock }));
 // The chat's queue, live: every line the inbox hands a chat lands here and re-renders the rows.
 vi.mock("@/store/chatStore", async () => {
@@ -45,6 +54,7 @@ vi.mock("@/store/chatStore", async () => {
 import { FileViewerContext } from "@/shell/FileViewerContext";
 import { aeBindWaitingClient } from "@/lib/aeServerQueue";
 import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
+import { aeResetStoppedSent } from "@/lib/aeStoppedRow";
 import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { aeInboxGroups, aeInboxItems } from "@/lib/aeWaitingInbox";
@@ -142,6 +152,9 @@ beforeEach(() => {
   aeResetActionsInFlight();
   navigateMock.mockReset();
   copyMock.mockClear();
+  continueMock.mockClear();
+  retryMock.mockClear();
+  aeResetStoppedSent();
   fetchMock.mockReset();
   fetchMock.mockImplementation(okPost);
 });
@@ -577,23 +590,91 @@ describe("the grouped inbox across the 720 px switch", () => {
   });
 });
 
-describe("W5: a stopped chat's row (vote 4A)", () => {
+describe("a stopped chat's one row (vote A)", () => {
   const STOPPED = item({
     id: "stopped:conv_s",
     kind: "stopped",
-    text: "Stopped: needs a new Krisp sign-in code",
+    text: "Codex review: PR 443: model service error",
+    code: "transient_upstream_error",
+    reason: "model service error",
     choices: [],
     session_id: "conv_s",
-    session_title: "Krisp notes",
+    session_title: "Codex review: PR 443",
     session_stopped: true,
+    asked_at: 1_700_000_000,
+  });
+  const stoppedRow = () => within(screen.getByTestId("ae-stopped-row"));
+
+  it("draws the title, the cause and the buttons on one row, with no group heading", () => {
+    renderInbox([STOPPED, item({ session_id: "conv_b", session_title: "Other chat" })]);
+    expect(screen.queryByText("stopped on you")).toBeNull();
+    const r = stoppedRow();
+    expect(r.getByTestId("ae-stopped-title")).toHaveTextContent(/^Codex review: PR 443$/);
+    expect(r.getByTestId("ae-stopped-cause")).toHaveTextContent(/^model service error$/);
+    expect(r.getByTestId("ae-stopped-time")).toBeTruthy();
+    expect(r.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Retry",
+      "Fix it",
+      "Open ›",
+      "×",
+    ]);
   });
 
-  it("offers Open chat and Dismiss, and Dismiss clears it on the server", async () => {
+  it("Retry continues a model service error in place and shows it sent", async () => {
+    renderInbox([STOPPED]);
+    fireEvent.click(stoppedRow().getByTestId("ae-stopped-retry"));
+    expect(await stoppedRow().findByTestId("ae-stopped-sent")).toHaveTextContent(/^Retry sent /);
+    expect(continueMock).toHaveBeenCalledWith("conv_s");
+    expect(retryMock).not.toHaveBeenCalled();
+    expect(stoppedRow().queryByTestId("ae-stopped-retry")).toBeNull();
+    expect(stoppedRow().queryByTestId("ae-stopped-fix")).toBeNull();
+    expect(stoppedRow().getByTestId("ae-row-open-chat")).toBeTruthy();
+  });
+
+  it("Retry resumes a lost runner", async () => {
+    renderInbox([{ ...STOPPED, code: "runner_unavailable", reason: "lost its runner" }]);
+    fireEvent.click(stoppedRow().getByTestId("ae-stopped-retry"));
+    await stoppedRow().findByTestId("ae-stopped-sent");
+    expect(retryMock).toHaveBeenCalledWith("conv_s");
+    expect(continueMock).not.toHaveBeenCalled();
+  });
+
+  it("offers no Retry when it ran out of context, and Fix it is the main button", () => {
+    renderInbox([{ ...STOPPED, code: "context_length_exceeded", reason: "ran out of context" }]);
+    expect(stoppedRow().queryByTestId("ae-stopped-retry")).toBeNull();
+    expect(stoppedRow().getByTestId("ae-stopped-fix").className).toContain("bg-primary");
+  });
+
+  it("Fix it queues the root-cause line in this chat, naming and linking the stopped one", () => {
+    renderInbox([STOPPED], "lead_1");
+    fireEvent.click(stoppedRow().getByTestId("ae-stopped-fix"));
+    const [line] = queue();
+    expect(line.conversationId).toBe("lead_1");
+    expect(line.text).toContain('"Codex review: PR 443" (/c/conv_s)');
+    expect(line.text).toContain("model service error");
+    expect(line.text).toMatch(/root cause/);
+    expect(stoppedRow().getByTestId("ae-stopped-fix")).toBeDisabled();
+  });
+
+  it("falls back to the text when an older server sends no code or reason", () => {
+    renderInbox([
+      {
+        ...STOPPED,
+        code: undefined,
+        reason: undefined,
+        text: "Codex review: PR 443: lost its runner",
+      },
+    ]);
+    expect(stoppedRow().getByTestId("ae-stopped-cause")).toHaveTextContent(/^lost its runner$/);
+    expect(stoppedRow().getByTestId("ae-stopped-retry")).toBeTruthy();
+  });
+
+  it("Open goes to the chat, and x clears it on the server", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     renderInbox([STOPPED]);
-    const line = screen.getByTestId("ae-progress-move");
-    expect(within(line).getByTestId("ae-row-open-chat")).toHaveTextContent("Open chat");
-    fireEvent.click(within(line).getByTestId("ae-row-dismiss-stopped"));
+    fireEvent.click(stoppedRow().getByTestId("ae-row-open-chat"));
+    expect(navigateMock).toHaveBeenCalledWith("/c/conv_s");
+    fireEvent.click(stoppedRow().getByRole("button", { name: "Dismiss: Codex review: PR 443" }));
     await vi.waitFor(() =>
       expect(fetchMock.mock.calls.some(([path]) => path === "/v1/ae/stopped/dismiss")).toBe(true),
     );
