@@ -106,7 +106,7 @@ const FAILURE_CODE_DESCRIPTIONS: Record<string, string> = {
     "The agent CLI on the host is too old for the selected model. Update it on the host, then start a new session.",
 };
 
-const RETRYABLE_ERROR_CODES = new Set([
+export const RETRYABLE_ERROR_CODES = new Set([
   "required_terminal_exited",
   "terminal_launch_failed",
   "runner_disconnected",

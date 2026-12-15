@@ -11,13 +11,16 @@ import { aeClock } from "@/lib/aeProgress";
 import { aeDismissStopped } from "@/lib/aeStoppedDismiss";
 import {
   aeFixStopped,
+  aeMarkStoppedFixed,
   aeMarkStoppedSent,
   aeRetryStopped,
+  aeStoppedFixed,
   aeStoppedParts,
   aeStoppedRetry,
   aeStoppedSentAt,
 } from "@/lib/aeStoppedRow";
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 
@@ -39,8 +42,11 @@ export function AeStoppedRow({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const [sentAt, setSentAt] = useState(() => aeStoppedSentAt(item));
-  const [fixed, setFixed] = useState(false);
+  // Sent and queued belong to this failure (its id and time), read on every draw: the same chat
+  // failing again shows Retry and Fix it again. The counter only draws the row once more.
+  const [, redraw] = useState(0);
+  const sentAt = aeStoppedSentAt(item);
+  const fixed = aeStoppedFixed(item);
   const sessionId = item.session_id;
   if (!sessionId) return null;
   const { title, cause } = aeStoppedParts(item);
@@ -50,10 +56,13 @@ export function AeStoppedRow({
     if (!how) return;
     setBusy(true);
     try {
-      await aeRetryStopped(sessionId, how);
-      const at = Date.now();
-      aeMarkStoppedSent(item, at);
-      setSentAt(at);
+      if ((await aeRetryStopped(sessionId, how)) === "stale") {
+        showToast("That chat is not stopped any more; the list is read again.");
+        void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+        return;
+      }
+      aeMarkStoppedSent(item, Date.now());
+      redraw((n) => n + 1);
     } catch (error) {
       showToast(`Retry not sent: ${error instanceof Error ? error.message : "try again"}.`);
     } finally {
@@ -64,7 +73,8 @@ export function AeStoppedRow({
     if (!here) return;
     try {
       aeFixStopped(here, item);
-      setFixed(true);
+      aeMarkStoppedFixed(item);
+      redraw((n) => n + 1);
     } catch (error) {
       showToast(`Fix it not queued: ${error instanceof Error ? error.message : "try again"}.`);
     }

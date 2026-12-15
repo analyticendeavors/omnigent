@@ -18,8 +18,12 @@ const continueMock = vi.hoisted(() => vi.fn(async (_sid: string) => {}));
 const retryMock = vi.hoisted(() =>
   vi.fn(async (_sid: string) => ({ queued: true, recovered: true }) as Record<string, unknown>),
 );
+const getSessionMock = vi.hoisted(() =>
+  vi.fn(async (_sid: string) => ({ status: "failed", archived: false, pendingElicitations: [] })),
+);
 vi.mock("@/lib/sessionsApi", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
+  getSession: getSessionMock,
   continueFailedTurn: continueMock,
   retrySession: retryMock,
 }));
@@ -154,6 +158,7 @@ beforeEach(() => {
   copyMock.mockClear();
   continueMock.mockClear();
   retryMock.mockClear();
+  getSessionMock.mockClear();
   aeResetStoppedSent();
   fetchMock.mockReset();
   fetchMock.mockImplementation(okPost);
@@ -631,6 +636,39 @@ describe("a stopped chat's one row (vote A)", () => {
     expect(stoppedRow().getByTestId("ae-row-open-chat")).toBeTruthy();
   });
 
+  it("Retry posts nothing to a chat that is no longer stopped, and reads the list again", async () => {
+    getSessionMock.mockResolvedValueOnce({
+      status: "running",
+      archived: false,
+      pendingElicitations: [],
+    });
+    const invalidate = vi.fn();
+    renderInbox([STOPPED]);
+    clientOf.invalidateQueries = invalidate as never;
+    fireEvent.click(stoppedRow().getByTestId("ae-stopped-retry"));
+    await vi.waitFor(() => expect(invalidate).toHaveBeenCalled());
+    expect(getSessionMock).toHaveBeenCalledWith("conv_s");
+    expect(continueMock).not.toHaveBeenCalled();
+    expect(retryMock).not.toHaveBeenCalled();
+    expect(stoppedRow().queryByTestId("ae-stopped-sent")).toBeNull();
+    expect(stoppedRow().getByTestId("ae-stopped-retry")).toBeTruthy();
+  });
+
+  it("a newer failure of the same chat shows Retry and Fix it again", async () => {
+    const view = renderInbox([STOPPED], "lead_1");
+    fireEvent.click(stoppedRow().getByTestId("ae-stopped-retry"));
+    await stoppedRow().findByTestId("ae-stopped-sent");
+    const again = { ...STOPPED, asked_at: STOPPED.asked_at + 600 };
+    view.rerender(
+      <QueryClientProvider client={clientOf}>
+        <AeWaitingInbox items={[again]} sessionId="lead_1" nowMs={0} />
+      </QueryClientProvider>,
+    );
+    expect(stoppedRow().queryByTestId("ae-stopped-sent")).toBeNull();
+    expect(stoppedRow().getByTestId("ae-stopped-retry")).toBeTruthy();
+    expect(stoppedRow().getByTestId("ae-stopped-fix")).not.toBeDisabled();
+  });
+
   it("Retry resumes a lost runner", async () => {
     renderInbox([{ ...STOPPED, code: "runner_unavailable", reason: "lost its runner" }]);
     fireEvent.click(stoppedRow().getByTestId("ae-stopped-retry"));
@@ -650,9 +688,9 @@ describe("a stopped chat's one row (vote A)", () => {
     fireEvent.click(stoppedRow().getByTestId("ae-stopped-fix"));
     const [line] = queue();
     expect(line.conversationId).toBe("lead_1");
-    expect(line.text).toContain('"Codex review: PR 443" (/c/conv_s)');
-    expect(line.text).toContain("model service error");
-    expect(line.text).toMatch(/root cause/);
+    expect(line.text).toBe(
+      "The chat /c/conv_s stopped: model service error. Open it, find the root cause and fix it.",
+    );
     expect(stoppedRow().getByTestId("ae-stopped-fix")).toBeDisabled();
   });
 
