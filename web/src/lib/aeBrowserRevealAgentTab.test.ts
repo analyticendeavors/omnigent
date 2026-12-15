@@ -3,6 +3,7 @@ import {
   AE_AGENT_TAB_HIDDEN_HINT,
   AE_CAPTURE_ATTEMPT_MS,
   AE_CAPTURE_BUDGET_MS,
+  AE_CAPTURE_ERROR_KEEP_MS,
   AE_FRAME_WAIT_MS,
   aeCaptureAgentTab,
   aeResetBrowserHostActive,
@@ -164,9 +165,12 @@ describe("aeCaptureAgentTab", () => {
     beforeEach(() => void vi.useFakeTimers());
     afterEach(() => void vi.useRealTimers());
     /** Run one call to its end on the fake clock; returns the result and the time it took. */
-    const timed = async (capture: () => Promise<{ ok: boolean; dataUrl?: string }>) => {
+    const timed = async (
+      capture: () => Promise<{ ok: boolean; dataUrl?: string; error?: string }>,
+      id = "c1",
+    ) => {
       const start = Date.now();
-      const p = aeCaptureAgentTab(capture, "c1", viewing(), AGENT).then((r) => ({
+      const p = aeCaptureAgentTab(capture, id, viewing(id), AGENT).then((r) => ({
         r,
         ms: Date.now() - start,
       }));
@@ -208,21 +212,79 @@ describe("aeCaptureAgentTab", () => {
       const { r } = await timed(capture);
       expect(r.error).toContain("did not finish the screenshot");
       expect(r.error).not.toContain("An earlier capture");
+      expect(r.error).not.toContain(AE_AGENT_TAB_HIDDEN_HINT);
       expect(capture).toHaveBeenCalledTimes(1);
     });
 
-    it("replaces the shell's own deadline text with the hang error", async () => {
+    it.each([
+      ["the 0.25 shell", "the page didn't respond before the action's time ran out.", 1],
+      ["aeBrowserCapture.js", "screenshot timed out after 5 s: the view did not paint.", 500],
+    ])("reads the timeout text of %s as a hang, with no retry", async (_label, error, early) => {
+      showOther();
       const capture = vi.fn(
         (opts?: { deadlineAt?: number }) =>
           new Promise<{ ok: boolean; error: string }>((resolve) => {
             setTimeout(
-              () => resolve({ ok: false, error: "the page didn't respond" }),
-              (opts?.deadlineAt ?? 0) - Date.now(),
+              () => resolve({ ok: false, error }),
+              (opts?.deadlineAt ?? 0) - Date.now() - early,
             );
           }),
       );
       const { r } = await timed(capture);
       expect(r.error).toContain("did not finish the screenshot");
+      expect(capture).toHaveBeenCalledTimes(1);
+      // The timeout text is not an error worth naming later.
+      expect((await timed(vi.fn(hang))).r.error).not.toContain("An earlier capture");
+    });
+
+    it("keeps each chat's error when another chat captures or fails", async () => {
+      const viz = vi.fn().mockResolvedValue({ ok: false, error: "UnknownVizError" });
+      const other = vi.fn().mockResolvedValue({ ok: false, error: "OtherError" });
+      await timed(viz);
+      await timed(other, "c2");
+      const first = (await timed(vi.fn(hang))).r.error;
+      expect(first).toContain("UnknownVizError");
+      expect(first).not.toContain("OtherError");
+      await timed(vi.fn().mockResolvedValue(ok), "c2");
+      expect((await timed(vi.fn(hang))).r.error).toContain("UnknownVizError");
+      expect((await timed(vi.fn(hang), "c2")).r.error).not.toContain("An earlier capture");
+    });
+
+    it("stops naming an old error", async () => {
+      await timed(vi.fn().mockResolvedValue({ ok: false, error: "UnknownVizError" }));
+      await vi.advanceTimersByTimeAsync(AE_CAPTURE_ERROR_KEEP_MS);
+      expect((await timed(vi.fn(hang))).r.error).not.toContain("UnknownVizError");
+    });
+
+    it("ignores the late answer of a capture it gave up on", async () => {
+      const late = () =>
+        new Promise<{ ok: boolean; error: string }>((resolve) => {
+          setTimeout(() => resolve({ ok: false, error: "LateError" }), AE_CAPTURE_ATTEMPT_MS * 2);
+        });
+      await timed(late);
+      expect((await timed(vi.fn(hang))).r.error).not.toContain("LateError");
+    });
+
+    it.each([
+      ["hung", "did not finish the screenshot", hang],
+      ["error", "UnknownVizError", () => Promise.reject(new Error("UnknownVizError"))],
+    ])("reports reattach=%s, not a blank image", async (label, text, recovery) => {
+      mountPane();
+      const capture = vi
+        .fn()
+        .mockResolvedValueOnce(blank)
+        .mockResolvedValueOnce(blank)
+        .mockResolvedValueOnce(blank)
+        .mockImplementation(recovery);
+      const p = aeCaptureAgentTab(capture, "c1", viewing(), AGENT, {
+        browserSetActive: vi.fn().mockResolvedValue({ ok: true }),
+      });
+      await vi.advanceTimersByTimeAsync(SERVER_ACTION_TIMEOUT_MS);
+      const r = await p;
+      expect(capture).toHaveBeenCalledTimes(4);
+      expect(r.error).toContain(text);
+      expect(r.error).toContain(`reattach=${label}`);
+      expect(r.error).not.toContain(AE_BLANK_CAPTURE_ERROR);
     });
 
     it("forgets the earlier error after a good capture", async () => {

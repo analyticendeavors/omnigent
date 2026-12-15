@@ -185,10 +185,22 @@ describe("captureBrowserView", () => {
     assert.deepEqual(s.state().bounds, { x: 5, y: 6, width: 300, height: 200 });
   });
 
-  it("reports a 10 s timeout message by default seconds", async () => {
+  it("names the timeout in seconds", async () => {
     const s = setup({ attached: true, active: "c1", captures: ["hang"] });
     const r = await run(s, { timeoutMs: 1000 });
     assert.match(r.error, /timed out after 1 s: the browser view did not paint/);
+  });
+
+  it("ends a hang before the page's own 5 s limit, so the next capture is not queued", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const s = setup({ attached: true, active: "c1", captures: ["hang", "full"] });
+    const first = run(s);
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    t.mock.timers.tick(4999);
+    assert.match((await first).error, /^screenshot timed out after 5 s/);
+    assert.equal((await run(s)).ok, true);
   });
 
   it("returns the rejection message and cleans up", async () => {

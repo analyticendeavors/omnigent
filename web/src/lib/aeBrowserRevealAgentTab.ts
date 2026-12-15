@@ -93,20 +93,39 @@ const usable = (r: AeCaptureResult | undefined): boolean =>
 const isBlankOk = (r: AeCaptureResult): boolean =>
   r.ok && !!r.dataUrl && aeIsBlankCapture(r.dataUrl);
 
-/** The last error a capture itself gave, so a later hang can name it. */
-let lastCaptureError: { id: string; error: string } | undefined;
+/** How long a capture error is worth naming; each hang that names it renews it. */
+export const AE_CAPTURE_ERROR_KEEP_MS = 10 * 60_000;
 
-/** Test helper: forget the remembered capture error. */
+/** The last error a capture itself gave, per chat, so a later hang there can name it. */
+const lastCaptureErrors = new Map<string, { error: string; at: number }>();
+
+/** Test helper: forget the remembered capture errors. */
 export function aeResetCaptureError(): void {
-  lastCaptureError = undefined;
+  lastCaptureErrors.clear();
 }
 
-const hungError = (id: string): string =>
-  `The desktop app did not finish the screenshot within ${AE_CAPTURE_ATTEMPT_MS / 1000} s.` +
-  (lastCaptureError?.id === id
-    ? ` An earlier capture in this chat failed with: ${lastCaptureError.error}.`
-    : "") +
-  " browser_snapshot still reads the page.";
+const rememberCaptureError = (id: string, error: string): void => {
+  const now = Date.now();
+  for (const [key, seen] of lastCaptureErrors) {
+    if (now - seen.at >= AE_CAPTURE_ERROR_KEEP_MS) lastCaptureErrors.delete(key);
+  }
+  lastCaptureErrors.set(id, { error, at: now });
+};
+
+const hungError = (id: string): string => {
+  const seen = lastCaptureErrors.get(id);
+  const known = seen && Date.now() - seen.at < AE_CAPTURE_ERROR_KEEP_MS ? seen.error : undefined;
+  if (known) rememberCaptureError(id, known);
+  return (
+    `The desktop app did not finish the screenshot within ${AE_CAPTURE_ATTEMPT_MS / 1000} s.` +
+    (known ? ` An earlier capture in this chat failed with: ${known}.` : "") +
+    " browser_snapshot still reads the page."
+  );
+};
+
+/** The desktop app's own timeout texts (the 0.25 shell's deadline, and aeBrowserCapture.js).
+ *  They mean the capture hung, also when they arrive just ahead of the timer here. */
+const SHELL_TIMEOUT = /^(the page didn't respond before|screenshot timed out after)/;
 
 /** One capture call, ended at its own limit here too, because a shell older than the
  *  `deadlineAt` option ignores it. `hung` marks a call that gave no answer. Never throws. */
@@ -129,12 +148,11 @@ async function aeCaptureOnce(
   };
   const result = await Promise.race([call(), limit]);
   clearTimeout(timer);
-  // The shell's own deadline answer can arrive just ahead of this timer.
-  if (!result || (!result.ok && Date.now() >= until)) {
+  if (!result || (!result.ok && SHELL_TIMEOUT.test(result.error ?? ""))) {
     return { result: { ok: false, error: hungError(id) }, hung: true };
   }
-  if (usable(result)) lastCaptureError = undefined;
-  else if (!result.ok && result.error) lastCaptureError = { id, error: result.error };
+  if (usable(result)) lastCaptureErrors.delete(id);
+  else if (!result.ok && result.error) rememberCaptureError(id, result.error);
   return { result, hung: false };
 }
 
@@ -303,7 +321,8 @@ export async function aeCaptureAgentTab(
     result = await attempt();
     if (usable(result)) return result;
   }
-  if (!revealed && !isBlankOk(result)) return result;
+  // A hang says nothing about the tab, so it goes back without the agent tab hint.
+  if (hung || (!revealed && !isBlankOk(result))) return result;
   let diag = "";
   if (isBlankOk(result)) {
     const outcome = await aeDiagnoseBlank(
@@ -321,6 +340,7 @@ export async function aeCaptureAgentTab(
     if (outcome.good) return outcome.good;
     diag = ` ${outcome.diag}`;
     if (!view.alive()) return stopped;
+    if (outcome.failed) return { ok: false, error: `${outcome.failed}${diag}` };
   }
   const why = result.ok ? AE_BLANK_CAPTURE_ERROR : (result.error ?? "No browser open");
   if (!revealed) return { ok: false, error: `${why}${diag}` };
@@ -331,7 +351,8 @@ export async function aeCaptureAgentTab(
  *  screen with its view attached, detach, re-attach and capture once more. Ownership
  *  (relay alive, chat on screen, agent tab selected, budget left, attach state) is
  *  re-read right before each bridge call, so a switch during an await never attaches
- *  the wrong view. */
+ *  the wrong view. `failed` is the error of a re-attach capture that hung or was
+ *  rejected, which is not a blank image. */
 async function aeDiagnoseBlank(
   capture: (opts?: AeCaptureOpts) => Promise<AeCaptureResult>,
   id: string,
@@ -343,7 +364,7 @@ async function aeDiagnoseBlank(
   deadlineAt: number,
   ctx: { set: string; mounted: AeRel },
   recover: boolean,
-): Promise<{ good?: AeCaptureResult; diag: string }> {
+): Promise<{ good?: AeCaptureResult; failed?: string; diag: string }> {
   let hasView = "n/a";
   let url = "n/a";
   if (typeof bridge?.browserHasView === "function") {
@@ -386,6 +407,7 @@ async function aeDiagnoseBlank(
   let len = last.dataUrl?.length ?? 0;
   let reattach = "skipped";
   let good: AeCaptureResult | undefined;
+  let failedCapture: string | undefined;
   const attachAndCapture = async () => {
     let attachedOk = await tryAttach();
     if (!attachedOk && canAttach()) attachedOk = await tryAttach();
@@ -397,10 +419,13 @@ async function aeDiagnoseBlank(
     await nextFrame();
     await nextFrame();
     if (view.alive() && Date.now() < deadlineAt) {
-      const { result: r } = await aeCaptureOnce(capture, id, deadlineAt);
+      const { result: r, hung } = await aeCaptureOnce(capture, id, deadlineAt);
       if (usable(r)) {
         good = r;
         reattach = "good";
+      } else if (!r.ok) {
+        reattach = hung ? "hung" : "error";
+        failedCapture = r.error;
       } else {
         reattach = "blank";
         len = r.dataUrl?.length ?? len;
@@ -433,5 +458,5 @@ async function aeDiagnoseBlank(
   const focus = typeof document !== "undefined" && document.hasFocus() ? "yes" : "no";
   const diag = `[diag attempts=${attempts} len=${len} attached=${attached} hasView=${hasView} url=${url} vis=${vis} focus=${focus} reattach=${reattach} pane=${aePaneRel(id)} set=${ctx.set} mounted=${ctx.mounted}]`;
   if (good) console.info("browser screenshot recovered after re-attach", diag);
-  return { good, diag };
+  return { good, failed: failedCapture, diag };
 }

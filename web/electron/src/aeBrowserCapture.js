@@ -146,6 +146,11 @@ async function captureOnce({ registry, conversationId, entry, win, timeoutMs, re
  * Capture a conversation's browser view as a PNG data URL, even when the view
  * is detached because another chat is active. Never throws.
  *
+ * `timeoutMs` stays under the page's own 5 s limit for one capture
+ * (AE_CAPTURE_ATTEMPT_MS in web/src/lib/aeBrowserRevealAgentTab.ts): captures
+ * queue per view, so one that outlived the page's limit would use up the time of
+ * the next request.
+ *
  * @returns {Promise<{ ok: true, dataUrl: string } | { ok: false, error: string }>}
  */
 function captureBrowserView({
@@ -153,7 +158,7 @@ function captureBrowserView({
   conversationId,
   entry,
   win,
-  timeoutMs = 10000,
+  timeoutMs = 4500,
   retryMs = 50,
   maxWaitMs = 1000,
   wait = defaultWait,
