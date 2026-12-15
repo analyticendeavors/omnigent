@@ -30,3 +30,15 @@ export function aeCardSettled(prev: ReadonlySet<string>, next: ReadonlySet<strin
   for (const id of prev) if (!next.has(id)) return true;
   return false;
 }
+
+const acted = new WeakMap<object, Set<string>>();
+
+/** True once per waiting-list read and chat: the first mounted caller to ask acts, the rest stand down. */
+export function aeFirstToAct(list: object, sessionId: string | null): boolean {
+  const key = sessionId ?? "";
+  const seen = acted.get(list) ?? new Set<string>();
+  acted.set(list, seen);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return true;
+}

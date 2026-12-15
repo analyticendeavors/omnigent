@@ -4,7 +4,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type AeProgressView, parseAeProgress } from "@/lib/aeProgress";
-import { aeCardSettled, aeHealthyIds } from "@/lib/aeSettledCards";
+import { aeCardSettled, aeFirstToAct, aeHealthyIds } from "@/lib/aeSettledCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import type { AnyBlock } from "@/lib/blocks";
 import { authenticatedFetch } from "@/lib/identity";
@@ -104,16 +104,16 @@ export function useAeProgress(sessionId: string | null, enabled = true) {
     let prev = aeHealthyIds(queryClient.getQueryData(AE_WAITING_QUERY_KEY));
     return queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== "updated" || event.query.queryKey[1] !== AE_WAITING_QUERY_KEY[1]) return;
-      const next = aeHealthyIds(event.query.state.data as Parameters<typeof aeHealthyIds>[0]);
+      const list = event.query.state.data as Parameters<typeof aeHealthyIds>[0];
+      const next = aeHealthyIds(list);
       if (!next) return;
       const settled = prev !== null && aeCardSettled(prev, next);
       prev = next;
-      // Every mounted subscriber sees the same departure; an in-flight read is reused, not restarted.
-      if (settled) {
-        void queryClient.invalidateQueries(
-          { queryKey: aeProgressQueryKey(sessionId) },
-          { cancelRefetch: false },
-        );
+      // Every mounted subscriber sees the same departure: only the first acts on a list, so one
+      // departure is one request, and that request is fresh (a read already in flight may have
+      // started before the server settled the card, so it is cancelled and run again).
+      if (settled && list && aeFirstToAct(list, sessionId)) {
+        void queryClient.invalidateQueries({ queryKey: aeProgressQueryKey(sessionId) });
       }
     });
   }, [on, sessionId, queryClient]);

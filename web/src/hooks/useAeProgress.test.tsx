@@ -10,7 +10,7 @@ import { authenticatedFetch } from "@/lib/identity";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { useChatStore } from "@/store/chatStore";
 import { createInitialConversationState } from "@/store/conversationState";
-import { useAeProgress } from "./useAeProgress";
+import { aeProgressQueryKey, useAeProgress } from "./useAeProgress";
 
 const CONV = "conv_progress_hook";
 const fetched = vi.mocked(authenticatedFetch);
@@ -251,5 +251,46 @@ describe("useAeProgress and the waiting list", () => {
       setTimeout(resolve, 300);
     });
     expect(fetched.mock.calls.length).toBe(reads + 1);
+  });
+
+  it("cancels a read already in flight when the card leaves and runs a fresh one", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let release: (() => void) | null = null;
+    let stale = false;
+    fetched.mockImplementation(async () => {
+      const old = stale;
+      if (old) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return Response.json(
+        old
+          ? AE_PROGRESS_SAMPLE
+          : { ...AE_PROGRESS_SAMPLE, counts: { ...AE_PROGRESS_SAMPLE.counts, total: 99 } },
+      );
+    });
+    client.setQueryData(AE_WAITING_QUERY_KEY, { items: [], queued: [{ id: "card_a" }] });
+    const hook = renderHook(() => useAeProgress(CONV), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(hook.result.current.data).toBeTruthy());
+    // A poll is out (it started before the server settled the card) when the card leaves: a
+    // fresh read starts and the poll's late answer must not win.
+    stale = true;
+    void client.refetchQueries({ queryKey: aeProgressQueryKey(CONV) });
+    await waitFor(() => expect(fetched.mock.calls.length).toBe(2));
+    stale = false;
+    act(() => client.setQueryData(AE_WAITING_QUERY_KEY, { items: [], queued: [] }));
+    await waitFor(() => expect(fetched.mock.calls.length).toBe(3));
+    // The old read finishing late must not win.
+    act(() => release?.());
+    await waitFor(() => expect(hook.result.current.data?.counts.total).toBe(99));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(hook.result.current.data?.counts.total).toBe(99);
   });
 });
