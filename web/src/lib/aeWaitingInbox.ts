@@ -192,10 +192,21 @@ export function aeInboxTitle(count: number, chats: number): string {
 
 // ── what the user does to a row or a card ──────────────────────────────
 
-/** Queue a line into a chat, behind what already waits there; *action* posts once it sends. */
-export function aeDeliver(sessionId: string, line: string, action?: AeQueuedAction): void {
-  useChatStore.getState().enqueueFor(sessionId, line, action);
+/**
+ * Queue a line into a chat, behind what already waits there; *action* posts once it sends, and
+ * *files* upload with the line.
+ */
+export function aeDeliver(
+  sessionId: string,
+  line: string,
+  action?: AeQueuedAction,
+  files?: File[],
+): void {
+  useChatStore.getState().enqueueFor(sessionId, line, action, files);
 }
+
+/** The words an answer carries when its files say it all. */
+export const AE_FILES_ONLY_ANSWER = "see the attached file(s)";
 
 /** A refused act: the item is open again, and the toast says why. */
 function refused(error: unknown) {
@@ -206,19 +217,23 @@ function refused(error: unknown) {
 
 /**
  * Answer a card or mark a step done: the server records it at once and sends it with the chat's
- * other queued acts when the chat is free. A step's pasted results, and an answer too long for
- * the route, go as the chat's line; the list shows the item queued until that line sends.
+ * other queued acts when the chat is free. A step's pasted results, an answer too long for the
+ * route, and an answer with files go as the chat's line (the route takes text only); the list
+ * shows the item queued until that line sends.
  */
 export function aeAnswerItem(
   item: AeWaitingItem,
   text: string,
   // A refused answer: what to do besides the toast (the composer takes its words back).
   onRefused?: () => void,
+  files?: File[],
 ): void {
   const sessionId = item.session_id;
   if (!sessionId) throw new Error("This item names no chat.");
-  const done = text === "Done";
-  if (!aeWaitingIsCard(item) && done && aeIsStepId(item.id)) {
+  const attached = files && files.length > 0 ? files : undefined;
+  const words = attached && !text ? AE_FILES_ONLY_ANSWER : text;
+  const done = words === "Done";
+  if (!attached && !aeWaitingIsCard(item) && done && aeIsStepId(item.id)) {
     const act = {
       kind: "step",
       stepId: aeStepIdOf(item),
@@ -228,18 +243,25 @@ export function aeAnswerItem(
     aeQueueAct(item, act, aeStepDoneLine(item, "")).catch(refused);
     return;
   }
-  if (aeWaitingIsCard(item) && text.length <= AE_CARD_ANSWER_MAX) {
-    aeQueueAct(item, { kind: "answer", answer: text }, aeAnswerLine(item, text)).catch((error) => {
-      refused(error);
-      onRefused?.();
-    });
+  if (!attached && aeWaitingIsCard(item) && words.length <= AE_CARD_ANSWER_MAX) {
+    aeQueueAct(item, { kind: "answer", answer: words }, aeAnswerLine(item, words)).catch(
+      (error) => {
+        refused(error);
+        onRefused?.();
+      },
+    );
     return;
   }
   const line = aeWaitingIsCard(item)
-    ? aeAnswerLine(item, text)
-    : aeStepDoneLine(item, done ? "" : text);
+    ? aeAnswerLine(item, words)
+    : aeStepDoneLine(item, done ? "" : words);
   // The line alone carries it; the action holds the item and reports a failed send.
-  aeDeliver(sessionId, line, { kind: "answer", itemId: item.id, sessionId, lineOnly: true });
+  aeDeliver(
+    sessionId,
+    line,
+    { kind: "answer", itemId: item.id, sessionId, lineOnly: true },
+    attached,
+  );
 }
 
 /** Ask the chat to explain a card more; the card's explain stamp is posted when the line sends. */

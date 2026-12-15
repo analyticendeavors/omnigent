@@ -1184,7 +1184,12 @@ export interface ChatActions {
    */
   enqueueMessage: (text: string, files?: File[], replyDraft?: StoredReplyDraft) => void;
   /** Queue a line for any chat (the inbox's answers and clears); the composer is untouched. */
-  enqueueFor: (conversationId: string, text: string, aeAction?: AeQueuedAction) => void;
+  enqueueFor: (
+    conversationId: string,
+    text: string,
+    aeAction?: AeQueuedAction,
+    files?: File[],
+  ) => void;
   /** Remove a queued message by id (the strip's per-row delete). */
   dequeueMessage: (queueId: string) => void;
   /**
@@ -1997,7 +2002,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     get().maybeFlushQueuedHead();
   },
 
-  enqueueFor: (conversationId, text, aeAction) => {
+  enqueueFor: (conversationId, text, aeAction, files) => {
     queueSeq += 1;
     const message: QueuedMessage = {
       queueId: `q_${queueSeq}`,
@@ -2005,6 +2010,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       stableId: randomUUID().replace(/-/g, ""),
       conversationId,
       ...(aeAction ? { aeAction } : {}),
+      ...(files && files.length > 0 ? { files } : {}),
     };
     setActive((s) => ({ queuedMessages: [...s.queuedMessages, message] }));
     if (conversationId === get().conversationId) get().maybeFlushQueuedHead();

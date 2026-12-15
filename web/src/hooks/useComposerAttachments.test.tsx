@@ -204,6 +204,29 @@ describe("useComposerAttachments", () => {
     expect(field.value).toBe("thread: ok\na: b");
   });
 
+  it("onPaste works on a one-line input: files attach, a note range-inserts", () => {
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: () => false,
+    });
+    const { result } = renderHook(() => useComposerAttachments());
+    const field = document.createElement("input");
+    field.type = "text";
+    const withFile = pasteEvent({ files: [pngFile()] });
+    const asInput = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      (event as unknown as { currentTarget: HTMLInputElement }).currentTarget = field;
+      return event as unknown as React.ClipboardEvent<HTMLInputElement>;
+    };
+
+    act(() => result.current.onPaste(asInput(withFile.event)));
+    expect(withFile.preventDefault).toHaveBeenCalledTimes(1);
+    expect(result.current.files.map((f) => f.name)).toEqual(["shot.png"]);
+
+    act(() => result.current.onPaste(asInput(pasteEvent({ text: "thread:%20ok%0Aa:%20b" }).event)));
+    // An input drops the newline the way a typed one would; the decoded words land.
+    expect(field.value).toContain("thread: ok");
+  });
+
   it("onPaste ignores non-file kinds and null file payloads", () => {
     const { result } = renderHook(() => useComposerAttachments());
     const { event, preventDefault } = pasteEvent({ text: "hi", nullFile: true });

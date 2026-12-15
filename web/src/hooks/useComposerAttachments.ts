@@ -38,9 +38,10 @@ export interface ComposerAttachmentsApi {
   /**
    * Attach file-kind clipboard items instead of letting them insert as
    * text. The event is claimed only when a usable file was present, so a
-   * plain-text paste keeps its native behavior.
+   * plain-text paste keeps its native behavior. Works on a textarea or a
+   * one-line text input.
    */
-  onPaste: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  onPaste: (e: React.ClipboardEvent<HTMLTextAreaElement | HTMLInputElement>) => void;
   clearError: () => void;
   clear: () => void;
 }
@@ -92,7 +93,7 @@ export function useComposerAttachments({
   }, []);
 
   const onPaste = useCallback(
-    (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    (e: React.ClipboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
       const items = e.clipboardData?.items;
       if (!items) return;
       const pasted: File[] = [];
@@ -121,7 +122,14 @@ export function useComposerAttachments({
         }
         if (!inserted) {
           const field = e.currentTarget;
-          field.setRangeText(repaired, field.selectionStart, field.selectionEnd, "end");
+          // A text input's selection reads null only for types without one; then append.
+          const end = field.value.length;
+          field.setRangeText(
+            repaired,
+            field.selectionStart ?? end,
+            field.selectionEnd ?? end,
+            "end",
+          );
           field.dispatchEvent(new Event("input", { bubbles: true }));
         }
         return;

@@ -25,18 +25,25 @@ vi.mock("@/store/chatStore", async () => {
     text: string;
     requiresRetry?: boolean;
     aeAction?: unknown;
+    files?: File[];
   }
   let seq = 0;
   const useChatStore = create<{
     queuedMessages: Queued[];
-    enqueueFor: (conversationId: string, text: string, aeAction?: unknown) => void;
+    enqueueFor: (conversationId: string, text: string, aeAction?: unknown, files?: File[]) => void;
   }>()((set) => ({
     queuedMessages: [],
-    enqueueFor: (conversationId, text, aeAction) =>
+    enqueueFor: (conversationId, text, aeAction, files) =>
       set((st) => ({
         queuedMessages: [
           ...st.queuedMessages,
-          { queueId: `q_${++seq}`, conversationId, text, ...(aeAction ? { aeAction } : {}) },
+          {
+            queueId: `q_${++seq}`,
+            conversationId,
+            text,
+            ...(aeAction ? { aeAction } : {}),
+            ...(files && files.length > 0 ? { files } : {}),
+          },
         ],
       })),
   }));
@@ -103,6 +110,18 @@ const answerPost = (answer: string, id = "card_budget") => ({
 const texts = () => queue().map((m) => m.text);
 const LINE = (answer: string, id = "card_budget", q = item({}).text) =>
   `Answer to your question "${q}": ${answer} [card ${id}]`;
+
+const png = (name = "shot.png") => new File([new Uint8Array(10)], name, { type: "image/png" });
+/** A Ctrl+V into *field*: file items for *files*, a text item for *text*; true when not claimed. */
+function paste(field: HTMLElement, { files = [], text }: { files?: File[]; text?: string }) {
+  const items = [
+    ...(text === undefined ? [] : [{ kind: "string", type: "text/plain", getAsFile: () => null }]),
+    ...files.map((file) => ({ kind: "file", type: file.type, getAsFile: () => file })),
+  ];
+  const getData = (type: string) => (type === "text/plain" ? (text ?? "") : "");
+  return fireEvent.paste(field, { clipboardData: { items, getData } });
+}
+const chips = () => screen.queryAllByRole("button", { name: /^Remove / });
 
 beforeEach(() => {
   useChatStore.setState({ queuedMessages: [] });
@@ -854,5 +873,106 @@ describe("AeQuestionCards round 3", () => {
     const tile = screen.getAllByTestId("ae-q-choice")[0];
     expect(tile.className).toContain("rounded-lg");
     expect(tile.className).toContain("bg-primary");
+  });
+
+  describe("files pasted into the reply", () => {
+    it("shows a pasted picture as a chip and sends it with the typed line, never to the answer route", async () => {
+      renderCards([item({})]);
+      const reply = screen.getByTestId("ae-q-reply");
+      const shot = png();
+      expect(paste(reply, { files: [shot] })).toBe(false);
+      expect(chips().map((chip) => chip.getAttribute("aria-label"))).toEqual(["Remove shot.png"]);
+      fireEvent.change(reply, { target: { value: "Keep $5, see the chart" } });
+      fireEvent.keyDown(reply, { key: "Enter" });
+      await act(async () => {});
+      expect(posts()).toEqual([]);
+      expect(queue()).toHaveLength(1);
+      expect(queue()[0]).toMatchObject({
+        conversationId: SID,
+        text: LINE("Keep $5, see the chart"),
+        files: [shot],
+        aeAction: { kind: "answer", itemId: "card_budget", sessionId: SID, lineOnly: true },
+      });
+      expect(chips()).toEqual([]);
+      expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, in your queue (1st)");
+    });
+
+    it("sends files with no words as the attached-files answer", async () => {
+      renderCards([item({})]);
+      const reply = screen.getByTestId("ae-q-reply");
+      const shot = png();
+      paste(reply, { files: [shot] });
+      fireEvent.keyDown(reply, { key: "Enter" });
+      await act(async () => {});
+      expect(posts()).toEqual([]);
+      expect(texts()).toEqual([LINE("see the attached file(s)")]);
+      expect(queue()[0].files).toEqual([shot]);
+    });
+
+    it("leaves a text paste to the box", () => {
+      renderCards([item({})]);
+      expect(paste(screen.getByTestId("ae-q-reply"), { text: "plain words" })).toBe(true);
+      expect(chips()).toEqual([]);
+    });
+
+    it("names a file too large to attach and keeps it off the card", () => {
+      renderCards([item({})]);
+      const big = new File(["x"], "huge.txt", { type: "text/plain" });
+      Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 * 1024 });
+      paste(screen.getByTestId("ae-q-reply"), { files: [big] });
+      expect(screen.getByTestId("ae-q-attach-error").textContent).toContain(
+        '"huge.txt" is too large',
+      );
+      expect(chips()).toEqual([]);
+    });
+
+    it("keeps a card's files while another card is open", () => {
+      renderCards([item({}), OWNERS]);
+      paste(screen.getByTestId("ae-q-reply"), { files: [png()] });
+      fireEvent.click(screen.getByTestId("ae-q-answer"));
+      expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
+      expect(chips()).toEqual([]);
+      fireEvent.click(screen.getByTestId("ae-q-answer"));
+      expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
+      expect(chips()).toHaveLength(1);
+    });
+
+    it("holds a card answered elsewhere under pasted files alone until Dismiss", () => {
+      const view = renderCards([item({}), TASK]);
+      paste(screen.getByTestId("ae-q-reply"), { files: [png()] });
+      view.rerender([TASK]);
+      expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_budget");
+      expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered elsewhere");
+      fireEvent.click(screen.getByTestId("ae-q-dismiss"));
+      expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
+      expect(chips()).toEqual([]);
+    });
+
+    it("sends a choice tile and the pasted files together", async () => {
+      renderCards([item({})]);
+      const shot = png();
+      paste(screen.getByTestId("ae-q-reply"), { files: [shot] });
+      fireEvent.click(screen.getAllByTestId("ae-q-choice")[1]);
+      await act(async () => {});
+      expect(posts()).toEqual([]);
+      expect(texts()).toEqual([LINE("$20 a month")]);
+      expect(queue()[0].files).toEqual([shot]);
+    });
+
+    it("takes a paste in a run card's box, and Send goes with files alone", async () => {
+      renderCards([item({ id: "card_run", kind: "run", choices: [], more: "Open the report" })]);
+      const send = screen.getByTestId("ae-q-send");
+      expect((send as HTMLButtonElement).disabled).toBe(true);
+      const results = png("results.png");
+      paste(screen.getByTestId("ae-q-reply"), { files: [results] });
+      expect((send as HTMLButtonElement).disabled).toBe(false);
+      fireEvent.click(send);
+      await act(async () => {});
+      expect(posts()).toEqual([]);
+      expect(queue()[0]).toMatchObject({
+        text: LINE("see the attached file(s)", "card_run"),
+        files: [results],
+      });
+    });
   });
 });

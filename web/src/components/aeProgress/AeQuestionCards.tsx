@@ -60,6 +60,9 @@ import { AeLookApprove } from "@/components/aeProgress/AeLookApprove";
 import { aeLookBinding } from "@/lib/aeLookApprove";
 import type { AeDockQuestion } from "@/lib/aeActionDock";
 import { AE_AWAITING_TITLE } from "@/lib/aeAwaiting";
+import { useComposerAttachments } from "@/hooks/useComposerAttachments";
+import { ComposerAttachments } from "@/components/ComposerAttachments";
+import { ComposerFeedbackRow } from "@/components/composer/ChatComposer";
 
 const AMBER_TEXT = "text-amber-700 dark:text-[#e8a23a]";
 const CAPTION = "text-[11px] font-normal tracking-[0.08em] text-muted-foreground uppercase";
@@ -176,6 +179,8 @@ function Section({
   const [selected, setSelected] = useState<string | null>(items[0]?.id ?? null);
   // Typed replies by card id, kept across polls and card switches.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Files pasted into a card's reply by card id, kept across card switches like the drafts.
+  const [attached, setAttached] = useState<Record<string, File[]>>({});
   // The last full card shown live: kept read-only when answered elsewhere under a typed reply.
   const lastShown = useRef<AeWaitingItem | null>(null);
   // The card opened from a row's Answer: its reply field takes the focus.
@@ -187,11 +192,11 @@ function Section({
   const steps = allSteps.filter((step) => !items.some((item) => item.id === step.id));
   const live = all.find((c) => c.id === selected) ?? null;
   const stale = lastShown.current;
-  const gone =
-    !live && selected !== null && stale?.id === selected && Boolean(drafts[selected]?.trim());
+  const replyHeld = (id: string) => Boolean(drafts[id]?.trim() || attached[id]?.length);
+  const gone = !live && selected !== null && stale?.id === selected && replyHeld(selected);
   const full = live ?? (gone ? stale : (items[0] ?? null));
   const rest = all.filter((item) => item.id !== full?.id);
-  const holding = Boolean(full && (gone || drafts[full.id]?.trim()));
+  const holding = Boolean(full && (gone || replyHeld(full.id)));
   useEffect(() => {
     if (live) lastShown.current = live;
     // Pin the card the section moved to, so the next poll keeps it.
@@ -229,8 +234,16 @@ function Section({
       const { [id]: _dropped, ...others } = was;
       return others;
     });
+  const setFiles = (id: string, files: File[]) =>
+    setAttached((was) => {
+      if (files.length > 0) return was[id] === files ? was : { ...was, [id]: files };
+      if (!(id in was)) return was;
+      const { [id]: _dropped, ...others } = was;
+      return others;
+    });
   const dismiss = (id: string) => {
     setDraft(id, "");
+    setFiles(id, []);
     lastShown.current = null;
     setSelected(items[0]?.id ?? null);
   };
@@ -259,6 +272,8 @@ function Section({
         focus={focusId === full.id}
         reply={drafts[full.id] ?? ""}
         onReply={(text) => setDraft(full.id, text)}
+        attached={attached[full.id]}
+        onAttached={(files) => setFiles(full.id, files)}
         onDismiss={() => dismiss(full.id)}
         onJump={() => navigate(full.url)}
         from={childName(full, sessionId)}
@@ -303,6 +318,8 @@ export function QuestionCard({
   focus = false,
   reply,
   onReply,
+  attached,
+  onAttached,
   onDismiss,
   onJump,
   from = null,
@@ -316,6 +333,10 @@ export function QuestionCard({
   focus?: boolean;
   reply: string;
   onReply: (text: string) => void;
+  /** Files pasted into the reply, sent with the answer; the card starts from these. */
+  attached?: File[];
+  /** Every change to the pasted files, so the owner keeps them across card switches. */
+  onAttached?: (files: File[]) => void;
   /** Drop a gone card and its typed reply. */
   onDismiss: () => void;
   onJump: () => void;
@@ -332,6 +353,13 @@ export function QuestionCard({
   const lookBinding = item.kind === "look" ? aeLookBinding(item.merge_pr) : null;
   // The full-size viewer: a choice's picture (with Pick) or one of the plain pictures.
   const [viewer, setViewer] = useState<{ index: number; pick: boolean } | null>(null);
+  // Ctrl+V of files into the reply attaches them, as the chat composer does.
+  const attachments = useComposerAttachments({ initialFiles: attached });
+  const onAttachedRef = useRef(onAttached);
+  onAttachedRef.current = onAttached;
+  useEffect(() => {
+    onAttachedRef.current?.(attachments.files);
+  }, [attachments.files]);
   useEffect(() => {
     if (focus) replyRef.current?.focus();
   }, [focus]);
@@ -348,11 +376,14 @@ export function QuestionCard({
   }, [done]);
   const send = (text: string) => {
     const clean = text.trim();
-    if (!clean || gone || done || queuedRef.current) return;
+    const files = attachments.files;
+    if ((!clean && files.length === 0) || gone || done || queuedRef.current) return;
     try {
-      aeAnswerItem(item, clean);
+      aeAnswerItem(item, clean, undefined, files);
       queuedRef.current = true;
       onReply("");
+      // Cleared only once queued: a throw above keeps the files for another try.
+      attachments.clear();
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Could not queue the answer; try again.");
     }
@@ -476,6 +507,7 @@ export function QuestionCard({
     readOnly: gone,
     "aria-label": `Answer: ${item.text}`,
     onChange: (event: { target: { value: string } }) => onReply(event.target.value),
+    onPaste: busy ? undefined : attachments.onPaste,
     "data-testid": "ae-q-reply",
   };
   const tail = (
@@ -695,7 +727,7 @@ export function QuestionCard({
               <button
                 type="button"
                 className={cn(AE_BTN, PRIMARY)}
-                disabled={busy || !reply.trim()}
+                disabled={busy || (!reply.trim() && attachments.files.length === 0)}
                 onClick={() => send(reply)}
                 data-testid="ae-q-send"
               >
@@ -725,6 +757,21 @@ export function QuestionCard({
             {/* Jump beside the reply box at every width (5A). */}
             <span className="flex shrink-0 items-center justify-end gap-2">{tail}</span>
           </div>
+        )}
+        <ComposerAttachments
+          files={attachments.files}
+          onRemove={attachments.removeFile}
+          className="mt-1.5 px-0 pb-0"
+        />
+        {attachments.attachmentError !== null && (
+          <ComposerFeedbackRow
+            tone="error"
+            role="alert"
+            className="mx-0 mt-1 pb-0 text-[12.5px]"
+            data-testid="ae-q-attach-error"
+          >
+            {attachments.attachmentError}
+          </ComposerFeedbackRow>
         )}
         {prompt && <div className="mt-1 flex items-center justify-end gap-2">{tail}</div>}
       </div>
