@@ -225,9 +225,13 @@ const REASON_WORDS: Record<AeDismissReason, string> = {
   wrong_ask: "the ask was wrong",
 };
 
-/** "Answer to your question "<q>": <answer> [card <id>]". */
+/**
+ * "Answer to your question "<q>": <answer> [card <id>]". An answer over several lines takes the
+ * marker on a line of its own, since a marker ending a quoted (`>`) last line would not count.
+ */
 export function aeAnswerLine(item: AeWaitingItem, answer: string): string {
-  return `Answer to your question ${aeQuoted(item.text)}: ${answer} [card ${item.id}]`;
+  const gap = answer.includes("\n") ? "\n" : " ";
+  return `Answer to your question ${aeQuoted(item.text)}: ${answer}${gap}[card ${item.id}]`;
 }
 
 /** The Explain more line, which asks the chat to file the question again with more words. */

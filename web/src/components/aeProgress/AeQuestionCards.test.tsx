@@ -891,7 +891,13 @@ describe("AeQuestionCards round 3", () => {
         conversationId: SID,
         text: LINE("Keep $5, see the chart"),
         files: [shot],
-        aeAction: { kind: "answer", itemId: "card_budget", sessionId: SID, lineOnly: true },
+        // Posted once the line and its files send, which settles a card of any kind.
+        aeAction: {
+          kind: "answer",
+          itemId: "card_budget",
+          sessionId: SID,
+          answer: "Keep $5, see the chart",
+        },
       });
       expect(chips()).toEqual([]);
       expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, in your queue (1st)");
@@ -907,6 +913,64 @@ describe("AeQuestionCards round 3", () => {
       expect(posts()).toEqual([]);
       expect(texts()).toEqual([LINE("see the attached file(s)")]);
       expect(queue()[0].files).toEqual([shot]);
+    });
+
+    it("queues a task card's files answer with the answer to post, not a bare line", async () => {
+      renderCards([TASK]);
+      const notes = new File(["a,b"], "notes.csv", { type: "text/csv" });
+      paste(screen.getByTestId("ae-q-reply"), { files: [notes] });
+      fireEvent.click(screen.getByTestId("ae-q-choice"));
+      await act(async () => {});
+      expect(posts()).toEqual([]);
+      expect(queue()).toHaveLength(1);
+      expect(queue()[0].aeAction).toEqual({
+        kind: "answer",
+        itemId: "card_owners",
+        sessionId: SID,
+        answer: "Done",
+      });
+      expect(queue()[0].files).toEqual([notes]);
+    });
+
+    it("shows a files answer whose last line is quoted as queued", async () => {
+      renderCards([item({ id: "card_run", kind: "run", choices: [], more: "Run the export" })]);
+      const box = screen.getByTestId("ae-q-reply");
+      paste(box, { files: [png("log.png")] });
+      fireEvent.change(box, { target: { value: "Results:\n> export failed" } });
+      fireEvent.click(screen.getByTestId("ae-q-send"));
+      await act(async () => {});
+      expect(texts()).toEqual([
+        LINE("Results:\n> export failed", "card_run").replace(" [card", "\n[card"),
+      ]);
+      expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, in your queue (1st)");
+    });
+
+    it("attaches the files of a mixed paste and leaves its text to the box", () => {
+      renderCards([item({})]);
+      expect(paste(screen.getByTestId("ae-q-reply"), { files: [png()], text: "the chart" })).toBe(
+        true,
+      );
+      expect(chips()).toHaveLength(1);
+    });
+
+    it("keeps the files when the answer cannot be queued", async () => {
+      const real = useChatStore.getState().enqueueFor;
+      useChatStore.setState({
+        enqueueFor: () => {
+          throw new Error("The queue is full.");
+        },
+      });
+      try {
+        renderCards([item({})]);
+        const reply = screen.getByTestId("ae-q-reply");
+        paste(reply, { files: [png()] });
+        fireEvent.keyDown(reply, { key: "Enter" });
+        await act(async () => {});
+        expect(queue()).toEqual([]);
+        expect(chips()).toHaveLength(1);
+      } finally {
+        useChatStore.setState({ enqueueFor: real });
+      }
     });
 
     it("leaves a text paste to the box", () => {

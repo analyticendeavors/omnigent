@@ -227,6 +227,21 @@ describe("useComposerAttachments", () => {
     expect(field.value).toContain("thread: ok");
   });
 
+  it("onPaste drops a mixed paste's text by default, and keeps it with keepText", () => {
+    const plain = renderHook(() => useComposerAttachments());
+    const dropped = pasteEvent({ text: "caption", files: [pngFile()] });
+    act(() => plain.result.current.onPaste(dropped.event));
+    expect(dropped.preventDefault).toHaveBeenCalledTimes(1);
+    expect(plain.result.current.files).toHaveLength(1);
+
+    const keeping = renderHook(() => useComposerAttachments({ keepText: true }));
+    const kept = pasteEvent({ text: "caption", files: [pngFile()] });
+    act(() => keeping.result.current.onPaste(kept.event));
+    // The text is left to the browser's own paste; the file still attaches.
+    expect(kept.preventDefault).not.toHaveBeenCalled();
+    expect(keeping.result.current.files).toHaveLength(1);
+  });
+
   it("onPaste ignores non-file kinds and null file payloads", () => {
     const { result } = renderHook(() => useComposerAttachments());
     const { event, preventDefault } = pasteEvent({ text: "hi", nullFile: true });

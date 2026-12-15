@@ -354,7 +354,7 @@ export function QuestionCard({
   // The full-size viewer: a choice's picture (with Pick) or one of the plain pictures.
   const [viewer, setViewer] = useState<{ index: number; pick: boolean } | null>(null);
   // Ctrl+V of files into the reply attaches them, as the chat composer does.
-  const attachments = useComposerAttachments({ initialFiles: attached });
+  const attachments = useComposerAttachments({ initialFiles: attached, keepText: true });
   const onAttachedRef = useRef(onAttached);
   onAttachedRef.current = onAttached;
   useEffect(() => {

@@ -252,16 +252,16 @@ export function aeAnswerItem(
     );
     return;
   }
-  const line = aeWaitingIsCard(item)
-    ? aeAnswerLine(item, words)
-    : aeStepDoneLine(item, done ? "" : words);
-  // The line alone carries it; the action holds the item and reports a failed send.
-  aeDeliver(
-    sessionId,
-    line,
-    { kind: "answer", itemId: item.id, sessionId, lineOnly: true },
-    attached,
-  );
+  const card = aeWaitingIsCard(item);
+  const line = card ? aeAnswerLine(item, words) : aeStepDoneLine(item, done ? "" : words);
+  // A card's answer with files posts the answer once the line and its files send: the server
+  // settles every card kind that way, where a line alone settles only some. Otherwise the line
+  // alone carries it; the action holds the item and reports a failed send.
+  const action: AeQueuedAction =
+    card && attached && words.length <= AE_CARD_ANSWER_MAX
+      ? { kind: "answer", itemId: item.id, sessionId, answer: words }
+      : { kind: "answer", itemId: item.id, sessionId, lineOnly: true };
+  aeDeliver(sessionId, line, action, attached);
 }
 
 /** Ask the chat to explain a card more; the card's explain stamp is posted when the line sends. */

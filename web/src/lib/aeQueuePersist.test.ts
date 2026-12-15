@@ -403,6 +403,18 @@ describe("restore", () => {
     expect(toasts[0]).toContain("had attachments");
   });
 
+  it("tells a card answer that lost its files to be answered again, not re-attached", async () => {
+    seed([
+      entry('Answer to your question "Q?": see the attached file(s) [card c1]', {
+        fileNames: ["a.png"],
+      }),
+    ]);
+    await install();
+    expect(queue().map((m) => m.requiresRetry)).toEqual([true]);
+    expect(toasts[0]).toContain("delete the queued line and answer the card again");
+    expect(toasts[0]).not.toContain("attach them again");
+  });
+
   it("keeps firstSeenAt through a restore and later writes", async () => {
     const first = Date.now() - 5 * 60_000;
     seed([entry("a", { firstSeenAt: first })]);

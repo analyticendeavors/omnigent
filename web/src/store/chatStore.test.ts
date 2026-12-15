@@ -18130,6 +18130,36 @@ describe("chatStore — background cross-session flush", () => {
     expect(uploads).toEqual(["/v1/sessions/conv_idle/resources/files"]);
   });
 
+  it("enqueueFor keeps a busy chat's files on the queued line until it sends", async () => {
+    const file = new File(["png!"], "shot.png", { type: "image/png" });
+    const uploads: string[] = [];
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/resources/files")) {
+        uploads.push(String(input));
+        return mockResponse({
+          id: "file_card",
+          name: file.name,
+          metadata: { filename: file.name, bytes: 4, created_at: 0 },
+        });
+      }
+      return defaultFetchHandler(input, init);
+    });
+    seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "running")]);
+    useChatStore.setState({ conversationId: "conv_active", queuedMessages: [] });
+    const line = "see the attached file(s) [card c1]";
+    useChatStore.getState().enqueueFor("conv_bg", line, undefined, [file]);
+    await tick();
+    expect(eventPosts()).toEqual([]);
+    expect(uploads).toEqual([]);
+    expect(useChatStore.getState().queuedMessages[0]!.files).toEqual([file]);
+
+    seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "idle")]);
+    useChatStore.getState().flushBackgroundQueues();
+    await vi.waitFor(() => expect(eventPosts()).toEqual([{ id: "conv_bg", text: line }]));
+    expect(uploads).toEqual(["/v1/sessions/conv_bg/resources/files"]);
+    expect(useChatStore.getState().queuedMessages).toEqual([]);
+  });
+
   describe("an inbox line's server write posts only when the line sends", () => {
     const ACTION = { kind: "answer" as const, itemId: "c1", sessionId: "conv_bg", answer: "Yes" };
     const LINE = 'Answer to your question "Ship it?": Yes [card c1]';

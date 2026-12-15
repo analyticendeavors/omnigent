@@ -16,6 +16,11 @@ export interface UseComposerAttachmentsOptions {
   onAccepted?: (accepted: File[]) => void;
   /** Runs after a removal. */
   onRemoved?: () => void;
+  /**
+   * A paste carrying files and text attaches the files and still inserts the text. Off by
+   * default: the composer drops the text of such a paste.
+   */
+  keepText?: boolean;
 }
 
 export interface ComposerAttachmentsApi {
@@ -57,6 +62,7 @@ export function useComposerAttachments({
   initialFiles,
   onAccepted,
   onRemoved,
+  keepText = false,
 }: UseComposerAttachmentsOptions = {}): ComposerAttachmentsApi {
   const [files, setFiles] = useState<File[]>(() => initialFiles ?? []);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -103,9 +109,12 @@ export function useComposerAttachments({
         if (file !== null) pasted.push(file);
       }
       if (pasted.length > 0) {
-        e.preventDefault();
         addFiles(pasted);
-        return;
+        // The text then takes the plain-paste path below: native, or repaired.
+        if (!keepText || !e.clipboardData?.getData("text/plain")) {
+          e.preventDefault();
+          return;
+        }
       }
       const repaired = repairEncodedNote(
         e.clipboardData?.getData("text/plain") ?? "",
@@ -135,7 +144,7 @@ export function useComposerAttachments({
         return;
       }
     },
-    [addFiles],
+    [addFiles, keepText],
   );
 
   const clearError = useCallback(() => setAttachmentError(null), []);

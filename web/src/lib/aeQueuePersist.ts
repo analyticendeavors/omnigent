@@ -89,6 +89,8 @@ const firstSeen = new Map<string, number>();
 const restoredOwners = new Map<string, string | null>();
 /** Attachment names of restored notes, whose File objects a reload could not keep. */
 const lostFileNames = new Map<string, string[]>();
+/** A line ending in a card's or a vote's marker, outside a quote: a card's queued answer. */
+const CARD_LINE = /^(?![ \t]*>).*\[(?:card|vote) [A-Za-z0-9_.:-]{1,64}\][ \t\r]*$/m;
 let persistedKeys = new Set<string>();
 const heldLocks: (() => void)[] = [];
 
@@ -357,6 +359,7 @@ async function restore(): Promise<void> {
   const restored: QueuedMessage[] = [];
   let auto = 0;
   let withFiles = 0;
+  let cardFiles = 0;
   let tooOld = 0;
   let wasRetry = 0;
   let unknownOwner = 0;
@@ -373,8 +376,10 @@ async function restore(): Promise<void> {
     const sendsItself =
       ownership === "owned" && !hasFiles && !old && !ownerUnknown && entry.requiresRetry !== true;
     if (sendsItself) auto += 1;
-    else if (hasFiles) withFiles += 1;
-    else if (old) tooOld += 1;
+    else if (hasFiles) {
+      withFiles += 1;
+      if (CARD_LINE.test(entry.text)) cardFiles += 1;
+    } else if (old) tooOld += 1;
     else if (ownerUnknown) unknownOwner += 1;
     else if (entry.requiresRetry === true) wasRetry += 1;
     restored.push({
@@ -432,8 +437,15 @@ async function restore(): Promise<void> {
   if (ownership === "no-locks") {
     reasons.push("this browser cannot tell whether another tab already holds them");
   } else {
-    if (withFiles > 0)
-      reasons.push(`${withFiles} had attachments that a reload cannot keep (attach them again)`);
+    if (withFiles > cardFiles)
+      reasons.push(
+        `${withFiles - cardFiles} had attachments that a reload cannot keep (attach them again)`,
+      );
+    if (cardFiles > 0)
+      reasons.push(
+        `${cardFiles} answered a card with attachments that a reload cannot keep ` +
+          "(delete the queued line and answer the card again)",
+      );
     if (tooOld > 0) reasons.push(`${plural(tooOld, "was", "were")} queued over an hour ago`);
     if (wasRetry > 0) reasons.push(`${plural(wasRetry, "was", "were")} already waiting for Retry`);
     if (unknownOwner > 0)

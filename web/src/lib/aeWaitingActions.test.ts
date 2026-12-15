@@ -156,6 +156,13 @@ describe("the chat's lines match the server's words", () => {
         "set_progress. [step s7]",
     );
   });
+
+  it("puts the marker on its own line under an answer of several lines, so a quoted last line still counts", () => {
+    const line = aeAnswerLine(card, "Results:\n> export failed");
+    expect(line.endsWith("> export failed\n[card card_nav]")).toBe(true);
+    expect(aeMarkersIn(line)).toEqual([{ type: "card", value: "card_nav" }]);
+    expect(aeQueuedPosition(card, [{ conversationId: "conv_a", text: line }])).toBe(1);
+  });
 });
 
 describe("invisible format characters", () => {
