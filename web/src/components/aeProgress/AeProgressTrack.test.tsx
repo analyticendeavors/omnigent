@@ -861,7 +861,9 @@ describe("questions first in the open pane", () => {
     const stopped = question({
       id: `stopped:${CHILD}`,
       kind: "stopped",
-      text: "Social tab round 3, stopped on you",
+      text: "Social tab round 3: lost its runner",
+      code: "runner_unavailable",
+      reason: "lost its runner",
       choices: [],
       session_id: CHILD,
       session_title: "Social tab round 3",
@@ -871,7 +873,9 @@ describe("questions first in the open pane", () => {
     expect(await screen.findByTestId("ae-progress-on-you")).toHaveTextContent("1 on you");
     fireEvent.click(await track());
     const box = await screen.findByTestId("ae-progress-your-move");
-    expect(within(box).getByText("Social tab round 3, stopped on you")).toBeTruthy();
+    // A stopped chat is one row: its title, then the cause on its own.
+    expect(within(box).getByTestId("ae-stopped-title")).toHaveTextContent(/^Social tab round 3$/);
+    expect(within(box).getByTestId("ae-stopped-cause")).toHaveTextContent(/^lost its runner$/);
     expect(screen.queryByText(/H1 notes builder|Meet page widget/)).toBeNull();
   });
 
@@ -922,10 +926,12 @@ describe("questions first in the open pane", () => {
     question({
       id: "stopped:conv_other",
       kind: "stopped",
-      text: "H1 notes builder, stopped on you",
+      text: "H1 notes builder: lost its runner",
+      code: "runner_unavailable",
+      reason: "lost its runner",
       choices: [],
       session_id: "conv_other",
-      session_title: "Notes builder",
+      session_title: "H1 notes builder",
     }),
     question({
       id: "card_widget",
@@ -975,14 +981,14 @@ describe("questions first in the open pane", () => {
     // Grouped by chat (1B): a line per chat, the first open, the next opened by a tap.
     const lines = within(box).getAllByTestId("ae-inbox-chat-line");
     expect(lines.map((line) => line.textContent)).toEqual([
-      "Notes builder1 stoppedstopped on you1",
+      "H1 notes builder1 stoppedstopped on you1",
       expect.stringMatching(/^Meet page1 answer1$/),
     ]);
-    expect(within(box).getByText(/H1 notes builder/)).toBeTruthy();
+    expect(within(box).getByTestId("ae-stopped-title")).toHaveTextContent("H1 notes builder");
     expect(within(box).queryByText(/Meet page widget/)).toBeNull();
     fireEvent.click(lines[1]!);
     expect(within(box).getByText(/Meet page widget/)).toBeTruthy();
-    expect(within(box).queryByText(/H1 notes builder/)).toBeNull();
+    expect(within(box).queryByTestId("ae-stopped-row")).toBeNull();
   });
 
   it("keeps every chat's waits under the master chat's own questions", async () => {
@@ -991,7 +997,7 @@ describe("questions first in the open pane", () => {
     const sheet = await openSheet();
     expect(within(sheet).getByTestId("ae-questions")).toBeTruthy();
     const box = within(sheet).getByTestId("ae-progress-your-move");
-    expect(within(box).getByText(/H1 notes builder/)).toBeTruthy();
+    expect(within(box).getByTestId("ae-stopped-title")).toHaveTextContent("H1 notes builder");
   });
 
   it("hides Your move when every reachable step has its card above", async () => {
