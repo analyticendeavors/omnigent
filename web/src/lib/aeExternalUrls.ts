@@ -209,15 +209,26 @@ export function isAeYoutubePostsUrl(url: unknown): url is string {
 // Exactly three shapes are admitted, all https on a fixed host with no userinfo
 // or port, each naming one video by its 11 character id (letters, digits, `_`
 // and `-`): `https://www.youtube.com/watch?v=<id>`, `https://www.youtube.com/live/<id>`
-// and `https://youtu.be/<id>`. `v` is the only parameter allowed (no time,
-// playlist or tracking parameter), and a fragment, a trailing slash or any
-// other path is refused. Each is a page view and carries nothing.
-const YOUTUBE_VIDEO_LINK =
-  /^https:\/\/(?:www\.youtube\.com\/(?:watch\?v=|live\/)|youtu\.be\/)[A-Za-z0-9_-]{11}$/;
+// and `https://youtu.be/<id>`. A fragment, a trailing slash or any other path is
+// refused, and so is every parameter (time, playlist, tracking) but the one
+// below. Each is a page view and carries nothing.
+//
+// One comment on a video (2026-12-15): the Social card's YouTube comments link a
+// card to its comment, so a watch page may also carry `&lc=<comment id>`, once,
+// after `v`, which shows that comment first. A comment id is letters, digits, `_`
+// and `-`; a reply's id is two such parts with one `.` between them. It is at most
+// 120 characters in all, the server's own limit (COMMENT_ID in ae_omni_policies'
+// social_comments.py, which admits dots anywhere, so this is the stricter one).
+const YOUTUBE_COMMENT = "(?=[A-Za-z0-9_.-]{1,120}$)[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)?";
+const YOUTUBE_VIDEO_LINK = new RegExp(
+  "^https://(?:(?:www\\.youtube\\.com/live/|youtu\\.be/)[A-Za-z0-9_-]{11}" +
+    `|www\\.youtube\\.com/watch\\?v=[A-Za-z0-9_-]{11}(?:&lc=${YOUTUBE_COMMENT})?)$`,
+);
 
 /**
  * True for `https://www.youtube.com/watch?v=<id>`, `https://www.youtube.com/live/<id>`
- * and `https://youtu.be/<id>` with an 11 character video id, and nothing else.
+ * and `https://youtu.be/<id>` with an 11 character video id, for the watch page
+ * with `&lc=<comment id>` after it too, and nothing else.
  */
 export function isAeYoutubeVideoUrl(url: unknown): url is string {
   if (typeof url !== "string" || !YOUTUBE_VIDEO_LINK.test(url)) return false;
