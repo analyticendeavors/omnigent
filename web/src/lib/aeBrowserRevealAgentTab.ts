@@ -20,6 +20,11 @@
  * on screen with the agent tab selected, the view is attached (idempotent in 0.25).
  * When no pane in this window shows the chat's view, a blank capture fails at once with
  * an error that says so, instead of retrying.
+ *
+ * AE (issue 905, 2026-12-15): after one `UnknownVizError` the 0.25 shell's next captures
+ * never finish. Each one ran to the 20 s budget and came back as the shell's generic
+ * "page didn't respond" text, which hid the real error. One capture call now ends after
+ * `AE_CAPTURE_ATTEMPT_MS`, is not retried, and names the last error a capture gave.
  */
 import { AE_BLANK_CAPTURE_ERROR, aeIsBlankCapture } from "@/lib/aeBrowserTypedAction";
 import { readSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
@@ -28,6 +33,10 @@ export const AE_REVEAL_RETRY_MS = 300;
 
 /** Overall budget for one screenshot call, well under the server's 30 s action timeout. */
 export const AE_CAPTURE_BUDGET_MS = 20_000;
+
+/** Longest wait for one capture call. A working capture takes well under a second; one
+ *  still pending after this never finishes. */
+export const AE_CAPTURE_ATTEMPT_MS = 5_000;
 
 export interface AeCaptureOpts {
   deadlineAt?: number;
@@ -83,6 +92,51 @@ const usable = (r: AeCaptureResult | undefined): boolean =>
 
 const isBlankOk = (r: AeCaptureResult): boolean =>
   r.ok && !!r.dataUrl && aeIsBlankCapture(r.dataUrl);
+
+/** The last error a capture itself gave, so a later hang can name it. */
+let lastCaptureError: { id: string; error: string } | undefined;
+
+/** Test helper: forget the remembered capture error. */
+export function aeResetCaptureError(): void {
+  lastCaptureError = undefined;
+}
+
+const hungError = (id: string): string =>
+  `The desktop app did not finish the screenshot within ${AE_CAPTURE_ATTEMPT_MS / 1000} s.` +
+  (lastCaptureError?.id === id
+    ? ` An earlier capture in this chat failed with: ${lastCaptureError.error}.`
+    : "") +
+  " browser_snapshot still reads the page.";
+
+/** One capture call, ended at its own limit here too, because a shell older than the
+ *  `deadlineAt` option ignores it. `hung` marks a call that gave no answer. Never throws. */
+async function aeCaptureOnce(
+  capture: (opts?: AeCaptureOpts) => Promise<AeCaptureResult>,
+  id: string,
+  deadlineAt: number,
+): Promise<{ result: AeCaptureResult; hung: boolean }> {
+  const until = Math.min(deadlineAt, Date.now() + AE_CAPTURE_ATTEMPT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), Math.max(0, until - Date.now()));
+  });
+  const call = async (): Promise<AeCaptureResult> => {
+    try {
+      return (await capture({ deadlineAt: until })) ?? { ok: false, error: "No browser open" };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
+  };
+  const result = await Promise.race([call(), limit]);
+  clearTimeout(timer);
+  // The shell's own deadline answer can arrive just ahead of this timer.
+  if (!result || (!result.ok && Date.now() >= until)) {
+    return { result: { ok: false, error: hungError(id) }, hung: true };
+  }
+  if (usable(result)) lastCaptureError = undefined;
+  else if (!result.ok && result.error) lastCaptureError = { id, error: result.error };
+  return { result, hung: false };
+}
 
 /** Gaps before attempt 2 and attempt 3 of a blank capture (about 1 s in all). */
 export const AE_BLANK_RETRY_GAPS_MS = [300, 700] as const;
@@ -170,14 +224,12 @@ export async function aeCaptureAgentTab(
     return true;
   };
   let attempts = 0;
+  let hung = false;
   const attempt = async (): Promise<AeCaptureResult> => {
     attempts += 1;
-    try {
-      const r = await capture({ deadlineAt });
-      return r ?? { ok: false, error: "No browser open" };
-    } catch (e) {
-      return { ok: false, error: (e as Error).message };
-    }
+    const once = await aeCaptureOnce(capture, sourceConversationId, deadlineAt);
+    hung = once.hung;
+    return once.result;
   };
   const mountedRel = (): AeRel => {
     const m = view.mounted();
@@ -233,7 +285,7 @@ export async function aeCaptureAgentTab(
     );
     return { ok: false, error: `${AE_NO_PANE_ERROR} ${outcome.diag}` };
   }
-  if (revealed && !spent()) {
+  if (revealed && !hung && !spent()) {
     await sleep(AE_REVEAL_RETRY_MS);
     if (!view.alive()) return stopped;
     await reveal();
@@ -345,15 +397,13 @@ async function aeDiagnoseBlank(
     await nextFrame();
     await nextFrame();
     if (view.alive() && Date.now() < deadlineAt) {
-      const r = await capture({ deadlineAt }).catch(
-        (e: Error) => ({ ok: false, error: e.message }) as AeCaptureResult,
-      );
+      const { result: r } = await aeCaptureOnce(capture, id, deadlineAt);
       if (usable(r)) {
         good = r;
         reattach = "good";
       } else {
         reattach = "blank";
-        len = r?.dataUrl?.length ?? len;
+        len = r.dataUrl?.length ?? len;
       }
     }
   };

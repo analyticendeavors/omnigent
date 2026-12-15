@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AE_AGENT_TAB_HIDDEN_HINT,
+  AE_CAPTURE_ATTEMPT_MS,
   AE_CAPTURE_BUDGET_MS,
   AE_FRAME_WAIT_MS,
   aeCaptureAgentTab,
   aeResetBrowserHostActive,
+  aeResetCaptureError,
   aeTrackBrowserHostActive,
   onAgentTabRevealRequest,
 } from "./aeBrowserRevealAgentTab";
@@ -41,6 +43,7 @@ describe("aeCaptureAgentTab", () => {
     document.body.innerHTML = "";
     vi.unstubAllGlobals();
     aeResetBrowserHostActive();
+    aeResetCaptureError();
   });
 
   it("captures without switching when the agent tab is shown", async () => {
@@ -152,6 +155,86 @@ describe("aeCaptureAgentTab", () => {
       error: "No browser open",
     });
     expect(capture).toHaveBeenCalledTimes(1);
+  });
+
+  describe("captures that never finish (issue 905)", () => {
+    /** The server stops waiting for a claimed browser action after 30 s. */
+    const SERVER_ACTION_TIMEOUT_MS = 30_000;
+    const hang = () => new Promise<typeof ok>(() => {});
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    /** Run one call to its end on the fake clock; returns the result and the time it took. */
+    const timed = async (capture: () => Promise<{ ok: boolean; dataUrl?: string }>) => {
+      const start = Date.now();
+      const p = aeCaptureAgentTab(capture, "c1", viewing(), AGENT).then((r) => ({
+        r,
+        ms: Date.now() - start,
+      }));
+      await vi.advanceTimersByTimeAsync(SERVER_ACTION_TIMEOUT_MS);
+      return p;
+    };
+
+    it("ends a hung capture at the attempt limit and names the earlier error", async () => {
+      const capture = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, error: "UnknownVizError" })
+        .mockImplementation(hang);
+      expect((await timed(capture)).r).toEqual({ ok: false, error: "UnknownVizError" });
+      for (const _call of ["second", "third"]) {
+        // oxlint-disable-next-line no-await-in-loop -- the calls are sequential by design
+        const { r, ms } = await timed(capture);
+        expect(ms).toBe(AE_CAPTURE_ATTEMPT_MS);
+        expect(r.error).toContain("did not finish the screenshot within 5 s");
+        expect(r.error).toContain("UnknownVizError");
+      }
+      expect(capture).toHaveBeenCalledTimes(3);
+    });
+
+    it("keeps the real error when the retry after a reveal hangs", async () => {
+      showOther();
+      const capture = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("UnknownVizError"))
+        .mockImplementation(hang);
+      const { r, ms } = await timed(capture);
+      expect(r.error).toContain("UnknownVizError");
+      expect(ms).toBeLessThan(AE_CAPTURE_BUDGET_MS);
+      expect(capture).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not retry a hung capture after a reveal", async () => {
+      showOther();
+      const capture = vi.fn().mockImplementation(hang);
+      const { r } = await timed(capture);
+      expect(r.error).toContain("did not finish the screenshot");
+      expect(r.error).not.toContain("An earlier capture");
+      expect(capture).toHaveBeenCalledTimes(1);
+    });
+
+    it("replaces the shell's own deadline text with the hang error", async () => {
+      const capture = vi.fn(
+        (opts?: { deadlineAt?: number }) =>
+          new Promise<{ ok: boolean; error: string }>((resolve) => {
+            setTimeout(
+              () => resolve({ ok: false, error: "the page didn't respond" }),
+              (opts?.deadlineAt ?? 0) - Date.now(),
+            );
+          }),
+      );
+      const { r } = await timed(capture);
+      expect(r.error).toContain("did not finish the screenshot");
+    });
+
+    it("forgets the earlier error after a good capture", async () => {
+      const capture = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, error: "UnknownVizError" })
+        .mockResolvedValueOnce(ok)
+        .mockImplementation(hang);
+      await timed(capture);
+      expect((await timed(capture)).r).toEqual(ok);
+      expect((await timed(capture)).r.error).not.toContain("UnknownVizError");
+    });
   });
 
   describe("blank captures (issue 905)", () => {
