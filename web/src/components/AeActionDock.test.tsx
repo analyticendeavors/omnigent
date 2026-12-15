@@ -2159,6 +2159,15 @@ describe("the dock with this chat's open questions", () => {
       });
     }
 
+    function withQueuedCard(view: { qc: QueryClient }, id: string) {
+      act(() => {
+        view.qc.setQueryData(AE_WAITING_QUERY_KEY, (list: object | undefined) => ({
+          ...list,
+          queued: [{ ...QUEUED, id }],
+        }));
+      });
+    }
+
     it("sits at the top of an open tray, and only there", async () => {
       const view = renderWithQuestions(AE_PROGRESS_SAMPLE, [OWNERS], [], { s1: 1 });
       withQueued(view);
@@ -2174,6 +2183,18 @@ describe("the dock with this chat's open questions", () => {
       // Show opens the list in place, inside the tray, not as a popover past its edge.
       fireEvent.click(within(line).getByTestId("ae-queued-show"));
       expect(within(line).getByTestId("ae-queued-list").className).not.toMatch(/\babsolute\b/);
+    });
+
+    it("holds no task row for the step whose card's answer is queued", async () => {
+      const view = renderWithQuestions(PLAN_WITH_CARD, [], [], { s1: 1 });
+      withQueuedCard(view, "card_budget");
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      const tray = screen.getByTestId("ae-dock-tray");
+      expect(within(tray).getByTestId("ae-queued-answers")).toBeTruthy();
+      const rows = within(tray)
+        .queryAllByTestId("ae-progress-move")
+        .map((row) => row.dataset.item);
+      expect(rows).not.toContain("step:s1:s11");
     });
 
     // Re-shoot after patch 0707: with a progress record the tray closes after the last card,

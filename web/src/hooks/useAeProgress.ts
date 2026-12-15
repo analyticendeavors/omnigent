@@ -4,6 +4,8 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type AeProgressView, parseAeProgress } from "@/lib/aeProgress";
+import { aeCardSettled, aeListedIds } from "@/lib/aeSettledCards";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import type { AnyBlock } from "@/lib/blocks";
 import { authenticatedFetch } from "@/lib/identity";
 import { isTempConvId } from "@/lib/tempConversationId";
@@ -93,6 +95,20 @@ export function useAeProgress(sessionId: string | null, enabled = true) {
     );
     return () => clearTimeout(timer);
   }, [status, todos, wrote, on, sessionId, queryClient]);
+
+  // A card leaving the waiting list (its queued answer sent, or it closed) settles its step: read
+  // the progress view again now, not at the next timer, so the step is not rebuilt as a task row.
+  useEffect(() => {
+    if (!on) return;
+    let prev = aeListedIds(queryClient.getQueryData(AE_WAITING_QUERY_KEY));
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.query.queryKey[1] !== AE_WAITING_QUERY_KEY[1]) return;
+      const next = aeListedIds(event.query.state.data as Parameters<typeof aeListedIds>[0]);
+      const settled = aeCardSettled(prev, next);
+      prev = next;
+      if (settled) void queryClient.invalidateQueries({ queryKey: aeProgressQueryKey(sessionId) });
+    });
+  }, [on, sessionId, queryClient]);
 
   return query;
 }

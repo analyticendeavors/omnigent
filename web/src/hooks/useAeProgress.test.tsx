@@ -7,6 +7,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 
 import { AE_PROGRESS_SAMPLE } from "@/components/aeProgress/aeProgressSample";
 import { authenticatedFetch } from "@/lib/identity";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { useChatStore } from "@/store/chatStore";
 import { createInitialConversationState } from "@/store/conversationState";
 import { useAeProgress } from "./useAeProgress";
@@ -167,5 +168,49 @@ describe("useAeProgress", () => {
     // The second change inside two seconds waits out the throttle.
     expect(fetched).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(fetched).toHaveBeenCalledTimes(3), { timeout: 4000 });
+  });
+});
+
+describe("useAeProgress and the waiting list", () => {
+  function setup() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    fetched.mockImplementation(async () => Response.json(AE_PROGRESS_SAMPLE));
+    client.setQueryData(AE_WAITING_QUERY_KEY, { items: [], queued: [{ id: "card_a" }] });
+    const hook = renderHook(() => useAeProgress(CONV), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    return { client, hook };
+  }
+
+  it("reads the view again when a queued card leaves the list", async () => {
+    const { client, hook } = setup();
+    await waitFor(() => expect(hook.result.current.data).toBeTruthy());
+    const reads = fetched.mock.calls.length;
+    act(() => client.setQueryData(AE_WAITING_QUERY_KEY, { items: [], queued: [] }));
+    await waitFor(() => expect(fetched.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it("does not read again when a card is only added or moves from open to queued", async () => {
+    const { client, hook } = setup();
+    await waitFor(() => expect(hook.result.current.data).toBeTruthy());
+    const reads = fetched.mock.calls.length;
+    act(() =>
+      client.setQueryData(AE_WAITING_QUERY_KEY, {
+        items: [{ id: "card_b" }],
+        queued: [{ id: "card_a" }],
+      }),
+    );
+    act(() =>
+      client.setQueryData(AE_WAITING_QUERY_KEY, {
+        items: [],
+        queued: [{ id: "card_a" }, { id: "card_b" }],
+      }),
+    );
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(fetched.mock.calls.length).toBe(reads);
   });
 });
