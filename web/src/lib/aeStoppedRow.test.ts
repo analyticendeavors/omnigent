@@ -34,6 +34,7 @@ describe("a stopped row's cause and Retry", () => {
   it.each([
     ["transient_upstream_error", "model service error", "continue"],
     ["rate_limit_exceeded", "hit a rate limit", "continue"],
+    ["codex_turn_error", "Codex turn failed", "continue"],
     ["connection_error", "stopped with an error", "continue"],
     ["runner_unavailable", "lost its runner", "resume"],
     ["runner_error", "lost its runner", "resume"],

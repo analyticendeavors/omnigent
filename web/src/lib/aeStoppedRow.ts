@@ -14,6 +14,7 @@ import { continueFailedTurn, getSession, retrySession } from "@/lib/sessionsApi"
 export const AE_CONTINUE_CODES: ReadonlySet<string> = new Set([
   "rate_limit_exceeded",
   "transient_upstream_error",
+  "codex_turn_error",
   "connection_error",
 ]);
 
@@ -26,6 +27,7 @@ export const AE_RETRYABLE_CODES: ReadonlySet<string> = new Set([
   "runner_unavailable",
   "rate_limit_exceeded",
   "transient_upstream_error",
+  "codex_turn_error",
   "connection_error",
 ]);
 
@@ -39,10 +41,11 @@ const PHRASES = new Set([
   "ran out of context",
   "hit its budget",
   "model service error",
+  "Codex turn failed",
   AE_STOPPED_OTHER,
 ]);
 /** An older server sends no code: these phrases stand for a continue code. */
-const CONTINUE_REASONS = new Set(["model service error", "hit a rate limit"]);
+const CONTINUE_REASONS = new Set(["model service error", "hit a rate limit", "Codex turn failed"]);
 
 /** The chat's title and the short cause; an older server sends only "title: cause" as text. */
 export function aeStoppedParts(item: AeWaitingItem): { title: string; cause: string } {

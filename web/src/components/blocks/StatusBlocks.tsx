@@ -114,6 +114,7 @@ export const RETRYABLE_ERROR_CODES = new Set([
   "runner_unavailable",
   "rate_limit_exceeded",
   "transient_upstream_error",
+  "codex_turn_error",
   "connection_error",
 ]);
 
@@ -124,6 +125,7 @@ export const RETRYABLE_ERROR_CODES = new Set([
 export const CONTINUE_TURN_ERROR_CODES = new Set([
   "rate_limit_exceeded",
   "transient_upstream_error",
+  "codex_turn_error",
   "connection_error",
 ]);
 
