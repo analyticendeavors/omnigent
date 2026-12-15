@@ -309,9 +309,16 @@ describe("isAeYoutubePostsUrl", () => {
 describe("isAeYoutubeVideoUrl", () => {
   const ID = "dQw4w9WgXcQ";
   const WATCH = `https://www.youtube.com/watch?v=${ID}`;
+  // Made up, in YouTube's shape: 26 characters, and a reply's 22 more after a dot.
+  const COMMENT = "UgxAbCdEfGhIjKlMn_-4AaABAg";
+  const REPLY = `${COMMENT}.9aBcDeFgHiJ9kLmNoPqRsT`;
 
   it.each([
     ["a watch page", WATCH],
+    ["a top-level comment", `${WATCH}&lc=${COMMENT}`],
+    ["a reply to a comment", `${WATCH}&lc=${REPLY}`],
+    ["a comment id at the length limit", `${WATCH}&lc=${"a".repeat(120)}`],
+    ["a reply id at the length limit", `${WATCH}&lc=${"a".repeat(60)}.${"b".repeat(59)}`],
     ["a live page", `https://www.youtube.com/live/${ID}`],
     ["a short link", `https://youtu.be/${ID}`],
     ["an id with hyphen and underscore", "https://www.youtube.com/watch?v=a-b_c-d_e-f"],
@@ -342,6 +349,28 @@ describe("isAeYoutubeVideoUrl", () => {
     ["an encoded character", WATCH.replace("Q", "%51")],
     ["an upper case host", WATCH.replace("www.youtube.com", "WWW.YOUTUBE.COM")],
     ["a trailing newline", `${WATCH}\n`],
+    ["an empty lc", `${WATCH}&lc=`],
+    ["lc without a value", `${WATCH}&lc`],
+    ["two lc", `${WATCH}&lc=${COMMENT}&lc=${COMMENT}`],
+    ["lc before v", `https://www.youtube.com/watch?lc=${COMMENT}&v=${ID}`],
+    ["lc without v", `https://www.youtube.com/watch?lc=${COMMENT}`],
+    ["a parameter after lc", `${WATCH}&lc=${COMMENT}&t=30`],
+    ["a parameter between v and lc", `${WATCH}&t=30&lc=${COMMENT}`],
+    ["another parameter with a comment id", `${WATCH}&LC=${COMMENT}`],
+    ["a fragment after lc", `${WATCH}&lc=${COMMENT}#t`],
+    ["a trailing newline after lc", `${WATCH}&lc=${COMMENT}\n`],
+    ["an escaped ampersand", `${WATCH}&amp;lc=${COMMENT}`],
+    ["an encoded character in lc", `${WATCH}&lc=${COMMENT}%2E9a`],
+    ["another character in lc", `${WATCH}&lc=${COMMENT}+9a`],
+    ["a reply id with two dots", `${WATCH}&lc=${REPLY}.9a`],
+    ["two dots together in lc", `${WATCH}&lc=${COMMENT}..9a`],
+    ["lc starting with a dot", `${WATCH}&lc=.${COMMENT}`],
+    ["lc ending with a dot", `${WATCH}&lc=${COMMENT}.`],
+    ["an lc over the length limit", `${WATCH}&lc=${"a".repeat(121)}`],
+    ["a reply id over the length limit", `${WATCH}&lc=${"a".repeat(60)}.${"b".repeat(60)}`],
+    ["lc on a live page", `https://www.youtube.com/live/${ID}?lc=${COMMENT}`],
+    ["lc on a short link", `https://youtu.be/${ID}?lc=${COMMENT}`],
+    ["lc on another host", `https://www.youtube.com.evil.example/watch?v=${ID}&lc=${COMMENT}`],
   ])("rejects %s", (_name, url) => {
     expect(isAeYoutubeVideoUrl(url)).toBe(false);
   });

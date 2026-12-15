@@ -282,6 +282,7 @@ describe("navigation.openExternal and the livestream video links", () => {
     "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
     "https://www.youtube.com/live/dQw4w9WgXcQ",
     "https://youtu.be/dQw4w9WgXcQ",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ&lc=UgxAbCdEfGhIjKlMn_-4AaABAg",
   ])("opens %s", async (url) => {
     await expect(openExternal()?.({ url }, signal())).resolves.toBeNull();
     expect(open).toHaveBeenCalledWith(url, "_blank");
@@ -289,6 +290,7 @@ describe("navigation.openExternal and the livestream video links", () => {
 
   it.each([
     "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ&lc=UgxAbCdEfGhIjKlMn_-4AaABAg&t=30",
     "https://outlook.office.com/mail/inbox/id/AAMk",
   ])("still refuses %s", async (url) => {
     await expect(openExternal()?.({ url }, signal())).rejects.toMatchObject({
