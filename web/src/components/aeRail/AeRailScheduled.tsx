@@ -15,6 +15,15 @@ import {
   scheduleWhen,
   schedulesForSession,
 } from "@/lib/aeRailScheduled";
+import {
+  AE_WAKEUPS_POLL_MS,
+  AE_WAKEUP_CANCELLED_TEXT,
+  type AeWakeup,
+  aeWakeupsKey,
+  cancelAeWakeup,
+  listAeWakeups,
+  wakeupWhen,
+} from "@/lib/aeWakeups";
 import { type AeRailSectionProps, useAeRailSectionActive } from "@/lib/aeSessionRail";
 import { listScheduledTasks, type ScheduledTask } from "@/lib/scheduledTasksApi";
 import { splitAgentSections } from "@/shell/aeAgentsPaneModel";
@@ -36,15 +45,30 @@ export function AeRailScheduled({ sessionId }: AeRailSectionProps) {
     staleTime: 10_000,
     refetchOnWindowFocus: true,
   });
+  const wakeQuery = useQuery<AeWakeup[]>({
+    queryKey: aeWakeupsKey(sessionId),
+    queryFn: () => listAeWakeups(sessionId),
+    enabled: active,
+    staleTime: 10_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: (q) =>
+      q.state.data?.some((w) => w.state === "pending") ? AE_WAKEUPS_POLL_MS : false,
+  });
+  const wakes = wakeQuery.data ?? [];
+  const pendingWakes = wakes.filter((w) => w.state === "pending" || w.state === "posting");
+  const settledWakes = wakes.filter((w) => w.state === "cancelled" || w.state === "failed");
   const created = loaded ? createdScheduleIds(loaded.blocks) : NO_IDS;
   const rows = query.data ? schedulesForSession(query.data, sessionId, created) : [];
-  const activeCount = rows.filter((task) => task.state === "active").length;
+  const activeCount = rows.filter((task) => task.state === "active").length + pendingWakes.length;
   return (
     <AeRailSection id="scheduled" summary={activeCount > 0 ? `${activeCount} active` : undefined}>
       <AeScheduledBody
         sessionId={sessionId}
         active={active}
         rows={rows}
+        pendingWakes={pendingWakes}
+        settledWakes={settledWakes}
+        wakeError={wakeQuery.error}
         activeCount={activeCount}
         loading={query.isPending && query.fetchStatus !== "idle"}
         error={query.error}
@@ -57,6 +81,9 @@ function AeScheduledBody({
   sessionId,
   active,
   rows,
+  pendingWakes,
+  settledWakes,
+  wakeError,
   activeCount,
   loading,
   error,
@@ -64,6 +91,9 @@ function AeScheduledBody({
   sessionId: string;
   active: boolean;
   rows: ScheduledTask[];
+  pendingWakes: AeWakeup[];
+  settledWakes: AeWakeup[];
+  wakeError: Error | null;
   activeCount: number;
   loading: boolean;
   error: Error | null;
@@ -72,21 +102,42 @@ function AeScheduledBody({
   const { children } = useChildSessions(active ? root : null);
   const running = splitAgentSections(children, null).running.length;
   const now = new Date();
+  const checkins = rows.filter(isAeCheckin);
+  const others = rows.filter((task) => !isAeCheckin(task));
+  const shown = rows.length + pendingWakes.length + settledWakes.length;
   return (
     <div className="text-sm">
-      {error && rows.length === 0 ? (
+      {error && shown === 0 ? (
         <AeRailMuted className="text-destructive">
           Could not read the scheduled tasks: {error.message}. It retries when this section opens or
           the tab regains focus.
         </AeRailMuted>
-      ) : loading && rows.length === 0 ? (
+      ) : loading && shown === 0 ? (
         <AeRailMuted>Reading the scheduled tasks…</AeRailMuted>
-      ) : rows.length === 0 ? (
+      ) : shown === 0 && !wakeError ? (
         <AeRailMuted>Nothing scheduled for this session.</AeRailMuted>
       ) : (
-        rows.map((task) => <AeScheduleRow key={task.id} task={task} now={now} />)
+        <>
+          {checkins.map((task) => (
+            <AeScheduleRow key={task.id} task={task} now={now} />
+          ))}
+          {pendingWakes.map((wake) => (
+            <AeWakeupRow key={wake.id} wake={wake} now={now} />
+          ))}
+          {others.map((task) => (
+            <AeScheduleRow key={task.id} task={task} now={now} />
+          ))}
+          {settledWakes.map((wake) => (
+            <AeWakeupRow key={wake.id} wake={wake} now={now} />
+          ))}
+        </>
       )}
-      {(rows.length > 0 || running > 0) && (
+      {wakeError && (
+        <AeRailMuted className="text-destructive">
+          Could not read the one-time wake-ups: {wakeError.message}.
+        </AeRailMuted>
+      )}
+      {(shown > 0 || running > 0) && (
         <div className="mt-2 flex items-start gap-1.5 border-t border-border pt-2 text-xs text-muted-foreground">
           <AeRailIcon name="info" className="mt-px size-3.5" />
           <span>{beforeClosingLine(activeCount, running)}</span>
@@ -141,6 +192,65 @@ function AeScheduleRow({ task, now }: { task: ScheduledTask; now: Date }) {
         >
           <AeRailIcon name={paused ? "play" : "pause"} className="size-3.5" />
           {action}
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="mt-1 ml-6 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AeWakeupRow({ wake, now }: { wake: AeWakeup; now: Date }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (wake.state === "cancelled") {
+    return (
+      <div data-testid="ae-wakeup-row" className="py-1">
+        <AeRailMuted>{AE_WAKEUP_CANCELLED_TEXT}</AeRailMuted>
+      </div>
+    );
+  }
+  if (wake.state === "failed") {
+    return (
+      <div data-testid="ae-wakeup-row" className="py-1">
+        <AeRailMuted>Did not fire: {wake.reason ?? "no reason was recorded"}.</AeRailMuted>
+      </div>
+    );
+  }
+  const cancel = () => {
+    setError(null);
+    setBusy(true);
+    cancelAeWakeup(wake.id)
+      .then(() => queryClient.invalidateQueries({ queryKey: aeWakeupsKey(wake.sessionId) }))
+      .catch((err: Error) => {
+        setError(`Could not cancel it: ${err.message}. Try again; until then it will still fire.`);
+        void queryClient.invalidateQueries({ queryKey: aeWakeupsKey(wake.sessionId) });
+      })
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div data-testid="ae-wakeup-row" className="py-1">
+      <div className="flex items-start gap-2">
+        <AeRailIcon name="clock" className="mt-0.5 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate" title={wake.note}>
+            {wake.note}
+          </div>
+          <div className="truncate text-xs text-muted-foreground">{wakeupWhen(wake.at, now)}</div>
+        </div>
+        <button
+          type="button"
+          onClick={cancel}
+          disabled={busy || wake.state === "posting"}
+          aria-label={`Cancel wake-up: ${wake.note}`}
+          className="flex min-h-7 shrink-0 items-center gap-1 self-center rounded-md border border-border bg-muted px-2 text-xs hover:bg-muted/70 disabled:cursor-wait disabled:opacity-60"
+        >
+          <AeRailIcon name="close" className="size-3.5" />
+          Cancel
         </button>
       </div>
       {error && (

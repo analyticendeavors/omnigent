@@ -70,6 +70,21 @@ function child(id: string, busy: boolean): ChildSessionInfo {
 
 let tasks: Record<string, unknown>[];
 let patchAnswer: () => Response;
+let wakes: Record<string, unknown>[];
+let wakesAnswer: (() => Response) | null;
+let deleteAnswer: () => Response;
+
+function wake(extra: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: "w1",
+    session_id: "conv_me",
+    at: Date.now() / 1000 + 3600,
+    note: "Look at the deploy",
+    state: "pending",
+    reason: null,
+    ...extra,
+  };
+}
 
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -84,11 +99,18 @@ function show() {
 beforeEach(() => {
   tasks = [];
   patchAnswer = () => json(200, wire({ state: "paused" }));
+  wakes = [];
+  wakesAnswer = null;
+  deleteAnswer = () => json(200, { state: "cancelled" });
   mocks.children = [];
   mocks.fetch.mockImplementation((url: string, init?: RequestInit) => {
     if ((init?.method ?? "GET") === "GET" && url.startsWith("/v1/scheduled-tasks")) {
       return Promise.resolve(json(200, { scheduled_tasks: tasks }));
     }
+    if (url === "/v1/ae/sessions/conv_me/wakeups") {
+      return Promise.resolve(wakesAnswer ? wakesAnswer() : json(200, { wakeups: wakes }));
+    }
+    if (init?.method === "DELETE") return Promise.resolve(deleteAnswer());
     if (init?.method === "PATCH") return Promise.resolve(patchAnswer());
     return Promise.resolve(json(404, {}));
   });
@@ -187,6 +209,79 @@ describe("AeRailScheduled", () => {
     show();
     expect(
       await screen.findByText(/Could not read the scheduled tasks: database down/),
+    ).toBeInTheDocument();
+  });
+
+  it("lists a one-time wake-up after the check-in and counts it", async () => {
+    tasks = [wire({ name: "AE orchestrator check-in", prompt: "session_id conv_me" })];
+    wakes = [wake({})];
+    show();
+    const row = await screen.findByTestId("ae-wakeup-row");
+    expect(row).toHaveTextContent("Look at the deploy");
+    expect(row).toHaveTextContent(/^Look at the deploy.*Once, /);
+    expect(row.querySelector("svg")).not.toBeNull();
+    const all = screen.getAllByTestId(/ae-(schedule|wakeup)-row/);
+    expect(all[0]).toHaveAttribute("data-testid", "ae-schedule-row");
+    expect(all[1]).toBe(row);
+    const section = screen.getByRole("region", { name: "Scheduled" });
+    expect(within(section).getByText("2 active")).toBeInTheDocument();
+    expect(
+      screen.getByText("Before closing: 2 schedules active, no agents running."),
+    ).toBeInTheDocument();
+  });
+
+  it("cancels a wake-up with DELETE and shows the cancelled line", async () => {
+    wakes = [wake({})];
+    deleteAnswer = () => {
+      wakes = [wake({ state: "cancelled" })];
+      return json(200, { state: "cancelled" });
+    };
+    show();
+    mocks.fetch.mockClear();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Cancel wake-up: Look at the deploy" }),
+    );
+    await waitFor(() =>
+      expect(mocks.fetch).toHaveBeenCalledWith("/v1/ae/wakeups/w1", { method: "DELETE" }),
+    );
+    expect(await screen.findByText("Cancelled. It will not fire.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Cancel wake-up/ })).toBeNull();
+  });
+
+  it("says what failed when a cancel does not go through", async () => {
+    wakes = [wake({})];
+    deleteAnswer = () => json(500, { error: { code: "internal", message: "store is offline" } });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Cancel wake-up/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not cancel it: store is offline. Try again; until then it will still fire.",
+    );
+  });
+
+  it("says a wake-up being posted cannot be stopped", async () => {
+    wakes = [wake({})];
+    deleteAnswer = () =>
+      json(409, { error: { code: "conflict", message: "posting", state: "posting" } });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Cancel wake-up/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "It is being posted now and cannot be stopped.",
+    );
+  });
+
+  it("shows why a wake-up did not fire", async () => {
+    wakes = [wake({ state: "failed", reason: "the chat was archived" })];
+    show();
+    expect(await screen.findByText("Did not fire: the chat was archived.")).toBeInTheDocument();
+  });
+
+  it("keeps the task rows when the wake-ups cannot be read", async () => {
+    tasks = [wire({ id: OTHER, name: "Nightly", prompt: "conv_me" })];
+    wakesAnswer = () => json(503, { error: { code: "unavailable", message: "no route" } });
+    show();
+    expect(await screen.findByText("Nightly")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Could not read the one-time wake-ups: no route/),
     ).toBeInTheDocument();
   });
 });
