@@ -267,9 +267,11 @@ export function aeChatQuestions(
 }
 
 /**
- * The waits on the user that can be answered now and that no open question card covers: a
- * step whose card is listed shows as that card, so it is left out here. So is a wait on a
- * pull request's merge: the merge ends it, never a Done.
+ * The waits on the user that can be answered now and that belong to no question card: a step
+ * that names a card shows only as that card, so it is left out here whether or not the card is
+ * listed. A named card that is not listed was answered or closed, and the progress view is only
+ * older than the list; drawing its step would ask for the answer again (2026-12-16). So is a
+ * wait on a pull request's merge: the merge ends it, never a Done.
  */
 export function aeMovesWithoutCard(
   view: AeProgressView | null | undefined,
@@ -279,7 +281,7 @@ export function aeMovesWithoutCard(
 ): AeProgressCheckpoint[] {
   if (!view?.plan) return [];
   return aeYourMoves(view).filter(
-    (step) => !onMerge(step) && !coveredBy(questions, sessionId, step, family),
+    (step) => !onMerge(step) && !step.cardId && !coveredBy(questions, sessionId, step, family),
   );
 }
 

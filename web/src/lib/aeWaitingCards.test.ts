@@ -191,28 +191,34 @@ describe("what is on the user in one chat", () => {
     expect(names(aeMovesWithoutCard(view({ s11: "card_budget" }), [budget], "s1"))).toEqual([
       "Send the Find the Others reply",
     ]);
-    // A card that is not open any more covers nothing.
-    expect(names(aeMovesWithoutCard(view({ s11: "card_gone" }), [budget], "s1"))).toHaveLength(2);
+    // A card that is not listed any more was answered: an older view never rebuilds its step.
+    expect(names(aeMovesWithoutCard(view({ s11: "card_gone" }), [budget], "s1"))).toEqual([
+      "Send the Find the Others reply",
+    ]);
   });
 
-  it("keeps a step hidden while its card's answer is queued, but only for this chat or its family", () => {
+  it("never rebuilds a step that names a card, listed, queued or gone; only a step with none", () => {
     const withCard = view({ s11: "card_budget" });
     const stepIds = (rows: { id: string }[]) => rows.map((i) => i.id);
     const queuedCard = item({ id: "card_budget", asked_at: 200 });
     expect(stepIds(aeInboxItems([], withCard, "s1", undefined, [queuedCard]))).not.toContain(
       "step:s1:s11",
     );
-    expect(stepIds(aeInboxItems([], withCard, "s1"))).toContain("step:s1:s11");
+    // The card is answered and sent while the view is still the one from before (2026-12-16).
+    expect(stepIds(aeInboxItems([], withCard, "s1"))).toEqual(["step:s1:s17"]);
+    expect(stepIds(aeInboxItems([], view(), "s1"))).toContain("step:s1:s11");
     const kid = item({ id: "card_budget", session_id: "kid", asked_at: 200 });
     expect(stepIds(aeInboxItems([], withCard, "s1", new Set(["kid"]), [kid]))).not.toContain(
       "step:s1:s11",
     );
-    const stranger = item({ id: "card_budget", session_id: "s2", asked_at: 200 });
-    expect(stepIds(aeInboxItems([], withCard, "s1", undefined, [stranger]))).toContain(
-      "step:s1:s11",
-    );
     const other = item({ id: "card_other", asked_at: 200 });
-    expect(stepIds(aeInboxItems([], withCard, "s1", undefined, [other]))).toContain("step:s1:s11");
+    expect(stepIds(aeInboxItems([], view(), "s1", undefined, [other]))).toContain("step:s1:s11");
+  });
+
+  it("still lists a step whose card is closed when the server's own list has it", () => {
+    const open = item({ id: "step:s1:s11", kind: "task", session_id: "s1" });
+    const rows = aeInboxItems([open], view({ s11: "card_gone" }), "s1").map((i) => i.id);
+    expect(rows).toContain("step:s1:s11");
   });
 
   it("jumps a step to the message that set its ask, when the record names one", () => {

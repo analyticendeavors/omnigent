@@ -18,8 +18,8 @@ import { aeAnswerItem, aeComposerAnswer } from "@/lib/aeWaitingInbox";
 import { useChatStore } from "@/store/chatStore";
 import { getSessionState } from "@/hooks/useSessionState";
 import { aePromptsOf } from "@/lib/aeOpenCounts";
-import { aeBindWaitingClient, aeMoveToQueued, aeQueueAct } from "@/lib/aeServerQueue";
-import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { aeBindWaitingClient, aeMoveToQueued, aeQueueAct, aeUndoQueued } from "@/lib/aeServerQueue";
+import { AE_PROGRESS_QUERY_ROOT, AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { QueryClient } from "@tanstack/react-query";
 
 const fetched = vi.mocked(authenticatedFetch);
@@ -231,6 +231,21 @@ describe("G4 and G5: one post per act, and every count moves with it", () => {
     answer(Response.json({ ok: true, queue_id: "q1" }));
     await Promise.all([first, second]);
     expect(fetched.mock.calls.filter(([path]) => String(path).endsWith("/answer"))).toHaveLength(1);
+  });
+
+  it("an answer and its Undo read the timeline again, so its on-you count follows", async () => {
+    const qc = new QueryClient();
+    const stale = () => qc.getQueryState([AE_PROGRESS_QUERY_ROOT, "s1"])!.isInvalidated;
+    qc.setQueryData(AE_WAITING_QUERY_KEY, list());
+    qc.setQueryData([AE_PROGRESS_QUERY_ROOT, "s1"], { counts: { on_you: 1 } });
+    aeBindWaitingClient(qc);
+    fetched.mockImplementation(() => Promise.resolve(Response.json({ ok: true, queue_id: "q1" })));
+    await aeQueueAct(list().items[0]!, { kind: "answer", answer: "$10" }, "line");
+    expect(stale()).toBe(true);
+    qc.setQueryData([AE_PROGRESS_QUERY_ROOT, "s1"], { counts: { on_you: 0 } });
+    expect(stale()).toBe(false);
+    await aeUndoQueued("q1");
+    expect(stale()).toBe(true);
   });
 
   it("G5: an item moved to queued leaves its family's count too", () => {

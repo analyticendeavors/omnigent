@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { AeActionDock } from "@/components/AeActionDock";
 import { ComposerWorkspaceBar } from "@/components/composer/ComposerControls";
+import { useAePublishDockQuestions } from "@/hooks/useAeActionDockItems";
 import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
+import type { ElicitationBlock } from "@/lib/blocks";
 import { useChatStore } from "@/store/chatStore";
 import {
   AE_PROGRESS_PLAN_NOW_MS,
@@ -180,6 +182,42 @@ const PLAN_WITH_CARD = {
   unplaced: AE_PROGRESS_SAMPLE.unplaced,
 };
 
+const POPUP: ElicitationBlock = {
+  type: "elicitation",
+  ctx: { agent: null, depth: 0, turn: 0, timestamp: 0, responseId: "r", itemId: null },
+  elicitationId: "elic_slots",
+  message:
+    "ae_slot_cap: Slots full: 4 of 4 taken. Run this as the 5th? 1. Sample chat one (next: sort the results by date) 2. Sample chat two (elapsed 5h 10m) 3. Sample chat three (elapsed 1h 20m) 4. Sample chat four (elapsed 15m) To park one instead, the longest running: Sample chat one or Sample chat two. Accept to run it as overflow, or decline, then park one in the Parking Lot or flip one to review.",
+  phase: "request",
+  policyName: "ae_slot_cap",
+  contentPreview: "",
+  requestedSchema: {},
+  status: "pending",
+  response: null,
+};
+const QUESTION_POPUP: ElicitationBlock = {
+  ...POPUP,
+  elicitationId: "elic_question",
+  message: "Claude wants to call **AskUserQuestion**",
+  phase: "pre_tool_use",
+  policyName: "claude_native_permission",
+  askUserQuestion: {
+    questions: [
+      {
+        question: "Merge the calendar fix now?",
+        header: "Merge",
+        multiSelect: false,
+        options: [
+          { label: "Merge it", description: "Goes live with the next release" },
+          { label: "Hold", description: "Stays open until you say" },
+        ],
+      },
+    ],
+  },
+};
+const NO_POPUPS: ElicitationBlock[] = [];
+const NO_CODEX: { itemId: string; questions: { title: string }[] }[] = [];
+
 interface FrameProps {
   /** What the progress route answers; none is a chat with no record. */
   answer: object | null;
@@ -187,9 +225,11 @@ interface FrameProps {
   open: boolean;
   /** Drawn as the chat page draws it: header on top, the dock and message box in a form. */
   page?: boolean;
+  /** Prompts that pause the chat. */
+  popups?: ElicitationBlock[];
 }
 
-function Frame({ answer, questions, open, page = false }: FrameProps) {
+function Frame({ answer, questions, open, page = false, popups = NO_POPUPS }: FrameProps) {
   const [real] = useState(() => {
     const saved = { fetch: window.fetch, now: Date.now };
     Date.now = () => AE_PROGRESS_PLAN_NOW_MS;
@@ -212,7 +252,7 @@ function Frame({ answer, questions, open, page = false }: FrameProps) {
       }
       return url.includes("/v1/") ? new Response("{}", { status: 404 }) : saved.fetch(input, init);
     };
-    useChatStore.setState({ conversationId: SESSION, blocks: [] });
+    useChatStore.setState({ conversationId: SESSION, blocks: popups });
     return saved;
   });
   useEffect(
@@ -223,6 +263,7 @@ function Frame({ answer, questions, open, page = false }: FrameProps) {
     },
     [real],
   );
+  useAePublishDockQuestions(SESSION, popups, NO_CODEX);
   const [client] = useState(() => {
     const made = new QueryClient();
     made.setQueryData(AE_WAITING_QUERY_KEY, {
@@ -267,10 +308,7 @@ function Frame({ answer, questions, open, page = false }: FrameProps) {
             <p>Checked the queue: three builds are on their final test runs.</p>
             <p>The holiday template and the event dates build both have commits in.</p>
           </div>
-          <form
-            className="relative px-6 pb-5"
-            onSubmit={(event) => event.preventDefault()}
-          >
+          <form className="relative px-6 pb-5" onSubmit={(event) => event.preventDefault()}>
             <div className="mx-auto w-full max-w-[44rem]">{bar}</div>
             <div
               data-composer-card=""
@@ -373,5 +411,15 @@ export const TwoTilesPage: Story = {
     open: true,
     page: true,
   },
+  parameters: { layout: "fullscreen" },
+};
+/** A pause prompt is answered in the open list: the slots ask with its buttons, the list folded. */
+export const PausedSlotsFull: Story = {
+  args: { questions: [BUDGET], popups: [POPUP], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** A question that pauses the chat, answered in the open list. */
+export const PausedQuestion: Story = {
+  args: { questions: [BUDGET], popups: [QUESTION_POPUP], open: true, page: true },
   parameters: { layout: "fullscreen" },
 };

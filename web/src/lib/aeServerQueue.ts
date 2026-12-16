@@ -6,7 +6,7 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
-import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { AE_PROGRESS_QUERY_ROOT, AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { aeActsInFlight } from "@/lib/aeWaitingMemo";
 import { authenticatedFetch } from "@/lib/identity";
 
@@ -189,6 +189,12 @@ export function aeActInFlight(itemId: string): boolean {
   return inFlight.has(itemId);
 }
 
+/** Read again what an act changes: the list, and the timeline's own count of what is on you. */
+function readAgain(qc: QueryClient | null): void {
+  void qc?.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+  void qc?.invalidateQueries({ queryKey: [AE_PROGRESS_QUERY_ROOT] });
+}
+
 /**
  * Record an act on the server. The item shows as queued at once; a refused act puts it back
  * (the list is read again) and throws with the server's reason.
@@ -227,7 +233,7 @@ export async function aeQueueAct(
     throw failure;
   } finally {
     inFlight.delete(item.id);
-    void qc?.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+    readAgain(qc);
   }
 }
 
@@ -236,6 +242,6 @@ export async function aeUndoQueued(queueId: string): Promise<void> {
   try {
     await post(`/v1/ae/queue/${encodeURIComponent(queueId)}/undo`, {});
   } finally {
-    void client?.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+    readAgain(client);
   }
 }

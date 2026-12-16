@@ -30,9 +30,13 @@ vi.mock("@/store/chatStore", async () => {
   let seq = 0;
   const useChatStore = create<{
     queuedMessages: Queued[];
+    blocks: unknown[];
+    submitApproval: (...args: unknown[]) => Promise<void>;
     enqueueFor: (conversationId: string, text: string, aeAction?: unknown, files?: File[]) => void;
   }>()((set) => ({
     queuedMessages: [],
+    blocks: [],
+    submitApproval: async () => {},
     enqueueFor: (conversationId, text, aeAction, files) =>
       set((st) => ({
         queuedMessages: [
@@ -60,6 +64,7 @@ import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { FileViewerContext } from "@/shell/FileViewerContext";
 import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
+import { ElicitationCard } from "@/components/blocks/ApprovalCard";
 import { useChatStore } from "@/store/chatStore";
 import { AeQuestionCards } from "./AeQuestionCards";
 
@@ -763,6 +768,97 @@ describe("AeQuestionCards paused band", () => {
     // The band comes first.
     const card = screen.getByTestId("ae-q-card");
     expect(band.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  // 2026-12-16: the open tray covers the card in the chat, so the band answers it in place.
+  describe("with the pop-up's own card in the store", () => {
+    const SLOTS = {
+      type: "elicitation",
+      ctx: { agent: null, depth: 0, turn: 0, timestamp: 0, responseId: "r", itemId: null },
+      elicitationId: "elic_1",
+      message:
+        "ae_slot_cap: Slots full: 2 of 2 taken. Run this as the 3rd? 1. Sample chat one (elapsed 2h) 2. Sample chat two (elapsed 11m) To park one instead, the longest running: Sample chat one. Accept to run it as overflow, or decline, then park one in the Parking Lot or flip one to review.",
+      phase: "request",
+      policyName: "ae_slot_cap",
+      contentPreview: "",
+      requestedSchema: {},
+      status: "pending",
+      response: null,
+    };
+    const submit = vi.fn(async () => {});
+    const seed = (blocks: unknown[]) =>
+      useChatStore.setState({ blocks, submitApproval: submit } as never);
+    beforeEach(() => {
+      submit.mockClear();
+      seed([SLOTS]);
+    });
+    afterEach(() => seed([]));
+
+    it("shows the slots prompt with its buttons, the slot list folded and no Jump", () => {
+      renderPaused([{ ...POPUP, text: SLOTS.message }]);
+      const band = within(screen.getByTestId("ae-paused-band"));
+      expect(band.getByText(/Run this as the 3rd\?$/)).toBeTruthy();
+      expect(band.getByRole("button", { name: /Run as overflow/ })).toBeTruthy();
+      expect(band.getByRole("button", { name: /Decline/ })).toBeTruthy();
+      expect(band.getByTestId("ae-slots-full-toggle").getAttribute("aria-expanded")).toBe("false");
+      expect(band.queryByRole("button", { name: /Jump to it/ })).toBeNull();
+    });
+
+    it.each([
+      ["Run as overflow", "accept"],
+      ["Decline", "decline"],
+    ])("%s answers the pop-up once, from the band", async (name, action) => {
+      renderPaused([POPUP]);
+      const band = within(screen.getByTestId("ae-paused-band"));
+      await userEvent.click(band.getByRole("button", { name: new RegExp(name) }));
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect((submit.mock.calls[0] as unknown[]).slice(0, 2)).toEqual(["elic_1", action]);
+    });
+
+    it("ticks its own copy of a question, never the chat's copy behind it", async () => {
+      const ASK = {
+        ...SLOTS,
+        phase: "pre_tool_use",
+        policyName: "claude_native_permission",
+        message: "Claude wants to call **AskUserQuestion**",
+        askUserQuestion: {
+          questions: [
+            {
+              question: "Which checks?",
+              header: "Checks",
+              multiSelect: true,
+              options: [{ label: "Lint" }, { label: "Types" }],
+            },
+          ],
+        },
+      };
+      seed([ASK]);
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <div data-testid="chat-copy">
+            <ElicitationCard item={{ ...ASK, kind: "elicitation" } as never} />
+          </div>
+          <AeQuestionCards items={[]} sessionId={SID} popups={[POPUP]} />
+        </QueryClientProvider>,
+      );
+      const ids = [...document.querySelectorAll("input[id]")].map((el) => el.id);
+      expect(ids).toHaveLength(6);
+      expect(new Set(ids).size).toBe(6);
+      const band = within(screen.getByTestId("ae-paused-band"));
+      await userEvent.click(band.getByText("Lint"));
+      const lint = (scope: { getByRole: typeof screen.getByRole }) =>
+        (scope.getByRole("checkbox", { name: /Lint/ }) as HTMLInputElement).checked;
+      expect(lint(band)).toBe(true);
+      expect(lint(within(screen.getByTestId("chat-copy")))).toBe(false);
+    });
+
+    it("keeps the line and Jump for a prompt the store has no card for", () => {
+      seed([{ ...SLOTS, elicitationId: "elic_other" }]);
+      renderPaused([POPUP]);
+      const band = within(screen.getByTestId("ae-paused-band"));
+      expect(band.getByText(POPUP.text)).toBeTruthy();
+      expect(band.getByRole("button", { name: /Jump to it/ })).toBeTruthy();
+    });
   });
 
   it("shows the band alone for a pop-up with no cards, and keeps it when the last card goes", () => {

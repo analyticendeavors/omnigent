@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type AeProgressView, parseAeProgress } from "@/lib/aeProgress";
 import { aeCardSettled, aeFirstToAct, aeHealthyIds } from "@/lib/aeSettledCards";
-import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { AE_PROGRESS_QUERY_ROOT, AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import type { AnyBlock } from "@/lib/blocks";
 import { authenticatedFetch } from "@/lib/identity";
 import { isTempConvId } from "@/lib/tempConversationId";
@@ -16,7 +16,8 @@ const IDLE_POLL_MS = 60_000;
 const INVALIDATE_THROTTLE_MS = 2_000;
 const DENIED_POLL_MS = 300_000;
 
-export const aeProgressQueryKey = (sessionId: string | null) => ["ae-progress", sessionId] as const;
+export const aeProgressQueryKey = (sessionId: string | null) =>
+  [AE_PROGRESS_QUERY_ROOT, sessionId] as const;
 
 /**
  * One read. "denied" (401, 403) and null (404: a server without the route) both

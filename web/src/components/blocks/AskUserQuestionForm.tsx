@@ -33,7 +33,7 @@
 // passed to ``onSubmit``.
 
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
@@ -116,6 +116,9 @@ export function AskUserQuestionForm({
   // resets when the form remounts (ApprovalCard: a failed send puts the card back to pending) or
   // when the host that keeps the form mounted (the Codex card) changes `resetSignal`.
   const rootRef = useRef<HTMLDivElement>(null);
+  // The paused band draws a second copy of this form while the chat's own is mounted: without a
+  // scope per copy, a label here would tick the other copy's input.
+  const fieldScope = useId();
   const isArmed = useAeArmed(rootRef);
   const sentRef = useRef(false);
   // True once the latest key action ran `onSubmit` (a pick sets `sentRef`; a multi-select, several-question or Other answer does not).
@@ -342,7 +345,7 @@ export function AskUserQuestionForm({
   );
   const previewFor = `${currentKey}\u0000${selectedLabels.join("\u0000")}`;
   const previewOpen = previewOpenFor === previewFor;
-  const previewPanelId = `${currentKey}__preview`;
+  const previewPanelId = `${fieldScope}${currentKey}__preview`;
 
   const split = current.options.map((opt) => aeSplitDescription(opt.description ?? ""));
   const hasDetails = split.some((part) => part.details);
@@ -352,7 +355,7 @@ export function AskUserQuestionForm({
   const tapSends = oneQuestion && !hasDetails && !current.options.some((opt) => opt.preview);
   const sent = sentLabel !== null;
 
-  const customRowId = `${currentKey}__custom`;
+  const customRowId = `${fieldScope}${currentKey}__custom`;
   const customRowChecked = customSelected[currentKey] ?? false;
   const customRowValue = customInputs[currentKey] ?? "";
 
@@ -399,7 +402,7 @@ export function AskUserQuestionForm({
           <div key={`${currentKey}:grid`} className={aeTileGridClass(current.options.length)}>
             {current.options.map((opt, at) => {
               const { summary, details } = split[at]!;
-              const inputId = `${currentKey}-${opt.label}`;
+              const inputId = `${fieldScope}${currentKey}-${opt.label}`;
               if (current.multiSelect) {
                 const sel = selections[currentKey];
                 return (
@@ -440,7 +443,7 @@ export function AskUserQuestionForm({
                   id={inputId}
                   data-ae-choice-index={at + 1}
                   keyHint={at < 4 ? at + 1 : undefined}
-                  name={currentKey}
+                  name={`${fieldScope}${currentKey}`}
                   checked={selections[currentKey] === opt.label && !customSelected[currentKey]}
                   onChange={() => handleSingleSelect(currentKey, opt.label)}
                   label={opt.label}
@@ -504,7 +507,7 @@ export function AskUserQuestionForm({
               <input
                 type={current.multiSelect ? "checkbox" : "radio"}
                 id={customRowId}
-                name={current.multiSelect ? undefined : currentKey}
+                name={current.multiSelect ? undefined : `${fieldScope}${currentKey}`}
                 checked={customRowChecked}
                 onChange={() =>
                   current.multiSelect

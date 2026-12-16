@@ -57,8 +57,8 @@ export function aeStepAsItem(
  * What the inbox lists: every waiting item but this chat's and its family's question cards
  * (drawn in full above), this chat's merges (the dock has its own line for them) and its steps
  * that wait on a merge, any chat's merge wait whose yes is in (it merges on its own), plus this chat's steps on the user that the list has not read yet and
- * the owner has not acted on (`queued`, the list's queued part); a queued card still covers its
- * step, so an answered question whose answer waits in the queue leaves no Done row.
+ * the owner has not acted on (`queued`, the list's queued part). A step that names a question card
+ * is never one of them: it shows as its card, and leaves with it.
  */
 export function aeInboxItems(
   items: readonly AeWaitingItem[] | undefined,

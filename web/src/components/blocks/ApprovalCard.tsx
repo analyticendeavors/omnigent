@@ -1151,9 +1151,11 @@ export function ApprovalCard({
 export function ElicitationCard({
   item,
   onSubmit,
+  className,
 }: {
   item: Extract<RenderItem, { kind: "elicitation" }>;
   onSubmit?: SubmitApprovalFn;
+  className?: string;
 }) {
   // A sub-agent's prompt is mirrored into its ancestors' streams with
   // ``targetSessionId`` naming the sub-agent that asked.
@@ -1185,6 +1187,7 @@ export function ElicitationCard({
       onSubmit={onSubmit}
       requester={requester}
       conversationId={conversationId}
+      className={className}
     />
   );
 }
