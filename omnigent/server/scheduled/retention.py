@@ -41,6 +41,7 @@ from sqlalchemy.engine import Engine
 from omnigent.db.db_models import current_workspace_id
 from omnigent.db.query_context import query_name_scope
 from omnigent.entities.scheduled_task import DEFAULT_KEEP_RUNS, ScheduledTask
+from omnigent.server.scheduled.store_memory import memory_for
 
 if TYPE_CHECKING:
     from omnigent.server.scheduled.fire import FireDeps
@@ -62,10 +63,8 @@ _retention_table = Table(
 # custom-lint: disable-next=workspace-scoped-cache -- schema readiness is shared per engine
 _ready_engines: set[int] = set()
 _ready_lock = threading.Lock()
-# Stores without a database (test fakes) keep the setting in memory, keyed by
-# store identity, workspace and task.
-# custom-lint: disable-next=workspace-scoped-cache -- each key includes the workspace id
-_memory: dict[tuple[int, int, str], int | None] = {}
+# Stores without a database (test fakes) keep the setting on the store object.
+_MEMORY_ATTR = "_ae_task_keep_runs"
 
 
 def _engine_for(store: Any) -> Engine | None:
@@ -96,10 +95,11 @@ def keep_runs_for(store: Any, task_ids: Iterable[str]) -> dict[str, int | None]:
     found: dict[str, int | None] = {}
     engine = _engine_for(store)
     if engine is None:
+        memory = memory_for(store, _MEMORY_ATTR)
         for task_id in ids:
-            key = (id(store), workspace, task_id)
-            if key in _memory:
-                found[task_id] = _memory[key]
+            key = (workspace, task_id)
+            if key in memory:
+                found[task_id] = memory[key]
     elif ids:
         stmt = select(_retention_table.c.scheduled_task_id, _retention_table.c.keep_runs).where(
             _retention_table.c.workspace_id == workspace,
@@ -129,7 +129,7 @@ def set_keep_runs(store: Any, task_id: str, keep_runs: int | None) -> int | None
     workspace = current_workspace_id()
     engine = _engine_for(store)
     if engine is None:
-        _memory[(id(store), workspace, task_id)] = keep_runs
+        memory_for(store, _MEMORY_ATTR)[(workspace, task_id)] = keep_runs
         return keep_runs
     key = (
         _retention_table.c.workspace_id == workspace,
@@ -150,7 +150,7 @@ def forget_keep_runs(store: Any, task_id: str) -> None:
     workspace = current_workspace_id()
     engine = _engine_for(store)
     if engine is None:
-        _memory.pop((id(store), workspace, task_id), None)
+        memory_for(store, _MEMORY_ATTR).pop((workspace, task_id), None)
         return
     with query_name_scope("omnigent.scheduled_task_retention.delete"), engine.begin() as conn:
         conn.execute(

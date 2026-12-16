@@ -32,6 +32,7 @@ from sqlalchemy.engine import Engine
 from omnigent.db.db_models import current_workspace_id
 from omnigent.db.query_context import query_name_scope
 from omnigent.entities.scheduled_task import ScheduledTask
+from omnigent.server.scheduled.store_memory import memory_for
 
 if TYPE_CHECKING:
     from omnigent.server.scheduled.fire import FireDeps
@@ -52,10 +53,8 @@ _project_table = Table(
 # custom-lint: disable-next=workspace-scoped-cache -- schema readiness is shared per engine
 _ready_engines: set[int] = set()
 _ready_lock = threading.Lock()
-# Stores without a database (test fakes) keep the setting in memory, keyed by
-# store identity, workspace and task.
-# custom-lint: disable-next=workspace-scoped-cache -- each key includes the workspace id
-_memory: dict[tuple[int, int, str], str] = {}
+# Stores without a database (test fakes) keep the setting on the store object.
+_MEMORY_ATTR = "_ae_task_projects"
 
 
 def _engine_for(store: Any) -> Engine | None:
@@ -81,10 +80,11 @@ def project_ids_for(store: Any, task_ids: list[str]) -> dict[str, str | None]:
     found: dict[str, str] = {}
     engine = _engine_for(store)
     if engine is None:
+        memory = memory_for(store, _MEMORY_ATTR)
         for task_id in ids:
-            key = (id(store), workspace, task_id)
-            if key in _memory:
-                found[task_id] = _memory[key]
+            key = (workspace, task_id)
+            if key in memory:
+                found[task_id] = memory[key]
     elif ids:
         stmt = select(_project_table.c.scheduled_task_id, _project_table.c.project_id).where(
             _project_table.c.workspace_id == workspace,
@@ -106,11 +106,12 @@ def set_project(store: Any, task_id: str, project_id: str | None) -> None:
     workspace = current_workspace_id()
     engine = _engine_for(store)
     if engine is None:
-        key = (id(store), workspace, task_id)
+        memory = memory_for(store, _MEMORY_ATTR)
+        key = (workspace, task_id)
         if project_id is None:
-            _memory.pop(key, None)
+            memory.pop(key, None)
         else:
-            _memory[key] = project_id
+            memory[key] = project_id
         return
     where = (
         _project_table.c.workspace_id == workspace,

@@ -37,6 +37,7 @@ from omnigent.entities.scheduled_task import ScheduledTask
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.onboarding.ae_shared_claude_accounts import known_on_server
 from omnigent.onboarding.claude_accounts import CLAUDE_ACCOUNT_LABEL_KEY
+from omnigent.server.scheduled.store_memory import memory_for
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -59,10 +60,8 @@ _account_table = Table(
 # custom-lint: disable-next=workspace-scoped-cache -- schema readiness is shared per engine
 _ready_engines: set[int] = set()
 _ready_lock = threading.Lock()
-# Stores without a database (test fakes) keep the setting in memory, keyed by
-# store identity, workspace and task.
-# custom-lint: disable-next=workspace-scoped-cache -- each key includes the workspace id
-_memory: dict[tuple[int, int, str], str] = {}
+# Stores without a database (test fakes) keep the setting on the store object.
+_MEMORY_ATTR = "_ae_task_accounts"
 
 _ACCOUNT_FAMILIES = frozenset({"claude-oauth", "claude-oauth-active"})
 
@@ -90,10 +89,11 @@ def accounts_for(store: Any, task_ids: list[str]) -> dict[str, str | None]:
     found: dict[str, str] = {}
     engine = _engine_for(store)
     if engine is None:
+        memory = memory_for(store, _MEMORY_ATTR)
         for task_id in ids:
-            key = (id(store), workspace, task_id)
-            if key in _memory:
-                found[task_id] = _memory[key]
+            key = (workspace, task_id)
+            if key in memory:
+                found[task_id] = memory[key]
     elif ids:
         stmt = select(_account_table.c.scheduled_task_id, _account_table.c.claude_account).where(
             _account_table.c.workspace_id == workspace,
@@ -115,11 +115,12 @@ def set_account(store: Any, task_id: str, account: str | None) -> None:
     workspace = current_workspace_id()
     engine = _engine_for(store)
     if engine is None:
-        key = (id(store), workspace, task_id)
+        memory = memory_for(store, _MEMORY_ATTR)
+        key = (workspace, task_id)
         if account is None:
-            _memory.pop(key, None)
+            memory.pop(key, None)
         else:
-            _memory[key] = account
+            memory[key] = account
         return
     where = (
         _account_table.c.workspace_id == workspace,
