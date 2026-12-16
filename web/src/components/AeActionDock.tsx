@@ -47,6 +47,7 @@ import {
 } from "@/hooks/useAeActionDockItems";
 import { useAeDockLift } from "@/hooks/useAeDockLift";
 import { useAeMarkReady } from "@/hooks/useAeMarkReady";
+import { useAeClosedCards } from "@/hooks/useAeClosedCards";
 import { useAeProgress } from "@/hooks/useAeProgress";
 import { useAeSwitchClaudeAccount } from "@/hooks/useAeSwitchClaudeAccount";
 import { useAeUpdateBranch } from "@/hooks/useAeUpdateBranch";
@@ -914,6 +915,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // What opened the tray: Escape hands focus back to it.
   const openerRef = useRef<HTMLElement | null>(null);
   const { data: view } = useAeProgress(sessionId ?? null);
+  useAeClosedCards(sessionId ?? null);
   const progress = aeProgressShows(view) ? view : null;
   // This chat's open questions, from the list the sidebar already polls: they open the tray
   // first, and with no record they alone make the track and the tray.

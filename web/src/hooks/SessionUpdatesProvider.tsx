@@ -41,6 +41,7 @@ import {
 import { isModalHostResolved, resolveModalHost } from "@/lib/sessionHost";
 import { type SessionUpdatesFrame, sessionUpdatesSocket } from "@/lib/sessionUpdatesSocket";
 import { isTempConvId } from "@/lib/tempConversationId";
+import { aeDropRunning } from "@/lib/aeStoppedDismiss";
 import { aeWaitingRefresher } from "@/lib/aeWaitingCards";
 
 // Coalesce bursts of structural changes / watch-set recomputes into one
@@ -398,6 +399,8 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
         case "snapshot":
         case "changed": {
           syncCommentsFingerprints(frame.items);
+          // A chat that runs again leaves the list's stopped rows at once.
+          aeDropRunning(queryClient, frame.items);
           // A running chat's cards show too, so any changed chat with a card rereads the list.
           if (frame.type === "changed") aeCards.changed(frame.items.map((i) => i.id));
           if (frame.type === "snapshot") {

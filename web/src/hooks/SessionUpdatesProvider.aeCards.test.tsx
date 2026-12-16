@@ -185,6 +185,34 @@ describe("SessionUpdatesProvider and open question cards", () => {
     }
   });
 
+  it("clears a stopped chat's row as soon as a frame says it runs again", async () => {
+    const stopped = { ...card, id: "stopped:conv_b", kind: "stopped", session_id: "conv_b" };
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => listOf([card, stopped]),
+    }));
+    const client = new QueryClient();
+    seed(client);
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <SessionUpdatesProvider>
+            <Mark />
+          </SessionUpdatesProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const ids = () =>
+      client
+        .getQueryData<{ items: { id: string }[] }>(AE_WAITING_QUERY_KEY)!
+        .items.map((i) => i.id);
+    await waitFor(() => expect(ids()).toEqual(["card_1", "stopped:conv_b"]));
+    act(() => frameHandler()(changed("conv_b")));
+    expect(ids()).toEqual(["card_1"]);
+  });
+
   it("reads for a running chat's frame too: its cards show while it works", async () => {
     const client = new QueryClient();
     seed(client);

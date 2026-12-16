@@ -27,7 +27,8 @@ import {
   aeStepDoneLine,
   aeStepIdOf,
 } from "@/lib/aeWaitingActions";
-import { aeQueueAct } from "@/lib/aeServerQueue";
+import { AeActRefused, aeQueueAct, aeRefusal } from "@/lib/aeServerQueue";
+import { toast } from "sonner";
 import { showToast } from "@/components/ui/toast";
 import { authenticatedFetch } from "@/lib/identity";
 import { useChatStore } from "@/store/chatStore";
@@ -208,8 +209,23 @@ export function aeDeliver(
 /** The words an answer carries when its files say it all. */
 export const AE_FILES_ONLY_ANSWER = "see the attached file(s)";
 
-/** A refused act: the item is open again, and the toast says why. */
-function refused(error: unknown) {
+/**
+ * A refused act: the item is open again, and the toast says why. One already answered or closed
+ * has left the list instead; `resend` then offers the owner's answer as a plain chat message.
+ */
+function refused(error: unknown, resend?: () => void) {
+  if (error instanceof AeActRefused && error.settled) {
+    if (!resend) {
+      showToast("That was already answered or closed. Nothing was sent.");
+      return;
+    }
+    toast("That question was already answered or closed. Your answer was not sent.", {
+      duration: 15_000,
+      closeButton: true,
+      action: { label: "Send it as a message", onClick: resend },
+    });
+    return;
+  }
   showToast(
     `Could not record it: ${error instanceof Error ? error.message : "try again"}. It is open again.`,
   );
@@ -240,16 +256,16 @@ export function aeAnswerItem(
       reason: "already_done",
       as: "done",
     } as const;
-    aeQueueAct(item, act, aeStepDoneLine(item, "")).catch(refused);
+    aeQueueAct(item, act, aeStepDoneLine(item, "")).catch((error) => refused(error));
     return;
   }
   if (!attached && aeWaitingIsCard(item) && words.length <= AE_CARD_ANSWER_MAX) {
-    aeQueueAct(item, { kind: "answer", answer: words }, aeAnswerLine(item, words)).catch(
-      (error) => {
-        refused(error);
-        onRefused?.();
-      },
-    );
+    const said = aeAnswerLine(item, words);
+    aeQueueAct(item, { kind: "answer", answer: words }, said).catch((error) => {
+      // The composer puts its own words back in the box, so it needs no second way to send them.
+      refused(error, onRefused ? undefined : () => aeDeliver(sessionId, said));
+      onRefused?.();
+    });
     return;
   }
   const card = aeWaitingIsCard(item);
@@ -278,10 +294,14 @@ export function aeClearItem(item: AeWaitingItem, reason: AeDismissReason): void 
   if (aeIsStepId(item.id)) {
     const stepId = aeStepIdOf(item);
     const act = { kind: "step", stepId, reason, as: "dropped" } as const;
-    aeQueueAct(item, act, aeStepClearedLine(item.text, stepId, reason)).catch(refused);
+    aeQueueAct(item, act, aeStepClearedLine(item.text, stepId, reason)).catch((error) =>
+      refused(error),
+    );
     return;
   }
-  aeQueueAct(item, { kind: "dismiss", reason }, aeCardClearedLine(item, reason)).catch(refused);
+  aeQueueAct(item, { kind: "dismiss", reason }, aeCardClearedLine(item, reason)).catch((error) =>
+    refused(error),
+  );
 }
 
 /**
@@ -317,16 +337,7 @@ async function postJson(path: string, body: unknown): Promise<Record<string, unk
   } catch {
     // An empty or broken body: the status says enough.
   }
-  if (!res.ok) {
-    const detail = typeof data.detail === "string" ? data.detail : data.error;
-    const why =
-      typeof detail === "string"
-        ? detail
-        : typeof (detail as { message?: unknown } | undefined)?.message === "string"
-          ? (detail as { message: string }).message
-          : `the server answered ${res.status}`;
-    throw new Error(why);
-  }
+  if (!res.ok) throw aeRefusal(data, res.status);
   return data;
 }
 

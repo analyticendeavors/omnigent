@@ -19,6 +19,7 @@ import {
 } from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { aeWithoutRunning } from "@/lib/aeStoppedDismiss";
 import { aeStoppedPrune } from "@/lib/aeStoppedSent";
 
 export type AeWaitingKind =
@@ -434,19 +435,22 @@ export function aeReadWaitingList(body: Partial<AeWaitingList> | null): AeWaitin
 }
 
 export async function fetchAeWaiting(): Promise<AeWaitingList> {
+  const startedMs = Date.now();
   const headers: Record<string, string> = {};
   const memo = aeWaitingMemo;
   if (memo.tag && memo.list) headers["If-None-Match"] = memo.tag;
   const res = await authenticatedFetch("/v1/ae/cards/waiting", { method: "GET", headers });
   // Items a line in this tab's queue answers stay queued until it sends (aeHoldLineAnswers).
-  if (res.status === 304 && memo.list) return aeHoldLineAnswers(memo.list);
+  if (res.status === 304 && memo.list) {
+    return aeWithoutRunning(aeHoldLineAnswers(memo.list), startedMs);
+  }
   if (!res.ok) throw new Error(`Could not read what waits on you (${res.status})`);
   const list = aeReadWaitingList((await readJson(res)) as Partial<AeWaitingList> | null);
   memo.tag = res.headers?.get?.("ETag") ?? null;
   memo.list = list;
   // A stopped chat that left the list starts clean when it stops again.
   aeStoppedPrune(list);
-  return aeHoldLineAnswers(list);
+  return aeWithoutRunning(aeHoldLineAnswers(list), startedMs);
 }
 
 /** Test seam: forget the last tag. */
@@ -574,7 +578,13 @@ export function aeWaitingRefresher(queryClient: QueryClient, gapMs = 5_000) {
   };
   const invalidate = () => {
     last = Date.now();
-    void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+    // A read already on its way finishes: on a busy box it takes longer than the gap, and a
+    // working chat that restarted it each time kept the list old until a reload (2026-12-16). The
+    // poll reads again after it.
+    void queryClient.invalidateQueries(
+      { queryKey: AE_WAITING_QUERY_KEY },
+      { cancelRefetch: false },
+    );
   };
   return {
     changed(ids: Iterable<string>) {

@@ -5,12 +5,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
 
-import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
+import { type AeWaitingItem, type AeWaitingList, fetchAeWaiting } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
-import { aeDismissStopped, aeWithoutStopped } from "@/lib/aeStoppedDismiss";
+import { aeDismissStopped, aeDropRunning, aeWithoutStopped } from "@/lib/aeStoppedDismiss";
 
 const row = (id: string, kind: string, session: string) =>
-  ({ id, kind, session_id: session, text: id, choices: [], pictures: [], asked_at: 0, url: "" }) as unknown as AeWaitingItem;
+  ({
+    id,
+    kind,
+    session_id: session,
+    text: id,
+    choices: [],
+    pictures: [],
+    asked_at: 0,
+    url: "",
+  }) as unknown as AeWaitingItem;
 
 const LIST = {
   items: [row("stopped:c1", "stopped", "c1"), row("card_1", "vote", "c2")],
@@ -21,7 +30,7 @@ const LIST = {
   degraded: [],
 } as unknown as AeWaitingList;
 
-beforeEach(() => fetchMock.mockReset());
+beforeEach(() => void fetchMock.mockReset());
 
 describe("W5: Dismiss on a stopped chat", () => {
   it("drops the stopped row and its count, and leaves the rest", () => {
@@ -46,5 +55,55 @@ describe("W5: Dismiss on a stopped chat", () => {
     const qc = new QueryClient();
     qc.setQueryData(AE_WAITING_QUERY_KEY, LIST);
     await expect(aeDismissStopped(qc, "c1")).rejects.toThrow("that chat is not stopped any more");
+  });
+});
+
+describe("a stopped chat that runs again", () => {
+  const ids = (list: AeWaitingList | undefined) => list?.items.map((i) => i.id);
+  const seeded = () => {
+    const qc = new QueryClient();
+    qc.setQueryData(AE_WAITING_QUERY_KEY, { ...LIST, counts_by_family: { c1: 1, c2: 1 } });
+    return { qc, held: () => qc.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY) };
+  };
+
+  it("leaves the list, with its counts, when its live status says running", () => {
+    const { qc, held } = seeded();
+    aeDropRunning(qc, [{ id: "c1", status: "running", turn_active: true }]);
+    expect(ids(held())).toEqual(["card_1"]);
+    expect(held()).toMatchObject({
+      total: 1,
+      counts_by_session: { c1: 0 },
+      counts_by_family: { c1: 0 },
+    });
+  });
+
+  it.each([
+    ["still failed", { status: "failed" }],
+    ["only its children run", { status: "running", turn_active: false }],
+    ["a frame that names no status", {}],
+  ])("stays: %s", (_why, frame) => {
+    const { qc, held } = seeded();
+    aeDropRunning(qc, [{ id: "c1", ...frame }]);
+    expect(ids(held())).toEqual(["stopped:c1", "card_1"]);
+  });
+
+  it("is not brought back by a slow read that began before it ran, and shows if it stops again", async () => {
+    const { qc } = seeded();
+    const answers: ((r: unknown) => void)[] = [];
+    fetchMock.mockImplementation(
+      () =>
+        new Promise((done) => {
+          answers.push(done);
+        }),
+    );
+    const reply = () => ({ ok: true, status: 200, json: async () => LIST });
+    const slow = fetchAeWaiting();
+    aeDropRunning(qc, [{ id: "c1", status: "running" }]);
+    answers[0]!(reply());
+    expect(ids(await slow)).toEqual(["card_1"]);
+    const again = fetchAeWaiting();
+    aeDropRunning(qc, [{ id: "c1", status: "failed" }]);
+    answers[1]!(reply());
+    expect(ids(await again)).toEqual(["stopped:c1", "card_1"]);
   });
 });

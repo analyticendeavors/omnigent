@@ -2273,6 +2273,8 @@ describe("the dock with this chat's open questions", () => {
       const line = await screen.findByTestId("ae-queued-answers");
       fireEvent.click(within(line).getByTestId("ae-queued-show"));
       const list = within(line).getByTestId("ae-queued-list");
+      // It lies over the chat, so its ground is solid: the theme's popover colour lets text through.
+      expect(list).toHaveClass("bg-card-solid");
       expect(line.className).not.toMatch(/\brelative\b/);
       expect(list.className).toMatch(/\babsolute\b/);
       expect(list.className).toMatch(/\binset-x-0\b/);

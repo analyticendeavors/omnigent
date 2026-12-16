@@ -6,7 +6,7 @@ import { useState } from "react";
 import { showToast } from "@/components/ui/toast";
 import { AE_BTN, AE_BTN_OTHER } from "@/lib/aeButtonLook";
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
-import { aeUndoQueued } from "@/lib/aeServerQueue";
+import { AeActRefused, aeUndoQueued } from "@/lib/aeServerQueue";
 import { cn } from "@/lib/utils";
 
 const LINK = "shrink-0 font-semibold text-amber-700 hover:underline dark:text-[#e8a23a]";
@@ -16,11 +16,17 @@ export function aeQueuedLine(count: number): string {
   return `${count} answered · sends when the chat is free`;
 }
 
+/** Why an Undo did not take the act back, in the owner's words. */
+function undoRefusal(error: unknown): string {
+  const status = error instanceof AeActRefused ? error.status : null;
+  if (status === 404) return "Nothing left to undo: it was already sent or taken back.";
+  if (status === 409) return "Too late to undo: it is being sent now.";
+  return `Could not undo it: ${error instanceof Error ? error.message : "no answer"}. Try again.`;
+}
+
 function undo(ids: readonly string[]) {
   Promise.all(ids.map((id) => aeUndoQueued(id))).catch((error: unknown) =>
-    showToast(
-      `Could not take it back: ${error instanceof Error ? error.message : "try again"}. It may be sending now.`,
-    ),
+    showToast(undoRefusal(error)),
   );
 }
 
@@ -85,7 +91,7 @@ export function AeQueuedAnswers({
         <ul
           className={
             inBar
-              ? "absolute inset-x-0 bottom-full z-20 mb-1 rounded-xl border border-amber-500/40 bg-popover p-2 shadow-lg"
+              ? "absolute inset-x-0 bottom-full z-20 mb-1 rounded-xl border border-amber-500/40 bg-card-solid p-2 shadow-lg"
               : "mt-1 border-t border-border/60 pt-1"
           }
           data-testid="ae-queued-list"

@@ -134,6 +134,31 @@ export function aeHoldLineAnswers(list: AeWaitingList): AeWaitingList {
   return held;
 }
 
+/** The server refused an act. */
+export class AeActRefused extends Error {
+  readonly status: number;
+  /** The question or step was already answered or closed, so there is nothing to act on. */
+  readonly settled: boolean;
+
+  constructor(message: string, status: number, settled = false) {
+    super(message);
+    this.name = "AeActRefused";
+    this.status = status;
+    this.settled = settled;
+  }
+}
+
+/** Why the server refused, from an error body (`{error: {message, settled?}}`, or `detail`). */
+export function aeRefusal(data: Record<string, unknown>, status: number): AeActRefused {
+  const error = (data.error ?? {}) as { message?: unknown; settled?: unknown };
+  const why = [data.detail, data.error, error.message].find((one) => typeof one === "string");
+  return new AeActRefused(
+    (why as string | undefined) ?? `the server answered ${status}`,
+    status,
+    error.settled === true,
+  );
+}
+
 async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
   const res = await authenticatedFetch(path, {
     method: "POST",
@@ -146,10 +171,7 @@ async function post(path: string, body: unknown): Promise<Record<string, unknown
   } catch {
     // An empty body: the status says enough.
   }
-  if (!res.ok) {
-    const detail = data.detail;
-    throw new Error(typeof detail === "string" ? detail : `the server answered ${res.status}`);
-  }
+  if (!res.ok) throw aeRefusal(data, res.status);
   return data;
 }
 
@@ -182,7 +204,32 @@ export function aeTakeBackQueued(
   };
 }
 
+/** The list without an item that is settled on the server, wherever it stood. */
+export function aeDropSettled(list: AeWaitingList, itemId: string): AeWaitingList {
+  const moved = aeMoveToQueued(list, itemId, "", "closed");
+  if (!(moved.queued ?? []).some((one) => one.id === itemId)) return list;
+  return { ...moved, queued: moved.queued.filter((one) => one.id !== itemId) };
+}
+
+/** The list with a queued act taken back: its item is open again. */
+function reopened(list: AeWaitingList, queueId: string): AeWaitingList {
+  const known = (list.queued ?? []).find((one) => one.queue_id === queueId);
+  if (!known) return list;
+  if (list.items.some((one) => one.id === known.id)) {
+    return { ...list, queued: list.queued.filter((one) => one !== known) };
+  }
+  const item: AeWaitingItem = { ...known, state: "open" };
+  delete item.queue_id;
+  delete item.queued_line;
+  delete item.queued_act;
+  delete item.queued_at;
+  const queued = list.queued.map((one) => (one === known ? item : one));
+  return aeTakeBackQueued({ ...list, queued }, item);
+}
+
 const inFlight = aeActsInFlight;
+/** The press each in-flight item belongs to; an Undo that beats the post's reply ends it. */
+const presses = new Map<string, symbol>();
 
 /** Whether an act on this item is still on its way to the server. */
 export function aeActInFlight(itemId: string): boolean {
@@ -197,7 +244,8 @@ function readAgain(qc: QueryClient | null): void {
 
 /**
  * Record an act on the server. The item shows as queued at once; a refused act puts it back
- * (the list is read again) and throws with the server's reason.
+ * (the list is read again) and throws with the server's reason. An item the server already
+ * settled (the agent closed its card, another tab answered it) is not put back: it leaves.
  */
 export async function aeQueueAct(
   item: AeWaitingItem,
@@ -210,6 +258,10 @@ export async function aeQueueAct(
   if (inFlight.has(item.id) || held.some((one) => one.id === item.id && one.queue_id)) return;
   const word = act.kind === "step" ? act.as : act.kind;
   inFlight.add(item.id);
+  const press = Symbol(item.id);
+  presses.set(item.id, press);
+  // Not ours any more: taken back, and a new act on the item may be on its way by now.
+  const takenBack = () => presses.get(item.id) !== press;
   let listed = true;
   qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) => {
     if (!list) return list;
@@ -220,28 +272,59 @@ export async function aeQueueAct(
   try {
     const data = await post(path, body);
     const queueId = typeof data.queue_id === "string" ? data.queue_id : undefined;
+    // A list read can name the act before this answer comes, and its Undo may already be through.
+    if (takenBack()) return;
     inFlight.delete(item.id);
     qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
       list ? aeMoveToQueued(list, item.id, line, word, queueId) : list,
     );
   } catch (failure) {
+    if (takenBack()) return;
     // Refused: the item is open again here at once, not only after the next read.
+    const settled = failure instanceof AeActRefused && failure.settled;
     inFlight.delete(item.id);
-    qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
-      list ? aeTakeBackQueued(list, item, listed) : list,
-    );
+    qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) => {
+      if (!list) return list;
+      return settled ? aeDropSettled(list, item.id) : aeTakeBackQueued(list, item, listed);
+    });
     throw failure;
   } finally {
-    inFlight.delete(item.id);
+    if (!takenBack()) {
+      inFlight.delete(item.id);
+      presses.delete(item.id);
+    }
     readAgain(qc);
   }
 }
 
-/** Take a queued act back before it sends; the item is open again on the next read. */
+const undoing = new Set<string>();
+
+/**
+ * Take a queued act back before it sends. Its item is open again at once: a slow read of the list
+ * kept the Undo on screen, and a second press got a 404 for an act already taken back. An act the
+ * server no longer holds leaves the list too. A second press while the first is out does nothing.
+ */
 export async function aeUndoQueued(queueId: string): Promise<void> {
+  if (undoing.has(queueId)) return;
+  undoing.add(queueId);
+  const write = (next: (list: AeWaitingList) => AeWaitingList) =>
+    client?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) => (list ? next(list) : list));
   try {
     await post(`/v1/ae/queue/${encodeURIComponent(queueId)}/undo`, {});
+    const held = client?.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)?.queued ?? [];
+    const itemId = held.find((one) => one.queue_id === queueId)?.id;
+    if (itemId && inFlight.delete(itemId)) presses.delete(itemId);
+    write((list) => reopened(list, queueId));
+  } catch (failure) {
+    if (failure instanceof AeActRefused && failure.status === 404) {
+      write((list) => ({
+        ...list,
+        queued: (list.queued ?? []).filter((one) => one.queue_id !== queueId),
+      }));
+    }
+    throw failure;
   } finally {
+    undoing.delete(queueId);
     readAgain(client);
   }
 }

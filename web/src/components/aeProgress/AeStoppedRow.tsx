@@ -8,7 +8,7 @@ import { LoaderCircleIcon } from "lucide-react";
 import { showToast } from "@/components/ui/toast";
 import { AE_BTN, AE_BTN_MAIN, AE_BTN_OTHER } from "@/lib/aeButtonLook";
 import { aeClock } from "@/lib/aeProgress";
-import { aeDismissStopped } from "@/lib/aeStoppedDismiss";
+import { aeDismissStopped, aeWithoutStopped } from "@/lib/aeStoppedDismiss";
 import { aeFixStopped, aeRetryStopped, aeStoppedParts, aeStoppedRetry } from "@/lib/aeStoppedRow";
 import {
   AE_STOPPED_HOLD_MS,
@@ -17,7 +17,7 @@ import {
   aeStoppedFixedAt,
   aeStoppedSentAt,
 } from "@/lib/aeStoppedSent";
-import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
@@ -63,7 +63,10 @@ export function AeStoppedRow({
     setBusy(true);
     try {
       if ((await aeRetryStopped(sessionId, how)) === "stale") {
-        showToast("That chat is not stopped any more; the list is read again.");
+        showToast("That chat is not stopped any more, so its row is cleared.");
+        queryClient.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
+          list ? aeWithoutStopped(list, sessionId) : list,
+        );
         void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
         return;
       }

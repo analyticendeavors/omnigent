@@ -227,9 +227,11 @@ interface FrameProps {
   page?: boolean;
   /** Prompts that pause the chat. */
   popups?: ElicitationBlock[];
+  /** Answers the server holds until the chat is free. */
+  queued?: AeWaitingItem[];
 }
 
-function Frame({ answer, questions, open, page = false, popups = NO_POPUPS }: FrameProps) {
+function Frame({ answer, questions, open, page = false, popups = NO_POPUPS, queued }: FrameProps) {
   const [real] = useState(() => {
     const saved = { fetch: window.fetch, now: Date.now };
     Date.now = () => AE_PROGRESS_PLAN_NOW_MS;
@@ -271,6 +273,7 @@ function Frame({ answer, questions, open, page = false, popups = NO_POPUPS }: Fr
       counts: {},
       total: questions.length,
       degraded: [],
+      queued: queued ?? [],
     });
     return made;
   });
@@ -421,5 +424,30 @@ export const PausedSlotsFull: Story = {
 /** A question that pauses the chat, answered in the open list. */
 export const PausedQuestion: Story = {
   args: { questions: [BUDGET], popups: [QUESTION_POPUP], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** Two answers wait for the chat; Show opens their list over the chat, on a solid ground. */
+export const QueuedAnswers: Story = {
+  args: {
+    answer: null,
+    questions: [],
+    queued: [
+      {
+        ...BUDGET,
+        state: "queued",
+        queue_id: "q1",
+        queued_act: "answer",
+        queued_line: "What monthly picture budget? $10 a month",
+      },
+      {
+        ...OWNERS,
+        state: "queued",
+        queue_id: "q2",
+        queued_act: "answer",
+        queued_line: "Add two CODEOWNERS lines for the picture pin tests: Done",
+      },
+    ],
+    page: true,
+  },
   parameters: { layout: "fullscreen" },
 };

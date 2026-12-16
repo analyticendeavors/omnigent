@@ -248,6 +248,91 @@ describe("G4 and G5: one post per act, and every count moves with it", () => {
     expect(stale()).toBe(true);
   });
 
+  const acting = (refusal: () => Response) => {
+    const qc = new QueryClient();
+    qc.setQueryData(AE_WAITING_QUERY_KEY, list());
+    aeBindWaitingClient(qc);
+    fetched.mockImplementation(() => Promise.resolve(refusal()));
+    return () => qc.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!;
+  };
+  const conflict = (error: object) => () => Response.json({ error }, { status: 409 });
+
+  it("an answer to a card already closed takes the card off the list", async () => {
+    const held = acting(conflict({ message: "already closed", settled: true }));
+    const sent = aeQueueAct(list().items[0]!, { kind: "answer", answer: "$10" }, "line");
+    await expect(sent).rejects.toMatchObject({ settled: true, message: "already closed" });
+    expect([held().items, held().queued, held().total]).toEqual([[], [], 0]);
+    expect(held().counts_by_session).toEqual({ s1: 0 });
+  });
+
+  it("any other refusal opens the card again, with the server's own words", async () => {
+    const held = acting(conflict({ message: "this chat is archived" }));
+    const sent = aeQueueAct(list().items[0]!, { kind: "answer", answer: "$10" }, "line");
+    await expect(sent).rejects.toThrow("this chat is archived");
+    expect([held().items.map((one) => one.id), held().total]).toEqual([["card_a"], 1]);
+  });
+
+  it("an Undo opens the card at once, and a second press posts nothing", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(AE_WAITING_QUERY_KEY, aeMoveToQueued(list(), "card_a", "line", "answer", "q9"));
+    aeBindWaitingClient(qc);
+    fetched.mockClear();
+    fetched.mockImplementation(() => Promise.resolve(Response.json({ ok: true })));
+    await Promise.all([aeUndoQueued("q9"), aeUndoQueued("q9")]);
+    expect(fetched.mock.calls.filter(([path]) => String(path).endsWith("/undo"))).toHaveLength(1);
+    const held = qc.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!;
+    expect([held.queued, held.total, held.counts_by_session]).toEqual([[], 1, { s1: 1 }]);
+    expect(held.items[0]).toMatchObject({ id: "card_a", state: "open" });
+    expect(held.items[0]).not.toHaveProperty("queue_id");
+  });
+
+  it.each([
+    ["succeeds", () => Response.json({ ok: true, queue_id: "q7" })],
+    ["fails", () => new Response("{}", { status: 500 })],
+  ])("an Undo that beats the answer's reply holds when it %s late", async (_how, late) => {
+    const qc = new QueryClient();
+    qc.setQueryData(AE_WAITING_QUERY_KEY, list());
+    aeBindWaitingClient(qc);
+    const held = () => qc.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!;
+    const replies: ((r: Response) => void)[] = [];
+    fetched.mockClear();
+    fetched.mockImplementation((path) =>
+      String(path).endsWith("/answer")
+        ? new Promise<Response>((done) => {
+            replies.push(done);
+          })
+        : Promise.resolve(Response.json({ ok: true })),
+    );
+    const card = list().items[0]!;
+    const first = aeQueueAct(card, { kind: "answer", answer: "$10" }, "line");
+    // A list read names the act before the post is answered, so Undo shows.
+    qc.setQueryData(AE_WAITING_QUERY_KEY, aeMoveToQueued(held(), "card_a", "line", "answer", "q7"));
+    await aeUndoQueued("q7");
+    const second = aeQueueAct(card, { kind: "answer", answer: "$20" }, "line 2");
+    expect(replies).toHaveLength(2);
+    replies[0]!(late());
+    await first;
+    expect(held().queued.map((one) => [one.queued_line, one.queue_id])).toEqual([
+      ["line 2", undefined],
+    ]);
+    replies[1]!(Response.json({ ok: true, queue_id: "q8" }));
+    await second;
+    expect(held().queued.map((one) => one.queue_id)).toEqual(["q8"]);
+    expect([held().items, held().total, held().counts_by_session]).toEqual([[], 0, { s1: 0 }]);
+  });
+
+  it("an Undo of an act the server no longer holds clears it from the bar", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(AE_WAITING_QUERY_KEY, aeMoveToQueued(list(), "card_a", "line", "answer", "q8"));
+    aeBindWaitingClient(qc);
+    fetched.mockImplementation(() =>
+      Promise.resolve(Response.json({ error: { message: "no queued act" } }, { status: 404 })),
+    );
+    await expect(aeUndoQueued("q8")).rejects.toMatchObject({ status: 404 });
+    const held = qc.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!;
+    expect([held.queued, held.items]).toEqual([[], []]);
+  });
+
   it("G5: an item moved to queued leaves its family's count too", () => {
     const moved = aeMoveToQueued(list(), "card_a", "line", "answer");
     expect(moved.counts_by_session).toEqual({ s1: 0 });

@@ -45,7 +45,13 @@ describe("W4: acts go to the server's queue", () => {
       aeActRoute(step, { kind: "step", stepId: "s4", reason: "already_done", as: "done" }),
     ).toEqual({
       path: "/v1/ae/steps/dismiss",
-      body: { session_id: "s1", step_id: "s4", reason: "already_done", as: "done", deliver: "queue" },
+      body: {
+        session_id: "s1",
+        step_id: "s4",
+        reason: "already_done",
+        as: "done",
+        deliver: "queue",
+      },
     });
   });
 
@@ -106,6 +112,23 @@ describe("W4: the dock's queued line (2B) and its Show list (1A)", () => {
       "/v1/ae/queue/q2/undo",
       "/v1/ae/queue/q3/undo",
     ]);
+  });
+
+  it.each([
+    [404, "Nothing left to undo: it was already sent or taken back."],
+    [409, "Too late to undo: it is being sent now."],
+    [500, "Could not undo it: boom. Try again."],
+  ])("a refused Undo (%s) says why in plain words", async (status, words) => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ error: { message: "boom" } }, { status }),
+    );
+    const said: unknown[] = [];
+    const hear = (event: Event) => said.push((event as CustomEvent).detail.content);
+    window.addEventListener("omnigent:toast", hear);
+    render(<AeQueuedAnswers queued={queued.slice(0, 1)} />);
+    fireEvent.click(screen.getByTestId("ae-queued-undo-all"));
+    await vi.waitFor(() => expect(said).toEqual([words]));
+    window.removeEventListener("omnigent:toast", hear);
   });
 
   it("draws nothing when nothing is queued", () => {
