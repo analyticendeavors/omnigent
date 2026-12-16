@@ -3,11 +3,12 @@
 // empty and error states.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChildSessionInfo } from "@/hooks/useChildSessions";
 import { useAeSessionRailStore } from "@/lib/aeSessionRail";
 import { useChatStore } from "@/store/chatStore";
+import { AE_WAKEUPS_POLL_MS } from "@/lib/aeWakeups";
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -119,6 +120,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   mocks.fetch.mockReset();
 });
 
@@ -267,6 +269,47 @@ describe("AeRailScheduled", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "It is being posted now and cannot be stopped.",
     );
+  });
+
+  it("does not tell the owner to retry a cancel that came too late", async () => {
+    wakes = [wake({})];
+    deleteAnswer = () =>
+      json(409, {
+        error: {
+          code: "conflict",
+          message: "It already fired, so there is nothing to cancel.",
+          state: "fired",
+        },
+      });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Cancel wake-up/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not cancel it: It already fired");
+    expect(alert).not.toHaveTextContent("Try again");
+  });
+
+  it("does not tell the owner to retry a cancel the server does not know", async () => {
+    wakes = [wake({})];
+    deleteAnswer = () => json(404, { error: { code: "not_found", message: "no wake-up w1" } });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Cancel wake-up/ }));
+    expect(await screen.findByRole("alert")).not.toHaveTextContent("Try again");
+  });
+
+  it("keeps polling while the only wake-up is being posted", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    wakes = [wake({ state: "posting" })];
+    show();
+    const button = await screen.findByRole("button", { name: /Cancel wake-up/ });
+    expect(button).toBeDisabled();
+    const calls = () =>
+      mocks.fetch.mock.calls.filter(([url]) => String(url).endsWith("/wakeups")).length;
+    const before = calls();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AE_WAKEUPS_POLL_MS + 1000);
+    });
+    expect(calls()).toBeGreaterThan(before);
+    vi.useRealTimers();
   });
 
   it("shows why a wake-up did not fire", async () => {

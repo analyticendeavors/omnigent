@@ -18,6 +18,7 @@ import {
 import {
   AE_WAKEUPS_POLL_MS,
   AE_WAKEUP_CANCELLED_TEXT,
+  AE_WAKEUP_POSTING_TEXT,
   type AeWakeup,
   aeWakeupsKey,
   cancelAeWakeup,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/aeWakeups";
 import { type AeRailSectionProps, useAeRailSectionActive } from "@/lib/aeSessionRail";
 import { listScheduledTasks, type ScheduledTask } from "@/lib/scheduledTasksApi";
+import { ApiError } from "@/lib/sessionsApi";
 import { splitAgentSections } from "@/shell/aeAgentsPaneModel";
 import { AeRailSection } from "./AeRailSection";
 import { useAeRailLoadedBlocks } from "./aeRailSessionData";
@@ -52,7 +54,9 @@ export function AeRailScheduled({ sessionId }: AeRailSectionProps) {
     staleTime: 10_000,
     refetchOnWindowFocus: true,
     refetchInterval: (q) =>
-      q.state.data?.some((w) => w.state === "pending") ? AE_WAKEUPS_POLL_MS : false,
+      q.state.data?.some((w) => w.state === "pending" || w.state === "posting")
+        ? AE_WAKEUPS_POLL_MS
+        : false,
   });
   const wakes = wakeQuery.data ?? [];
   const pendingWakes = wakes.filter((w) => w.state === "pending" || w.state === "posting");
@@ -70,7 +74,10 @@ export function AeRailScheduled({ sessionId }: AeRailSectionProps) {
         settledWakes={settledWakes}
         wakeError={wakeQuery.error}
         activeCount={activeCount}
-        loading={query.isPending && query.fetchStatus !== "idle"}
+        loading={
+          (query.isPending && query.fetchStatus !== "idle") ||
+          (wakeQuery.isPending && wakeQuery.fetchStatus !== "idle")
+        }
         error={query.error}
       />
     </AeRailSection>
@@ -122,13 +129,13 @@ function AeScheduledBody({
             <AeScheduleRow key={task.id} task={task} now={now} />
           ))}
           {pendingWakes.map((wake) => (
-            <AeWakeupRow key={wake.id} wake={wake} now={now} />
+            <AeWakeupRow key={wake.id} wake={wake} sessionId={sessionId} now={now} />
           ))}
           {others.map((task) => (
             <AeScheduleRow key={task.id} task={task} now={now} />
           ))}
           {settledWakes.map((wake) => (
-            <AeWakeupRow key={wake.id} wake={wake} now={now} />
+            <AeWakeupRow key={wake.id} wake={wake} sessionId={sessionId} now={now} />
           ))}
         </>
       )}
@@ -203,7 +210,7 @@ function AeScheduleRow({ task, now }: { task: ScheduledTask; now: Date }) {
   );
 }
 
-function AeWakeupRow({ wake, now }: { wake: AeWakeup; now: Date }) {
+function AeWakeupRow({ wake, sessionId, now }: { wake: AeWakeup; sessionId: string; now: Date }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -217,7 +224,9 @@ function AeWakeupRow({ wake, now }: { wake: AeWakeup; now: Date }) {
   if (wake.state === "failed") {
     return (
       <div data-testid="ae-wakeup-row" className="py-1">
-        <AeRailMuted>Did not fire: {wake.reason ?? "no reason was recorded"}.</AeRailMuted>
+        <AeRailMuted>
+          Did not fire: {(wake.reason ?? "no reason was recorded").replace(/\.$/, "")}.
+        </AeRailMuted>
       </div>
     );
   }
@@ -225,10 +234,21 @@ function AeWakeupRow({ wake, now }: { wake: AeWakeup; now: Date }) {
     setError(null);
     setBusy(true);
     cancelAeWakeup(wake.id)
-      .then(() => queryClient.invalidateQueries({ queryKey: aeWakeupsKey(wake.sessionId) }))
+      .then(() => queryClient.invalidateQueries({ queryKey: aeWakeupsKey(sessionId) }))
       .catch((err: Error) => {
-        setError(`Could not cancel it: ${err.message}. Try again; until then it will still fire.`);
-        void queryClient.invalidateQueries({ queryKey: aeWakeupsKey(wake.sessionId) });
+        // A 404 or 409 is the server's final word (already fired, failed or gone), and the
+        // refetch below shows the row's real state; only a failed call may be retried.
+        const final =
+          err.message === AE_WAKEUP_POSTING_TEXT ||
+          (err instanceof ApiError && (err.status === 404 || err.status === 409));
+        setError(
+          err.message === AE_WAKEUP_POSTING_TEXT
+            ? err.message
+            : final
+              ? `Could not cancel it: ${err.message}`
+              : `Could not cancel it: ${err.message}. Try again; until then it will still fire.`,
+        );
+        void queryClient.invalidateQueries({ queryKey: aeWakeupsKey(sessionId) });
       })
       .finally(() => setBusy(false));
   };

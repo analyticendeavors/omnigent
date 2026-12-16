@@ -65,7 +65,10 @@ export async function cancelAeWakeup(id: string): Promise<void> {
   if (res.ok) return;
   if (res.status === 409) {
     // The server answers {"error": {"code", "message", "state"}} (omnigent-ae router _error).
-    const body = (await res.json().catch(() => ({}))) as { error?: { state?: unknown } };
+    const body = (await res
+      .clone()
+      .json()
+      .catch(() => ({}))) as { error?: { state?: unknown } };
     if (body.error?.state === "posting") throw new Error(AE_WAKEUP_POSTING_TEXT);
   }
   throw await apiErrorFromResponse(res);
