@@ -56,7 +56,7 @@ export function AeStoppedRow({
   }, [holdEnds]);
   if (!sessionId) return null;
   const { title, cause } = aeStoppedParts(item);
-  const how = aeStoppedRetry(item);
+  const how = aeStoppedRetry(item, here === sessionId);
   const canFix = Boolean(here) && here !== sessionId;
   const retry = async () => {
     if (!how) return;

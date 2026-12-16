@@ -67,13 +67,16 @@ export function aeStoppedFixedCause(item: AeWaitingItem): string {
 /**
  * What Retry does, the error banner's choice: continue the turn for its continue codes, resume
  * the runner for its other retryable codes and a lost runner, else nothing (Fix it leads).
+ * On a chat's own row (*own*) Fix it is hidden, so a generic "stopped with an error" gets
+ * Continue too; a full context or budget would fail the same way, so those stay without.
  */
-export function aeStoppedRetry(item: AeWaitingItem): "continue" | "resume" | null {
+export function aeStoppedRetry(item: AeWaitingItem, own = false): "continue" | "resume" | null {
   const code = item.code?.trim() ?? "";
   const cause = aeStoppedFixedCause(item);
   if (AE_CONTINUE_CODES.has(code)) return "continue";
   if (AE_RETRYABLE_CODES.has(code) || cause === LOST_RUNNER) return "resume";
   if (!code && CONTINUE_REASONS.has(cause)) return "continue";
+  if (own && cause === AE_STOPPED_OTHER) return "continue";
   return null;
 }
 

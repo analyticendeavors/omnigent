@@ -47,6 +47,19 @@ describe("a stopped row's cause and Retry", () => {
     expect(aeStoppedRetry(stopped({ code, reason }))).toBe(how);
   });
 
+  it("offers Continue on a chat's own row for a generic cause only", () => {
+    const generic = stopped({ code: "native_turn_error", reason: "stopped with an error" });
+    expect(aeStoppedRetry(generic)).toBeNull();
+    expect(aeStoppedRetry(generic, false)).toBeNull();
+    expect(aeStoppedRetry(generic, true)).toBe("continue");
+    const full = stopped({ code: "context_length_exceeded", reason: "ran out of context" });
+    expect(aeStoppedRetry(full, true)).toBeNull();
+    const budget = stopped({ code: "budget_exhausted", reason: "hit its budget" });
+    expect(aeStoppedRetry(budget, true)).toBeNull();
+    const lost = stopped({ code: "runner_unavailable", reason: "lost its runner" });
+    expect(aeStoppedRetry(lost, true)).toBe("resume");
+  });
+
   it("reads an older server's text, which has no code or reason", () => {
     const old = stopped({ text: "Notes builder: ran out of context" });
     expect(aeStoppedParts(old)).toEqual({ title: "Notes builder", cause: "ran out of context" });

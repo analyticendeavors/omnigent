@@ -242,6 +242,11 @@ _CLIENT_UPDATE_REQUIRED = re.compile(
     r"\s+version\s+(?P<required>\S+)\s+or newer is required",
     re.IGNORECASE,
 )
+# Claude Code's StopFailure fallback text, e.g. "Claude Code ended the turn with an API error
+# (rate_limit)."; only the category in parentheses says what went wrong.
+_NATIVE_STOP_FAILURE_CATEGORY = re.compile(
+    r"ended the turn with an API error \((?P<category>[a-z_]+)\)", re.IGNORECASE
+)
 
 
 def classify_native_turn_error(code: str, message: str) -> str:
@@ -273,6 +278,13 @@ def classify_native_turn_error(code: str, message: str) -> str:
     status = status_match.group(1) if status_match else None
     if status in {"401", "403"}:
         return code
+    stop_failure = _NATIVE_STOP_FAILURE_CATEGORY.search(message)
+    if stop_failure is not None:
+        category = stop_failure.group("category").lower()
+        if category == "rate_limit":
+            return "rate_limit_exceeded"
+        if category == "server_error":
+            return "transient_upstream_error"
     if status == "429" or _RATE_LIMIT_ERROR.search(message):
         return "rate_limit_exceeded"
     if (

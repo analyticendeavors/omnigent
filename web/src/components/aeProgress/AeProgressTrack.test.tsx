@@ -879,6 +879,26 @@ describe("questions first in the open pane", () => {
     expect(screen.queryByText(/H1 notes builder|Meet page widget/)).toBeNull();
   });
 
+  it("offers Continue, not Fix it, on a chat's own generic stopped row", async () => {
+    const own = (over: Record<string, unknown>) =>
+      question({
+        id: `stopped:${SID}`,
+        kind: "stopped",
+        text: "Admin Center Social tab redesign: stopped with an error",
+        code: "native_turn_error",
+        reason: "stopped with an error",
+        choices: [],
+        session_id: SID,
+        session_title: "Admin Center Social tab redesign",
+        ...over,
+      });
+    setup(plan({}), null, [own({})]);
+    const sheet = await openSheet();
+    const box = within(sheet).getByTestId("ae-progress-your-move");
+    expect(within(box).getByTestId("ae-stopped-retry")).toBeTruthy();
+    expect(within(box).queryByTestId("ae-stopped-fix")).toBeNull();
+  });
+
   const childStep = () =>
     question({
       id: `step:${CHILD}:look`,

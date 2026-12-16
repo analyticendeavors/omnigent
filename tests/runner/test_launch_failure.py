@@ -349,6 +349,31 @@ def test_deterministic_native_errors_are_not_transient(message: str) -> None:
     assert classify_native_turn_error("native_turn_error", message) == "native_turn_error"
 
 
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("Claude Code ended the turn with an API error (rate_limit).", "rate_limit_exceeded"),
+        (
+            "Claude Code ended the turn with an API error (server_error).",
+            "transient_upstream_error",
+        ),
+        (
+            "Claude Code ended the turn with an API error (authentication_failed).",
+            "native_turn_error",
+        ),
+        ("Claude Code ended the turn with an API error (billing_error).", "native_turn_error"),
+        ("Claude Code ended the turn with an API error (invalid_request).", "native_turn_error"),
+        (
+            "API Error: Request rejected (403) · Claude Code ended the turn with an API error "
+            "(rate_limit).",
+            "native_turn_error",
+        ),
+    ],
+)
+def test_native_stop_failure_fallback_text_by_category(message: str, expected: str) -> None:
+    assert classify_native_turn_error("native_turn_error", message) == expected
+
+
 def test_429_still_classifies_as_rate_limit_not_transient() -> None:
     assert (
         classify_native_turn_error("native_turn_error", "API Error: 429") == "rate_limit_exceeded"
