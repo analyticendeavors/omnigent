@@ -53,10 +53,8 @@ export function AeRailScheduled({ sessionId }: AeRailSectionProps) {
     enabled: active,
     staleTime: 10_000,
     refetchOnWindowFocus: true,
-    refetchInterval: (q) =>
-      q.state.data?.some((w) => w.state === "pending" || w.state === "posting")
-        ? AE_WAKEUPS_POLL_MS
-        : false,
+    // Always re-read while the section is open: a chat can set a wake-up at any time.
+    refetchInterval: AE_WAKEUPS_POLL_MS,
   });
   const wakes = wakeQuery.data ?? [];
   const pendingWakes = wakes.filter((w) => w.state === "pending" || w.state === "posting");
@@ -234,7 +232,13 @@ function AeWakeupRow({ wake, sessionId, now }: { wake: AeWakeup; sessionId: stri
     setError(null);
     setBusy(true);
     cancelAeWakeup(wake.id)
-      .then(() => queryClient.invalidateQueries({ queryKey: aeWakeupsKey(sessionId) }))
+      .then(() => {
+        // The server confirmed it: show that now, so a failed re-read cannot bring Cancel back.
+        queryClient.setQueryData<AeWakeup[]>(aeWakeupsKey(sessionId), (old) =>
+          old?.map((w) => (w.id === wake.id ? { ...w, state: "cancelled" } : w)),
+        );
+        return queryClient.invalidateQueries({ queryKey: aeWakeupsKey(sessionId) });
+      })
       .catch((err: Error) => {
         // A 404 or 409 is the server's final word (already fired, failed or gone), and the
         // refetch below shows the row's real state; only a failed call may be retried.

@@ -312,6 +312,18 @@ describe("AeRailScheduled", () => {
     vi.useRealTimers();
   });
 
+  it("keeps a confirmed cancel even when the re-read fails", async () => {
+    wakes = [wake({})];
+    deleteAnswer = () => {
+      wakesAnswer = () => json(503, { error: { code: "unavailable", message: "no route" } });
+      return json(200, { state: "cancelled" });
+    };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Cancel wake-up/ }));
+    expect(await screen.findByText("Cancelled. It will not fire.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Cancel wake-up/ })).toBeNull();
+  });
+
   it("shows why a wake-up did not fire", async () => {
     wakes = [wake({ state: "failed", reason: "the chat was archived" })];
     show();
