@@ -31,6 +31,7 @@ import asyncio
 import contextlib
 import logging
 import threading
+import weakref
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -60,8 +61,9 @@ _retention_table = Table(
     # NULL means "keep every run session" (retention off for this task).
     Column("keep_runs", Integer, nullable=True),
 )
+# Held weakly: a new engine can reuse a freed one's address, so ``id()`` is no key.
 # custom-lint: disable-next=workspace-scoped-cache -- schema readiness is shared per engine
-_ready_engines: set[int] = set()
+_ready_engines: weakref.WeakSet[Engine] = weakref.WeakSet()
 _ready_lock = threading.Lock()
 # Stores without a database (test fakes) keep the setting on the store object.
 _MEMORY_ATTR = "_ae_task_keep_runs"
@@ -76,10 +78,10 @@ def _engine_for(store: Any) -> Engine | None:
 
     engine = get_or_create_engine(location)
     with _ready_lock:
-        if id(engine) not in _ready_engines:
+        if engine not in _ready_engines:
             with query_name_scope("omnigent.scheduled_task_retention.create_table"):
                 _metadata.create_all(engine, tables=[_retention_table], checkfirst=True)
-            _ready_engines.add(id(engine))
+            _ready_engines.add(engine)
     return engine
 
 

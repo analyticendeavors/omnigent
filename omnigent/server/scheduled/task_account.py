@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import weakref
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -57,8 +58,9 @@ _account_table = Table(
     Column("scheduled_task_id", String(32), primary_key=True),
     Column("claude_account", String(MAX_ACCOUNT_LENGTH), nullable=False),
 )
+# Held weakly: a new engine can reuse a freed one's address, so ``id()`` is no key.
 # custom-lint: disable-next=workspace-scoped-cache -- schema readiness is shared per engine
-_ready_engines: set[int] = set()
+_ready_engines: weakref.WeakSet[Engine] = weakref.WeakSet()
 _ready_lock = threading.Lock()
 # Stores without a database (test fakes) keep the setting on the store object.
 _MEMORY_ATTR = "_ae_task_accounts"
@@ -75,10 +77,10 @@ def _engine_for(store: Any) -> Engine | None:
 
     engine = get_or_create_engine(location)
     with _ready_lock:
-        if id(engine) not in _ready_engines:
+        if engine not in _ready_engines:
             with query_name_scope("omnigent.scheduled_task_account.create_table"):
                 _metadata.create_all(engine, tables=[_account_table], checkfirst=True)
-            _ready_engines.add(id(engine))
+            _ready_engines.add(engine)
     return engine
 
 
