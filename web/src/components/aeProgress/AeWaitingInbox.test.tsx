@@ -537,6 +537,36 @@ describe("a secret request in the inbox", () => {
   });
 });
 
+describe("a rabbit hole check in the inbox", () => {
+  const check = () =>
+    item({
+      id: "rabbit:s1",
+      kind: "rabbit",
+      text: "4 h of work in this chat, 62 messages. Still one task?",
+      choices: [],
+      session_id: "s1",
+    });
+
+  it("takes Keep going and Open chat, with no box and no x", () => {
+    renderInbox([check()], "elsewhere");
+    const at = within(row("rabbit:s1"));
+    expect(row("rabbit:s1")).toHaveTextContent("CHECK");
+    expect(row("rabbit:s1").querySelector("input, textarea")).toBeNull();
+    expect(at.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Keep going",
+      "Open chat ›",
+    ]);
+    expect(at.queryByRole("link")).toBeNull();
+    fireEvent.click(at.getByRole("button", { name: "Open chat ›" }));
+    expect(navigateMock).toHaveBeenCalledWith("/c/s1");
+  });
+
+  it("needs no Open chat in its own chat", () => {
+    renderInbox([check()], "s1");
+    expect(within(row("rabbit:s1")).getAllByRole("button")).toHaveLength(1);
+  });
+});
+
 describe("a conflict in the inbox", () => {
   const CONFLICT = item({
     id: "conflict:o/r#377",

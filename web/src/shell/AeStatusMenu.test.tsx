@@ -37,8 +37,8 @@ import {
   AeStatusMenu,
   applyAeStatus,
   checkAeSlotRoom,
-  overlayAeStatusIntoCaches,
 } from "./AeStatusMenu";
+import { overlayAeStatusIntoCaches } from "@/lib/aeStatusOverlay";
 
 function conv(id: string, extra: Partial<Conversation> = {}): Conversation {
   return {
