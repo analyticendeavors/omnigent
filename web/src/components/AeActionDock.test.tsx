@@ -2339,6 +2339,8 @@ describe("the dock with this chat's open questions", () => {
           id: "card_third",
           text: "Which picture source first?",
           choices: ["Pexels", "Unsplash"],
+          // The list sorts newest first, so this one is older than the first by more than a clock tick.
+          asked_at: Date.now() / 1000 - 700,
         }),
       ];
       const view = renderWithQuestions(AE_PROGRESS_SAMPLE, three, [], { s1: 3 });
