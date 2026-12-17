@@ -13,7 +13,9 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
 
 import { AeLookApprove } from "./AeLookApprove";
 import { AeMergingRow } from "./AeMergeForMe";
+import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { aeLookBinding } from "@/lib/aeLookApprove";
+import { aeOnYou, type AeProgressView, parseAeProgress } from "@/lib/aeProgress";
 import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { aeChatQuestions } from "@/lib/aeWaitingCards";
 import { aeMergingRows } from "@/lib/aeWaitingInbox";
@@ -479,6 +481,50 @@ describe("AeLookApprove: the press takes the card off the owner", () => {
     fireEvent.click(screen.getByTestId("ae-merging-take-back"));
     await waitFor(() => expect(aeChatQuestions(cached(client).items, "sess1")).toHaveLength(2));
     expect(aeMergingRows(cached(client).items, "sess1")).toEqual([]);
+  });
+
+  /** The chat's progress view: a step on the look card, one on another card, one behind work. */
+  const progressView = (over: object = {}) => {
+    const step = { ask: "a1", kind: "wait", owner: "user", state: "needs_you", after: [] };
+    return parseAeProgress({
+      has_record: true,
+      counts: { done: 0, total: 2, left: 2, on_you: 2, on_you_now: 2, waiting: 0, running: 0 },
+      machine_unknown: 0,
+      on_you_after: 2,
+      asks: [
+        {
+          id: "a1",
+          title: "Sample ask",
+          checkpoints: [
+            { ...step, id: "s1", name: "Look at the menu", card_id: "card1", ...over },
+            { ...step, id: "s2", name: "Pick a colour", card_id: "card2" },
+          ],
+        },
+      ],
+    }) as AeProgressView;
+  };
+
+  it("takes the step linked to the card off the owner in the same press", async () => {
+    routes();
+    const { client } = renderApprove("sess1", false, { list: listed() });
+    const key = aeProgressQueryKey("sess1");
+    client.setQueryData(key, progressView());
+    expect(client.getQueryData<AeProgressView>(key)!.plan).toMatchObject({ onYou: 2, waiting: 0 });
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    await waitFor(() =>
+      expect(client.getQueryData<AeProgressView>(key)!.plan).toMatchObject({
+        onYou: 1,
+        waiting: 1,
+        onYouAfter: 1,
+      }),
+    );
+    const steps = client.getQueryData<AeProgressView>(key)!.asks[0]!.checkpoints;
+    expect(steps.map((step) => aeOnYou(step))).toEqual([false, true]);
+  });
+
+  it("draws a step the server calls queued as on no one", () => {
+    const [first, second] = progressView({ queued: true, state: "next" }).asks[0]!.checkpoints;
+    expect([aeOnYou(first!), aeOnYou(second!)]).toEqual([false, true]);
   });
 
   it("keeps the card on the owner when the server stored no look", async () => {

@@ -26,7 +26,7 @@ import {
   takeBackAeMergeYes,
 } from "@/lib/aeMergeForMe";
 import { aeProgressQueryKey } from "@/hooks/useAeProgress";
-import { aeClock, type AeProgressView, aeWithMerging } from "@/lib/aeProgress";
+import { aeClock, type AeProgressView, aeWithActedCards, aeWithMerging } from "@/lib/aeProgress";
 import {
   type AeLookBinding,
   aeLookBinding,
@@ -139,6 +139,7 @@ export function aeMarkMerging(
   yes: AeOwnerYes,
   sessionId: string | null,
 ) {
+  const looks = new Set<string>();
   client.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) => {
     if (!list) return list;
     const items = list.items.map((item) => {
@@ -147,6 +148,7 @@ export function aeMarkMerging(
       if (look) {
         if (item.own_press || !yes.coversLook || !aeLookSameHead(look, yes.head)) return item;
         const { merge_stalled: _stalled, ...rest } = item;
+        looks.add(item.id);
         return { ...rest, merging: true, pr: aeLookPrFacts(look, yes) };
       }
       if (!raw || raw.url !== pr.url) return item;
@@ -183,7 +185,7 @@ export function aeMarkMerging(
   if (!sessionId) return;
   const owner = `pr:${aeMergeRef(pr)}`;
   client.setQueryData<AeProgressView | "denied" | null>(aeProgressQueryKey(sessionId), (view) =>
-    !view || view === "denied" ? view : aeWithMerging(view, owner),
+    !view || view === "denied" ? view : aeWithActedCards(aeWithMerging(view, owner), looks),
   );
 }
 

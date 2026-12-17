@@ -148,7 +148,8 @@ function parseRow(raw: Json): AeProgressRow {
     startedAt: num(raw.started_at),
     endedAt: num(raw.ended_at),
     count: at != null && of != null ? [at, of] : null,
-    ...(raw.unasked === true ? { unasked: true } : {}),
+    // `queued`: its card is answered, or the yes on its look card is in; nothing left to do.
+    ...(raw.unasked === true || raw.queued === true ? { unasked: true } : {}),
     ...(raw.merging === true ? { merging: true } : {}),
   };
 }
@@ -580,6 +581,36 @@ export function aeWithMerging(view: AeProgressView, owner: string): AeProgressVi
     onYouAfter: Math.max(0, view.plan.onYouAfter - after),
   };
   return { ...view, asks, plan };
+}
+
+/**
+ * The view once the owner has acted on the cards *cardIds* (2026-12-16): each open step linked to
+ * one is on no one and counts as waiting, as the server draws it. The next read replaces the guess.
+ */
+export function aeWithActedCards(
+  view: AeProgressView,
+  cardIds: ReadonlySet<string>,
+): AeProgressView {
+  const steps = aeProgressSteps(view);
+  const moved = steps.filter(
+    (step) => isOpen(step) && aeOnYou(step) && step.cardId !== null && cardIds.has(step.cardId),
+  );
+  if (moved.length === 0) return view;
+  const ids = new Set(moved.map((step) => step.id));
+  const onYou = moved.filter((step) => aeReachable(step, steps)).length;
+  return {
+    ...view,
+    asks: view.asks.map((ask) => ({
+      ...ask,
+      checkpoints: ask.checkpoints.map((cp) => (ids.has(cp.id) ? { ...cp, unasked: true } : cp)),
+    })),
+    plan: view.plan && {
+      ...view.plan,
+      onYou: Math.max(0, view.plan.onYou - onYou),
+      waiting: view.plan.waiting + Math.min(onYou, view.plan.onYou),
+      onYouAfter: Math.max(0, view.plan.onYouAfter - moved.length),
+    },
+  };
 }
 
 const sameDay = (epochS: number, nowMs: number) =>
