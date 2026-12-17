@@ -89,6 +89,7 @@ describe("W6: the track line names counts and what it waits on (vote 3A)", () =>
 
   it("says 1 overdue · after your vote", () => {
     expect(aeTrackWaitLine(plan({}), aeWaitWord("vote"))).toBe("1 overdue · after your vote");
+    expect(aeTrackWaitLine(plan({}), aeWaitWord("secret"))).toBe("1 overdue · after your key");
     expect(aeTrackWaitLine(plan({ overdue: 0 }), aeWaitWord("merge"))).toBe("after your merge");
     expect(aeTrackWaitLine(plan({ overdue: 2, behindYou: 0 }), "vote")).toBe("2 overdue");
   });

@@ -51,7 +51,9 @@ import { SystemMessageView } from "@/components/blocks/SystemMessage";
 import { AeLeadNoteView } from "@/components/blocks/AeLeadNote";
 import { SubagentActivityMessage } from "@/components/blocks/SubagentActivityMessage";
 import { isSystemUserContent, parseSystemMessage } from "@/lib/systemMessage";
+import { AeSecretEndedRow } from "@/components/aeSecret/AeSecretCard";
 import { parseAeLeadNote } from "@/lib/aeLeadNote";
+import { parseAeSecretResult } from "@/lib/aeSecretRequest";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/BrandLogo";
 import { cn } from "@/lib/utils";
@@ -750,10 +752,11 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
     // Server notes carry no author in most sessions, but Claude-native sessions stamp every user
     // item with the owner. So a note also shows as a row when its author is the viewer; a message
     // attributed to another participant stays a normal bubble.
-    const leadNote =
-      isShellCommand || (bubble.createdBy !== undefined && bubble.createdBy !== viewerId)
-        ? null
-        : parseAeLeadNote(text);
+    const fromServer =
+      !isShellCommand && (bubble.createdBy === undefined || bubble.createdBy === viewerId);
+    const secret = fromServer ? parseAeSecretResult(text) : null;
+    if (secret) return <AeSecretEndedRow name={secret.name} state={secret.state} />;
+    const leadNote = fromServer ? parseAeLeadNote(text) : null;
     if (leadNote) return <AeLeadNoteView items={leadNote} />;
   }
   // Badge OTHER contributors' messages only (never your own).

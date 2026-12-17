@@ -509,6 +509,34 @@ describe("what the inbox lists", () => {
   });
 });
 
+describe("a secret request in the inbox", () => {
+  const secret = () =>
+    item({
+      id: "secret:r1",
+      kind: "secret",
+      text: "Paste some-key",
+      choices: [],
+      session_id: "s1",
+    });
+
+  it("only leads to its chat: no box, no answer, no x", () => {
+    renderInbox([secret()], "elsewhere");
+    const at = within(row("secret:r1"));
+    expect(row("secret:r1")).toHaveTextContent("Paste some-key");
+    expect(row("secret:r1").querySelector("input, textarea")).toBeNull();
+    expect(at.getAllByRole("button").map((b) => b.textContent)).toEqual(["Open chat ›"]);
+    expect(at.queryByRole("link")).toBeNull();
+    fireEvent.click(at.getByRole("button"));
+    expect(navigateMock).toHaveBeenCalledWith("/c/s1");
+  });
+
+  it("scrolls to the card in its own chat", () => {
+    renderInbox([secret()], "s1");
+    fireEvent.click(within(row("secret:r1")).getByRole("button", { name: "Show card ›" }));
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("a conflict in the inbox", () => {
   const CONFLICT = item({
     id: "conflict:o/r#377",

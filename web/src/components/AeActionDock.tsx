@@ -1275,6 +1275,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
             COMPOSER_CONTENT_INSET_CLASS,
           )}
           ref={setTray}
+          // The vault card sits in the chat, which the tray covers.
+          onClick={(event) => {
+            if ((event.target as Element).closest("[data-ae-closes-tray]")) setOpenTray(null);
+          }}
           data-testid="ae-dock-tray"
           data-ae-tray={timelineOpen ? "timeline" : "dock"}
         >

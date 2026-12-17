@@ -209,6 +209,8 @@ export function aeWaitWord(kind: string | null | undefined): string {
     case "stopped":
     case "stuck":
       return "restart";
+    case "secret":
+      return "key";
     default:
       return "answer";
   }

@@ -62,6 +62,7 @@ import {
   AE_EXPLAIN,
   AE_EXPLAIN_Q,
 } from "@/lib/aeButtonLook";
+import { aeOpenSecretCard } from "@/lib/aeSecretRequest";
 import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
 import { AeStoppedRow } from "@/components/aeProgress/AeStoppedRow";
 import { AeMergeForMe } from "@/components/aeProgress/AeMergeForMe";
@@ -124,6 +125,7 @@ function KindButtons({
   if (item.kind === "prompt" || item.kind === "stuck") {
     return <PromptActions item={item} here={here} />;
   }
+  if (item.kind === "secret") return <SecretActions item={item} here={here} />;
   if (item.kind === "conflict") {
     return (
       <span className="contents">
@@ -494,7 +496,7 @@ export function AeWaitingRow({
     !tick &&
     !asking &&
     !box &&
-    (isStep(item) || (item.kind === "task" && item.choices.length === 0));
+    (isStep(item) || item.kind === "secret" || (item.kind === "task" && item.choices.length === 0));
   const since = when && (
     <span
       className={cn(
@@ -563,7 +565,7 @@ export function AeWaitingRow({
             {buttons}
             {since}
             {x}
-            {item.url && <RowJump item={item} />}
+            {item.url && item.kind !== "secret" && <RowJump item={item} />}
           </div>
         </article>
       </li>
@@ -730,6 +732,27 @@ function PromptActions({ item, here }: { item: AeWaitingItem; here: string | nul
       data-testid="ae-row-open-chat"
     >
       Open chat ›
+    </button>
+  );
+}
+
+/** A key is pasted only in its own card: the row scrolls to it, or opens the chat that holds it. */
+function SecretActions({ item, here }: { item: AeWaitingItem; here: string | null }) {
+  const navigate = useNavigate();
+  if (!item.session_id) return null;
+  const inThisChat = item.session_id === here;
+  return (
+    <button
+      type="button"
+      className={OTHER_BTN}
+      onClick={() => {
+        aeOpenSecretCard(item);
+        if (!inThisChat) navigate(`/c/${encodeURIComponent(item.session_id!)}`);
+      }}
+      data-ae-closes-tray=""
+      data-testid="ae-row-open-secret"
+    >
+      {inThisChat ? "Show card ›" : "Open chat ›"}
     </button>
   );
 }

@@ -32,7 +32,8 @@ export type AeWaitingKind =
   | "conflict"
   | "stopped"
   | "prompt"
-  | "stuck";
+  | "stuck"
+  | "secret";
 
 export interface AeWaitingPicture {
   path: string;
@@ -160,6 +161,7 @@ export const AE_WAITING_KIND_LABEL: Record<AeWaitingKind, string> = {
   run: "DESKTOP",
   prompt: "POP-UP",
   stuck: "STUCK",
+  secret: "SECRET",
   merge: "MERGE",
   conflict: "CONFLICT",
   stopped: "STOPPED",
@@ -173,7 +175,17 @@ const CARD_KINDS: ReadonlySet<string> = new Set(["decide", "task", "look", "vote
 const CARD_ORDER: Record<string, number> = { decide: 0, vote: 1, run: 2, task: 3, look: 4 };
 // A `conflict:` item is a pull request's state, never a card: nothing answers or clears it.
 // A pop-up (`prompt:`) or a chat whose pop-up is gone (`stuck:`) is answered in its chat, never as a card.
-const PREFIXES = ["step:", "prstep:", "merge:", "conflict:", "stopped:", "prompt:", "stuck:"];
+// A secret request (`secret:`) is answered in the vault card of its chat and nowhere else.
+const PREFIXES = [
+  "step:",
+  "prstep:",
+  "merge:",
+  "conflict:",
+  "stopped:",
+  "prompt:",
+  "stuck:",
+  "secret:",
+];
 
 /** A progress step, never a card: a step on the user, or a merge wait the server read (`prstep:`). */
 export const aeIsStepId = (id: string) => id.startsWith("step:") || id.startsWith("prstep:");
@@ -648,7 +660,7 @@ export function aeSetCardHold(
 }
 
 /**
- * The open question card of a chat whose turn just ended, for its notification: the first in
+ * The open question card or secret request of a chat whose turn just ended, for its notification: the first in
  * card order, asked at or after `sinceMs` (when the chat last started running), so an
  * old card does not take over every later turn-end. Reads the list once (a cached read from the
  * last 10 s is reused); any failure is "none", so the notification falls back to its usual text.
@@ -667,7 +679,9 @@ export async function aeWaitingCardFor(
     return (
       aeWaitingOrder(list.items).find(
         (item) =>
-          aeWaitingIsCard(item) && item.session_id === sessionId && item.asked_at * 1000 >= sinceMs,
+          (aeWaitingIsCard(item) || item.kind === "secret") &&
+          item.session_id === sessionId &&
+          item.asked_at * 1000 >= sinceMs,
       ) ?? null
     );
   } catch {

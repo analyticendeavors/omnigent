@@ -77,7 +77,9 @@ describe("composer text as a card's answer", () => {
     });
     aeBindWaitingClient(qc);
     aeAnswerItem(item(), "Build as drawn");
-    const list = qc.getQueryData<{ items: unknown[]; queued: AeWaitingItem[] }>(AE_WAITING_QUERY_KEY)!;
+    const list = qc.getQueryData<{ items: unknown[]; queued: AeWaitingItem[] }>(
+      AE_WAITING_QUERY_KEY,
+    )!;
     expect(list.items).toEqual([]);
     expect(list.queued[0].queued_line).toMatch(/\[card card_a\]$/);
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/ae/cards/card_a/answer");
@@ -131,10 +133,11 @@ describe("a chat's line in the grouped inbox", () => {
         item({ id: "card_b" }),
         item({ id: "step:s1:x" }),
         item({ id: "conflict:o/r#3", kind: "conflict" }),
+        item({ id: "secret:r1", kind: "secret" }),
       ],
     };
     expect(aeChatSummary(group)).toEqual({
-      line: "2 answers · 1 step · 1 pull request",
+      line: "2 answers · 1 key · 1 step · 1 pull request",
       mark: "conflicts",
     });
     expect(

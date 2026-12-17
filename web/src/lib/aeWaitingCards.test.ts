@@ -94,6 +94,16 @@ describe("aeWaitingCards", () => {
     expect(await aeWaitingCardFor(client, "s9")).toBeNull();
   });
 
+  it("finds a chat's secret request for its notification", async () => {
+    const items = [item({ id: "secret:x", kind: "secret", session_id: "s1" })];
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ items, counts: {}, total: 1, degraded: [] }),
+    });
+    expect((await aeWaitingCardFor(new QueryClient(), "s1"))?.id).toBe("secret:x");
+  });
+
   it("finds only a card asked since the chat started running (review round 1)", async () => {
     const items = [
       item({ id: "card_old", session_id: "s1", asked_at: 100 }),
