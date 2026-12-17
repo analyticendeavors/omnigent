@@ -2382,10 +2382,14 @@ describe("Composer model/effort label", () => {
     },
   );
 
-  it.each([null, "gpt-5.6-sol"])(
+  it.each([null, "gpt-5.6-sol", "gpt-6-astra", "busy"])(
     "keeps newest Codex family rows primary with selected older model %s",
     async (selectedModel) => {
-      useChatStore.setState({ llmModel: selectedModel, sessionHarness: "codex-native" });
+      useChatStore.setState({
+        llmModel: selectedModel === "busy" ? null : selectedModel,
+        sessionHarness: "codex-native",
+        pendingModelChange: null,
+      });
       renderWithTooltips(
         <Composer
           {...composerProps({
@@ -2398,25 +2402,46 @@ describe("Composer model/effort label", () => {
               { id: "gpt-6-sol", displayName: "GPT-6-Sol" },
               { id: "gpt-6-luna", displayName: "GPT-6-Luna" },
               { id: "gpt-6-astra", displayName: "GPT-6-Astra" },
+              { id: "gpt-6.3-astra", displayName: "GPT-6.3-Astra" },
+              { id: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" },
+              { id: "gpt-6.10-sol", displayName: "GPT-6.10-Sol" },
+              { id: "gpt-6.1-terra", displayName: "GPT-6.1-Terra" },
+              { id: "gpt-6.3-astra-mini", displayName: "GPT-6.3-Astra-Mini" },
+              { id: "gpt-6-pro", displayName: "GPT-6-Pro" },
             ],
           })}
         />,
       );
       await openSessionModels();
-      const models = within(screen.getByTestId("composer-agent-models"));
-      for (const id of ["gpt-6-sol", "gpt-6-luna", "gpt-6-astra"])
-        expect(models.getByTestId(`composer-agent-model-${id}`)).toBeVisible();
-      if (selectedModel) {
-        expect(models.getByTestId(`composer-agent-model-${selectedModel}`)).toHaveAttribute(
-          "aria-checked",
-          "true",
-        );
-      } else {
-        expect(screen.queryByTestId("composer-agent-model-gpt-5.6-sol")).toBeNull();
+      if (selectedModel === "busy") {
+        onTestFinished(() => useChatStore.setState({ pendingModelChange: null }));
+        act(() => useChatStore.setState({ pendingModelChange: "gpt-6.3-astra" }));
       }
+      const models = within(screen.getByTestId("composer-agent-models"));
+      for (const [id, modelLabel] of [
+        ["gpt-6.10-sol", "GPT-6 Sol"],
+        ["gpt-6-luna", "GPT-6 Luna"],
+        ["gpt-6.3-astra", "GPT-6 Astra"],
+        ["gpt-6.1-terra", "GPT-6 Terra"],
+        ["gpt-6.3-astra-mini", "GPT-6 Astra Mini"],
+        ["gpt-6-pro", "GPT-6 Pro"],
+      ]) {
+        const row = models.getByTestId(`composer-agent-model-${id}`);
+        expect(row).toHaveTextContent(modelLabel);
+        expect(row).toHaveAttribute("title", id);
+        if (selectedModel === "busy") expect(row).toHaveAttribute("data-disabled");
+      }
+      expect(screen.queryByTestId("composer-agent-model-gpt-6-astra")).toBeNull();
+      expect(screen.queryByTestId("composer-agent-model-gpt-5.6-sol")).toBeNull();
       fireEvent.keyDown(screen.getByTestId("composer-agent-more-models"), {
         key: "ArrowRight",
       });
+      if (selectedModel && selectedModel !== "busy")
+        expect(screen.getByTestId(`composer-agent-model-${selectedModel}`)).toHaveAttribute(
+          "aria-checked",
+          "true",
+        );
+      expect(screen.getByTestId("composer-agent-model-gpt-6.2-sol")).toBeVisible();
       expect(screen.getByTestId("composer-agent-model-gpt-5.5-luna")).toBeVisible();
       expect(screen.getByTestId("composer-agent-model-gpt-5.6-astra")).toBeVisible();
     },
@@ -6331,7 +6356,7 @@ describe("Composer config gear", () => {
     ["opencode", "anthropic/claude-sonnet-4", "anthropic/claude-sonnet-4"],
     ["acp", "private/fast", "Private Fast"],
   ] as const)(
-    "renders %s catalog metadata verbatim in the model row",
+    "renders %s model labels and preserves catalog identity",
     async (modelPickerKind, id, displayName) => {
       useChatStore.setState({ llmModel: id, sessionModelOverride: id });
       renderWithTooltips(
@@ -6346,38 +6371,43 @@ describe("Composer config gear", () => {
       );
 
       await openSessionModels();
-      const row = screen.getByRole("menuitemcheckbox", { name: displayName });
+      const label = modelPickerKind === "codex" ? "GPT-5" : displayName;
+      const row = screen.getByRole("menuitemcheckbox", { name: label });
       expect(row).toHaveAttribute("data-model-id", id);
-      expect(row).toHaveTextContent(displayName);
+      expect(row).toHaveTextContent(label);
+      if (modelPickerKind === "codex") expect(row).toHaveAttribute("title", `wire/${id}`);
     },
   );
 
-  it("appends an unknown reported Codex model as the checked current row", async () => {
-    useChatStore.setState({
-      llmModel: "gpt-unlisted",
-      sessionModelOverride: null,
-      sessionModelSeeded: false,
-    });
-    renderWithTooltips(
-      <Composer
-        {...composerProps({
-          showEffort: false,
-          showModels: true,
-          modelPickerKind: "codex",
-          codexModelOptions: [{ id: "gpt-5.5", displayName: "Codex Pretty 5.5" }],
-        })}
-      />,
-    );
+  it.each(["gpt-unlisted", "gpt-6.3-astra"])(
+    "preserves unavailable current Codex model %s",
+    async (currentModel) => {
+      useChatStore.setState({
+        llmModel: currentModel,
+        sessionModelOverride: null,
+        sessionModelSeeded: false,
+      });
+      renderWithTooltips(
+        <Composer
+          {...composerProps({
+            showEffort: false,
+            showModels: true,
+            modelPickerKind: "codex",
+            codexModelOptions: [{ id: "gpt-6-astra", displayName: "GPT-6-Astra" }],
+          })}
+        />,
+      );
 
-    await openSessionModels();
-    expect(
-      screen.getByRole("menuitemcheckbox", { name: "gpt-unlisted (current)" }),
-    ).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("menuitemcheckbox", { name: "Codex Pretty 5.5" })).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-  });
+      await openSessionModels();
+      expect(
+        screen.getByRole("menuitemcheckbox", { name: `${currentModel} (current)` }),
+      ).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("menuitemcheckbox", { name: "GPT-6 Astra" })).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+    },
+  );
 
   it("names the model Codex's Default resolves to, like the new-session gear", async () => {
     const options = [
@@ -6400,7 +6430,7 @@ describe("Composer config gear", () => {
     // A bare "Default" was the bug: this gear and the new-session gear named
     // the same unpinned session's model differently, so neither told the user
     // which model Codex would actually run.
-    expect(screen.getByRole("menuitemcheckbox", { name: "GPT-5.6-Luna" })).toBeTruthy();
+    expect(screen.getByRole("menuitemcheckbox", { name: "GPT-5 Luna" })).toBeTruthy();
   });
 
   it("names the model Claude's Default resolves to, like Codex", async () => {

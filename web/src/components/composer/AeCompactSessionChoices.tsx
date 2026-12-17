@@ -27,8 +27,7 @@ export function aeCompactModelChoices(
     aeClaudeVersion(choice.data?.["data-model-wire"] ?? "") ??
     aeClaudeVersion(choice.data?.["data-model-id"] ?? choice.key) ??
     (typeof choice.label === "string" ? aeClaudeVersion(choice.label) : null);
-  const codexModel = (id: string) =>
-    /^gpt-(\d+)(?:\.(\d+))?(?:-(codex|mini|nano|luna|sol|spark|astra))?(?:$|-)/i.exec(id);
+  const codexModel = (id: string) => /^gpt-(\d+)(?:\.(\d+))?(?:-([a-z]+(?:-[a-z]+)*))?$/i.exec(id);
   const primary: ComposerConfigChoice[] = [];
   const more: ComposerConfigChoice[] = [];
   const seen = new Set<string>();
@@ -82,7 +81,7 @@ export function aeCompactModelChoices(
   if (kind === "codex") {
     for (const choice of choices) {
       const id = choice.data?.["data-model-id"] ?? choice.key;
-      const match = codexModel(id);
+      const match = choice.key === "__current__" ? null : codexModel(id);
       if (!match) continue;
       const family = match[3] ?? "base";
       const major = Number(match[1]);
@@ -94,12 +93,27 @@ export function aeCompactModelChoices(
   }
   for (const choice of choices) {
     const id = choice.data?.["data-model-id"] ?? choice.key;
-    const codexFamily = kind === "codex" ? codexModel(id) : null;
+    const codexFamily = kind === "codex" && choice.key !== "__current__" ? codexModel(id) : null;
     const family = codexFamily ? `codex:${codexFamily[1] ?? "base"}` : id;
     const latestCodex =
       codexFamily !== null && latestCodexByFamily.get(codexFamily[3] ?? "base")?.id === id;
-    if (choice.checked || (codexFamily ? latestCodex : !seen.has(family))) {
-      primary.push(choice);
+    if (codexFamily ? latestCodex : choice.checked || !seen.has(family)) {
+      primary.push(
+        codexFamily
+          ? {
+              ...choice,
+              label: `GPT-${codexFamily[1]}${
+                codexFamily[3]
+                  ? ` ${codexFamily[3]
+                      .split("-")
+                      .map((word) => word[0].toUpperCase() + word.slice(1))
+                      .join(" ")}`
+                  : ""
+              }`,
+              data: { ...choice.data, title: choice.data?.["data-model-wire"] ?? id },
+            }
+          : choice,
+      );
       seen.add(family);
     } else {
       more.push(choice);
