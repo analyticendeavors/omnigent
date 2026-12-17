@@ -212,6 +212,8 @@ export function aeWaitWord(kind: string | null | undefined): string {
       return "restart";
     case "secret":
       return "key";
+    case "rabbit":
+      return "check";
     default:
       return "answer";
   }

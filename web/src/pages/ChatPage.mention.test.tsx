@@ -40,6 +40,7 @@ function resetWorkspaceMock() {
   ws.rootLoading = false;
   ws.dirLoading = false;
 }
+vi.mock("@/components/AeRabbitCard", () => ({ AeRabbitCard: () => null }));
 vi.mock("@/hooks/useWorkspaceChangedFiles", async (importOriginal) => {
   const actual = await importOriginal<typeof UseWorkspaceChangedFilesModule>();
   return {

@@ -41,6 +41,7 @@ import { composerContextToLabels } from "@/lib/composerContextAdapters";
 import { aeWithClaudeVersions } from "@/lib/aeClaudeModels";
 import { CHAT_COLUMN_WIDTH } from "./chatLayout";
 
+vi.mock("@/components/AeRabbitCard", () => ({ AeRabbitCard: () => null }));
 vi.mock("@/shell/ClaudeAccounts", () => ({ ClaudeAccounts: () => null }));
 vi.mock("@/shell/AeClaudeAccountSubmenu", () => ({ AeClaudeAccountSubmenu: () => null }));
 // Switch harness opens AppShell's fork dialog; the composer renders without AppShell here.

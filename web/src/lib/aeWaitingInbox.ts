@@ -174,9 +174,11 @@ export function aeChatSummary(group: AeInboxGroup): { line: string; mark: string
   let stopped = 0;
   let conflicts = 0;
   let keys = 0;
+  let checks = 0;
   for (const item of group.items) {
     if (item.kind === "stopped") stopped += 1;
     else if (item.kind === "secret") keys += 1;
+    else if (item.kind === "rabbit") checks += 1;
     else if (aeIsStepId(item.id)) steps += 1;
     else if (item.kind === "merge" || item.kind === "conflict") prs += 1;
     else answers += 1;
@@ -187,6 +189,7 @@ export function aeChatSummary(group: AeInboxGroup): { line: string; mark: string
   const line = [
     ...part(answers, "answer", "answers"),
     ...part(keys, "key", "keys"),
+    ...part(checks, "check", "checks"),
     ...part(steps, "step", "steps"),
     ...part(prs, "pull request", "pull requests"),
     ...part(stopped, "stopped", "stopped"),

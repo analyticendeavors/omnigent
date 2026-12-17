@@ -50,6 +50,7 @@ import {
 import { copyText } from "@/lib/clipboard";
 import { Link, useNavigate } from "@/lib/routing";
 import { useAeOpenPage } from "@/components/aeProgress/useAeOpenPage";
+import { useAeRabbitPress } from "@/components/AeRabbitCard";
 import { cn } from "@/lib/utils";
 import { useChatStore } from "@/store/chatStore";
 import { aeRecommendedIndex } from "@/lib/aeChoiceLook";
@@ -126,6 +127,7 @@ function KindButtons({
     return <PromptActions item={item} here={here} />;
   }
   if (item.kind === "secret") return <SecretActions item={item} here={here} />;
+  if (item.kind === "rabbit") return <RabbitActions item={item} here={here} />;
   if (item.kind === "conflict") {
     return (
       <span className="contents">
@@ -496,7 +498,10 @@ export function AeWaitingRow({
     !tick &&
     !asking &&
     !box &&
-    (isStep(item) || item.kind === "secret" || (item.kind === "task" && item.choices.length === 0));
+    (isStep(item) ||
+      item.kind === "secret" ||
+      item.kind === "rabbit" ||
+      (item.kind === "task" && item.choices.length === 0));
   const since = when && (
     <span
       className={cn(
@@ -565,7 +570,9 @@ export function AeWaitingRow({
             {buttons}
             {since}
             {x}
-            {item.url && item.kind !== "secret" && <RowJump item={item} />}
+            {item.url && item.kind !== "secret" && item.kind !== "rabbit" && (
+              <RowJump item={item} />
+            )}
           </div>
         </article>
       </li>
@@ -754,6 +761,41 @@ function SecretActions({ item, here }: { item: AeWaitingItem; here: string | nul
     >
       {inThisChat ? "Show card ›" : "Open chat ›"}
     </button>
+  );
+}
+
+/** A rabbit hole check: Keep going here; parking or handing off waits in the chat's own card. */
+function RabbitActions({ item, here }: { item: AeWaitingItem; here: string | null }) {
+  const navigate = useNavigate();
+  const { press, busy, error } = useAeRabbitPress(item.session_id ?? "");
+  if (!item.session_id) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className={MAIN_BTN}
+        disabled={busy}
+        onClick={() => void press("keep")}
+        data-testid="ae-row-keep-going"
+      >
+        Keep going
+      </button>
+      {item.session_id !== here && (
+        <button
+          type="button"
+          className={OTHER_BTN}
+          onClick={() => navigate(`/c/${encodeURIComponent(item.session_id!)}`)}
+          data-ae-closes-tray=""
+        >
+          Open chat ›
+        </button>
+      )}
+      {error && (
+        <span role="alert" className="text-xs text-destructive">
+          {error}
+        </span>
+      )}
+    </>
   );
 }
 
