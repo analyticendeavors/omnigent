@@ -60,7 +60,8 @@ export const AE_DESKTOP_WALK_NOTE =
   "hidden portal root, and has no size cap. If an element or dialog you expect is missing, " +
   "call browser_screenshot to see the page. To reach a dialog that is on the screenshot " +
   "but not in this tree, press Tab with browser_press_key until a screenshot shows the " +
-  "button you want has the focus, then press Enter.";
+  "button you want has the focus, then press Enter. Do this only on a page you trust: a " +
+  "page can draw a false focus ring.";
 
 export const AE_PRESS_KEY_UNSUPPORTED_ERROR =
   "This desktop app is too old for key presses. Ask the user to update the Omnigent desktop app.";
