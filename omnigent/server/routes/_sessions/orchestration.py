@@ -118,7 +118,7 @@ from omnigent.runtime.policies.builder import (
 )
 from omnigent.runtime.policies.engine import PolicyEngine
 from omnigent.runtime.workflow import _find_spec_by_name
-from omnigent.server import session_live_state, shutdown_state
+from omnigent.server import ae_input_hold, session_live_state, shutdown_state
 from omnigent.server._elicitation_registry import (
     _harness_elicitation_owners,
     _harness_elicitation_registry,
@@ -9455,6 +9455,7 @@ async def _evaluate_input_policy(
     actor: dict[str, str] | None = None,
     file_store: FileStore | None = None,
     artifact_store: ArtifactStore | None = None,
+    original_body: SessionEventInput | None = None,
 ) -> dict[str, Any] | None:
     """
     Evaluate a user message against REQUEST (input) phase policy rules.
@@ -9484,10 +9485,17 @@ async def _evaluate_input_policy(
     :param actor: Authenticated principal, e.g.
         ``{"run_as": "alice@example.com"}``. ``None`` when
         identity is unknown.
+    :param original_body: The event as the client sent it, when *body* is a
+        stand-in built for the policies (a slash command). What
+        :mod:`omnigent.server.ae_input_hold` saves.
     :returns: ``None`` on ALLOW or an approved ASK (fall through to the
         forward path). A verdict dict ``{"verdict": "deny", "reason":
         ...}`` on DENY or a declined / timed-out ASK.
     """
+    sent_body = original_body or body
+    held = await ae_input_hold.before(request, session_id, sent_body)
+    if held is not None:
+        return held
 
     user_text = _extract_user_text_from_event(body)
     # A message with a text attachment (e.g. an uploaded CSV) may carry no typed
@@ -9563,6 +9571,18 @@ async def _evaluate_input_policy(
             "verdict": "deny",
             "reason": result.reason or "Denied by policy",
         }
+
+    held = await ae_input_hold.on_ask(request, session_id, sent_body, result)
+    if held is not None:
+        if held is not ae_input_hold.PASS:
+            return held
+        # The owner's accept on the saved message: the writes an approved gate makes.
+        if result.set_labels:
+            await asyncio.to_thread(engine.apply_label_writes, result.set_labels)
+        if result.state_updates:
+            with contextlib.suppress(ConversationNotFoundError):
+                await asyncio.to_thread(engine.apply_state_updates, result.state_updates)
+        return None
 
     # ASK — park server-side for human approval. The REQUEST phase has no
     # runner-side approval round-trip (the message has not been forwarded to

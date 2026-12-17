@@ -232,9 +232,11 @@ export function useVoiceLogInsert(value: string, setValue: (next: string) => voi
       if (!text) return;
       const current = valueRef.current;
       // A slash command takes what follows as arguments, so the log goes before it.
-      if (!current) setRef.current(text);
-      else if (current.trimStart().startsWith("/")) setRef.current(`${text}\n\n${current}`);
-      else setRef.current(`${current}\n\n${text}`);
+      let next = `${current}\n\n${text}`;
+      if (!current) next = text;
+      else if (current.trimStart().startsWith("/")) next = `${text}\n\n${current}`;
+      valueRef.current = next; // a second insert before the next render adds to this one
+      setRef.current(next);
     };
     window.addEventListener(INSERT_EVENT, onInsert);
     return () => window.removeEventListener(INSERT_EVENT, onInsert);

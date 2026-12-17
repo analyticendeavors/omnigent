@@ -68,7 +68,7 @@ from omnigent.runtime import (
 )
 from omnigent.runtime.agent_cache import AgentCache
 from omnigent.runtime.policies.approval import _ELICITATION_MODE
-from omnigent.server import ae_prompt_running, ae_turn_edges, presence
+from omnigent.server import ae_input_hold, ae_prompt_running, ae_turn_edges, presence
 from omnigent.server._elicitation_registry import (
     _harness_elicitation_owners,
     _harness_elicitation_registry,
@@ -1220,6 +1220,11 @@ def register_events_routes(
                     "reason": "Denied by policy (policy evaluation error).",
                 }
             if _input_verdict is not None:
+                _hold_answer = ae_input_hold.route_answer(
+                    _input_verdict, session_id, conv.live_status
+                )
+                if _hold_answer is not None:
+                    return _hold_answer
                 # DENY or ASK — don't forward to runner. Publish a
                 # deny sentinel on the session stream so the
                 # client/REPL sees feedback.
@@ -1267,8 +1272,14 @@ def register_events_routes(
                 runner_router,
                 file_store=file_store,
                 artifact_store=artifact_store,
+                original_body=body,
             )
             if _input_verdict is not None:
+                _hold_answer = ae_input_hold.route_answer(
+                    _input_verdict, session_id, conv.live_status
+                )
+                if _hold_answer is not None:
+                    return _hold_answer
                 reason = _input_verdict.get("reason", "Denied by policy")
                 _publish_policy_deny(session_id, reason)
                 await _persist_policy_deny_sentinel(
