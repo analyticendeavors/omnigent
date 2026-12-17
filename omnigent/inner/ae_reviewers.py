@@ -5,8 +5,8 @@ Added 2026-10-24 by omnigent-ae (multiple reviewers per preset). A preset's
 "reviewers": [slot, ...]}`` with 1 to 3 slots (``ae_omni_policies.role_prefs``
 owns the shape). A slot is a Claude model and effort run as a native subagent,
 ``auto`` (slot 1 only), or another agent (``{"mode": "agent", "agent": id,
-"name": ..., "model": ..., "effort": ...}``) run as a fresh child session each
-review, so no reviewer carries what it saw last round.
+"name": ..., "model": ..., "effort": ...}``) run as a fresh child session for each
+first review, so it carries nothing from another review.
 
 With two or more reviewers the lead runs them all at the final review without
 asking, on the same diff, never showing one reviewer's findings to another, and
@@ -161,6 +161,11 @@ def resolve_agents(roles: dict[str, Any], lookup: Callable[[str], str | None]) -
     return resolved
 
 
+def _each(role: str) -> str:
+    """When an agent slot gets a fresh session: a reviewer only for a first review."""
+    return "for each first review" if role == "reviewer" else "each task"
+
+
 def _agent(slot: dict[str, object], *, brief: bool = False, role: str = "reviewer") -> str:
     """An agent slot: who it is and how to start it, with only the arguments it fixes."""
     agent = _text(slot.get("agent"), 128)
@@ -191,15 +196,15 @@ def _agent(slot: dict[str, object], *, brief: bool = False, role: str = "reviewe
         if brief:
             return f"{_agent_name(slot)} (fresh session: create_session {', '.join(args)}{title})"
         return (
-            f"{_agent_name(slot)} agent (a fresh session each "
-            f"{'review' if role == 'reviewer' else 'task'}: create_session with "
+            f"{_agent_name(slot)} agent (a fresh session "
+            f"{_each(role)}: create_session with "
             f"{', '.join(args)}{title}{default})"
         )
     if brief:
         return f"{_agent_name(slot)} (fresh child session: sys_session_create {', '.join(args)})"
     return (
-        f"{_agent_name(slot)} agent (a fresh child session each "
-        f"{'review' if role == 'reviewer' else 'task'}: "
+        f"{_agent_name(slot)} agent (a fresh child session "
+        f"{_each(role)}: "
         f"sys_session_create with {', '.join(args)}{default})"
     )
 
@@ -562,7 +567,7 @@ MANY_PICKS = (
     "(never show one's findings to another), then merge into one verdict: dedupe, mark "
     "agreements, settle disagreements, rank by severity; unless the line says otherwise, "
     "keep each list under it and, for a reviewer that cannot start, skip it and say so. "
-    "Agents run as a fresh session each review, never an existing one; fix checks go "
+    "Agents run as a fresh session for each first review; fix checks go back "
     "to reviewer 1. A reviewer with a persona in brackets reviews as that persona; one "
     "marked only if the diff touches something runs only when the diff does (only if risky: "
     "when the diff is risky), otherwise skip it and merge the rest as usual. The persona "

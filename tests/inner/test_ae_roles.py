@@ -689,7 +689,7 @@ def test_two_reviewers_render_as_drawn() -> None:
     assert len(lines) == 9
     assert lines[3] == (
         "- Reviewers (final review of a build): 1. sonnet, medium (native subagent). "
-        "2. Codex agent (a fresh session each review: create_session with "
+        "2. Codex agent (a fresh session for each first review: create_session with "
         'role "reviewer", harness "codex", effort medium, a title naming the review '
         "round, and workspace the repo under review; its default model)."
     )
@@ -722,7 +722,8 @@ def test_three_reviewers_with_the_other_rules_stay_under_twelve_lines() -> None:
     assert len(lines) < 12
     assert "1. your pick (native subagent). 2. Codex agent" in lines[3]
     assert (
-        "3. Gemini CLI agent (a fresh child session each review: sys_session_create with "
+        "3. Gemini CLI agent (a fresh child session for each first review: "
+        "sys_session_create with "
         "agent_id ag_gem, model g-2; its default effort)." in lines[3]
     )
     assert lines[4].endswith("show each reviewer's list first.")
@@ -748,7 +749,7 @@ def test_a_single_agent_reviewer_gets_one_line() -> None:
     text = render_roles({"preset": preset, "custom": False, "current": CURRENT}) or ""
     assert (
         "- Reviewer (reviews, verifying a finding, fix checks): Codex agent (a fresh session "
-        'each review: create_session with role "reviewer", harness "codex", effort '
+        'for each first review: create_session with role "reviewer", harness "codex", effort '
         "medium, a title naming the review round, and workspace the repo under review; "
         "its default model). " + ae_reviewers.REVIEW_ROUTING in text
     )
@@ -1119,7 +1120,7 @@ def test_a_non_codex_agent_slot_keeps_sys_session_create() -> None:
     preset = _with_reviewers(SONNET_MEDIUM, OTHER)
     text = render_roles({"preset": preset, "custom": False, "current": CURRENT}) or ""
     assert (
-        "Other CLI agent (a fresh child session each review: sys_session_create with "
+        "Other CLI agent (a fresh child session for each first review: sys_session_create with "
         "agent_id ag_other, reasoning_effort medium; its default model)." in text
     )
 
@@ -1130,7 +1131,8 @@ def test_an_agent_slot_with_a_registered_name_starts_with_create_session() -> No
     preset["roles"]["builder"] = {**named, "effort": None}
     text = render_roles({"preset": preset, "custom": False, "current": CURRENT}) or ""
     assert (
-        'Other CLI agent (a fresh session each review: create_session with role "reviewer", '
+        "Other CLI agent (a fresh session for each first review: create_session with "
+        'role "reviewer", '
         'agent "opencode-native-ui", model m-1, effort medium, a title naming the review '
         "round, and workspace the repo under review)" in text
     )
@@ -1171,7 +1173,9 @@ def test_lead_picks_carry_what_a_pick_needs_to_run(prefs: dict[str, Any]) -> Non
         'reviewer Codex (fresh session: create_session role "reviewer", harness "codex",'
         in lines[3]
     )
-    assert "never an existing one" in lines[-1]
+    assert "fix checks go back to reviewer 1." in lines[-1]
+    for old in ("never an existing one", "session each review"):
+        assert old not in "\n".join(lines)
 
 
 def test_eight_picks_with_agents_and_rules_still_fit(prefs: dict[str, Any]) -> None:
