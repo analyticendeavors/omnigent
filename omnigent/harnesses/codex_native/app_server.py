@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 from omnigent.cli_invocation import cli_invocation
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harnesses.codex_egress import CertificateFailure, detect_certificate_failure
+from omnigent.harnesses.codex_native.ae_caller_identity import with_ae_caller_identity
 from omnigent.harnesses.codex_native.bridge import (
     clear_certificate_failure,
     mirror_applied_codex_settings,
@@ -2119,7 +2120,12 @@ class CodexNativeAppServer:
             self.codex_home,
             self.bridge_dir,
             self.python_executable,
-            mcp_servers=mcp_servers,
+            mcp_servers=with_ae_caller_identity(
+                mcp_servers,
+                self.session_id,
+                self.bridge_dir,
+                self.listen_url or f"unix://{self.socket_path}",
+            ),
             routed_spawns=routed_spawns,
         )
         if self.pinned_model:
