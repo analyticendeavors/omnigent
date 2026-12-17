@@ -12,6 +12,8 @@ import { authenticatedFetch } from "@/lib/identity";
 
 export const AE_SLOT_LIMIT_QUERY_KEY = ["ae", "slot-limit"] as const;
 export const AE_HELPERS_COUNT_QUERY_KEY = ["ae", "helpers-count"] as const;
+/** The server's count of chats at work (`lib/aeSlotsUsed.ts` keeps it fresh). */
+export const AE_SLOTS_USED_QUERY_KEY = ["ae", "slots-used"] as const;
 
 /**
  * A policy save can move the limit at any time: this tab asks again at once
@@ -24,10 +26,12 @@ export function parseAeSlotLimit(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
 }
 
-/** The two settings one `GET /v1/ae/capacity` answer carries, from one policy snapshot. */
+/** What one `GET /v1/ae/capacity` answer carries for the counts, from one policy snapshot. */
 export interface AeSlotRules {
   limit: number;
   helpersCount: boolean;
+  /** `slots_used`, or `null` when the answer carried none. */
+  slotsUsed: number | null;
 }
 
 let inFlightRules: Promise<AeSlotRules> | null = null;
@@ -42,10 +46,16 @@ export function fetchAeSlotRules(): Promise<AeSlotRules> {
   const request = (async () => {
     const res = await authenticatedFetch("/v1/ae/capacity", { method: "GET" });
     if (!res.ok) throw new Error(`GET /v1/ae/capacity answered ${res.status}`);
-    const answer = (await res.json()) as { limit?: unknown; helpers_count?: unknown };
+    const answer = (await res.json()) as {
+      limit?: unknown;
+      helpers_count?: unknown;
+      slots_used?: unknown;
+    };
     const limit = parseAeSlotLimit(answer.limit);
     if (limit === null) throw new Error("GET /v1/ae/capacity carried no slot limit");
-    return { limit, helpersCount: answer.helpers_count === true };
+    const used = answer.slots_used;
+    const slotsUsed = typeof used === "number" && Number.isInteger(used) && used >= 0 ? used : null;
+    return { limit, helpersCount: answer.helpers_count === true, slotsUsed };
   })();
   inFlightRules = request;
   const clear = () => {
@@ -76,6 +86,7 @@ export function refreshAeSlotLimit(queryClient: QueryClient): Promise<void> {
   // pre-save limit and helpers setting; drop it so the refetch asks again.
   inFlightRules = null;
   void queryClient.invalidateQueries({ queryKey: AE_HELPERS_COUNT_QUERY_KEY });
+  void queryClient.invalidateQueries({ queryKey: AE_SLOTS_USED_QUERY_KEY });
   return queryClient.invalidateQueries({ queryKey: AE_SLOT_LIMIT_QUERY_KEY });
 }
 
@@ -111,6 +122,11 @@ export function useAeHelpersCount(): boolean {
     retry: false,
   });
   return data ?? false;
+}
+
+/** The last count of chats at work the server gave, or `null` before there is one. */
+export function readAeSlotsUsed(queryClient: QueryClient): number | null {
+  return queryClient.getQueryData<number>(AE_SLOTS_USED_QUERY_KEY) ?? null;
 }
 
 /** The last limit the server gave, or the fallback. */

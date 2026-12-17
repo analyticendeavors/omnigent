@@ -129,10 +129,10 @@ describe("useAeSlotLimit", () => {
     mocks.fetch.mockResolvedValueOnce(json(200, { limit: 6, helpers_count: true }));
     await refreshAeSlotLimit(qc);
     const fresh = await fetchAeSlotRules();
-    expect(fresh).toEqual({ limit: 6, helpersCount: true });
+    expect(fresh).toEqual({ limit: 6, helpersCount: true, slotsUsed: null });
     expect(mocks.fetch.mock.calls.length).toBeGreaterThanOrEqual(2);
     finishOld(json(200, { limit: 3, helpers_count: false }));
-    await expect(old).resolves.toEqual({ limit: 3, helpersCount: false });
+    await expect(old).resolves.toEqual({ limit: 3, helpersCount: false, slotsUsed: null });
   });
 
   it("stays on three when the route cannot answer", async () => {

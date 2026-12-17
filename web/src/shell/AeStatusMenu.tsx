@@ -4,6 +4,7 @@
 // `PATCH /v1/sessions/{id}`. Parked is label-only there, so it is here; the
 // labels PATCH does not consult the slot cap, so Working asks
 // `GET /v1/ae/capacity` first and refuses at the limit (omnigent-ae patch P4).
+// A blocked, review or parked chat is still open and goes back without the check.
 
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
@@ -35,7 +36,9 @@ import { AeMenuFold } from "@/shell/AeMenuFold";
 
 /** What each item writes, mirroring the Parking Lot page's button titles. */
 export const AE_STATUS_HINTS: Record<AeStatus, string> = {
-  working: "Set ae.status to working (takes a slot; refused when all slots are working)",
+  working:
+    "Set ae.status to working (takes a slot; a chat with no status or a reference chat is " +
+    "refused when all slots are working)",
   blocked: "Set ae.status to blocked (waiting on someone; holds no slot)",
   review: "Set ae.status to review (the Parking Lot's Done)",
   parked:
@@ -199,7 +202,8 @@ export async function checkAeSlotRoom(
       const families = new Set(holding.map((row) => (helpers ? row.id : (row.family ?? row.id))));
       const held = new Set([...families, ...working.map((row) => row.id)]);
       if (!helpers && ridesInHeldSlot(queryClient, sessionId, held)) return { ok: true };
-      const used = families.size;
+      // The server's own count; an older server sends none.
+      const used = typeof answer.slots_used === "number" ? answer.slots_used : families.size;
       if (used < limit) return { ok: true };
       return {
         ok: false,
@@ -329,8 +333,10 @@ export async function applyAeStatus(
   conversation: Row,
   status: AeStatus | null,
 ): Promise<boolean> {
-  if (aeStatusOf(conversation.labels) === status) return false;
-  if (status === "working") {
+  const current = aeStatusOf(conversation.labels);
+  if (current === status) return false;
+  const open = current === "blocked" || current === "review" || current === "parked";
+  if (status === "working" && !open) {
     const room = await checkAeSlotRoom(queryClient, conversation.id);
     if (!room.ok) {
       showToast(slotsFullMessage(room));

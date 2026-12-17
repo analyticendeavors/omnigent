@@ -8,7 +8,12 @@ import { useCallback, useSyncExternalStore } from "react";
 import { aeStatusOf, countAeSlots, isAeSlot } from "@/lib/aeLabels";
 import { subscribeToQueryKeys } from "@/lib/aeQueryCacheSubscribe";
 import { AE_MASTER_CHAT_QUERY_KEY, readAeMasterChatId } from "@/lib/aeMasterChat";
-import { AE_HELPERS_COUNT_QUERY_KEY, readAeHelpersCount } from "@/lib/aeSlotLimit";
+import {
+  AE_HELPERS_COUNT_QUERY_KEY,
+  AE_SLOTS_USED_QUERY_KEY,
+  readAeHelpersCount,
+  readAeSlotsUsed,
+} from "@/lib/aeSlotLimit";
 import type { ConversationsInfiniteData } from "@/lib/sessionListCache";
 import type { Conversation } from "@/hooks/useConversations";
 
@@ -93,6 +98,9 @@ export function aeCachedConversationRows(queryClient: QueryClient) {
 
 /** The app icon badge number from the query cache, by the device's scope. */
 export function readAeBadgeCount(queryClient: QueryClient, scope: AeBadgeScope): number {
+  // "top-level" is the pill's number, so it is the server's once there is one.
+  const server = scope === "top-level" ? readAeSlotsUsed(queryClient) : null;
+  if (server !== null) return server;
   return aeBadgeCount(
     aeCachedConversationRows(queryClient),
     readAeHelpersCount(queryClient),
@@ -113,7 +121,12 @@ export function useAeBadgeCount(): number {
     (onChange: () => void) =>
       subscribeToQueryKeys(
         queryClient,
-        [["conversations"], AE_HELPERS_COUNT_QUERY_KEY, AE_MASTER_CHAT_QUERY_KEY],
+        [
+          ["conversations"],
+          AE_SLOTS_USED_QUERY_KEY,
+          AE_HELPERS_COUNT_QUERY_KEY,
+          AE_MASTER_CHAT_QUERY_KEY,
+        ],
         onChange,
       ),
     [queryClient],

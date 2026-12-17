@@ -1,14 +1,26 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation } from "@/hooks/useConversations";
 import { writeAeBadgeScope } from "@/lib/aeBadgeScope";
 import { AE_PARKING_LOT_PATH } from "@/lib/aeLabels";
-import { AE_HELPERS_COUNT_QUERY_KEY, AE_SLOT_LIMIT_QUERY_KEY } from "@/lib/aeSlotLimit";
+import {
+  AE_HELPERS_COUNT_QUERY_KEY,
+  AE_SLOT_LIMIT_QUERY_KEY,
+  AE_SLOTS_USED_QUERY_KEY,
+} from "@/lib/aeSlotLimit";
 import type { ConversationsInfiniteData } from "@/lib/sessionListCache";
 import { AeSlotsPill, readAeSlotCount } from "./AeSlotsPill";
 
+const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
+
+// No server answer unless a test gives one: the pill counts in the browser.
+beforeEach(() => {
+  mocks.fetch.mockReset();
+  mocks.fetch.mockRejectedValue(new TypeError("Failed to fetch"));
+});
 afterEach(cleanup);
 
 function row(id: string, extra: Partial<Conversation> = {}): Conversation {
@@ -252,6 +264,68 @@ describe("AeSlotsPill", () => {
     } finally {
       window.localStorage.removeItem("omnigent:ae-badge-scope");
       Reflect.deleteProperty(navigator, "setAppBadge");
+    }
+  });
+});
+
+describe("the server's count", () => {
+  const capacity = (slots_used: number) => async () =>
+    new Response(JSON.stringify({ limit: 4, helpers_count: false, slots_used }), { status: 200 });
+
+  it("falls back before the first answer, then shows it and keeps it when a refetch fails", async () => {
+    let answer: (value: Response) => void = () => {};
+    mocks.fetch.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const qc = new QueryClient();
+    qc.setQueryData(["conversations", "", false], pages([row("a")]));
+    renderPill(qc);
+    expect(screen.getByTestId("ae-slots-count").textContent).toBe("1/3");
+
+    await act(async () => answer(await capacity(2)()));
+    await screen.findByText("2/4");
+
+    mocks.fetch.mockRejectedValue(new TypeError("Failed to fetch"));
+    await act(() => qc.refetchQueries({ queryKey: AE_SLOTS_USED_QUERY_KEY }));
+    expect(screen.getByTestId("ae-slots-count").textContent).toBe("2/4");
+  });
+
+  it("asks again when the list changes, at most once in 5 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.fetch.mockImplementation(capacity(1));
+      const qc = new QueryClient();
+      renderPill(qc);
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(mocks.fetch).toHaveBeenCalledTimes(1);
+      for (const ids of [["a"], ["a", "b"], ["a", "b", "c"]]) {
+        act(() => {
+          qc.setQueryData(["conversations", "", false], pages(ids.map((id) => row(id))));
+        });
+      }
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      expect(mocks.fetch).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not ask while the page is hidden", () => {
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      const qc = new QueryClient();
+      qc.setQueryData(AE_SLOT_LIMIT_QUERY_KEY, 3);
+      qc.setQueryData(AE_HELPERS_COUNT_QUERY_KEY, false);
+      renderPill(qc);
+      expect(qc.getQueryState(AE_SLOTS_USED_QUERY_KEY)?.fetchStatus).toBe("idle");
+      expect(qc.getQueryState(AE_SLOTS_USED_QUERY_KEY)?.dataUpdateCount).toBe(0);
+    } finally {
+      hidden.mockRestore();
     }
   });
 });

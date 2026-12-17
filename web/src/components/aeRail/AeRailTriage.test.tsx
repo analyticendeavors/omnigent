@@ -163,7 +163,7 @@ describe("AeRailTriage", () => {
           )
         : route(url, init),
     );
-    show({ "ae.status": "parked" });
+    show({ "ae.status": "reference" });
     fireEvent.click(screen.getByRole("button", { name: "Working" }));
     await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
     expect(String(mocks.toast.mock.calls[0][0])).toContain("all 3 slots are working");

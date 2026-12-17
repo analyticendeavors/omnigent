@@ -226,17 +226,33 @@ describe("applyAeStatus", () => {
         ],
       }),
     });
-    const wrote = await applyAeStatus(
-      new QueryClient(),
-      conv("s1", { labels: { "ae.status": "parked" } }),
-      "working",
-    );
+    const wrote = await applyAeStatus(new QueryClient(), conv("s1"), "working");
     expect(wrote).toBe(false);
     expect(patchCalls()).toHaveLength(0);
     const message = mocks.toast.mock.calls[0][0] as string;
     expect(message).toContain("all 3 slots are working (Alpha, Beta, Gamma)");
     expect(message).toContain("ride unparked");
     expect(message).not.toContain("sidebar");
+  });
+
+  it("lets a blocked, review or parked chat go back to working at a full count", async () => {
+    serve({ capacity: json(200, { limit: 1, slots_used: 1, working: [{ id: "a" }] }) });
+    const wrote = await Promise.all(
+      ["blocked", "review", "parked"].map((status) =>
+        applyAeStatus(
+          new QueryClient(),
+          conv("s1", { labels: { "ae.status": status } }),
+          "working",
+        ),
+      ),
+    );
+    expect(wrote).toEqual([true, true, true]);
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("refuses by the server's slots_used, which counts chats it does not list", async () => {
+    serve({ capacity: json(200, { limit: 3, slots_used: 3, working: [{ id: "a" }] }) });
+    expect(await checkAeSlotRoom(new QueryClient(), "s1")).toMatchObject({ ok: false, used: 3 });
   });
 
   it("writes Working when the server has a free slot", async () => {
