@@ -11,8 +11,11 @@ review, so no reviewer carries what it saw last round.
 With two or more reviewers the lead runs them all at the final review without
 asking, on the same diff, never showing one reviewer's findings to another, and
 merges them into one verdict. That replaces the separate /dual-review offer in
-chats on such a preset; the notice says so plainly. Fix checks and verifying a
-single finding stay with reviewer 1. The preset's rules pick how results are
+chats on such a preset; the notice says so plainly. A first review always starts fresh;
+since 2026-12-16 each fix round goes back to the PR's builder and each fix check to
+reviewer 1 with SendMessage, two fix rounds at most (:data:`REVIEW_ROUTING`, shared by the
+one-reviewer and many-reviewer lines). Fix checks and verifying a single finding stay with
+reviewer 1. The preset's rules pick how results are
 shown (``review_merge``) and what happens when a reviewer cannot start
 (``reviewer_unavailable``). A preset whose Helpers rule keeps work with the
 lead's own subagents (``own``) cannot start child sessions, so its agent slots
@@ -45,6 +48,19 @@ from typing import Any
 
 from omnigent.inner.ae_text import OWN
 from omnigent.inner.ae_text import text as _text
+
+# One rule for every reviewer branch (2026-12-16): a first review is always fresh; fix rounds and
+# fix checks go back to the PR's builder and reviewer 1 with SendMessage, two rounds at most.
+REVIEW_ROUTING = (
+    "A first review always starts fresh: never hand it to an existing session, including one "
+    "added to this chat (this overrides reusing sessions, for reviews only). Name the PR as "
+    '"PR N" in every builder and reviewer description. Send each fix round to the PR\'s '
+    "builder and each fix check to reviewer 1 from that review with SendMessage "
+    "(post_message for a child session), with the diff since the head it saw; start fresh only "
+    "when it cannot be reached, is past 150k context, or the fix diff is over about 200 lines. "
+    "At most 2 fix rounds per PR: after fix check 2, file what is left as a follow-up PR and "
+    "link it in the review record."
+)
 
 MAX_REVIEWERS = 3
 MULTI = "multi"
@@ -362,13 +378,13 @@ def reviewer_lines(
         if not usable:
             one = "your pick"
         elif _is_agent(usable[0]):
-            one = f"{_agent(usable[0])}; a review never goes to an existing session"
+            one = _agent(usable[0])
         else:
             one = model_text(usable[0], current)
         if usable and _scope(usable[0]):
             one += f", {_scope(usable[0])}"
         note = f" ({skip_note})" if skip_note else ""
-        return [f"- {_LABEL}: {one}{note}.", *_persona_block(usable)]
+        return [f"- {_LABEL}: {one}{note}. {REVIEW_ROUTING}", *_persona_block(usable)]
     listed = " ".join(
         f"{index}. {_slot_text(slot, model_text, current)}."
         for index, slot in enumerate(usable, start=1)
@@ -398,9 +414,8 @@ def reviewer_lines(
         f"- {_LABEL_MANY}: {listed}",
         "  These reviewers replace the /dual-review offer; run them when the work is done, "
         "without asking. Give every reviewer the same diff and brief, run them at once, never "
-        "show one reviewer's findings to another. Never hand a review to an existing "
-        "session, including one added to this chat: this overrides reusing sessions or "
-        "handing work to the team, for reviews only. Then merge into one verdict: dedupe, "
+        "show one reviewer's findings to another. "
+        f"{REVIEW_ROUTING} Then merge into one verdict: dedupe, "
         "mark agreements, settle each disagreement with a one-line reason, rank by severity, "
         f"{lists}.",
         f"  Fix checks and verifying one finding: reviewer 1 only. {unavailable}{skipped_when}",

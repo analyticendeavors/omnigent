@@ -124,7 +124,7 @@ REVIEWER_RULES = (
     "run them when the work is done, without asking",
     "Give every reviewer the same diff and brief, run them at once",
     "never show one reviewer's findings to another",
-    "Never hand a review to an existing session",
+    "A first review always starts fresh: never hand it to an existing session",
     "Then merge into one verdict",
     "Fix checks and verifying one finding: reviewer 1 only.",
     "A reviewer that cannot start: skip it, review with the rest and say so.",

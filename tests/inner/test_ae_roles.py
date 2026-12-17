@@ -476,7 +476,8 @@ def test_balanced_wording_matches_the_contract(prefs: dict[str, Any]) -> None:
         + ae_roles._PROGRESS_RECORD,
         "- Lead: you, on the session model.",
         "- Planner (design, architecture, unknown root cause): opus, high.",
-        "- Reviewer (reviews, verifying a finding, fix checks): sonnet, medium.",
+        "- Reviewer (reviews, verifying a finding, fix checks): sonnet, medium. "
+        + ae_reviewers.REVIEW_ROUTING,
         "- Builder (code once the plan is pinned): sonnet, medium.",
         "- Helper (polling, PR watching, screenshots, mechanical commits): haiku, low.",
         "Model changes: use set_session_model to raise a stuck helper or step yourself down; "
@@ -749,12 +750,12 @@ def test_a_single_agent_reviewer_gets_one_line() -> None:
         "- Reviewer (reviews, verifying a finding, fix checks): Codex agent (a fresh session "
         'each review: create_session with role "reviewer", harness "codex", effort '
         "medium, a title naming the review round, and workspace the repo under review; "
-        "its default model); a review never "
-        "goes to an existing session." in text
+        "its default model). " + ae_reviewers.REVIEW_ROUTING in text
     )
     assert "sys_session_create" not in text
     # The first line is the standing tools text, whose progress sentence names child sessions.
-    assert "child session" not in text.split("\n", 1)[1]
+    rest = text.split("\n", 1)[1].replace(ae_reviewers.REVIEW_ROUTING, "")
+    assert "child session" not in rest
     assert "dual-review" not in text
 
 
@@ -1007,7 +1008,7 @@ def test_a_lone_persona_reviewer_gets_one_line_and_its_instructions() -> None:
     lines = text.split("\n")
     assert lines[3] == (
         "- Reviewer (reviews, verifying a finding, fix checks): sonnet, medium, "
-        '"Tests": "Missing or weak tests".'
+        '"Tests": "Missing or weak tests". ' + ae_reviewers.REVIEW_ROUTING
     )
     assert lines[4].startswith("  Tests reviewer instructions")
 
@@ -1093,8 +1094,13 @@ def test_the_notice_never_sends_a_review_to_an_existing_session() -> None:
     preset = _with_reviewers(SONNET_MEDIUM, CODEX)
     text = render_roles({"preset": preset, "custom": False, "current": CURRENT}) or ""
     assert (
-        "Never hand a review to an existing session, including one added to this chat: "
-        "this overrides reusing sessions or handing work to the team, for reviews only." in text
+        "A first review always starts fresh: never hand it to an existing session, including "
+        "one added to this chat (this overrides reusing sessions, for reviews only)." in text
+    )
+    assert ae_reviewers.REVIEW_ROUTING in text
+    assert (
+        "Send each fix round to the PR's builder and each fix check to reviewer 1 from that "
+        "review with SendMessage (post_message for a child session)" in text
     )
 
 
