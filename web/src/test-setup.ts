@@ -1,7 +1,12 @@
+import { configure } from "@testing-library/dom";
 import "@testing-library/jest-dom/vitest";
 import { beforeEach, vi } from "vitest";
 import { useAeSessionRailStore } from "@/lib/aeSessionRail";
 import { aeResetWaitingMemo } from "@/lib/aeWaitingMemo";
+
+// waitFor and findBy give up after 1 s by default. On a CI runner that shares its machine, a test
+// that takes 0.7 s alone needs more; a passing wait still ends as soon as its check holds.
+configure({ asyncUtilTimeout: 5000 });
 
 // The @lobehub icon packages have broken nested-module resolution
 // under vitest; stub presentational glyphs so component modules that
