@@ -1,7 +1,12 @@
 // Messages the server saved while the session limit asked, coming back to the message box
-// (omnigent-ae, 2026-12-17). The server keeps a returned message until a device takes it, puts
-// its words and pictures in the box and acknowledges it; the acknowledgement deletes the record.
-// This browser remembers what it took, so a lost acknowledgement never inserts the words twice.
+// (omnigent-ae, 2026-12-17). The server owns the record. A page claims a returned message, reads
+// its pictures, renews the claim, and only then puts the words in the box and acknowledges them,
+// which deletes the server's copy. A page whose claim ran out meanwhile inserts nothing.
+//
+// The one thing kept here is "these words are in this tab's box, the acknowledgement is owed". It
+// lives in sessionStorage because the draft does: another tab must not take it for its own, or it
+// would delete words that went away with the tab that had them.
+import { sessionFileContentPath } from "@/lib/aeRailSentFiles";
 import { authenticatedFetch } from "@/lib/identity";
 
 export interface AeHeldLine {
@@ -18,74 +23,63 @@ export interface AeHold {
   lines: AeHeldLine[];
 }
 
-/** A line that may have reached the chat: shown with a Copy button, never put in the box. */
+/** A line that may have reached the chat: the server keeps it until the person dismisses it. */
 export interface AeUnsureLine {
   id: string;
+  holdId: string;
   text: string;
+  files: { id: string; name: string; image: boolean }[];
 }
 
-interface Taken {
-  session: string;
-  at: number;
-  acked: boolean;
-  unsure: AeUnsureLine[];
+interface Claim {
+  hold: AeHold;
+  take_id: string;
+  taken_before: boolean;
+}
+
+interface Owed {
+  take_id: string;
+  line_ids: string[];
 }
 
 export const AE_HOLD_CARD_PREFIX = "elicit_hold_";
-const TAKEN_KEY = "ae-held-taken";
-const KEEP_MS = 30 * 24 * 3600_000;
-const JSON_HEADERS = { "Content-Type": "application/json" };
+const OWED_KEY = "ae-held-owed";
+const TAKEN_BEFORE = "They may already be in the box on another device or tab.";
 
-function readTaken(): Record<string, Taken> {
+// What this tab inserted and has not acknowledged; read once, as the draft is.
+let owedHere: Record<string, Owed> | null = null;
+// Holds this page inserted itself. A reload keeps a draft's words and drops its pictures.
+const insertedHere = new Set<string>();
+// Claims not used yet, so leaving the chat and coming back does not wait out the lease.
+const claims = new Map<string, string>();
+
+function owed(): Record<string, Owed> {
+  if (owedHere) return owedHere;
+  owedHere = {};
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(TAKEN_KEY) ?? "{}");
-    return raw && typeof raw === "object" ? (raw as Record<string, Taken>) : {};
+    const raw: unknown = JSON.parse(sessionStorage.getItem(OWED_KEY) ?? "{}");
+    if (raw && typeof raw === "object") owedHere = raw as Record<string, Owed>;
   } catch {
-    return {};
+    // blocked or damaged: nothing is known to be owed
+  }
+  return owedHere;
+}
+
+function setOwed(holdId: string, entry: Owed | null): void {
+  const { [holdId]: _, ...rest } = owed();
+  owedHere = entry ? { ...rest, [holdId]: entry } : rest;
+  try {
+    sessionStorage.setItem(OWED_KEY, JSON.stringify(owedHere));
+  } catch {
+    // full or blocked: this page still remembers for as long as it is open
   }
 }
 
-// Storage can be full or blocked; this page still remembers for as long as it is open.
-let memory: Record<string, Taken> | null = null;
-
-function taken(): Record<string, Taken> {
-  return { ...readTaken(), ...memory };
-}
-
-function writeTaken(next: Record<string, Taken>): void {
-  const now = Date.now();
-  memory = Object.fromEntries(
-    Object.entries(next).filter(
-      ([, t]) => (!t.acked || t.unsure.length > 0) && now - t.at < KEEP_MS,
-    ),
-  );
-  try {
-    localStorage.setItem(TAKEN_KEY, JSON.stringify(memory));
-  } catch {
-    // kept in `memory`
-  }
-}
-
-/** Test seam: a fresh page (storage survives, memory does not). */
+/** Test seam: a fresh page (sessionStorage survives, memory does not). */
 export function aeResetHeldMemory(): void {
-  memory = null;
-}
-
-export function aeUnsureLines(sessionId: string): AeUnsureLine[] {
-  return Object.values(taken())
-    .filter((t) => t.session === sessionId)
-    .flatMap((t) => t.unsure);
-}
-
-export function aeDismissUnsure(lineId: string): void {
-  writeTaken(
-    Object.fromEntries(
-      Object.entries(taken()).map(([id, t]) => [
-        id,
-        { ...t, unsure: t.unsure.filter((line) => line.id !== lineId) },
-      ]),
-    ),
-  );
+  owedHere = null;
+  insertedHere.clear();
+  claims.clear();
 }
 
 const held = (path: string) => `/v1/ae/held${path}`;
@@ -98,12 +92,20 @@ export async function aeFetchHeld(sessionId: string): Promise<AeHold[]> {
   return ((await res.json()) as { held?: AeHold[] }).held ?? [];
 }
 
-const post = (holdId: string, what: "take" | "ack") =>
+const post = (holdId: string, what: "take" | "ack", body: object) =>
   authenticatedFetch(held(`/${encodeURIComponent(holdId)}/${what}`), {
     method: "POST",
-    headers: JSON_HEADERS,
-    body: "{}",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
+
+/** Claim a returned message, or renew `takeId`. Null: it is gone, or another device has it. */
+async function claim(holdId: string, takeId?: string): Promise<Claim | null> {
+  const res = await post(holdId, "take", takeId ? { take_id: takeId } : {});
+  if (res.status === 404 || res.status === 409) return null;
+  if (!res.ok) throw new Error(`Could not take the saved message (${res.status})`);
+  return (await res.json()) as Claim;
+}
 
 interface Block {
   type?: string;
@@ -131,9 +133,7 @@ export function aeHeldText(line: AeHeldLine): string {
 
 /** A picture or file of a saved line; null when the server no longer has it. */
 async function readFile(sessionId: string, block: Block): Promise<File | null> {
-  const res = await authenticatedFetch(
-    `/v1/sessions/${encodeURIComponent(sessionId)}/resources/files/${encodeURIComponent(block.file_id ?? "")}/content`,
-  );
+  const res = await authenticatedFetch(sessionFileContentPath(sessionId, block.file_id ?? ""));
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Could not read a saved picture (${res.status})`);
   const blob = await res.blob();
@@ -141,15 +141,51 @@ async function readFile(sessionId: string, block: Block): Promise<File | null> {
   return new File([blob], block.filename ?? `picture.${type.split("/")[1] || "png"}`, { type });
 }
 
-/** Tell the server every taken message landed; a failure stays for the next call. */
-export async function aeAckTaken(): Promise<void> {
-  for (const [id, entry] of Object.entries(taken())) {
-    if (entry.acked) continue;
+/** The lines of these holds that may have arrived: shown, never put in the box. */
+export function aeUnsureLines(holds: AeHold[]): AeUnsureLine[] {
+  return holds.flatMap((hold) =>
+    hold.lines
+      .filter((line) => line.unsure)
+      .map((line) => ({
+        id: line.id,
+        holdId: hold.id,
+        text: aeHeldText(line),
+        files: blocksOf(line).flatMap((b) =>
+          b.file_id
+            ? [
+                {
+                  id: b.file_id,
+                  name: b.filename ?? (b.type === "input_image" ? "Picture" : "File"),
+                  image: b.type === "input_image",
+                },
+              ]
+            : [],
+        ),
+      })),
+  );
+}
+
+/** The person has seen this line: delete the server's copy. Throws when that did not work. */
+export async function aeDismissUnsure(line: AeUnsureLine): Promise<void> {
+  const res = await post(line.holdId, "ack", { line_ids: [line.id] });
+  if (!res.ok) throw new Error(`Could not dismiss the message (${res.status})`);
+}
+
+/** Acknowledge what this tab inserted; a failure stays for the next call. */
+export async function aeAckOwed(): Promise<void> {
+  for (const [id, entry] of Object.entries(owed())) {
     try {
-      // oxlint-disable-next-line no-await-in-loop -- each one edits what the last one wrote
-      const res = await post(id, "ack");
-      const now = taken();
-      if (res.ok && now[id]) writeTaken({ ...now, [id]: { ...now[id], acked: true } });
+      /* oxlint-disable no-await-in-loop -- each one edits what the last one wrote */
+      const res = await post(id, "ack", entry);
+      if (res.ok) {
+        setOwed(id, null);
+      } else if (res.status === 409) {
+        // The claim ran out before the acknowledgement arrived. The words are in this box, so
+        // a new claim only serves to acknowledge them, at the next call.
+        const again = await claim(id);
+        if (again) setOwed(id, { ...entry, take_id: again.take_id });
+      }
+      /* oxlint-enable no-await-in-loop */
     } catch {
       // offline: the next poll, focus or chat open tries again
     }
@@ -164,29 +200,34 @@ export interface AeHeldBox {
   say: (text: string) => void;
 }
 
-/** Put one returned message in the box. False: another device has it, or the box went away. */
-export async function aeTakeHold(hold: AeHold, box: AeHeldBox): Promise<boolean> {
-  if (taken()[hold.id]) return true; // inserted before; only the acknowledgement is owed
-  const res = await post(hold.id, "take");
-  if (!res.ok) return false;
-  const { hold: mine } = (await res.json()) as { hold: AeHold };
-  const back = mine.lines.filter((line) => !line.unsure);
-  const wanted = back.flatMap(blocksOf).filter((b) => b.file_id);
-  const files = await Promise.all(wanted.map((b) => readFile(mine.session_id, b)));
-  if (!box.open() || taken()[mine.id]) return false;
-  const unsure = mine.lines
-    .filter((line) => line.unsure)
-    .map((line) => ({ id: line.id, text: aeHeldText(line) }));
-  writeTaken({
-    ...taken(),
-    [mine.id]: { session: mine.session_id, at: Date.now(), acked: false, unsure },
-  });
+/** Put one returned message in the box, unless another device has it or the box went away. */
+export async function aeTakeHold(hold: AeHold, box: AeHeldBox): Promise<void> {
+  const plain = hold.lines.filter((line) => !line.unsure);
+  const wanted = plain.flatMap(blocksOf).filter((b) => b.file_id);
+  const due = owed()[hold.id];
+  // Inserted before; only the acknowledgement is owed. After a reload the draft has its words
+  // but not its pictures, so those are read again.
+  if (plain.length === 0 || (due && (insertedHere.has(hold.id) || wanted.length === 0))) return;
+  const known = claims.get(hold.id) ?? due?.take_id;
+  const mine = (known && (await claim(hold.id, known))) || (await claim(hold.id));
+  if (!mine) return;
+  claims.set(hold.id, mine.take_id);
+  const files = await Promise.all(wanted.map((b) => readFile(hold.session_id, b)));
+  const renewed = await claim(hold.id, mine.take_id);
+  if (!renewed) claims.delete(hold.id);
+  if (!renewed || !box.open()) return;
+  // Nothing may wait between here and the insert: the words and the note of them go together.
+  claims.delete(hold.id);
+  setOwed(hold.id, { take_id: mine.take_id, line_ids: plain.map((line) => line.id) });
+  insertedHere.add(hold.id);
   const got = files.filter((f): f is File => f !== null);
-  const text = back.map(aeHeldText).filter(Boolean).join("\n\n");
+  const text = due ? "" : plain.map(aeHeldText).filter(Boolean).join("\n\n");
   if (text || got.length > 0) box.insert(text, got);
-  const missing = files.length - got.length;
-  const why = [mine.note, missing > 0 ? "A picture could not be read back." : null];
+  const why = [
+    due ? null : hold.note,
+    !due && mine.taken_before ? TAKEN_BEFORE : null,
+    got.length < files.length ? "A picture could not be read back." : null,
+  ];
   const said = why.filter(Boolean).join(" ");
   if (said) box.say(said);
-  return true;
 }

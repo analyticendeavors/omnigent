@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from omnigent.errors import ErrorCode, OmnigentError
+from omnigent.runtime import session_stream
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -90,23 +91,32 @@ def route_answer(
 ) -> dict[str, Any] | None:
     """What ``POST /events`` answers for a hold verdict; ``None`` for a denial.
 
-    ``held`` also ends the sender's optimistic "working" state with an ``idle`` edge, as the
-    denial path does, unless a turn is really running.
+    ``held`` and ``duplicate`` start no turn, so both end the sender's optimistic "working" state:
+    the chat's present status goes out on its stream again. Pages alone hear it; nothing
+    happened, so the status cache and the turn edges stay as they are.
 
     :raises OmnigentError: 409 for ``hold_refused``, which makes the client restore the words.
     """
     kind = verdict.get("verdict")
-    if kind == "duplicate":
-        return {"queued": True, "duplicate": True}
     if kind == "hold_refused":
         raise OmnigentError(str(verdict["reason"]), code=ErrorCode.CONFLICT)
-    if kind != "held":
+    if kind not in ("held", "duplicate"):
         return None
-    from omnigent.server.routes._sessions.common import _session_status_cache
-    from omnigent.server.routes._sessions.helpers import _publish_status
+    from omnigent.server.routes._sessions.common import (
+        _session_blocked_on_cache,
+        _session_status_cache,
+    )
+    from omnigent.server.schemas import SessionStatusEvent
 
-    if _session_status_cache.get(session_id, live_status) not in ("running", "waiting"):
-        _publish_status(session_id, "idle")
+    event = SessionStatusEvent(
+        type="session.status",
+        conversation_id=session_id,
+        status=_session_status_cache.get(session_id, live_status) or "idle",
+        blocked_on=_session_blocked_on_cache.get(session_id),
+    )
+    session_stream.publish(session_id, event.model_dump(exclude_none=True))
+    if kind == "duplicate":
+        return {"queued": True, "duplicate": True}
     return {
         "queued": False,
         "held": True,
