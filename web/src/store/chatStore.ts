@@ -105,14 +105,21 @@ import type { AeSessionProgress } from "@/lib/aeSessionProgress";
 import { aeObserveStreamEvent } from "@/lib/aeStreamObserver";
 import { randomUUID } from "@/lib/randomUUID";
 import {
+  aeAfterRead,
   aeAfterRecovered,
   aeAnswered,
+  aeAroundCommand,
   aeAroundHeld,
+  aeCameEarly,
+  aeDue,
+  aeFirstOut,
   type AeHeldBubble,
-  aeHeldCommand,
   type AeHeldLook,
   aeMergeHeld,
   aeNamedBy,
+  aeNoteReceipt,
+  aeNoteWords,
+  type AeReceipt,
   aeWithHeld,
 } from "./aeHeldBubbles";
 import { conversationRegistry, type ConversationEntry } from "./conversationRegistry";
@@ -685,6 +692,8 @@ export interface ConversationState {
     pendingId?: string;
     contentKey?: string;
   }[];
+  /** [ae] The items whose messages this page knows to be in the chat; see store/aeHeldBubbles.ts. */
+  aeReceipts: AeReceipt[];
   /** Lifecycle of the most recent send. `null` when idle pre-send. */
   activeResponse: ActiveResponse | null;
   /**
@@ -1925,6 +1934,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
   blocks: [],
   pendingUserMessages: [],
   settledShellInputs: [],
+  aeReceipts: [],
   btwSidechat: null,
   queuedMessages: [],
   activeResponse: null,
@@ -3866,7 +3876,7 @@ function aeSettleAnswered(
   bubble: PendingUserMessage,
 ): void {
   setterFor(sessionId)((s) => ({
-    pendingUserMessages: aeAnswered(s, answer, stableId, { ...bubble, stableId }),
+    pendingUserMessages: aeAnswered(s, answer, stableId, bubble),
     ...(latched && s.sessionStatus !== "running" ? { status: "idle", sendLatchedAt: null } : {}),
   }));
 }
@@ -3879,6 +3889,14 @@ function aeDropIdleBubble(sessionId: string, stableId: string): void {
   }));
 }
 
+/** [ae] The optimistic bubbles after a read of the whole transcript; `due` is from its start. */
+const aeReadPatch = (s: ChatState, session: Session, due: ReadonlySet<string>) => ({
+  pendingUserMessages: s.pendingUserMessages,
+  ...aeAfterRead(s, { due, typing: aeTyping(session) }),
+});
+const aeTyping = (session: Session): ReadonlySet<string> =>
+  new Set((session.pendingInputs ?? []).flatMap((p) => (p.stableId ? [p.stableId] : [])));
+
 /** [ae] The saved messages a chat shows. */
 export const aeHeldShown = (sessionId: string): PendingUserMessage[] =>
   setterForState(sessionId)?.pendingUserMessages.filter((p) => p.aeHeld) ?? [];
@@ -3889,16 +3907,11 @@ export function aeShowHeld(sessionId: string, look: AeHeldLook): void {
     hold.state === "returned" ? [] : hold.lines.flatMap((l) => (l.stable_id ? [l.stable_id] : [])),
   );
   setterFor(sessionId)((s) => {
-    const pendingUserMessages = aeMergeHeld(
-      s,
-      look,
-      () => `pend_${(pendingSeq += 1)}`,
-      getCurrentAuthorId(),
-    );
+    const shown = aeMergeHeld(s, look, () => `pend_${(pendingSeq += 1)}`, getCurrentAuthorId());
     return {
       // A send whose answer was lost is in the chat now, so its words must not also be in the box.
       ...retractDeliveredSendDraft(s, new Set(saved), "consumed"),
-      ...(pendingUserMessages === s.pendingUserMessages ? {} : { pendingUserMessages }),
+      ...shown,
     };
   });
 }
@@ -4564,6 +4577,7 @@ async function bindStream(
     throw new Error("chatStore.bindStream: queryClient not initialized");
   }
   const stateBeforeFetch = get();
+  const aeDueBefore = aeDue(stateBeforeFetch.pendingUserMessages);
   const launchBeforeFetch = mcpStartupBeforeSnapshot(id, stateBeforeFetch);
   try {
     // One larger page, so opening a session is a single round trip that then
@@ -4719,7 +4733,15 @@ async function bindStream(
       return {
         ...effectiveBindingPatch,
         blocks: syntheticError !== null ? [...allBlocks, syntheticError] : allBlocks,
-        pendingUserMessages: aeWithHeld(state.pendingUserMessages, snapshotPending),
+        ...aeReadPatch(
+          {
+            ...state,
+            blocks: allBlocks,
+            pendingUserMessages: aeWithHeld(state.pendingUserMessages, snapshotPending),
+          },
+          session,
+          aeDueBefore,
+        ),
         loadingConversation: false,
         hasMoreHistory: page.hasMore,
         oldestItemId,
@@ -5320,6 +5342,7 @@ async function rehydrateWindowOnReconnect(
   get: Getter,
   ignoredNativeMessageIds: Set<string>,
   launchBeforeFetch: ConversationState["mcpStartupLaunch"] | undefined,
+  aeDueBefore: ReadonlySet<string>,
 ): Promise<void> {
   // Pinned at entry (still the caller's generation — its guards just passed).
   const generation = get().historyGeneration;
@@ -5367,6 +5390,7 @@ async function rehydrateWindowOnReconnect(
       // Same persisted-item evidence as the reconnect path: a rehydrated item
       // can be a send whose POST died in the gap.
       ...reconcileSendDraftWithSnapshot(s, freshItemIds, session),
+      ...aeReadPatch({ ...s, blocks: merged }, session, aeDueBefore),
       blocks: withoutEndedBackgroundSpinners(settledBlocks) ?? settledBlocks,
       hasMoreHistory: fresh.hasMore,
       oldestItemId: fresh.items[0]?.id ?? null,
@@ -5412,6 +5436,7 @@ async function reconcileOnReconnect(
 ): Promise<void> {
   if (queryClient === null) return;
   const launchBeforeFetch = mcpStartupBeforeSnapshot(id, get());
+  const aeDueBefore = aeDue(get().pendingUserMessages);
   // Captured before any await: the ids rendered BEFORE the gap. The overlap
   // check below must not be satisfied by items the reconnected pump appends
   // while we fetch — those are at the new end of the transcript, not proof
@@ -5487,6 +5512,7 @@ async function reconcileOnReconnect(
       get,
       ignoredNativeMessageIds,
       launchBeforeFetch,
+      aeDueBefore,
     );
     return;
   }
@@ -5516,12 +5542,8 @@ async function reconcileOnReconnect(
     const recoveredUserInputs = unseen.filter(
       (b) => b.type === "user_message" && !isSystemUserContent(b.content),
     );
-    if (recoveredUserInputs.length > 0) {
-      patch.pendingUserMessages = aeAfterRecovered(
-        s.pendingUserMessages,
-        recoveredUserInputs.map((b) => b.ctx.itemId),
-      );
-    }
+    const aeRead = { due: aeDueBefore, typing: aeTyping(session) };
+    Object.assign(patch, aeAfterRecovered(s, unseen, recoveredUserInputs, aeRead));
     let nextBlocks = reconciledBlocks;
     if (unseen.length > 0) {
       // Splice the gap's committed items ahead of the active turn's
@@ -7914,7 +7936,10 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // its arrival proves that send was delivered, so retract the draft
       // before it (re)populates the composer with an already-sent prompt.
       if (inFlightSends.has(event.itemId)) inFlightSends.set(event.itemId, true);
-      applyToConversation((s) => retractDeliveredSendDraft(s, new Set([event.itemId]), "consumed"));
+      applyToConversation((s) => ({
+        ...retractDeliveredSendDraft(s, new Set([event.itemId]), "consumed"),
+        aeReceipts: aeNoteReceipt(s, event.itemId, event.clearedStableId),
+      }));
       // Hidden meta inputs stay hidden — except a background-task wake,
       // which `userContentFromEvent` re-labels as a system marker.
       if (event.isMeta === true && userContentFromEvent(event) === null) return;
@@ -7963,6 +7988,8 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
                 entry.contentKey === contentKeyOf(eventContent)),
           );
         if (hasCommittedItem(s.blocks, event.itemId)) {
+          // [ae] A saved message's item took its bubble away before this receipt came.
+          if (aeCameEarly(s, event.itemId, event.clearedStableId)) return {};
           // The committed copy is already in `blocks` — the forwarder-mirrored
           // item beat this event through the stream, or a snapshot merge
           // inserted it. Still ack the optimistic bubble: returning without
@@ -8085,11 +8112,15 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // until refresh. Pop the FIFO head here to ack the local
       // send; observing clients and drafts still held locally cannot
       // acknowledge a send, so they just render the block.
-      applyAroundHeld(aeHeldCommand(event.name, event.arguments), (s) => {
-        if (s.pendingUserMessages.length === 0 || s.pendingUserMessages[0]?.initialDraft) return {};
-        const [, ...rest] = s.pendingUserMessages;
-        return { pendingUserMessages: rest };
-      });
+      applyToConversation((state) =>
+        aeAroundCommand(state, event, (s) => {
+          if (s.pendingUserMessages.length === 0 || s.pendingUserMessages[0]?.initialDraft) {
+            return {};
+          }
+          const [, ...rest] = s.pendingUserMessages;
+          return { pendingUserMessages: rest };
+        }),
+      );
       return;
     case "terminal_command": {
       // Shell inputs have no consumed receipt; remove only the matching sent bubble.
@@ -8097,12 +8128,15 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       if (command === null) return;
       applyToConversation((s) => {
         if (s.settledShellInputs.some((entry) => entry.itemId === event.itemId)) return {};
-        const at = s.pendingUserMessages.findIndex((p) => isShellCommandBubble(p, command));
-        const popped = s.pendingUserMessages[at];
+        const popped = aeFirstOut(
+          s.pendingUserMessages.filter((p) => isShellCommandBubble(p, command)),
+        );
+        const at = popped ? s.pendingUserMessages.indexOf(popped) : -1;
         return {
           pendingUserMessages: popped
             ? [...s.pendingUserMessages.slice(0, at), ...s.pendingUserMessages.slice(at + 1)]
             : s.pendingUserMessages,
+          aeReceipts: aeNoteWords(s, event.itemId, popped),
           settledShellInputs: [
             ...s.settledShellInputs,
             {

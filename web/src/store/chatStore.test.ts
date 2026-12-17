@@ -524,6 +524,7 @@ beforeEach(() => {
     blocks: [],
     pendingUserMessages: [],
     settledShellInputs: [],
+    aeReceipts: [],
     queuedMessages: [],
     activeResponse: null,
     status: "idle",

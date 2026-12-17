@@ -13,13 +13,16 @@ import {
 } from "@/components/chat/chatBubbleParts";
 import { AE_HELD_NOTE } from "@/lib/aeHeldNote";
 import { aeResetHeldMemory } from "@/lib/aeHeldMessages";
+import type { AnyBlock, BlockContext, MessageContentBlock } from "@/lib/blocks";
 import { aeActionInFlight, aeResetActionsInFlight } from "@/lib/aeQueuedActions";
 import { buildBubbles } from "@/lib/renderItems";
 import { ForkDialogContextProvider } from "@/shell/ForkDialogContext";
+import { aeAfterRead } from "./aeHeldBubbles";
 import {
   bindConversationForTest,
   handleSessionEvent,
   initChatStore,
+  type PendingUserMessage,
   useChatStore,
 } from "./chatStore";
 import { conversationRegistry } from "./conversationRegistry";
@@ -51,6 +54,11 @@ class Server {
   delivered: string[] = [];
   posts: Body[] = [];
   answer: ((body: Body) => Response | Promise<Response>) | null = null;
+  native = false;
+  /** The transcript, oldest first, and what waits for the terminal to write it down. */
+  items: Record<string, unknown>[] = [];
+  typing: Line[] = [];
+  streams: ReadableStreamDefaultController<Uint8Array>[] = [];
   /** What a read of the saved messages waits for. */
   reading: Promise<void> = Promise.resolve();
 
@@ -77,8 +85,51 @@ class Server {
       return json({ hold: this.hold(), take_id: "t1", taken_before: false });
     }
     if (url.pathname.endsWith("/ack")) this.lines = [];
+    if (url.pathname === `/v1/sessions/${SID}`) {
+      return json({
+        id: SID,
+        agent_id: "agent",
+        status: "idle",
+        created_at: 0,
+        items: [],
+        labels: this.native ? { "omnigent.wrapper": "claude-code-native-ui" } : {},
+        pending_inputs: this.typing.map((line) => ({
+          pending_id: `pending_${line.id}`,
+          stable_id: line.stable_id,
+          content: line.event.data.content,
+        })),
+      });
+    }
+    if (url.pathname === `/v1/sessions/${SID}/items`) {
+      const at = this.items.findIndex((item) => item.id === url.searchParams.get("after"));
+      const older = at < 0 ? this.items : this.items.slice(0, at);
+      const limit = Number(url.searchParams.get("limit") ?? 100);
+      const data = older.slice(-limit).reverse();
+      return json({ object: "list", data, has_more: older.length > limit });
+    }
+    if (url.pathname === `/v1/sessions/${SID}/stream`) {
+      const body = new ReadableStream<Uint8Array>({ start: (c) => void this.streams.push(c) });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    }
     return json({});
   };
+
+  /** An item in the transcript; on a native chat the terminal's, under an id of its own. */
+  write(text: string, created_at: number, more: Record<string, unknown> = {}): string {
+    const id = (more.id as string | undefined) ?? `item_${this.items.length + 1}`;
+    const content = [{ type: "input_text", text }];
+    this.items.push({
+      id,
+      response_id: `r_${id}`,
+      type: "message",
+      role: "user",
+      status: "completed",
+      content,
+      created_at,
+      ...more,
+    });
+    return id;
+  }
 
   hold = () => ({ id: "h1", session_id: SID, state: this.state, note: null, lines: this.lines });
 
@@ -159,14 +210,15 @@ const notes = () => screen.queryAllByTestId("ae-held-note").map((n) => n.textCon
 const send = (text: string) => act(() => useChatStore.getState().send(text, "agent"));
 const emit = (event: Parameters<typeof handleSessionEvent>[0]) =>
   act(() => handleSessionEvent(event, SID));
+const look = () => void window.dispatchEvent(new Event("online"));
 const status = (is: "idle" | "running") =>
   emit({ type: "session_status", conversationId: SID, status: is });
 
 /** The receipt a chat gets: under the message's own id, or on a native chat naming the entry. */
-const receipt = (line: Line, native: boolean) =>
+const receipt = (line: Line, native: boolean, item = "item_of_the_terminal") =>
   emit({
     type: "session_input_consumed",
-    itemId: native ? "item_of_the_terminal" : line.stable_id,
+    itemId: native ? item : line.stable_id,
     itemType: "message",
     isMeta: false,
     data: line.event.data,
@@ -278,7 +330,7 @@ describe("a message the session limit asks about", () => {
     await wait(2_000);
     expect([rows().length, notes()]).toEqual([3, []]);
     status("idle");
-    expect(rows()).toHaveLength(2); // the transcript has it at the next read
+    expect([rows().length, notes()]).toEqual([3, []]);
   });
 
   it("gives the words back once, and the bubble leaves in that moment", async () => {
@@ -371,6 +423,337 @@ describe("a message the session limit asks about", () => {
     expect(useChatStore.getState().pendingUserMessages[0]).toMatchObject({ posted: true });
     status("idle");
     expect(rows()).toHaveLength(0);
+  });
+});
+
+/** The page reads the transcript as a reload does, through the real bind. */
+const load = async (native = false) => {
+  server.native = native;
+  cleanup();
+  conversationRegistry.clear();
+  aeResetHeldMemory();
+  useChatStore.setState({ conversationId: null });
+  let read = () => {};
+  server.reading = new Promise((resolve) => {
+    read = resolve;
+  });
+  open();
+  await act(() => useChatStore.getState().switchTo(SID));
+  read(); // the transcript is there before the first look at the saved messages ends
+  await wait();
+};
+/** The stream drops and opens again, which reads what was committed meanwhile. */
+const reconnect = async () => {
+  act(() => server.streams.at(-1)!.error(new Error("gone")));
+  await wait(1_000);
+};
+/** The messages on the page, saved ones with a star. */
+const words = () =>
+  screen
+    .queryAllByTestId("message-bubble")
+    .map(
+      (el) =>
+        /yes|one|two|first/.exec(el.textContent ?? "")?.[0] +
+        (el.textContent?.includes("Saved.") ? "*" : ""),
+    );
+
+describe.each([false, true])("only an id says a message went in (native chat: %s)", (native) => {
+  const inside = (line: Line, at: number) =>
+    server.write(
+      (line.event.data.content as { text: string }[]).at(-1)!.text,
+      at,
+      native ? {} : { id: line.stable_id },
+    );
+
+  it("a listed line is never hidden for its words", async () => {
+    server.write("yes", 1_001);
+    server.write("well, yes", 1_001);
+    server.save(message("yes"));
+    await load(native);
+    expect(words()).toEqual(["yes", "yes", "yes*"]);
+    await wait(60_000);
+    expect(words()).toEqual(["yes", "yes", "yes*"]);
+    server.state = "releasing";
+    await wait(15_000);
+    expect(notes()).toEqual([AE_HELD_NOTE.releasing]);
+    const line = server.goesIn();
+    receipt(line, native, inside(line, 1_020));
+    expect(words()).toEqual(["yes", "yes", "yes"]);
+    await wait(60_000);
+    expect(words()).toEqual(["yes", "yes", "yes"]);
+  });
+
+  it("two alike, both saved: one goes in, then the other, across a reload", async () => {
+    server.save(message("yes"));
+    server.save(message("yes")).saved_at = 1_003;
+    await load(native);
+    expect(words()).toEqual(["yes*", "yes*"]);
+    const line = server.goesIn();
+    inside(line, 1_010);
+    await wait(15_000); // its receipt is missed: the look hears of it first
+    expect(words()).toEqual(["yes", "yes*"]);
+    status("idle");
+    expect(words()).toEqual(["yes", "yes*"]);
+    await reconnect();
+    expect(words()).toEqual(["yes", "yes*"]);
+    await load(native);
+    expect(words()).toEqual(["yes", "yes*"]);
+    const other = server.goesIn();
+    await wait(15_000);
+    receipt(other, native, inside(other, 1_012));
+    status("idle");
+    expect(words()).toEqual(["yes", "yes"]);
+  });
+
+  it("two alike, one sent and one saved two seconds later, across a reload", async () => {
+    server.write("yes", 1_000);
+    const line = server.save(message("yes"));
+    line.saved_at = 1_002;
+    await load(native);
+    expect(words()).toEqual(["yes", "yes*"]);
+    server.goesIn();
+    await wait(15_000); // the older one is not it
+    status("idle");
+    expect([words(), notes()]).toEqual([["yes", "yes"], []]);
+    receipt(line, native, inside(line, 1_010));
+    expect(words()).toEqual(["yes", "yes"]);
+    expect(useChatStore.getState().pendingUserMessages).toEqual([]);
+    await load(native);
+    expect(words()).toEqual(["yes", "yes"]);
+  });
+
+  it("the answer comes after the receipt", async () => {
+    for (const late of ["held", "duplicate"]) {
+      fresh(native);
+      open();
+      let answer = () => {};
+      let saved: Line | undefined;
+      server.answer = (body) => {
+        saved = server.save(body);
+        return new Promise((resolve) => {
+          answer = () =>
+            resolve(
+              json(
+                late === "held"
+                  ? { queued: false, held: true, hold_id: "h1", line_id: saved!.id }
+                  : { queued: true, duplicate: true },
+                202,
+              ),
+            );
+        });
+      };
+      let sent: unknown;
+      act(() => {
+        sent = useChatStore.getState().send("yes", "agent");
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await wait();
+      receipt(server.goesIn(), native);
+      expect(words()).toEqual(["yes"]);
+      const bubbles: number[] = [];
+      const stop = useChatStore.subscribe((s) => bubbles.push(s.pendingUserMessages.length));
+      answer();
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await act(() => sent as Promise<void>);
+      stop();
+      expect(Math.max(0, ...bubbles)).toBe(0);
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await wait(15_000);
+      expect(words()).toEqual(["yes"]);
+    }
+  });
+
+  it("a missed receipt: one bubble through idle, until a read of the transcript", async () => {
+    server.write("first", 900);
+    await load(native);
+    await send("yes");
+    await wait(2_000);
+    const line = server.goesIn();
+    await wait(2_000);
+    for (const _ of [1, 2]) {
+      expect(words()).toEqual(["first", "yes"]);
+      status("running");
+      status("idle");
+    }
+    expect(words()).toEqual(["first", "yes"]);
+    inside(line, Math.floor(Date.now() / 1000) + 5);
+    await reconnect();
+    expect(words()).toEqual(["first", "yes"]);
+    expect(useChatStore.getState().pendingUserMessages).toEqual([]);
+    receipt(line, native, server.items.at(-1)!.id as string); // and then it comes after all
+    expect(words()).toEqual(["first", "yes"]);
+  });
+
+  it("one that no read of the transcript has does not stay for ever", async () => {
+    server.write("first", 900);
+    await load(native);
+    await send("yes");
+    await wait(2_000);
+    const line = server.goesIn();
+    server.typing = [line]; // the terminal has not written it down yet
+    await wait(2_000);
+    await reconnect();
+    expect(words()).toEqual(["first", "yes"]);
+    server.typing = [];
+    await reconnect();
+    expect(words()).toEqual(["first"]);
+  });
+
+  it("a reconnect matches the saved one first, so an ordinary bubble keeps its place", async () => {
+    server.write("first", 900);
+    await load(native);
+    const line = server.save(message("one"));
+    act(() => look());
+    await wait(15_000);
+    act(() =>
+      conversationRegistry.peek(SID)!.setState((s) => ({
+        pendingUserMessages: [
+          ...s.pendingUserMessages,
+          { tempId: "pend_b", content: [{ type: "input_text", text: "two" }], posted: true },
+        ],
+      })),
+    );
+    expect(words()).toEqual(["first", "one*", "two"]);
+    server.goesIn();
+    inside(line, 1_020);
+    await reconnect();
+    expect(words()).toEqual(["first", "one", "two"]);
+    receipt(line, native, server.items.at(-1)!.id as string);
+    expect(words()).toEqual(["first", "one", "two"]);
+    server.write("two", 1_021);
+    await reconnect();
+    expect(words()).toEqual(["first", "one", "two"]);
+    expect(useChatStore.getState().pendingUserMessages).toEqual([]);
+  });
+});
+
+describe("an item under an id of its own", () => {
+  const item = (more: Partial<BlockContext>, content: MessageContentBlock[]): AnyBlock => ({
+    type: "user_message",
+    ctx: { ...blank, itemId: "item_1", createdAtS: 1_002, ...more },
+    content,
+  });
+  const blank = { agent: null, depth: 0, turn: 0, timestamp: 0, responseId: "", itemId: null };
+  const text = (said: string) => ({ type: "input_text", text: said }) as const;
+  const file = (id: string) =>
+    ({ type: "input_image", file_id: id, filename: "plan.png" }) as MessageContentBlock;
+  const line = (n: number, content: MessageContentBlock[]): PendingUserMessage => ({
+    tempId: `pend_${n}`,
+    stableId: String(n).repeat(32),
+    content,
+    author: "ann",
+    aeHeld: { state: "delivered", lineId: `l${n}`, savedAt: 1_002.6 },
+  });
+  const left = (
+    blocks: AnyBlock[],
+    lines: PendingUserMessage[],
+    more: Partial<Parameters<typeof aeAfterRead>[0]> = {},
+  ) =>
+    aeAfterRead(
+      {
+        blocks,
+        pendingUserMessages: lines,
+        aeReceipts: [],
+        isNativeTerminalSession: true,
+        ...more,
+      },
+      { due: new Set(), typing: new Set() },
+    ).pendingUserMessages!.map((p) => p.tempId);
+  const one = line(1, [file("f1"), text("look  at this")]);
+
+  it("is the message with the same words, files and sender, and no older one", () => {
+    const same = [file("f1"), text("look at\nthis")];
+    const marked = [file("f1"), text("[Attached: /tmp/plan.png]\n\nlook at this")];
+    const lost = [file("f1"), text("[Attachment plan.png could not be loaded] look at this")];
+    for (const content of [same, marked, lost])
+      expect(left([item({}, content)], [one])).toEqual([]);
+    for (const other of [
+      item({}, [file("f1"), text("so look at this")]),
+      item({}, [file("f2"), text("look at this")]),
+      item({}, [text("look at this")]),
+      item({ createdBy: "bob" }, same),
+      item({ createdAtS: 1_001 }, same),
+    ]) {
+      expect(left([other], [one])).toEqual(["pend_1"]);
+    }
+    expect(left([item({}, same)], [one], { isNativeTerminalSession: false })).toEqual(["pend_1"]);
+  });
+
+  it("stands for one message only", () => {
+    const yes = [text("yes")];
+    const two = [line(1, yes), line(2, yes)];
+    expect(left([item({}, yes)], two)).toEqual(["pend_2"]);
+    expect(left([item({}, yes), item({ itemId: "item_2" }, yes)], two)).toEqual([]);
+    // Its receipt named another message, or none.
+    for (const stableId of ["2".repeat(32), undefined]) {
+      const aeReceipts = [{ itemId: "item_1", ...(stableId && { stableId }) }];
+      expect(left([item({}, yes)], [two[0]!], { aeReceipts })).toEqual(["pend_1"]);
+    }
+  });
+
+  it("can be a command's, on every chat", () => {
+    const ctx = { ...blank, itemId: "item_1", createdAtS: 1_003 };
+    const slash: AnyBlock = {
+      type: "slash_command",
+      ctx,
+      kind: "skill",
+      name: "kit:tidy",
+      arguments: "the list",
+      output: null,
+    };
+    const shell: AnyBlock = {
+      type: "terminal_command",
+      ctx,
+      kind: "input",
+      input: "ls -l",
+      stdout: null,
+      stderr: null,
+    };
+    const ordinary = { isNativeTerminalSession: false };
+    expect(left([slash], [line(1, [text("/tidy the list")])], ordinary)).toEqual([]);
+    expect(left([slash], [line(1, [text("/tidy")])], ordinary)).toEqual(["pend_1"]);
+    expect(left([shell], [line(1, [text("!ls -l")])])).toEqual([]);
+  });
+});
+
+describe("a chat with no saved message", () => {
+  // The lists are those that upstream's own code gives for this run.
+  it.each([
+    [false, [["a", "b", "c"], ["b", "c"], ["c"], [], ["d", "e"], ["e"], []]],
+    [true, [["a", "b", "c"], ["b", "c"], ["c"], ["c"], ["c", "d", "e"], ["d", "e"], ["d", "e"]]],
+  ])("keeps upstream's list (native chat: %s)", async (native, lists) => {
+    server.full = false;
+    server.write("first", 900);
+    await load(native);
+    const seen: string[][] = [];
+    const list = () =>
+      seen.push(
+        useChatStore
+          .getState()
+          .pendingUserMessages.map((p) => (p.content.at(-1) as { text: string }).text),
+      );
+    const line = (i: number) => ({
+      stable_id: server.posts[i]!.data.stable_id!,
+      event: server.posts[i]!,
+    });
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    for (const name of ["a", "b", "c"]) await send(name);
+    list();
+    receipt(line(1) as Line, native, "item_b"); // not the oldest one
+    list();
+    receipt(line(0) as Line, native, "item_a");
+    list();
+    status("idle");
+    list();
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    for (const name of ["d", "e"]) await send(name);
+    list();
+    server.write("d", 1_000, { id: "item_d" });
+    await reconnect();
+    list();
+    status("idle");
+    list();
+    expect(seen).toEqual(lists);
   });
 });
 

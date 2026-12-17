@@ -223,7 +223,7 @@ export function buildPendingBubbles(
       // No server item id yet; tempId keeps React keys stable until promotion.
       itemId: p.tempId,
       pending: true,
-      ...(p.aeHeld ? { aeHeld: p.aeHeld.state } : {}),
+      ...(p.aeHeld && p.aeHeld.state !== "delivered" ? { aeHeld: p.aeHeld.state } : {}),
       content: p.content,
       ...(author !== null ? { createdBy: author } : {}),
       // Stamped once at send time; absent for snapshot-replayed entries,

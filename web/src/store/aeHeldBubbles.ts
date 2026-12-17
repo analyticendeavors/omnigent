@@ -2,7 +2,11 @@
 // bubbles, marked `aeHeld`, so it keeps its place and its React key until the real message comes
 // (omnigent-ae, 2026-12-17). The rules for that list are about messages on their way: the oldest
 // one is taken for the next receipt, and an idle turn clears them. A saved message is not on its
-// way, so these helpers keep it out of those rules and match it by its stable id.
+// way, so these helpers keep it out of those rules.
+//
+// Whether one went in is decided by its stable id: a receipt, an item under that id, or the
+// server's word. Only an item that cannot carry the id (a native chat's, a command's) is matched
+// by its words, and never for a line the server still lists.
 import { aeHeldText, type AeHold } from "@/lib/aeHeldMessages";
 import type { AeHeldState } from "@/lib/aeHeldNote";
 import type { AnyBlock, MessageContentBlock } from "@/lib/blocks";
@@ -10,10 +14,22 @@ import type { PostEventResponse } from "@/lib/sessionsApi";
 import type { PendingUserMessage } from "./chatStore";
 
 export interface AeHeldBubble {
-  state: AeHeldState;
+  /** `delivered`: the server says it went in, and the chat does not show the real message yet. */
+  state: AeHeldState | "delivered";
   lineId: string;
   /** Epoch seconds, the server's clock. */
   savedAt?: number;
+}
+
+/** An item of the transcript that has its bubble already; see `aeNoteReceipt` and `settle`. */
+export interface AeReceipt {
+  itemId: string;
+  /** The message it was sent as; absent when the receipt named none. */
+  stableId?: string;
+  /** Matched to a saved line without its receipt, so that one may still come. */
+  early?: true;
+  /** Matched by words alone, which proves nothing about a line the server still lists. */
+  words?: true;
 }
 
 /** What one look at the server says, beside what the page showed as saved when it asked. */
@@ -25,39 +41,111 @@ export interface AeHeldLook {
   asked: ReadonlyMap<string, string>;
 }
 
+/** One read of the transcript from the server. */
+export interface AeRead {
+  /** The temp ids that were `delivered` before it began: it must hold their messages. */
+  due: ReadonlySet<string>;
+  /** The stable ids the server still waits for a terminal to write down. */
+  typing: ReadonlySet<string>;
+}
+
 interface Shown {
   blocks: AnyBlock[];
   pendingUserMessages: PendingUserMessage[];
+  aeReceipts: AeReceipt[];
+  isNativeTerminalSession: boolean;
 }
+type Patch = Pick<Shown, "pendingUserMessages" | "aeReceipts">;
+
+const MAX_RECEIPTS = 256;
+
+// The lines a native harness puts in for attachments (native_attachments.py).
+const MARKER = /\[Attached(?: file)?:[^\]]*\]|\[Attachment [^\]]+ could not be loaded\]/g;
+
+const flat = (text: string): string => text.replace(MARKER, " ").replace(/\s+/g, " ").trim();
 
 const textOf = (content: MessageContentBlock[]): string =>
+  flat(content.map((b) => ("text" in b && typeof b.text === "string" ? b.text : "")).join(" "));
+
+const fileIds = (content: MessageContentBlock[]): string =>
   content
-    .map((b) => ("text" in b && typeof b.text === "string" ? b.text : ""))
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
+    .flatMap((b) => ("file_id" in b && b.file_id ? [b.file_id] : []))
+    .sort()
+    .join(" ");
 
-const fileIds = (content: MessageContentBlock[]): string[] =>
-  content.flatMap((b) => ("file_id" in b && b.file_id ? [b.file_id] : []));
+/** Whether `p` is the command `name`; a plugin's skill is recorded by its full name. */
+const isCommand = (p: PendingUserMessage, name: string, args: string): boolean =>
+  [name, name.slice(name.lastIndexOf(":") + 1)].some(
+    (n) => flat(`/${n} ${args}`) === textOf(p.content),
+  );
 
-/** Seconds a transcript item may be stamped before the line that became it. */
-const CLOCK_SLACK_S = 5;
+/** Whether an item under an id of its own reads as the message `p`, and is not older. */
+function readsAs(b: AnyBlock, p: PendingUserMessage, native: boolean): boolean {
+  if ((b.ctx.createdAtS ?? 0) < Math.floor(p.aeHeld?.savedAt ?? p.createdAtS ?? 0)) return false;
+  if (b.ctx.createdBy && p.author && b.ctx.createdBy !== p.author) return false;
+  if (b.type === "slash_command") return isCommand(p, b.name, b.arguments);
+  if (b.type === "terminal_command") {
+    return b.kind === "input" && flat(textOf(p.content).replace(/^!/, "")) === flat(b.input ?? "");
+  }
+  if (!native || b.type !== "user_message") return false;
+  const [text, files] = [textOf(p.content), fileIds(p.content)];
+  return (text || files) !== "" && textOf(b.content) === text && fileIds(b.content) === files;
+}
+
+/** Whether this page knows the message with this id to be in the chat. */
+const isIn = (s: Pick<Shown, "blocks" | "aeReceipts">, stableId: string | undefined): boolean =>
+  stableId !== undefined &&
+  (s.aeReceipts.some((r) => !r.words && (r.itemId === stableId || r.stableId === stableId)) ||
+    s.blocks.some((b) => b.ctx.itemId === stableId));
+
+const note = (receipts: AeReceipt[], receipt: AeReceipt): AeReceipt[] =>
+  [...receipts.filter((r) => r.itemId !== receipt.itemId), receipt].slice(-MAX_RECEIPTS);
 
 /**
- * Whether the real message is already in the transcript. A native chat's item has its own id, so
- * there the words and files decide, among the items since the message was saved.
+ * Take away the saved bubbles whose real message is among `items`: by id, then, for those that
+ * `byWords` allows, by words. Each item stands for one message only, at this look and later.
  */
-function inTranscript(blocks: AnyBlock[], p: PendingUserMessage, since: number): boolean {
-  if (p.stableId && blocks.some((b) => b.ctx.itemId === p.stableId)) return true;
-  const text = textOf(p.content);
-  const files = fileIds(p.content);
-  if (!text && files.length === 0) return false;
-  return blocks.some((b) => {
-    if (b.type !== "user_message") return false;
-    if ((b.ctx.createdAtS ?? b.ctx.clientCreatedAtS ?? 0) < since - CLOCK_SLACK_S) return false;
-    const has = fileIds(b.content);
-    return textOf(b.content).endsWith(text) && files.every((id) => has.includes(id));
-  });
+function settle(s: Shown, items: AnyBlock[], byWords: (p: PendingUserMessage) => boolean) {
+  let aeReceipts = s.aeReceipts;
+  const used = new Set<string>();
+  const without = (
+    all: PendingUserMessage[],
+    isIts: (b: AnyBlock, p: PendingUserMessage) => boolean,
+    words?: true,
+  ) =>
+    all.filter((p) => {
+      const { stableId } = p;
+      if (!p.aeHeld || !stableId) return true;
+      const itemId = items.find((b) => b.ctx.itemId && isIts(b, p))?.ctx.itemId;
+      if (!itemId) return true;
+      used.add(itemId);
+      aeReceipts = note(aeReceipts, { itemId, stableId, early: true, ...(words && { words }) });
+      return false;
+    });
+  const left = without(s.pendingUserMessages, (b, p) => b.ctx.itemId === p.stableId);
+  const pendingUserMessages = without(
+    left,
+    (b, p) => {
+      if (!byWords(p)) return false;
+      const taken = aeReceipts.find((r) => r.itemId === b.ctx.itemId);
+      return taken ? taken.stableId === p.stableId : readsAs(b, p, s.isNativeTerminalSession);
+    },
+    true,
+  );
+  return { pendingUserMessages, aeReceipts, used };
+}
+
+/** Whether a receipt is about a saved message whose bubble has made way for its item already. */
+export function aeCameEarly(s: Shown, itemId: string, stableId?: string | null): boolean {
+  const was = s.aeReceipts.find((r) => r.itemId === itemId);
+  return was?.early === true && (!stableId || stableId === was.stableId);
+}
+
+/** Remember which message a receipt is about, so that a late answer or look adds no second one. */
+export function aeNoteReceipt(s: Shown, itemId: string, stableId?: string | null): AeReceipt[] {
+  const early = aeCameEarly(s, itemId, stableId);
+  if (early && !stableId) return s.aeReceipts;
+  return note(s.aeReceipts, { itemId, ...(stableId && { stableId }), ...(early && { early }) });
 }
 
 /** `next` is the new list of messages on their way; the saved ones in `all` stay where they are. */
@@ -83,8 +171,8 @@ export function aeAroundHeld<S extends Shown>(
   isIt: (p: PendingUserMessage) => boolean,
   rule: (s: S) => Partial<S>,
 ): Partial<S> {
+  if (!s.pendingUserMessages.some((p) => p.aeHeld)) return rule(s);
   const it = s.pendingUserMessages.find(isIt);
-  if (!it && !s.pendingUserMessages.some((p) => p.aeHeld)) return rule(s);
   const all = s.pendingUserMessages.map((p) => (p === it ? { ...p, aeHeld: undefined } : p));
   const onTheWay = all.filter((p) => !p.aeHeld);
   onTheWay.sort((a, b) => Number(b.tempId === it?.tempId) - Number(a.tempId === it?.tempId));
@@ -99,23 +187,75 @@ export const aeNamedBy =
   (p: PendingUserMessage): boolean =>
     p.stableId !== undefined && ids.includes(p.stableId);
 
-/** The saved command line a slash receipt is about; a plugin's skill is recorded by its full name. */
-export const aeHeldCommand =
-  (name: string, args: string) =>
-  (p: PendingUserMessage): boolean => {
-    if (!p.aeHeld) return false;
-    const line = (n: string) => `/${n} ${args}`.replace(/\s+/g, " ").trim();
-    return [line(name), line(name.slice(name.lastIndexOf(":") + 1))].includes(textOf(p.content));
-  };
+/**
+ * A command's event names no message, so its words find the bubble: of two that read alike, an
+ * ordinary one goes first, then one that is going in, then one that waits.
+ */
+export function aeAroundCommand<S extends Shown>(
+  s: S,
+  event: { itemId: string; name: string; arguments: string },
+  rule: (s: S) => Partial<S>,
+): Partial<S> {
+  const same = s.pendingUserMessages.filter((p) => isCommand(p, event.name, event.arguments));
+  const it = aeFirstOut(same);
+  const patch = aeAroundHeld(s, (p) => p === it, rule);
+  if (!it?.aeHeld) return patch;
+  return { ...patch, aeReceipts: aeNoteWords(s, event.itemId, it) };
+}
 
-/** The list after a reconnect found messages that were committed meanwhile. */
+/** Remember that an item took the bubble `p` for its words. */
+export const aeNoteWords = (
+  { aeReceipts }: Pick<Shown, "aeReceipts">,
+  itemId: string,
+  p: PendingUserMessage | undefined,
+): AeReceipt[] =>
+  p?.aeHeld && p.stableId
+    ? note(aeReceipts, { itemId, stableId: p.stableId, early: true, words: true })
+    : aeReceipts;
+
+export const aeFirstOut = (same: PendingUserMessage[]): PendingUserMessage | undefined =>
+  same.find((p) => !p.aeHeld) ?? same.find((p) => p.aeHeld?.state !== "held") ?? same[0];
+
+/** What a read of the transcript still lacks will not come: it is not shown for ever. */
+const notDue = (all: PendingUserMessage[], read: AeRead): PendingUserMessage[] =>
+  all.filter(
+    (p) =>
+      p.aeHeld?.state !== "delivered" ||
+      !read.due.has(p.tempId) ||
+      (p.stableId !== undefined && read.typing.has(p.stableId)),
+  );
+
+const isDelivered = (p: PendingUserMessage): boolean => p.aeHeld?.state === "delivered";
+
+/** What to remember when a read of the transcript begins. */
+export const aeDue = (all: PendingUserMessage[]): ReadonlySet<string> =>
+  new Set(all.filter(isDelivered).map((p) => p.tempId));
+
+/** The saved bubbles after the whole transcript was read anew into `s.blocks`. */
+export function aeAfterRead(s: Shown, read: AeRead): Partial<Patch> {
+  if (!s.pendingUserMessages.some((p) => p.aeHeld)) return {};
+  const { pendingUserMessages, aeReceipts } = settle(s, s.blocks, isDelivered);
+  return { pendingUserMessages: notDue(pendingUserMessages, read), aeReceipts };
+}
+
+/**
+ * The list after a reconnect found `items` that were committed meanwhile. The messages among them
+ * (`sent`) that are not a saved one take the ordinary bubbles from the front.
+ */
 export function aeAfterRecovered(
-  all: PendingUserMessage[],
-  itemIds: (string | null)[],
-): PendingUserMessage[] {
-  const left = all.filter((p) => !aeNamedBy(itemIds)(p));
-  const others = itemIds.length - (all.length - left.length);
-  return aeWithHeld(left, left.filter((p) => !p.aeHeld).slice(Math.max(0, others)));
+  s: Shown,
+  items: AnyBlock[],
+  sent: AnyBlock[],
+  read: AeRead,
+): Partial<Patch> {
+  const all = s.pendingUserMessages;
+  if (!all.some((p) => p.aeHeld)) {
+    return sent.length > 0 ? { pendingUserMessages: all.slice(sent.length) } : {};
+  }
+  const { pendingUserMessages: left, aeReceipts, used } = settle(s, items, () => true);
+  const others = sent.filter((b) => !b.ctx.itemId || !used.has(b.ctx.itemId)).length;
+  const ordinary = left.filter((p) => !p.aeHeld).slice(others);
+  return { pendingUserMessages: notDue(aeWithHeld(left, ordinary), read), aeReceipts };
 }
 
 /** The list once the server answered a send with "saved", or with "I already have that one". */
@@ -123,32 +263,36 @@ export function aeAnswered(
   s: Shown,
   answer: PostEventResponse,
   stableId: string,
-  bubble: PendingUserMessage | null,
+  bubble: PendingUserMessage,
 ): PendingUserMessage[] {
   const all = s.pendingUserMessages;
+  const at = all.findIndex((p) => p.stableId === stableId || p.tempId === bubble.tempId);
+  // Its receipt was faster than this answer.
+  if (isIn(s, stableId)) return all.filter((_, i) => i !== at);
   if (answer.held) {
     const aeHeld: AeHeldBubble = { state: "held", lineId: answer.lineId ?? "" };
-    const at = all.findIndex((p) => p.stableId === stableId || p.tempId === bubble?.tempId);
-    if (at < 0) return bubble ? [...all, { ...bubble, posted: true, aeHeld }] : all;
+    if (at < 0) return [...all, { ...bubble, stableId, posted: true, aeHeld }];
     return all.map((p, i) =>
       i === at ? { ...p, stableId, posted: true, aeHeld: p.aeHeld ?? aeHeld } : p,
     );
   }
-  return all.flatMap((p) => {
-    if (p.tempId !== bubble?.tempId || p.aeHeld) return [p];
-    return inTranscript(s.blocks, p, 0) ? [] : [{ ...p, posted: true }];
-  });
+  // It went in at some time before. An ordinary chat clears it with the turn; a native one has no
+  // such rule, so there it waits for its item, of whatever age.
+  const went: Partial<PendingUserMessage> = s.isNativeTerminalSession
+    ? { aeHeld: { state: "delivered", lineId: "", savedAt: 0 } }
+    : {};
+  return all.map((p, i) => (i === at && !p.aeHeld ? { ...p, stableId, posted: true, ...went } : p));
 }
 
 const sideLine = (p: PendingUserMessage) => /^\/(btw|side)\b/.test(textOf(p.content));
 
-/** The list after one look at the server, or the same list when nothing changed. */
+/** The chat after one look at the server; the same list when nothing changed. */
 export function aeMergeHeld(
   s: Shown,
   look: AeHeldLook,
   newTempId: () => string,
   author: string | null,
-): PendingUserMessage[] {
+): Patch {
   const plain = (hold: AeHold) => hold.lines.filter((line) => !line.unsure);
   const lines = look.holds.flatMap((hold) => {
     const { state } = hold;
@@ -161,23 +305,26 @@ export function aeMergeHeld(
   const isLine = (p: PendingUserMessage, line: Line) =>
     (p.stableId !== undefined && p.stableId === line.stable_id) || p.aeHeld?.lineId === line.id;
 
-  const next = s.pendingUserMessages.flatMap((p) => {
+  const marked = s.pendingUserMessages.flatMap((p): PendingUserMessage[] => {
     const line = lines.find((l) => isLine(p, l));
     if (line) {
-      if (p.aeHeld?.state === line.state && p.aeHeld.lineId === line.id) return [p];
       const aeHeld = { state: line.state, lineId: line.id, savedAt: line.saved_at };
-      return [{ ...p, posted: true, aeHeld }];
+      const { state, lineId, savedAt } = p.aeHeld ?? {};
+      const same = state === aeHeld.state && lineId === aeHeld.lineId;
+      return [same && savedAt === aeHeld.savedAt ? p : { ...p, posted: true, aeHeld }];
     }
     // Sent by this page, or answered after the server was asked: this look knows nothing of it.
-    if (!p.aeHeld || !look.asked.has(p.tempId)) return [p];
+    if (!p.aeHeld || isDelivered(p) || !look.asked.has(p.tempId)) return [p];
     // Declined: it leaves in the moment its words reach the message box.
     if (returned.has(p.aeHeld.lineId)) return [p];
     if (!p.stableId || !look.delivered.includes(p.stableId)) return [];
-    // It went in, and waits for its receipt as any sent message does.
-    const { aeHeld, ...sent } = p;
-    const since = aeHeld.savedAt ?? p.createdAtS ?? 0;
-    return sideLine(p) || inTranscript(s.blocks, p, since) ? [] : [sent];
+    return [{ ...p, aeHeld: { ...p.aeHeld, state: "delivered" } }];
   });
+  // A side question is answered beside the chat and never gets an item in it.
+  const inChat = marked.filter((p) => !isDelivered(p) || !sideLine(p));
+  const settled = settle({ ...s, pendingUserMessages: inChat }, s.blocks, isDelivered);
+  const { aeReceipts } = settled;
+  const next = settled.pendingUserMessages.filter((p) => !p.aeHeld || !isIn(s, p.stableId));
 
   const gone = new Set(look.asked.values());
   let after = -1;
@@ -187,7 +334,8 @@ export function aeMergeHeld(
       after = at;
       continue;
     }
-    if (gone.has(line.id)) continue; // its receipt came while the server was asked
+    if (isIn(s, line.stable_id)) continue;
+    if (gone.has(line.id)) continue; // it left while the server was asked; the next look decides
     const { content } = line.event.data;
     const bubble: PendingUserMessage = {
       tempId: newTempId(),
@@ -200,7 +348,6 @@ export function aeMergeHeld(
       ...(line.stable_id ? { stableId: line.stable_id } : {}),
       ...(author !== null ? { author } : {}),
     };
-    if (inTranscript(s.blocks, bubble, line.saved_at ?? 0)) continue;
     const later = next.findIndex((p) => (p.createdAtS ?? 0) > (line.saved_at ?? Infinity));
     after = after >= 0 ? after + 1 : later >= 0 ? later : next.length;
     next.splice(after, 0, bubble);
@@ -208,5 +355,5 @@ export function aeMergeHeld(
   const same =
     next.length === s.pendingUserMessages.length &&
     next.every((p, i) => p === s.pendingUserMessages[i]);
-  return same ? s.pendingUserMessages : next;
+  return { pendingUserMessages: same ? s.pendingUserMessages : next, aeReceipts };
 }
