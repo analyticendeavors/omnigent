@@ -80,6 +80,12 @@ export interface PostEventResponse {
   recovered?: boolean;
   /** Machine-readable recovery outcome for retry_session control events. */
   recovery?: "already_connected" | "native_terminal_ready" | "runner_relaunched";
+  /** [ae] The session limit asked about it: the server saved it and sends it after the press. */
+  held?: boolean;
+  /** [ae] The saved line's id, with `held`. */
+  lineId?: string;
+  /** [ae] The server has this message already; it was not sent again. */
+  duplicate?: boolean;
 }
 
 /**
@@ -221,6 +227,7 @@ interface SessionResponseWire {
     pending_id: string;
     content: MessageContentBlock[];
     created_by?: string;
+    stable_id?: string;
   }[];
   /**
    * Numeric permission level (1=read, 2=edit, 3=manage, 4=owner) the
@@ -360,6 +367,7 @@ function sessionFromWire(wire: SessionResponseWire): Session {
       pendingId: p.pending_id,
       content: p.content,
       ...(p.created_by !== undefined ? { createdBy: p.created_by } : {}),
+      ...(p.stable_id !== undefined ? { stableId: p.stable_id } : {}),
     })),
     permissionLevel: wire.permission_level ?? null,
     parentSessionId: wire.parent_session_id ?? null,
@@ -453,6 +461,9 @@ function postEventResponseFromWire(wire: {
   pending_id?: string;
   recovered?: boolean;
   recovery?: PostEventResponse["recovery"];
+  held?: boolean;
+  line_id?: string;
+  duplicate?: boolean;
 }): PostEventResponse {
   return {
     queued: wire.queued,
@@ -461,6 +472,8 @@ function postEventResponseFromWire(wire: {
     pendingId: wire.pending_id,
     recovered: wire.recovered,
     recovery: wire.recovery,
+    ...(wire.held ? { held: true, lineId: wire.line_id } : {}),
+    ...(wire.duplicate ? { duplicate: true } : {}),
   };
 }
 
@@ -1430,6 +1443,9 @@ export async function postEvent(
       pending_id?: string;
       recovered?: boolean;
       recovery?: PostEventResponse["recovery"];
+      held?: boolean;
+      line_id?: string;
+      duplicate?: boolean;
     },
   );
 }
@@ -1517,7 +1533,8 @@ export function continueFailedTurn(sessionId: string): Promise<void> {
   })
     .then((result) => {
       if (result.denied) throw new Error("The retry was blocked by a policy");
-      if (!result.queued) throw new Error("The retry was not accepted");
+      // [ae] Saved by the session limit: it goes in with the owner's press.
+      if (!result.queued && !result.held) throw new Error("The retry was not accepted");
     })
     .finally(() => {
       failedTurnContinuations.delete(sessionId);

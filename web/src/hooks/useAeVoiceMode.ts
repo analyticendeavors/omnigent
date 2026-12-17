@@ -138,7 +138,7 @@ export function useAeVoiceMode({
     return undefined;
   });
   const sessionRunning = useChatStore((s) => s.sessionStatus === "running");
-  const queued = useChatStore((s) => s.pendingUserMessages.length > 0);
+  const queued = useChatStore((s) => s.pendingUserMessages.some((p) => !p.aeHeld));
   const questions = on ? questionsOf(block?.type === "elicitation" ? block : undefined) : null;
   const cardActive = questions !== null;
   const approval = on && !cardActive ? approvalOf(block) : null;

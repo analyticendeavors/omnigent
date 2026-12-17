@@ -7,6 +7,7 @@ import { CheckIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AE_ICON_CHEVRON_RIGHT } from "@/lib/aeAgentsIcons";
+import { AE_HELD_BUTTON } from "@/lib/aeHeldNote";
 import type { AeSlotsFull } from "@/lib/aeSlotsFull";
 import { AeTablerSvg } from "@/lib/aeTablerIcon";
 import { cn } from "@/lib/utils";
@@ -31,7 +32,7 @@ export function AeSlotsFullBody({
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={onApprove} componentId="approval.approve">
           <CheckIcon className="mr-1 size-3.5" />
-          Run as overflow
+          {AE_HELD_BUTTON}
         </Button>
         <Button size="sm" variant="outline" onClick={onDecline} componentId="approval.reject">
           <XIcon className="mr-1 size-3.5" />

@@ -907,6 +907,13 @@ function WorkspacePanelImpl({
             );
             toast.error(message);
           },
+          // Saved by the session limit: its bubble in the chat shows it, so this tab has no use.
+          onHeld: () => {
+            awaitingPendingIdsRef.current = awaitingPendingIdsRef.current.filter(
+              (id) => id !== pendingId,
+            );
+            sideChats.close(pendingId);
+          },
         })
         .then(() => {
           if (sendFailed) throw new Error("side chat send failed");

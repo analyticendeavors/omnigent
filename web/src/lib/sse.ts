@@ -845,6 +845,7 @@ export function parseEvent(rawType: string, data: Record<string, unknown>): Stre
       ...(typeof createdBy === "string" ? { createdBy } : {}),
       data: payload,
       clearedPendingId: typeof clearedPendingId === "string" ? clearedPendingId : null,
+      ...(typeof p.cleared_stable_id === "string" ? { clearedStableId: p.cleared_stable_id } : {}),
     } satisfies SessionInputConsumedEvent;
   }
   if (eventType === "session.interrupted") {

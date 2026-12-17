@@ -327,12 +327,14 @@ export function useAeSpeakReplies({
         return;
       }
       const scan = scanBlocks(state.blocks);
-      const pending = state.pendingUserMessages.length;
+      // One the server saved for the session limit counts as sent when it goes in.
+      const ids = state.pendingUserMessages.flatMap((m) => (m.aeHeld ? [] : [m.tempId]));
+      const pending = ids.length;
       if (!synced) {
         synced = true;
         prevStatus = state.status;
         prevPending = pending;
-        prevIds = state.pendingUserMessages.map((m) => m.tempId);
+        prevIds = ids;
         prevUserBlocks = scan.userBlocks;
         staleResponses.clear();
         snapshot(state.blocks, true);
@@ -340,12 +342,15 @@ export function useAeSpeakReplies({
       }
       // A promoted pending message shrinks the queue as its bubble appears; that is not a send.
       // A real send adds one entry and keeps the others; a rebuilt queue is not a send.
-      const ids = state.pendingUserMessages.map((m) => m.tempId);
       const grew = pending > prevPending;
       const rebuilt =
         grew && (pending - prevPending > 1 || prevIds.some((id) => !ids.includes(id)));
       const sent =
         (grew && !rebuilt) || (scan.userBlocks > prevUserBlocks && pending >= prevPending);
+      if (state.pendingUserMessages.some((m) => m.aeHeld && prevIds.includes(m.tempId))) {
+        clearCue();
+        endCue();
+      }
       prevIds = ids;
       prevPending = pending;
       prevUserBlocks = scan.userBlocks;

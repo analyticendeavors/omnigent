@@ -11,6 +11,10 @@ import { authenticatedFetch } from "@/lib/identity";
 
 export interface AeHeldLine {
   id: string;
+  /** The id its sender gave it. The real message carries it too, or its receipt does. */
+  stable_id?: string;
+  /** Epoch seconds. */
+  saved_at?: number;
   unsure: boolean;
   event: { type: string; data: Record<string, unknown> };
 }
@@ -84,12 +88,19 @@ export function aeResetHeldMemory(): void {
 
 const held = (path: string) => `/v1/ae/held${path}`;
 
-export async function aeFetchHeld(sessionId: string): Promise<AeHold[]> {
-  const res = await authenticatedFetch(held(`?session_id=${encodeURIComponent(sessionId)}`));
+/** This reader's saved messages, and which of the stable ids in `sent` have gone in since. */
+export async function aeFetchHeld(
+  sessionId: string,
+  sent: string[] = [],
+): Promise<{ holds: AeHold[]; delivered: string[] }> {
+  const query = new URLSearchParams({ session_id: sessionId });
+  for (const id of sent) query.append("sent", id);
+  const res = await authenticatedFetch(held(`?${query}`));
   // Not this reader's chat, or a server without the route: asking again would not help.
-  if (res.status >= 400 && res.status < 500) return [];
+  if (res.status >= 400 && res.status < 500) return { holds: [], delivered: [] };
   if (!res.ok) throw new Error(`Could not read the saved messages (${res.status})`);
-  return ((await res.json()) as { held?: AeHold[] }).held ?? [];
+  const answer = (await res.json()) as { held?: AeHold[]; delivered?: string[] };
+  return { holds: answer.held ?? [], delivered: answer.delivered ?? [] };
 }
 
 const post = (holdId: string, what: "take" | "ack", body: object) =>

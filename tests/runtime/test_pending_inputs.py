@@ -350,6 +350,15 @@ def test_created_by_none_when_not_provided() -> None:
     assert drained.created_by is None
 
 
+def test_stable_id_in_snapshot_only_when_the_sender_gave_one() -> None:
+    """A reloaded page matches a replayed bubble to a saved message by this id."""
+    pending_inputs.record("conv_a", [_text_block("one")], stable_id="1" * 32)
+    pending_inputs.record("conv_a", [_text_block("two")])
+    one, two = pending_inputs.snapshot_for("conv_a")
+    assert one["stable_id"] == "1" * 32
+    assert "stable_id" not in two
+
+
 def test_created_by_in_snapshot() -> None:
     """
     :func:`snapshot_for` includes ``created_by`` when present.

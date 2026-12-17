@@ -28,6 +28,7 @@ import type {
   ToolResultBlock,
 } from "./blocks";
 import { isTerminalCommandInput, LIVE_ITEM_PREFIX } from "./blocks";
+import type { AeHeldState } from "./aeHeldNote";
 import { isUserInputElicitation } from "./askUserQuestion";
 import {
   type RoutingDecisionExtras,
@@ -168,6 +169,8 @@ export type Bubble =
       itemId: string;
       /** Queued input that does not yet have a persisted transcript item. */
       pending?: boolean;
+      /** [ae] Saved by the server until the owner answers the session limit's card. */
+      aeHeld?: AeHeldState;
       content: MessageContentBlock[];
       /** Shell input is literal command text, not Markdown or attachment markers. */
       shellCommand?: string;
@@ -1863,6 +1866,7 @@ export function bubblesEqual(a: Bubble, b: Bubble): boolean {
     if (
       a.itemId !== b.itemId ||
       Boolean(a.pending) !== Boolean(b.pending) ||
+      a.aeHeld !== b.aeHeld ||
       a.createdBy !== b.createdBy ||
       a.createdAtS !== b.createdAtS ||
       a.stableKey !== b.stableKey ||

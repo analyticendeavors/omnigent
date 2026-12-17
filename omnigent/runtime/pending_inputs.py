@@ -853,7 +853,8 @@ def snapshot_for(conversation_id: str) -> list[dict[str, Any]]:
         "content": [{"type": "input_text", "text": "hi"}],
         "created_by": "alice@example.com"}]``.  ``"created_by"`` is
         omitted (not ``null``) when unknown, keeping the wire shape
-        backward-compatible with older clients.  Empty list when the
+        backward-compatible with older clients, and ``"stable_id"`` likewise
+        for a sender that gave none.  Empty list when the
         session has no un-consumed messages.
     """
     with _lock:
@@ -866,6 +867,7 @@ def snapshot_for(conversation_id: str) -> list[dict[str, Any]]:
                 "pending_id": entry.pending_id,
                 "content": copy.deepcopy(entry.content),
                 **({"created_by": entry.created_by} if entry.created_by is not None else {}),
+                **({"stable_id": entry.stable_id} if entry.stable_id is not None else {}),
             }
             for entry in entries.values()
             if not entry.interrupted

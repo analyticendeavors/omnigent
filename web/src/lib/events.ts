@@ -788,6 +788,8 @@ export interface SessionInputConsumedEvent {
    * that matched no pending entry (e.g. typed directly in the TUI).
    */
   clearedPendingId?: string | null;
+  /** [ae] The stable id of that drained entry, for a message the server sent itself. */
+  clearedStableId?: string | null;
 }
 
 /**

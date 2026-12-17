@@ -89,6 +89,7 @@ import {
   interrupt as interruptSession,
   openSessionStream,
   postEvent,
+  type PostEventResponse,
   type SessionItemsPage,
   updateSession,
 } from "@/lib/sessionsApi";
@@ -103,6 +104,17 @@ import { createPresenceIdleTracker } from "@/lib/presenceIdle";
 import type { AeSessionProgress } from "@/lib/aeSessionProgress";
 import { aeObserveStreamEvent } from "@/lib/aeStreamObserver";
 import { randomUUID } from "@/lib/randomUUID";
+import {
+  aeAfterRecovered,
+  aeAnswered,
+  aeAroundHeld,
+  type AeHeldBubble,
+  aeHeldCommand,
+  type AeHeldLook,
+  aeMergeHeld,
+  aeNamedBy,
+  aeWithHeld,
+} from "./aeHeldBubbles";
 import { conversationRegistry, type ConversationEntry } from "./conversationRegistry";
 import { createInitialConversationState, isConversationStateKey } from "./conversationState";
 import { getStreamSlotManager, type StreamSlot } from "./streamSlots";
@@ -217,6 +229,8 @@ export interface SendOptions {
   onError?: (message: string) => void;
   /** Called once the server has accepted the message (not when policy denies it). */
   onPosted?: () => void;
+  /** [ae] The session limit asked: the server saved the message, so it is not sent yet. */
+  onHeld?: () => void;
 }
 
 /**
@@ -565,6 +579,10 @@ export interface PendingUserMessage {
    * receipt names. Snapshot-replayed entries carry that id as `tempId`.
    */
   pendingId?: string;
+  /** [ae] The id the sending page gave the message; see store/aeHeldBubbles.ts. */
+  stableId?: string;
+  /** [ae] Saved by the server until the owner answers the session limit's card. */
+  aeHeld?: AeHeldBubble;
 }
 
 /**
@@ -1544,6 +1562,8 @@ const sendChains = new Map<string | symbol, SendChain>();
  * lost and an earlier refused attempt's item already sits in the transcript.
  */
 const inFlightSends = new Map<string, boolean>();
+/** [ae] Those whose chat went idle meanwhile: the bubble stays only if the answer is "saved". */
+const aeIdleWhileSending = new Set<string>();
 
 // Sends with no conversation id yet (brand-new chat) serialize together: the
 // session is created inside the chained work, so they can't key by id. A
@@ -2242,6 +2262,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       // re-hydrates from the snapshot on return. On failure re-queue at the
       // head (preserving this conversation's FIFO order) and set a cooldown so
       // the next trigger backs off instead of hammering a failing runner.
+      let aeFlushAgain = false;
       void (async () => {
         await waitForPrior();
         // Reuse prior successful uploads so cooldown-paced retries do not
@@ -2255,8 +2276,10 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
           type: "message",
           data: { role: "user", content, stable_id: head.stableId },
         });
+        // The limit saved it: nothing started, so no status change would flush the next line.
+        if (posted.held) aeFlushAgain = true;
         if (!head.aeAction) return;
-        if (posted.denied) aeActionNotSent(head.aeAction);
+        if (posted.denied || posted.held) aeActionNotSent(head.aeAction);
         else void aeQueuedSent(head.aeAction, queryClient);
       })()
         .catch(() => {
@@ -2283,6 +2306,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
           // Hand the chain to the next POST (foreground or background) so it
           // can start its own network work in submission order.
           releaseSend();
+          if (aeFlushAgain) get().flushBackgroundQueues();
         });
     }
   },
@@ -2457,6 +2481,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
                 tempId,
                 content,
                 ...(initialDraft ? { initialDraft } : {}),
+                stableId,
                 createdAtS: Math.floor(Date.now() / 1000),
                 ...(selfAuthor !== null ? { author: selfAuthor } : {}),
               },
@@ -2547,7 +2572,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       if (fileBlocks.length > 0) {
         setterFor(sessionId)((s) => ({
           pendingUserMessages: s.pendingUserMessages.map((p) =>
-            p.tempId === tempId ? { ...p, content: serverContent } : p,
+            p.tempId === tempId ? { ...p, stableId, content: serverContent } : p,
           ),
         }));
       }
@@ -2593,8 +2618,23 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
           }
           return patch;
         });
+      } else if (postResult.held || postResult.duplicate) {
+        aeSettleAnswered(sessionId, postResult, stableId, !alreadyStreaming && !opensSideChat, {
+          tempId,
+          content: serverContent,
+          createdAtS: Math.floor(Date.now() / 1000),
+          ...(selfAuthor !== null ? { author: selfAuthor } : {}),
+        });
+        if (postResult.held) {
+          // A saved `/side` opens no tab now; the latch must not wait for another child.
+          if (opensSideChat && get().awaitingSideChatFor === submitConversationId) {
+            useChatStore.setState({ awaitingSideChatFor: null });
+          }
+          opts?.onHeld?.();
+        } else opts?.onPosted?.();
       } else {
         opts?.onPosted?.();
+        aeDropIdleBubble(sessionId, stableId);
         // POST accepted: the server can now account for this message
         // (native: pending_inputs replay until the round-trip commits it;
         // non-native: already persisted). Mark the bubble settled — that is
@@ -2660,7 +2700,11 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
         draftSessionId === null ? get() : (setterForState(draftSessionId) ?? get());
       // A live `session_input_consumed` for this very attempt proves the runner
       // took it, whatever became of the POST's answer.
-      let deliveredDespiteFailure = inFlightSends.get(stableId) === true;
+      // [ae] So does a saved bubble: the server has the message, only its answer was lost.
+      const aeSaved = draftState.pendingUserMessages.some(
+        (p) => p.aeHeld && p.stableId === stableId,
+      );
+      let deliveredDespiteFailure = inFlightSends.get(stableId) === true || aeSaved;
       let unsettled = false;
       if (
         !deliveredDespiteFailure &&
@@ -2713,7 +2757,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
         failTarget === null ? get() : (setterForState(failTarget) ?? get());
       // Roll back the optimistic bubble — no server idle will fire.
       failSet((s) => ({
-        pendingUserMessages: s.pendingUserMessages.filter((p) => p.tempId !== tempId),
+        pendingUserMessages: s.pendingUserMessages.filter((p) => p.tempId !== tempId || p.aeHeld),
       }));
       if (!alreadyStreaming) {
         if (failGet().activeResponse !== null) {
@@ -2750,6 +2794,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       // reach a later message.
       aeDropStartOn(submitConversationId);
       inFlightSends.delete(stableId);
+      aeIdleWhileSending.delete(stableId);
       // Release the next queued send regardless of success/failure so one
       // failed POST can't stall the chain forever.
       releaseSend();
@@ -2785,6 +2830,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     pendingSeq += 1;
     const tempId = `pend_${pendingSeq}`;
     const commandText = args ? `/${name} ${args}` : `/${name}`;
+    const stableId = randomUUID().replace(/-/g, "");
     const selfAuthor = getCurrentAuthorId();
     pinnedSetter((s) => ({
       pendingUserMessages: [
@@ -2792,6 +2838,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
         {
           tempId,
           content: [{ type: "input_text" as const, text: commandText }],
+          stableId,
           createdAtS: Math.floor(Date.now() / 1000),
           ...(selfAuthor !== null ? { author: selfAuthor } : {}),
         },
@@ -2807,6 +2854,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     // The session this command actually posts to, once resolved.
     let postedSessionId: string | null = null;
 
+    inFlightSends.set(stableId, false);
     try {
       await waitForPrior();
       // See `send`: rekey inside the call, before the new id is visible.
@@ -2817,7 +2865,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       // message, and forwards the meta to the runner.
       const postResult = await postEvent(sessionId, {
         type: "slash_command",
-        data: { kind: "skill", name, arguments: args },
+        data: { kind: "skill", name, arguments: args, stable_id: stableId },
       });
       if (postResult.denied) {
         // Denied commands publish no receipt, so nothing will pop the
@@ -2837,7 +2885,15 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
           }
           return patch;
         });
+      } else if (postResult.held || postResult.duplicate) {
+        aeSettleAnswered(sessionId, postResult, stableId, !alreadyStreaming, {
+          tempId,
+          content: [{ type: "input_text", text: commandText }],
+          createdAtS: Math.floor(Date.now() / 1000),
+          ...(selfAuthor !== null ? { author: selfAuthor } : {}),
+        });
       } else {
+        aeDropIdleBubble(sessionId, stableId);
         // POST accepted: the server persisted the visible receipt, so
         // navigation can rely on the snapshot — mark the echo settled
         // and drop any stash copy. Without this, an echo stashed by a
@@ -2863,7 +2919,19 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       const failSet = failTarget === null ? setActive : setterFor(failTarget);
       // Roll back the optimistic echo — no receipt will reconcile it.
       failSet((s) => ({
-        pendingUserMessages: s.pendingUserMessages.filter((p) => p.tempId !== tempId),
+        pendingUserMessages: s.pendingUserMessages.filter((p) => p.tempId !== tempId || p.aeHeld),
+        // [ae] The limit could not save it: the typed line goes back to the box.
+        ...(failTarget !== null && err instanceof ApiError && err.status === 409
+          ? {
+              failedSendDraft: {
+                conversationId: failTarget,
+                text: commandText,
+                files: [],
+                stableId,
+                serverRefused: true,
+              },
+            }
+          : {}),
       }));
       if (!alreadyStreaming) {
         finalizeActive(failSet, "failed", message, null);
@@ -2875,6 +2943,8 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
         failSet((s) => ({ blocks: [...s.blocks, makeClientErrorBlock(message, code)] }));
       }
     } finally {
+      inFlightSends.delete(stableId);
+      aeIdleWhileSending.delete(stableId);
       releaseSend();
     }
   },
@@ -2888,7 +2958,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       const draft = getSessionDraft(sessionId) ?? initialDraft;
       setSessionDraft(sessionId, draft);
       setActive({
-        pendingUserMessages: [],
+        pendingUserMessages: state.pendingUserMessages.filter((p) => p.aeHeld),
         status: "idle",
         sendLatchedAt: null,
         failedSendDraft: { ...draft, conversationId: sessionId },
@@ -2917,7 +2987,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     setActive((s) => {
       if (s.conversationId !== sessionId) return {};
       const patch: Partial<ChatState> = {
-        pendingUserMessages: [],
+        pendingUserMessages: s.pendingUserMessages.filter((p) => p.aeHeld),
         status: "idle",
         sessionStatus: "idle",
         backgroundTaskCount: 0,
@@ -3535,7 +3605,12 @@ function queuedSendOptions(
     replyDraft: message.replyDraft,
     stableId,
     pinnedConversationId: message.conversationId,
-    ...(action ? { onPosted: () => void aeQueuedSent(action, queryClient) } : {}),
+    ...(action
+      ? {
+          onPosted: () => void aeQueuedSent(action, queryClient),
+          onHeld: () => aeActionNotSent(action),
+        }
+      : {}),
     onError: (error) => {
       if (action) aeActionNotSent(action);
       setActive((s) => {
@@ -3780,6 +3855,61 @@ function setterFor(conversationId: string | null): Setter {
   const entry = conversationRegistry.peek(conversationId);
   if (entry === undefined) return () => {};
   return entrySetter(entry);
+}
+
+/** [ae] Settle a send the server saved, or had already: no turn started for it. */
+function aeSettleAnswered(
+  sessionId: string,
+  answer: PostEventResponse,
+  stableId: string,
+  latched: boolean,
+  bubble: PendingUserMessage,
+): void {
+  setterFor(sessionId)((s) => ({
+    pendingUserMessages: aeAnswered(s, answer, stableId, { ...bubble, stableId }),
+    ...(latched && s.sessionStatus !== "running" ? { status: "idle", sendLatchedAt: null } : {}),
+  }));
+}
+
+/** [ae] A chat that went idle while its send was out has no turn left to clear the bubble. */
+function aeDropIdleBubble(sessionId: string, stableId: string): void {
+  if (!aeIdleWhileSending.has(stableId)) return;
+  setterFor(sessionId)((s) => ({
+    pendingUserMessages: s.pendingUserMessages.filter((p) => p.stableId !== stableId || p.aeHeld),
+  }));
+}
+
+/** [ae] The saved messages a chat shows. */
+export const aeHeldShown = (sessionId: string): PendingUserMessage[] =>
+  setterForState(sessionId)?.pendingUserMessages.filter((p) => p.aeHeld) ?? [];
+
+/** [ae] Show what one look at the server found; see store/aeHeldBubbles.ts. */
+export function aeShowHeld(sessionId: string, look: AeHeldLook): void {
+  const saved = look.holds.flatMap((hold) =>
+    hold.state === "returned" ? [] : hold.lines.flatMap((l) => (l.stable_id ? [l.stable_id] : [])),
+  );
+  setterFor(sessionId)((s) => {
+    const pendingUserMessages = aeMergeHeld(
+      s,
+      look,
+      () => `pend_${(pendingSeq += 1)}`,
+      getCurrentAuthorId(),
+    );
+    return {
+      // A send whose answer was lost is in the chat now, so its words must not also be in the box.
+      ...retractDeliveredSendDraft(s, new Set(saved), "consumed"),
+      ...(pendingUserMessages === s.pendingUserMessages ? {} : { pendingUserMessages }),
+    };
+  });
+}
+
+/** [ae] Take the bubbles of these saved lines away: their words are back in the message box. */
+export function aeHideHeld(sessionId: string, lineIds: string[]): void {
+  setterFor(sessionId)((s) => ({
+    pendingUserMessages: s.pendingUserMessages.filter(
+      (p) => !p.aeHeld || !lineIds.includes(p.aeHeld.lineId),
+    ),
+  }));
 }
 
 /**
@@ -4527,17 +4657,19 @@ async function bindStream(
         tempId: p.pendingId,
         content: p.content,
         ...(p.createdBy !== undefined ? { author: p.createdBy } : {}),
+        ...(p.stableId !== undefined ? { stableId: p.stableId } : {}),
       });
+      const aeOwn = state.pendingUserMessages.filter((p) => !p.aeHeld);
       let candidatePending: PendingUserMessage[];
       if (!hydratePending) {
-        candidatePending = state.pendingUserMessages;
+        candidatePending = aeOwn;
       } else {
         const serverPending = (session.pendingInputs ?? []).map(toPending);
         // One-to-one consumption so two identical queued sends still match
         // pairwise. Content (not text) equality so image-only messages
         // correlate too.
         const unmatchedServer = serverPending.map((p) => contentKeyOf(p.content));
-        const unknownToServer = state.pendingUserMessages.filter((p) => {
+        const unknownToServer = aeOwn.filter((p) => {
           const i = unmatchedServer.indexOf(contentKeyOf(p.content));
           if (i === -1) return true;
           unmatchedServer.splice(i, 1);
@@ -4587,7 +4719,7 @@ async function bindStream(
       return {
         ...effectiveBindingPatch,
         blocks: syntheticError !== null ? [...allBlocks, syntheticError] : allBlocks,
-        pendingUserMessages: snapshotPending,
+        pendingUserMessages: aeWithHeld(state.pendingUserMessages, snapshotPending),
         loadingConversation: false,
         hasMoreHistory: page.hasMore,
         oldestItemId,
@@ -5383,9 +5515,12 @@ async function reconcileOnReconnect(
     // the durable equivalent of its FIFO acknowledgement.
     const recoveredUserInputs = unseen.filter(
       (b) => b.type === "user_message" && !isSystemUserContent(b.content),
-    ).length;
-    if (recoveredUserInputs > 0) {
-      patch.pendingUserMessages = s.pendingUserMessages.slice(recoveredUserInputs);
+    );
+    if (recoveredUserInputs.length > 0) {
+      patch.pendingUserMessages = aeAfterRecovered(
+        s.pendingUserMessages,
+        recoveredUserInputs.map((b) => b.ctx.itemId),
+      );
     }
     let nextBlocks = reconciledBlocks;
     if (unseen.length > 0) {
@@ -7202,6 +7337,11 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
   ): void => {
     setterFor(sourceConversationId)(patch);
   };
+  /** [ae] The same, for a rule of the optimistic list: saved messages keep out of it. */
+  const applyAroundHeld = (
+    isIt: (p: PendingUserMessage) => boolean,
+    rule: (s: ChatState) => Partial<ChatState>,
+  ): void => applyToConversation((s) => aeAroundHeld(s, isIt, rule));
 
   /**
    * Same as {@link applyToConversation}, for events that name their own target.
@@ -7481,9 +7621,9 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // server won't emit session.input.consumed for denied inputs, so
       // it would otherwise linger in the transcript). The "Working…"
       // indicator is driven by session.status, not this.
-      applyToConversation({
-        pendingUserMessages: [],
-      });
+      applyToConversation((s) => ({
+        pendingUserMessages: s.pendingUserMessages.filter((p) => p.aeHeld),
+      }));
       return;
     case "browser_action_request":
       // Embedded-browser action: fan out to the relay hook (which claims,
@@ -7638,7 +7778,13 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
           // via the POST `denied` response — so the idle-clear is never
           // needed for them and only races the round-trip.
           if (!s.isNativeTerminalSession && s.pendingUserMessages.length > 0) {
-            patch.pendingUserMessages = [];
+            // [ae] A saved message stays, and so does one whose answer may be "saved".
+            patch.pendingUserMessages = s.pendingUserMessages.filter((p) => {
+              if (p.aeHeld) return true;
+              if (!p.stableId || !inFlightSends.has(p.stableId)) return false;
+              aeIdleWhileSending.add(p.stableId);
+              return true;
+            });
           }
         }
         // Surface terminal-native failures carried only by session status.
@@ -7795,7 +7941,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       //   3. No pending entry — render the event payload as a fresh
       //      committed bubble (TUI-typed message, marker, or another
       //      client).
-      applyToConversation((s) => {
+      applyAroundHeld(aeNamedBy([event.itemId, event.clearedStableId]), (s) => {
         const eventContent = userContentFromEvent(event);
         const pendingHead = s.pendingUserMessages[0];
         // Bare envelopes typed in the terminal must not consume unrelated web input.
@@ -7939,7 +8085,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // until refresh. Pop the FIFO head here to ack the local
       // send; observing clients and drafts still held locally cannot
       // acknowledge a send, so they just render the block.
-      applyToConversation((s) => {
+      applyAroundHeld(aeHeldCommand(event.name, event.arguments), (s) => {
         if (s.pendingUserMessages.length === 0 || s.pendingUserMessages[0]?.initialDraft) return {};
         const [, ...rest] = s.pendingUserMessages;
         return { pendingUserMessages: rest };
@@ -8040,22 +8186,24 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // sent) never gets a `session.input.consumed` on THIS conversation — the
       // runner moved to the new one — so its optimistic bubble would otherwise
       // spin forever. Drop it; resuming starts a fresh turn.
-      applyToNamedConversation(event.conversationId, { pendingUserMessages: [] });
+      applyToNamedConversation(event.conversationId, (s) => ({
+        pendingUserMessages: s.pendingUserMessages.filter((p) => p.aeHeld),
+      }));
       return;
     case "session_btw_sidechat":
       // Transient /btw sidechat overlay: show the question + answer in a
       // dismissable panel. Guard on active conversation so late events from
       // switched-away streams don't hijack the UI. Clear pendingUserMessages
       // and activeResponse (mirroring superseded behavior) to reset state.
-      applyToNamedConversation(event.conversationId, {
+      applyToNamedConversation(event.conversationId, (s) => ({
         btwSidechat: {
           question: event.question,
           answer: event.answer,
           truncated: event.truncated,
         },
-        pendingUserMessages: [],
+        pendingUserMessages: s.pendingUserMessages.filter((p) => p.aeHeld),
         activeResponse: null,
-      });
+      }));
       return;
     case "session_resource_created":
       if (event.resource.type === "terminal") {

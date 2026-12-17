@@ -178,10 +178,11 @@ function TranscriptImpl({
   ]);
 
   const pendingElicitations = useMemo(() => collectPendingElicitations(bubbles), [bubbles]);
-  // A reply still on its way retires the question too.
+  // A reply still on its way retires the question too; one the server saved is not on its way.
+  const replyOnItsWay = pendingUserMessages.some((p) => !p.aeHeld);
   const codexQuestions = useMemo(
-    () => (pendingUserMessages.length > 0 ? [] : pendingCodexQuestions(blocks)),
-    [blocks, pendingUserMessages.length],
+    () => (replyOnItsWay ? [] : pendingCodexQuestions(blocks)),
+    [blocks, replyOnItsWay],
   );
   useAePublishDockQuestions(conversationId, pendingElicitations, codexQuestions);
   const streamBubbles = useMemo(

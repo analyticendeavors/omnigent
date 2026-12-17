@@ -3104,7 +3104,10 @@ async def _persist_external_conversation_item_unlocked(
                 match_method=match_method,
             )
             _publish_input_consumed(
-                session_id, persisted_user, cleared_pending_id=skipped.pending_id
+                session_id,
+                persisted_user,
+                cleared_pending_id=skipped.pending_id,
+                cleared_stable_id=skipped.stable_id,
             )
             _publish_external_conversation_item(session_id, persisted_error)
     if drained is not None:
@@ -3138,7 +3141,11 @@ async def _persist_external_conversation_item_unlocked(
     if pending_background_title is not None:
         pending_background_title.schedule(expected_seed_title=conv.title)
     _publish_persisted_external_item(
-        session_id, body, persisted, cleared_pending_id=cleared_pending_id
+        session_id,
+        body,
+        persisted,
+        cleared_pending_id=cleared_pending_id,
+        cleared_stable_id=drained.stable_id if drained is not None else None,
     )
     await record_claude_subagent_return(session_id, persisted, conversation_store)
     return persisted.id
@@ -3190,6 +3197,7 @@ def _publish_persisted_external_item(
     body: SessionEventInput,
     persisted: ConversationItem,
     cleared_pending_id: str | None = None,
+    cleared_stable_id: str | None = None,
 ) -> None:
     """Broadcast a newly persisted external item and drive any elicitation it resolves."""
     message_id = body.data.get("message_id")
@@ -3198,6 +3206,7 @@ def _publish_persisted_external_item(
         persisted,
         cleared_pending_id=cleared_pending_id,
         message_id=message_id if isinstance(message_id, str) else None,
+        cleared_stable_id=cleared_stable_id,
     )
     _drive_terminal_resolved_elicitation(session_id, persisted)
     # Only newly persisted items reach here, so a replayed item never opens the turn.
@@ -3325,7 +3334,12 @@ async def _settle_undelivered_native_input(
             response_id=persisted[0].response_id,
             match_method="input_stable_id",
         )
-    _publish_input_consumed(session_id, persisted[0], cleared_pending_id=drained.pending_id)
+    _publish_input_consumed(
+        session_id,
+        persisted[0],
+        cleared_pending_id=drained.pending_id,
+        cleared_stable_id=drained.stable_id,
+    )
 
 
 def _restore_drained_inputs(

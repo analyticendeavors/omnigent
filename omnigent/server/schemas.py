@@ -3577,6 +3577,9 @@ class SessionInputConsumedPayload(BaseModel):
         client drop the matching optimistic bubble by id instead of
         by position. ``None`` for non-native messages and for messages
         that matched no pending entry (e.g. typed directly in the TUI).
+    :param cleared_stable_id: The client-minted ``stable_id`` of that drained
+        entry, for a client that never saw its pending id (a message the
+        server saved and sent itself). ``None`` as for ``cleared_pending_id``.
     """
 
     item_id: str
@@ -3586,6 +3589,7 @@ class SessionInputConsumedPayload(BaseModel):
     data: dict[str, Any]
     created_by: str | None = None
     cleared_pending_id: str | None = None
+    cleared_stable_id: str | None = None
 
     model_config = ConfigDict(extra="ignore")
 

@@ -6556,6 +6556,19 @@
             "description": "When this consumed message drains a `omnigent.runtime.pending_inputs` entry (a native- terminal web message round-tripping back from the transcript), the drained entry's id, e.g. `\"pending_a1b2c3\"`. Lets a client drop the matching optimistic bubble by id instead of by position. `None` for non-native messages and for messages that matched no pending entry (e.g. typed directly in the TUI).",
             "title": "Cleared Pending Id"
           },
+          "cleared_stable_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The client-minted `stable_id` of that drained entry, for a client that never saw its pending id (a message the server saved and sent itself). `None` as for `cleared_pending_id`.",
+            "title": "Cleared Stable Id"
+          },
           "created_by": {
             "anyOf": [
               {

@@ -435,7 +435,9 @@ export function useAeChatActivity(showsWorking: boolean): AeChatActivity {
   const storeLastEventAt = useChatStore((s) => s.lastEventAt);
   const storeProgress = useChatStore((s) => s.aeProgress);
   const runningSince = useChatStore((s) => s.aeRunningSince);
-  const pendingMessages = useChatStore((s) => s.pendingUserMessages);
+  const pendingAll = useChatStore((s) => s.pendingUserMessages);
+  // One the server saved is not on its way: it starts no clock and answers no question.
+  const pendingMessages = useMemo(() => pendingAll.filter((p) => !p.aeHeld), [pendingAll]);
   const { children } = useChildSessions(conversationId);
   const tasks = useAeScheduledTasks();
   const agents = useMemo(() => aeRunningAgentChips(children), [children]);

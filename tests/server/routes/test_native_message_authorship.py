@@ -68,7 +68,11 @@ async def test_native_authorship_survives_delivery_and_retries(
     conv = store.create_conversation(title="Review")
     content = [{"type": "input_text", "text": text}]
     pending = [pending_inputs.record(conv.id, [{"type": "input_text", "text": "Still queued"}])]
-    match = pending_inputs.record(conv.id, content, created_by=author) if matching else None
+    match = (
+        pending_inputs.record(conv.id, content, created_by=author, stable_id="5" * 32)
+        if matching
+        else None
+    )
     if match and internal:
         pending.append(match)
     publish = Mock()
@@ -86,6 +90,7 @@ async def test_native_authorship_survives_delivery_and_retries(
         if call.args[1]["type"] == "session.input.consumed"
     ]
     assert receipt.get("cleared_pending_id") == (match if not internal else None)
+    assert receipt.get("cleared_stable_id") == ("5" * 32 if match and not internal else None)
     assert receipt["data"].get("user_authored", False) is (not internal)
     # Replaying a transcript record must not acknowledge a newer identical submission.
     pending.append(pending_inputs.record(conv.id, content))

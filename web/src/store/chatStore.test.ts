@@ -4057,7 +4057,12 @@ describe("chatStore — sendSlashCommand", () => {
     // a plaintext message would set type="message" and fail here.
     expect(lastEventBody()).toEqual({
       type: "slash_command",
-      data: { kind: "skill", name: "grill-me", arguments: "review this plan" },
+      data: {
+        kind: "skill",
+        name: "grill-me",
+        arguments: "review this plan",
+        stable_id: expect.stringMatching(/^[0-9a-f]{32}$/),
+      },
     });
   });
 
@@ -4069,7 +4074,7 @@ describe("chatStore — sendSlashCommand", () => {
 
     await useChatStore.getState().sendSlashCommand("deslop", "", "agent_xyz");
 
-    expect(lastEventBody().data).toEqual({ kind: "skill", name: "deslop", arguments: "" });
+    expect(lastEventBody().data).toMatchObject({ kind: "skill", name: "deslop", arguments: "" });
   });
 
   it("sets streaming status and pushes an optimistic echo of the typed command", async () => {
