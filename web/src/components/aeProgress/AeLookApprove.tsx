@@ -6,8 +6,11 @@ import {
   AE_LOOK_APPROVE_ONLY,
   AE_LOOK_MERGE_HELP,
   AE_LOOK_MERGE_LABEL,
+  AE_LOOK_STALLED_TEXT,
   aeLookArmedText,
   aeLookFullSha,
+  aeLookOwnPressText,
+  aeLookPrUrl,
   aeLookRef,
   aeLookSameHead,
   aeLookShortSha,
@@ -21,6 +24,9 @@ import {
   sayAeMergeYes,
   takeBackAeMergeYes,
 } from "@/lib/aeMergeForMe";
+import { aeMarkMerging } from "@/components/aeProgress/AeMergeForMe";
+import { AeLookOwnMerge } from "@/components/aeProgress/AeLookOwnMerge";
+import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { aeClock } from "@/lib/aeProgress";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { cn } from "@/lib/utils";
@@ -36,6 +42,11 @@ const gateKey = (b: AeLookBinding) => ["ae-look-gate", b.repo, b.number] as cons
  * When the pull request merges on Ask me to merge, the card also offers "Looks good, merge for
  * me": one press records the look and a one-time yes for that head. A card already answered
  * (here or queued) keeps the pull request row but no live Approve.
+ *
+ * A yes with the look takes the card off the owner at once (`aeMarkMerging`): the timeline's
+ * merging row carries it on, with Take it back. When the pull request changes a file the gate
+ * always sends to the owner (`ownPress`), or a yes is in and the merge stopped (`stalled`), the
+ * card offers the owner's own Merge instead (2026-12-16).
  */
 export function AeLookApprove({
   cardId,
@@ -43,6 +54,8 @@ export function AeLookApprove({
   sessionId = null,
   pictures = false,
   answered = false,
+  ownPress = null,
+  stalled = false,
 }: {
   cardId: string;
   binding: AeLookBinding;
@@ -51,6 +64,10 @@ export function AeLookApprove({
   /** The card draws pictures, so a press can honestly cover a look; without them only Approve. */
   pictures?: boolean;
   answered?: boolean;
+  /** The changed file that only the owner's own Merge gets past the gate. */
+  ownPress?: string | null;
+  /** The yes is in, but nothing runs any more: the gate stopped. */
+  stalled?: boolean;
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -87,6 +104,8 @@ export function AeLookApprove({
         setActedAt(Date.now());
         void client.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
         void client.invalidateQueries({ queryKey: gateKey(binding) });
+        // The step on this card reads the yes too.
+        if (sessionId) void client.invalidateQueries({ queryKey: aeProgressQueryKey(sessionId) });
       });
   };
   const approve = () => {
@@ -101,6 +120,16 @@ export function AeLookApprove({
     run(async () => {
       const yes = await sayAeMergeYes(binding, binding.sha, sessionId, true);
       setLocalYes({ at: yes.at, look: yes.coversLook });
+      try {
+        aeMarkMerging(
+          client,
+          { url: aeLookPrUrl(binding), repo: binding.repo, number: binding.number },
+          yes,
+          sessionId,
+        );
+      } catch {
+        // Only the early guess is lost: the refetch after this call takes the card away.
+      }
     });
   };
   const takeBack = () =>
@@ -125,7 +154,9 @@ export function AeLookApprove({
     (yes?.look ?? false) ||
     (fresh && read.lookApproved && aeLookSameHead(binding, read.head));
   const mayHaveYes = yes !== null || (unsure && !readNoYes);
+  const own = !answered && !done && (ownPress !== null || stalled);
   const offer =
+    !own &&
     !answered &&
     !done &&
     yes === null &&
@@ -189,9 +220,23 @@ export function AeLookApprove({
     <div
       className="mt-1.5 mb-2"
       data-testid="ae-q-look"
-      data-form={yes !== null ? "armed" : offer ? "merge" : "plain"}
+      data-form={own ? "own" : yes !== null ? "armed" : offer ? "merge" : "plain"}
     >
-      {armedText ? (
+      {own ? (
+        <>
+          <p
+            className="mt-0 mb-1.5 text-[13px] text-amber-700 dark:text-[#e8a23a]"
+            data-testid="ae-q-look-own-text"
+          >
+            {ownPress !== null ? aeLookOwnPressText(ownPress) : AE_LOOK_STALLED_TEXT}
+          </p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <AeLookOwnMerge cardId={cardId} binding={binding} sessionId={sessionId} />
+            {(stalled || mayHaveYes) && takeBackButton}
+          </div>
+          <div className="mt-1.5 flex">{prLine}</div>
+        </>
+      ) : armedText ? (
         <>
           <div
             role="status"

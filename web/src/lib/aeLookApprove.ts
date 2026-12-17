@@ -4,6 +4,7 @@
 
 import { authenticatedFetch } from "@/lib/identity";
 import { aeGitModeErrorText } from "@/lib/aeGitMode";
+import type { AeOwnerYes } from "@/lib/aeMergeForMe";
 
 export interface AeLookBinding {
   repo: string;
@@ -110,6 +111,28 @@ export function aeLookGate(raw: unknown): AeLookGate | null {
 }
 
 export const aeLookPrUrl = (b: AeLookBinding) => `https://github.com/${b.repo}/pull/${b.number}`;
+
+/** The merging row's facts for a card whose yes just went in, until the server's own are read. */
+export const aeLookPrFacts = (b: AeLookBinding, yes: AeOwnerYes) => ({
+  url: aeLookPrUrl(b),
+  repo: b.repo,
+  number: b.number,
+  title: b.title,
+  head: b.sha.toLowerCase(),
+  state: "open",
+  draft: false,
+  yes: { at: yes.at, head: yes.head, covers_look: yes.coversLook },
+  look_approved: true,
+});
+
+/** Why the card asks for the owner's own Merge: a file the merge gate always sends to them. */
+export const aeLookOwnPressText = (file: string) =>
+  `This one needs your own Merge: it changes ${file}, which a chat may never merge.`;
+/** A yes is in, the checks are done and the chat sits idle: the merge gate stopped. */
+export const AE_LOOK_STALLED_TEXT =
+  "Your yes is in, but the merge stopped. The chat's last message says why. You can merge it yourself here.";
+export const AE_LOOK_OWN_MERGE_MOVED =
+  "New commits arrived since this card was filed, so look again before you merge.";
 
 /** `GET /v1/ae/git-mode?pr=` for the card's pull request. Throws when it cannot be read. */
 export async function fetchAeLookGate(b: AeLookBinding): Promise<AeLookGate> {

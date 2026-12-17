@@ -5,14 +5,19 @@
 // a green box with Take it back (a DELETE), and today's card in every other case.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
 
 import { AeLookApprove } from "./AeLookApprove";
+import { AeMergingRow } from "./AeMergeForMe";
 import { aeLookBinding } from "@/lib/aeLookApprove";
+import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
+import { aeChatQuestions } from "@/lib/aeWaitingCards";
+import { aeMergingRows } from "@/lib/aeWaitingInbox";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const BOUND = { repo: "acme/widgets", number: 42, sha: SHA, title: "Fix the widget menu" };
@@ -27,12 +32,19 @@ function json(status: number, body: unknown): Response {
 function renderApprove(
   sessionId: string | null = null,
   answered = false,
-  opts: { pictures?: boolean; sha?: string } = {},
+  opts: {
+    pictures?: boolean;
+    sha?: string;
+    ownPress?: string;
+    stalled?: boolean;
+    list?: AeWaitingList;
+  } = {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (opts.list) client.setQueryData(AE_WAITING_QUERY_KEY, opts.list);
   const binding = aeLookBinding({ ...BOUND, sha: opts.sha ?? SHA });
   if (!binding) throw new Error("binding");
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <AeLookApprove
         cardId="card1"
@@ -40,9 +52,36 @@ function renderApprove(
         sessionId={sessionId}
         pictures={opts.pictures ?? true}
         answered={answered}
+        ownPress={opts.ownPress}
+        stalled={opts.stalled}
       />
     </QueryClientProvider>,
   );
+  return { ...view, client };
+}
+
+/** The waiting list with the look card and one other question in the same chat. */
+function listed(over: Partial<AeWaitingItem> = {}): AeWaitingList {
+  const base = {
+    text: "Sample question",
+    choices: [],
+    pictures: [],
+    asked_at: 1,
+    session_id: "sess1",
+    session_title: "Sample chat one",
+    url: "/c/sess1",
+  };
+  return {
+    items: [
+      { ...base, id: "card1", kind: "look", merge_pr: BOUND, ...over },
+      { ...base, id: "card2", kind: "decide" },
+    ] as AeWaitingItem[],
+    queued: [],
+    counts: { look: 1, decide: 1 },
+    counts_by_session: { sess1: 2 },
+    total: 2,
+    degraded: [],
+  } as unknown as AeWaitingList;
 }
 
 const GATE_URL = `/v1/ae/git-mode?${new URLSearchParams({ pr: "https://github.com/acme/widgets/pull/42" })}`;
@@ -411,5 +450,138 @@ describe("AeLookApprove: Looks good, merge for me", () => {
       expect(screen.getByTestId("ae-q-look-approve").textContent).toBe("Approved"),
     );
     expect(screen.getByTestId("ae-q-look-take-back")).toBeTruthy();
+  });
+});
+
+describe("AeLookApprove: the press takes the card off the owner", () => {
+  beforeEach(() => mocks.fetch.mockReset());
+  afterEach(cleanup);
+
+  const cached = (client: QueryClient) => client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!;
+
+  it("leaves the count and the questions at once, as a merging row with Take it back", async () => {
+    routes();
+    const { client } = renderApprove("sess1", false, { list: listed() });
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    await waitFor(() => expect(cached(client).total).toBe(1));
+    expect(cached(client).counts_by_session).toEqual({ sess1: 1 });
+    expect(aeChatQuestions(cached(client).items, "sess1").map((q) => q.id)).toEqual(["card2"]);
+    const [row] = aeMergingRows(cached(client).items, "sess1");
+    expect(row.pr).toMatchObject({ number: 42, head: SHA, yes: { head: SHA, coversLook: true } });
+
+    cleanup();
+    render(
+      <QueryClientProvider client={client}>
+        <AeMergingRow pr={row.pr} sessionId="sess1" nowMs={1_765_500_000_000} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("ae-merging-row").textContent).toContain("#42 merges on its own");
+    fireEvent.click(screen.getByTestId("ae-merging-take-back"));
+    await waitFor(() => expect(aeChatQuestions(cached(client).items, "sess1")).toHaveLength(2));
+    expect(aeMergingRows(cached(client).items, "sess1")).toEqual([]);
+  });
+
+  it("keeps the card on the owner when the server stored no look", async () => {
+    routes({ post: json(200, { sha: SHA, at: 1_765_500_000, covers_look: false }) });
+    const { client } = renderApprove("sess1", false, { list: listed() });
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    await screen.findByTestId("ae-q-look-armed");
+    expect(cached(client).total).toBe(2);
+    expect(aeChatQuestions(cached(client).items, "sess1")).toHaveLength(2);
+  });
+
+  it("keeps the card on the owner when the yes is refused", async () => {
+    routes({ post: json(409, { error: { message: "The head moved. Nothing was recorded." } }) });
+    const { client } = renderApprove("sess1", false, { list: listed() });
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    await screen.findByTestId("ae-q-look-error");
+    expect(cached(client).total).toBe(2);
+  });
+});
+
+describe("AeLookApprove: the owner's own Merge", () => {
+  beforeEach(() => mocks.fetch.mockReset());
+  afterEach(cleanup);
+
+  const PR_URL = "/v1/ae/prs/acme/widgets/42";
+  const prCard = (over: object = {}) => ({
+    repo: "acme/widgets",
+    number: 42,
+    title: "Fix the widget menu",
+    url: "https://github.com/acme/widgets/pull/42",
+    state: "open",
+    draft: false,
+    head_sha: SHA,
+    head_ref: "fix/menu",
+    base_ref: "main",
+    ci: { state: "passing", passing: 4, total: 4, failing: 0, pending: 0 },
+    mergeable: { state: "clean" },
+    review: { state: "none" },
+    merge: { allowed: true, reason: null, methods: ["squash"], default_method: "squash" },
+    ...over,
+  });
+  function ownRoutes(card: object) {
+    routes();
+    const rest = mocks.fetch.getMockImplementation()!;
+    mocks.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === PR_URL) return Promise.resolve(json(200, card));
+      if (url === `${PR_URL}/merge`) return Promise.resolve(json(200, { merged: true }));
+      return rest(url, init);
+    });
+  }
+
+  it("names the file, offers Merge and no yes, and merges the shown commit after a confirm", async () => {
+    ownRoutes(prCard());
+    const { client } = renderApprove("sess1", false, {
+      ownPress: "justfile",
+      list: listed({ own_press: "justfile" }),
+    });
+    expect(screen.getByTestId("ae-q-look-own-text").textContent).toBe(
+      "This one needs your own Merge: it changes justfile, which a chat may never merge.",
+    );
+    const merge = screen.getByTestId("ae-q-look-own-merge");
+    await waitFor(() => expect(merge).toBeEnabled());
+    expect(screen.queryByTestId("ae-q-look-merge")).toBeNull();
+    expect(screen.queryByTestId("ae-q-look-approve")).toBeNull();
+    expect(screen.queryByTestId("ae-q-look-take-back")).toBeNull();
+    fireEvent.click(merge);
+    expect(calls(`${PR_URL}/merge`)).toHaveLength(0);
+    const confirm = screen.getByTestId("ae-q-look-confirm");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Squash into main" }));
+    expect((await screen.findByTestId("ae-q-look-merged")).textContent).toBe("Merged.");
+    const [, init] = calls(`${PR_URL}/merge`)[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ sha: SHA, session_id: "sess1" });
+    expect(
+      client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)?.items.map((i) => i.id),
+    ).toEqual(["card2"]);
+  });
+
+  it.each([
+    ["new commits", { head_sha: "f".repeat(40) }, /New commits arrived/],
+    [
+      "checks still running",
+      { merge: { allowed: false, reason: "Checks are running", methods: ["squash"] } },
+      /^Checks are running$/,
+    ],
+    ["a merged pull request", { state: "merged" }, /^Already merged\.$/],
+  ])("stays off on %s and says why", async (_name, over, why) => {
+    ownRoutes(prCard(over));
+    renderApprove("sess1", false, { ownPress: "justfile" });
+    await waitFor(() =>
+      expect(screen.getByTestId("ae-q-look-own-why").textContent).toMatch(why as RegExp),
+    );
+    expect(screen.getByTestId("ae-q-look-own-merge")).toBeDisabled();
+  });
+
+  it("says the merge stopped when the yes is in but nothing runs, with Take it back", async () => {
+    ownRoutes(prCard());
+    renderApprove("sess1", false, { stalled: true });
+    expect(screen.getByTestId("ae-q-look-own-text").textContent).toContain(
+      "Your yes is in, but the merge stopped.",
+    );
+    await waitFor(() => expect(screen.getByTestId("ae-q-look-own-merge")).toBeEnabled());
+    expect(screen.queryByTestId("ae-q-look-armed")).toBeNull();
+    fireEvent.click(screen.getByTestId("ae-q-look-take-back"));
+    await waitFor(() => expect(calls(YES_URL, "DELETE")).toHaveLength(1));
   });
 });

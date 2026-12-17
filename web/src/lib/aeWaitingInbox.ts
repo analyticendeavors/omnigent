@@ -95,15 +95,21 @@ export interface AeMergingRow {
   pr: AeMergePr;
 }
 
-/** This chat's merge waits whose yes is in at the head: the timeline's merging rows. */
+/**
+ * This chat's merges whose yes is in at the head: the timeline's merging rows, one per pull
+ * request (a look card and a merge step can name the same one).
+ */
 export function aeMergingRows(
   items: readonly AeWaitingItem[] | undefined,
   sessionId: string | null | undefined,
 ): AeMergingRow[] {
   if (!items || !sessionId) return [];
+  const seen = new Set<string>();
   return items.flatMap((item) => {
     const pr = item.merging && item.session_id === sessionId ? aeMergePr(item.pr) : null;
-    return pr ? [{ item, pr }] : [];
+    if (!pr || seen.has(pr.url)) return [];
+    seen.add(pr.url);
+    return [{ item, pr }];
   });
 }
 

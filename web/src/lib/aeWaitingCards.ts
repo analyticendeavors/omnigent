@@ -86,8 +86,15 @@ export interface AeWaitingItem {
   merge_pr?: unknown;
   /** A merge wait's pull request facts as the server read them (`prstep:` items); else null. */
   pr?: unknown;
-  /** A merge wait whose Merge for me yes is in at the head: listed, never counted or on the owner. */
+  /**
+   * A merge wait, or a look card, whose Merge for me yes is in at the head: listed, never counted
+   * or on the owner. A look card then carries `pr` too, for the timeline's merging row.
+   */
   merging?: boolean;
+  /** A look card whose yes is in, but nothing has run for a while: the gate stopped. */
+  merge_stalled?: boolean;
+  /** A look card's changed file that only the owner's own Merge gets past the gate. */
+  own_press?: string | null;
   /** The chat this item's family hangs from (its lead, or itself). */
   family_root?: string | null;
   /** "open", or "queued" in the list's `queued` array: the owner acted, the chat has not heard. */
@@ -260,8 +267,8 @@ export function aeWaitingForStep(
 
 /**
  * One chat's open question cards and its family chats' (`decide`, `task`, `look`, `vote`,
- * `run`; never a step, a merge or a stopped chat), newest first: the newest is the card shown
- * in full.
+ * `run`; never a step, a merge, a stopped chat or a look card whose merge is under way), newest
+ * first: the newest is the card shown in full.
  */
 export function aeChatQuestions(
   items: readonly AeWaitingItem[] | undefined,
@@ -273,6 +280,7 @@ export function aeChatQuestions(
     .filter(
       (item) =>
         aeWaitingIsOwn(item, sessionId, family) &&
+        !item.merging &&
         CARD_KINDS.has(item.kind) &&
         aeWaitingIsCard(item),
     )

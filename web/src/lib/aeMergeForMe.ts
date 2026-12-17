@@ -102,7 +102,7 @@ export function aeMergePr(raw: unknown): AeMergePr | null {
 export const aeShortSha = (sha: string) => sha.slice(0, 7);
 
 /** `owner/repo#123`. */
-export const aeMergeRef = (pr: AeMergePr) => `${pr.repo}#${pr.number}`;
+export const aeMergeRef = (pr: AeYesTarget) => `${pr.repo}#${pr.number}`;
 
 export type AeChecksTone = "pass" | "wait" | "unknown";
 

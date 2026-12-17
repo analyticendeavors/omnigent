@@ -27,7 +27,14 @@ import {
 } from "@/lib/aeMergeForMe";
 import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { aeClock, type AeProgressView, aeWithMerging } from "@/lib/aeProgress";
-import type { AeWaitingList } from "@/lib/aeWaitingCards";
+import {
+  type AeLookBinding,
+  aeLookBinding,
+  aeLookPrFacts,
+  aeLookPrUrl,
+  aeLookSameHead,
+} from "@/lib/aeLookApprove";
+import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { cn } from "@/lib/utils";
 
@@ -119,15 +126,16 @@ export function useAeMergeYesCall(pr: AeMergePr, sessionId: string | null) {
 }
 
 /**
- * A stored yes (the server answered 200) moves the step out of Your move at once: the cached
- * waiting list marks the item merging with that yes and refolds its counts the way the server
- * does (merging items are never counted), and the cached progress view moves the step to
- * "merging". The refetches that follow replace the guess. Never called for a refused or lost
- * press; the caller keeps a failure here from reading as a lost yes.
+ * A stored yes (the server answered 200) moves the step, or the look card, out of Your move at
+ * once: the cached waiting list marks the item merging with that yes and refolds its counts the
+ * way the server does (merging items are never counted), and the cached progress view moves the
+ * step to "merging". A look card is marked only when the yes covers its look at its commit. The
+ * refetches that follow replace the guess. Never called for a refused or lost press; the caller
+ * keeps a failure here from reading as a lost yes.
  */
-function aeMarkMerging(
+export function aeMarkMerging(
   client: ReturnType<typeof useQueryClient>,
-  pr: AeMergePr,
+  pr: Pick<AeMergePr, "url" | "repo" | "number">,
   yes: AeOwnerYes,
   sessionId: string | null,
 ) {
@@ -135,6 +143,12 @@ function aeMarkMerging(
     if (!list) return list;
     const items = list.items.map((item) => {
       const raw = item.pr as Record<string, unknown> | null | undefined;
+      const look = aeLookItemOf(item, pr.url);
+      if (look) {
+        if (item.own_press || !yes.coversLook || !aeLookSameHead(look, yes.head)) return item;
+        const { merge_stalled: _stalled, ...rest } = item;
+        return { ...rest, merging: true, pr: aeLookPrFacts(look, yes) };
+      }
       if (!raw || raw.url !== pr.url) return item;
       return {
         ...item,
@@ -173,8 +187,18 @@ function aeMarkMerging(
   );
 }
 
+/** The binding of a look card on the pull request at *url*, else null. */
+function aeLookItemOf(item: AeWaitingItem, url: string): AeLookBinding | null {
+  const bound = item.kind === "look" ? aeLookBinding(item.merge_pr) : null;
+  return bound && aeLookPrUrl(bound).toLowerCase() === url.toLowerCase() ? bound : null;
+}
+
 /** The item as the server lists it once its yes is gone: no merging mark, no yes. */
-function aeWithoutYes(item: AeWaitingList["items"][number], url: string) {
+function aeWithoutYes(item: AeWaitingItem, url: string): AeWaitingItem {
+  if (aeLookItemOf(item, url)) {
+    const { merging: _merging, merge_stalled: _stalled, ...rest } = item;
+    return { ...rest, pr: null };
+  }
   const pr = item.pr as Record<string, unknown> | null | undefined;
   if (!pr || pr.url !== url) return item;
   const { merging: _merging, ...rest } = item;

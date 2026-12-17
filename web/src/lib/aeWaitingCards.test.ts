@@ -314,4 +314,13 @@ describe("a merge wait that merges on its own", () => {
     ]);
     expect(aeMergingRows([merging], null)).toEqual([]);
   });
+
+  it("takes a look card whose yes is in off the questions, one row per pull request", () => {
+    const look = item({ id: "c1", kind: "look", pr, merging: true });
+    const stopped = item({ id: "c2", kind: "look", merge_stalled: true });
+    expect(aeChatQuestions([look, stopped], "s1").map((q) => q.id)).toEqual(["c2"]);
+    expect(aeInboxItems([look], null, "s1")).toEqual([]);
+    expect(aeCountsBySession({ items: [look, stopped] })).toEqual({ s1: 1 });
+    expect(aeMergingRows([look, merging], "s1").map((row) => row.item.id)).toEqual(["c1"]);
+  });
 });

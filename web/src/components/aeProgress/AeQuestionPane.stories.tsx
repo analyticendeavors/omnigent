@@ -215,6 +215,34 @@ const QUESTION_POPUP: ElicitationBlock = {
     ],
   },
 };
+/** A look card on a pull request, and that pull request as the server reads it. */
+const LOOK_SHA = "0123456789abcdef0123456789abcdef01234567";
+const LOOK: AeWaitingItem = {
+  ...BUDGET,
+  id: "card_look",
+  kind: "look",
+  text: "Look at the new menu before it merges",
+  choices: [],
+  pictures: [{ path: "/srv/out/menu.png", session_id: SESSION }],
+  asked_at: at(6),
+  merge_pr: { repo: "acme/widgets", number: 42, sha: LOOK_SHA, title: "Rework the widget menu" },
+};
+const LOOK_PR_CARD = {
+  repo: "acme/widgets",
+  number: 42,
+  title: "Rework the widget menu",
+  url: "https://github.com/acme/widgets/pull/42",
+  state: "open",
+  draft: false,
+  head_sha: LOOK_SHA,
+  head_ref: "menu",
+  base_ref: "main",
+  ci: { state: "passing", passing: 6, total: 6, failing: 0, pending: 0 },
+  mergeable: { state: "clean" },
+  review: { state: "none" },
+  merge: { allowed: true, reason: null, methods: ["squash"], default_method: "squash" },
+};
+
 const NO_POPUPS: ElicitationBlock[] = [];
 const NO_CODEX: { itemId: string; questions: { title: string }[] }[] = [];
 
@@ -249,6 +277,7 @@ function Frame({ answer, questions, open, page = false, popups = NO_POPUPS, queu
           bytes: content.length,
         });
       }
+      if (url.endsWith("/v1/ae/prs/acme/widgets/42")) return Response.json(LOOK_PR_CARD);
       if (url.includes("/progress") && !url.endsWith("/seen") && answer) {
         return Response.json(answer);
       }
@@ -424,6 +453,45 @@ export const PausedSlotsFull: Story = {
 /** A question that pauses the chat, answered in the open list. */
 export const PausedQuestion: Story = {
   args: { questions: [BUDGET], popups: [QUESTION_POPUP], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** The pull request changes a file only the owner may merge: their own Merge, one press. */
+export const LookOwnMerge: Story = {
+  args: { questions: [{ ...LOOK, own_press: "justfile" }], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** The yes is in but the merge gate stopped: the card is back, with Merge and Take it back. */
+export const LookMergeStopped: Story = {
+  args: { questions: [{ ...LOOK, merge_stalled: true }], open: true, page: true },
+  parameters: { layout: "fullscreen" },
+};
+/** After Looks good, merge for me: nothing on the owner, a merging row with Take it back. */
+export const LookMerging: Story = {
+  args: {
+    answer: AE_PROGRESS_PLAN_SAMPLE,
+    questions: [
+      {
+        ...LOOK,
+        merging: true,
+        pr: {
+          url: LOOK_PR_CARD.url,
+          repo: "acme/widgets",
+          number: 42,
+          title: LOOK_PR_CARD.title,
+          head: LOOK_SHA,
+          state: "open",
+          draft: false,
+          checks_passed: 4,
+          checks_total: 6,
+          review_recorded: true,
+          yes: { at: at(1), head: LOOK_SHA, covers_look: true },
+          look_approved: true,
+        },
+      },
+    ],
+    open: true,
+    page: true,
+  },
   parameters: { layout: "fullscreen" },
 };
 /** Two answers wait for the chat; Show opens their list over the chat, on a solid ground. */

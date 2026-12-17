@@ -606,6 +606,8 @@ export function QuestionCard({
           sessionId={item.session_id}
           pictures={stripPictures.length > 0 || choicePictures !== null}
           answered={done}
+          ownPress={item.own_press ?? null}
+          stalled={item.merge_stalled === true}
         />
       )}
       {prompt && (
