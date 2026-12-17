@@ -4445,8 +4445,10 @@ async def _execute_browser_tool(
         return json.dumps({"error": f"{tool_name} requires a session id"})
 
     # Strip the ``browser_`` prefix so the wire ``action`` matches the
-    # frozen contract (navigate / snapshot / click / type / screenshot).
+    # frozen contract (navigate / snapshot / click / type / press_key / screenshot).
     action = tool_name[len("browser_") :]
+    if action == "press_key" and not (isinstance(args.get("key"), str) and args["key"]):
+        return json.dumps({"error": "browser_press_key requires a key, e.g. Tab or Enter"})
     try:
         resp = await server_client.post(
             f"/v1/sessions/{conversation_id}/browser/action_request",

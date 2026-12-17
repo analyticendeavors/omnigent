@@ -48,7 +48,7 @@ SUBAGENT_WAKE_NOTICE_INSTRUCTION = (
 # composed system prompt must carry the preference explicitly.
 EMBEDDED_BROWSER_PRIORITY_INSTRUCTION = (
     "Embedded browser: the browser_navigate / browser_snapshot / "
-    "browser_click / browser_type / browser_screenshot tools drive the "
+    "browser_click / browser_type / browser_press_key / browser_screenshot tools drive the "
     "Omnigent app's embedded browser pane, which the user can watch "
     "alongside the chat. When asked to look at, open, or interact with a "
     "web page, prefer these embedded-browser tools over your own web "

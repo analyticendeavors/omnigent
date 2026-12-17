@@ -90,6 +90,7 @@ _ALWAYS_PRESENT_TOOLS: frozenset[str] = frozenset(
         "browser_snapshot",
         "browser_click",
         "browser_type",
+        "browser_press_key",
         "browser_screenshot",
     }
 )

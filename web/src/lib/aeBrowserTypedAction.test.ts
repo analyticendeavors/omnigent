@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  AE_DESKTOP_WALK_NOTE,
   aeIsBlankCapture,
   aeTypedActionParams,
   aeTypedBrowserAction,
@@ -43,6 +44,48 @@ describe("aeTypedActionParams", () => {
 
   it("never sends text for click", () => {
     expect(aeTypedActionParams("click", { ref: 1, text: "x" })).toEqual({ ref: 1 });
+  });
+});
+
+describe("aeTypedActionParams for press_key", () => {
+  it("sends the key alone", () => {
+    expect(aeTypedActionParams("press_key", { key: "Tab", stray: 1 })).toEqual({ key: "Tab" });
+  });
+
+  it("sends a ref with its snapshot_id, or a selector", () => {
+    expect(aeTypedActionParams("press_key", { key: "Enter", ref: 4, snapshot_id: "s" })).toEqual({
+      key: "Enter",
+      ref: 4,
+      snapshot_id: "s",
+    });
+    expect(aeTypedActionParams("press_key", { key: "Enter", selector: "#ok" })).toEqual({
+      key: "Enter",
+      selector: "#ok",
+    });
+  });
+
+  it("drops null values", () => {
+    expect(
+      aeTypedActionParams("press_key", {
+        key: "Escape",
+        ref: null,
+        snapshot_id: null,
+        selector: null,
+      }),
+    ).toEqual({ key: "Escape" });
+  });
+
+  it("passes a bad ref through so the shell refuses it", () => {
+    expect(aeTypedActionParams("press_key", { key: "Enter", ref: "5" })).toEqual({
+      key: "Enter",
+      ref: "5",
+    });
+  });
+});
+
+describe("AE_DESKTOP_WALK_NOTE", () => {
+  it("names the tool that reaches a dialog the tree leaves out", () => {
+    expect(AE_DESKTOP_WALK_NOTE).toContain("browser_press_key");
   });
 });
 

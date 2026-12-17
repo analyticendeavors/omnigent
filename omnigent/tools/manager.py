@@ -561,7 +561,7 @@ class ToolManager:
         """
         Auto-register the embedded-browser tools (``browser_navigate`` /
         ``browser_snapshot`` / ``browser_click`` / ``browser_type`` /
-        ``browser_screenshot``).
+        ``browser_press_key`` / ``browser_screenshot``).
 
         Framework-owned and always available so any agent can drive the
         desktop app's embedded browser without the spec opting in. The
@@ -574,6 +574,7 @@ class ToolManager:
         from omnigent.tools.builtins.browser import (
             BrowserClickTool,
             BrowserNavigateTool,
+            BrowserPressKeyTool,
             BrowserScreenshotTool,
             BrowserSnapshotTool,
             BrowserTypeTool,
@@ -584,6 +585,7 @@ class ToolManager:
             BrowserSnapshotTool,
             BrowserClickTool,
             BrowserTypeTool,
+            BrowserPressKeyTool,
             BrowserScreenshotTool,
         ):
             self._tools[_cls.name()] = _cls()

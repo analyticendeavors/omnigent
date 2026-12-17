@@ -989,7 +989,7 @@ export interface BrowserActionRequestEvent {
   type: "browser_action_request";
   /** Server-minted id; echoed on claim + result to resolve the parked Future. */
   actionId: string;
-  /** The bare verb: "navigate" | "snapshot" | "click" | "type" | "screenshot". */
+  /** The bare verb: "navigate" | "snapshot" | "click" | "type" | "press_key" | "screenshot". */
   action: string;
   /** Action-specific args (url, ref, selector, text, …); shape validated per-action. */
   args: Record<string, unknown>;

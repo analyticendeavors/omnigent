@@ -6,12 +6,16 @@ import pytest
 
 from omnigent.tools.builtins.browser import (
     BrowserNavigateTool,
+    BrowserPressKeyTool,
     BrowserScreenshotTool,
     BrowserSnapshotTool,
 )
 
 
-@pytest.mark.parametrize("tool", [BrowserNavigateTool, BrowserSnapshotTool, BrowserScreenshotTool])
+@pytest.mark.parametrize(
+    "tool",
+    [BrowserNavigateTool, BrowserSnapshotTool, BrowserPressKeyTool, BrowserScreenshotTool],
+)
 def test_description_names_agent_tab_and_reload(tool: type) -> None:
     text = tool.description()
     assert "Agent tab" in text

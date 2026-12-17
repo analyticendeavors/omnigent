@@ -113,17 +113,21 @@ async def test_browser_tool_posts_action_request_with_stripped_prefix() -> None:
 
 @pytest.mark.asyncio
 async def test_browser_tool_strips_prefix_for_every_action() -> None:
-    """Each of the five tools maps to the correct wire ``action``."""
+    """Each browser tool maps to the correct wire ``action``."""
     expected = {
         "browser_navigate": "navigate",
         "browser_snapshot": "snapshot",
         "browser_click": "click",
         "browser_type": "type",
+        "browser_press_key": "press_key",
         "browser_screenshot": "screenshot",
     }
     for tool_name, action in expected.items():
         client = _RecordingClient()
-        await _execute_browser_tool(tool_name, {}, server_client=client, conversation_id="conv_x")
+        args = {"key": "Tab"} if action == "press_key" else {}
+        await _execute_browser_tool(
+            tool_name, args, server_client=client, conversation_id="conv_x"
+        )
         assert client.calls[0][1]["action"] == action
 
 
@@ -188,6 +192,39 @@ async def test_browser_tool_requires_server_and_session() -> None:
     assert "requires a session id" in json.loads(out_no_conv)["error"]
 
 
+@pytest.mark.asyncio
+async def test_press_key_forwards_its_arguments() -> None:
+    """The key and its optional focus target reach the relay unchanged."""
+    client = _RecordingClient()
+    args = {"key": "Shift+Tab", "ref": 3, "snapshot_id": "s1"}
+    await _execute_browser_tool(
+        "browser_press_key", args, server_client=client, conversation_id="conv_x"
+    )
+    assert client.calls[0][1] == {"action": "press_key", "args": args}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args", [{}, {"key": ""}, {"key": 13}, {"selector": "button"}])
+async def test_press_key_without_a_key_never_reaches_the_app(args: dict) -> None:
+    """A call with no usable ``key`` is refused in the runner."""
+    client = _RecordingClient()
+    out = await _execute_browser_tool(
+        "browser_press_key", args, server_client=client, conversation_id="conv_x"
+    )
+    assert "requires a key" in json.loads(out)["error"]
+    assert client.calls == []
+
+
+def test_press_key_schema() -> None:
+    """``key`` is required and nothing outside the four names is accepted."""
+    from omnigent.tools.builtins.browser import BrowserPressKeyTool
+
+    params = BrowserPressKeyTool().get_schema()["function"]["parameters"]
+    assert set(params["properties"]) == {"key", "ref", "snapshot_id", "selector"}
+    assert params["required"] == ["key"]
+    assert params["additionalProperties"] is False
+
+
 # ── Framework-owned registration (always on, no spec opt-in) ─────
 
 _EXPECTED_BROWSER_NAMES = {
@@ -195,13 +232,14 @@ _EXPECTED_BROWSER_NAMES = {
     "browser_snapshot",
     "browser_click",
     "browser_type",
+    "browser_press_key",
     "browser_screenshot",
 }
 
 
 def test_browser_names_reserved_framework_owned() -> None:
     """
-    The five ``browser_*`` names are reserved in the builtin registry so
+    The ``browser_*`` names are reserved in the builtin registry so
     user specs can't shadow them, but they are FRAMEWORK-OWNED — like
     ``list_comments`` / ``update_comment``, they are NOT instantiable via
     ``get_builtin_tool`` (registration is ToolManager's job). This pins
@@ -218,7 +256,7 @@ def test_browser_names_reserved_framework_owned() -> None:
 def test_toolmanager_always_registers_browser_tools() -> None:
     """
     EVERY session — even a spec with NO ``tools.builtins`` declared — has
-    all five ``browser_*`` tools registered on its ToolManager. This is
+    all ``browser_*`` tools registered on its ToolManager. This is
     the invariant the earlier per-spec registration missed (agents fell
     back to WebFetch because no shipped spec declared browser_*).
     """
@@ -243,7 +281,7 @@ def test_browser_tools_in_native_relay_union() -> None:
 
 def test_native_relay_includes_browser_for_bare_spec() -> None:
     """
-    A spec with NO ``tools.builtins`` still surfaces all five
+    A spec with NO ``tools.builtins`` still surfaces all
     ``browser_*`` schemas on the native relay — because ToolManager
     always registers them, the relay (which filters ToolManager's
     schemas by the union) always emits them. The desktop app runs native

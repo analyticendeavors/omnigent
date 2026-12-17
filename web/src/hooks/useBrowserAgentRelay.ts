@@ -19,6 +19,7 @@ import { AGENT_BROWSER_TAB_ID } from "@/hooks/useBrowserTabs";
 import {
   AE_BLANK_CAPTURE_ERROR,
   AE_DESKTOP_WALK_NOTE,
+  AE_PRESS_KEY_UNSUPPORTED_ERROR,
   aeIsBlankCapture,
   aeTypedBrowserAction,
   type AeTypedBrowserBridge,
@@ -376,6 +377,16 @@ async function dispatch(
           `return 'ok'; })()`;
         const r = await (typed ?? desktop.browserExecute?.(conversationId, js));
         if (!r?.ok) return { ok: false, error: r?.error ?? "type failed" };
+        return { ok: true };
+      }
+      case "press_key": {
+        // AE: trusted keys only. A page script cannot press one, so there is no fallback.
+        const r = await aeTypedBrowserAction(desktop, conversationId, "press_key", args);
+        // A shell that predates the action says "Unsupported browser action".
+        if (!r || /unsupported browser action(?! argument)/i.test(r.error ?? "")) {
+          return { ok: false, error: AE_PRESS_KEY_UNSUPPORTED_ERROR };
+        }
+        if (!r.ok) return { ok: false, error: r.error ?? "key press failed" };
         return { ok: true };
       }
       default:

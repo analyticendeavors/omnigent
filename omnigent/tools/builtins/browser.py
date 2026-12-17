@@ -1,7 +1,7 @@
 """Schema-only ``browser_*`` builtin tool classes.
 
 These classes are the **tool surface only** — ``name()``,
-``description()`` and ``get_schema()``. They exist so the five
+``description()`` and ``get_schema()``. They exist so the
 embedded-browser tools are *advertised* to the LLM; they deliberately
 do NOT implement ``invoke()``.
 
@@ -13,7 +13,7 @@ no ``server_client``. Any call that reaches ``Tool.invoke`` here means
 the tool was misrouted to the server-side path — the base class raises
 ``NotImplementedError`` loudly in that case.
 
-Descriptions for the five browser tools that drive the Omnigent
+Descriptions for the browser tools that drive the Omnigent
 desktop app's embedded browser. Request-driven harnesses omit them when
 the turn starts without a stream subscriber; native harnesses have a
 session-scoped relay surface, but unclaimed calls still fail promptly.
@@ -25,7 +25,7 @@ from typing import Any
 
 from omnigent.tools.base import Tool
 
-# The five browser tools. Kept as a module constant so the registration
+# The browser tools. Kept as a module constant so the registration
 # factory in ``builtins/__init__.py`` and any test can reference the
 # canonical name set without re-listing it.
 BROWSER_TOOL_NAMES: frozenset[str] = frozenset(
@@ -34,6 +34,7 @@ BROWSER_TOOL_NAMES: frozenset[str] = frozenset(
         "browser_snapshot",
         "browser_click",
         "browser_type",
+        "browser_press_key",
         "browser_screenshot",
     }
 )
@@ -276,6 +277,82 @@ class BrowserTypeTool(Tool):
         }
 
 
+class BrowserPressKeyTool(Tool):
+    """Press one key or key combination with trusted input (schema only)."""
+
+    @classmethod
+    def name(cls) -> str:
+        """:returns: ``"browser_press_key"``."""
+        return "browser_press_key"
+
+    @classmethod
+    def description(cls) -> str:
+        """:returns: Human-readable description of the tool."""
+        return (
+            "Press one key in the embedded browser, as the user's keyboard would. "
+            "Use it when a dialog or menu shows on a browser_screenshot but not in "
+            "browser_snapshot: an open dialog usually has the keyboard focus, so "
+            "press Tab (or Shift+Tab, or the arrows in a menu) until the button you "
+            "want has the focus, take a browser_screenshot to check which one has "
+            "it, then press Enter or Space. Escape closes most dialogs. Never press "
+            "Enter or Space on a button you have not seen focused. `key` is a key "
+            "name (Enter, Tab, Escape, Space, Backspace, Delete, Insert, ArrowUp, "
+            "ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, F1 to "
+            "F12; names ignore case; Esc, Return and Del also work) or a single "
+            "character, after any of the modifiers Shift, Control (Ctrl), Alt "
+            "(Option), Meta (Cmd, Command) or ControlOrMeta joined with +, for "
+            "example Shift+Tab or ControlOrMeta+a. Paste shortcuts are refused "
+            "(use browser_type), and so is a key that would open the popup of a "
+            "native select or date, time or color input. To focus an element "
+            "first, pass `ref` with `snapshot_id`, or `selector`. Needs a recent "
+            "desktop app; an older one returns an error asking for an update." + AGENT_TAB_NOTE
+        )
+
+    def get_schema(self) -> dict[str, Any]:
+        """
+        Return the OpenAI-format tool schema.
+
+        :returns: Dict with ``"type": "function"`` and a
+            ``"function"`` sub-dict.
+        """
+        return {
+            "type": "function",
+            "function": {
+                "name": BrowserPressKeyTool.name(),
+                "description": BrowserPressKeyTool.description(),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "key": {
+                            "type": "string",
+                            "description": "The key to press, e.g. Tab, Shift+Tab or Enter.",
+                        },
+                        "ref": {
+                            "type": "integer",
+                            "description": (
+                                "Optional: element from a recent browser_snapshot "
+                                "to focus before the key."
+                            ),
+                        },
+                        "snapshot_id": {
+                            "type": "string",
+                            "description": "The snapshot_id the ref came from.",
+                        },
+                        "selector": {
+                            "type": "string",
+                            "description": (
+                                "Optional CSS selector of the element to focus before "
+                                "the key. Provide either ref or selector, not both."
+                            ),
+                        },
+                    },
+                    "required": ["key"],
+                    "additionalProperties": False,
+                },
+            },
+        }
+
+
 class BrowserScreenshotTool(Tool):
     """Capture a PNG screenshot of the browser pane (schema only)."""
 
@@ -326,5 +403,6 @@ BROWSER_TOOL_CLASSES: tuple[type[Tool], ...] = (
     BrowserSnapshotTool,
     BrowserClickTool,
     BrowserTypeTool,
+    BrowserPressKeyTool,
     BrowserScreenshotTool,
 )

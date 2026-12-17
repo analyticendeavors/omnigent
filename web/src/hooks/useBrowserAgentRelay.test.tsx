@@ -25,7 +25,7 @@ import { readArcaHostId, writeArcaHostId } from "@/lib/arcaHost";
 import { emitBrowserActionRequest } from "@/lib/browserActionBus";
 import type { BrowserActionRequestEvent } from "@/lib/events";
 import { SNAPSHOT_JS, useBrowserAgentRelay } from "./useBrowserAgentRelay";
-import { AE_DESKTOP_WALK_NOTE } from "@/lib/aeBrowserTypedAction";
+import { AE_DESKTOP_WALK_NOTE, AE_PRESS_KEY_UNSUPPORTED_ERROR } from "@/lib/aeBrowserTypedAction";
 import { AE_AGENT_TAB_HIDDEN_HINT, aeResetBrowserHostActive } from "@/lib/aeBrowserRevealAgentTab";
 import { writeSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
 
@@ -800,6 +800,39 @@ describe("useBrowserAgentRelay — action dispatch", () => {
     });
     await runAction(actionEvent("click", { ref: 9, text: "dropped" }));
     expect((postedResult().result as { error: string }).error).toBe("ref 9 not in snapshot");
+  });
+
+  it("AE: press_key sends only the key and its target through the typed bridge", async () => {
+    const browserPerformAction = vi.fn().mockResolvedValue({ ok: true, result: "ok" });
+    const bridge = installBridge({ browserPerformAction });
+    await runAction(actionEvent("press_key", { key: "Enter", selector: "#ok", ref: null, x: 1 }));
+    expect(browserPerformAction).toHaveBeenCalledWith(CONV, "press_key", {
+      key: "Enter",
+      selector: "#ok",
+    });
+    expect(bridge.browserExecute).not.toHaveBeenCalled();
+    expect((postedResult().result as { ok: boolean }).ok).toBe(true);
+  });
+
+  it.each([
+    ["has no typed bridge", undefined],
+    ["answers null", vi.fn().mockResolvedValue(null)],
+    [
+      "does not know the action",
+      vi.fn().mockResolvedValue({ ok: false, error: "Unsupported browser action" }),
+    ],
+  ])("AE: press_key on a shell that %s asks for an update", async (_name, perform) => {
+    const bridge = installBridge(perform ? { browserPerformAction: perform } : {});
+    await runAction(actionEvent("press_key", { key: "Tab" }));
+    expect(bridge.browserExecute).not.toHaveBeenCalled();
+    expect(postedResult().result).toEqual({ ok: false, error: AE_PRESS_KEY_UNSUPPORTED_ERROR });
+  });
+
+  it("AE: press_key keeps the shell's own refusal", async () => {
+    const error = "Control+v would paste the user's clipboard; type text with browser_type";
+    installBridge({ browserPerformAction: vi.fn().mockResolvedValue({ ok: false, error }) });
+    await runAction(actionEvent("press_key", { key: "Control+v" }));
+    expect(postedResult().result).toEqual({ ok: false, error });
   });
 
   it("AE: screenshot reports a blank capture as an error that names the Browser pane", async () => {

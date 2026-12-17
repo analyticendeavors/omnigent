@@ -13,7 +13,7 @@
  * desktop build) keep the `browserExecute` path and the AE snapshot walk.
  */
 
-export type AeTypedBrowserAction = "snapshot" | "click" | "type";
+export type AeTypedBrowserAction = "snapshot" | "click" | "type" | "press_key";
 
 export interface AeTypedBrowserBridge {
   browserPerformAction?: (
@@ -26,13 +26,21 @@ export interface AeTypedBrowserBridge {
 /** Build the params the way the legacy `findElJs` reads them: a numeric `ref`
  *  wins and carries its `snapshot_id`; any other `ref` falls back to `selector`;
  *  `type` always sends `text`, defaulting to "". The shell refuses any other key,
- *  a null value, and a `selector` that is not a string. */
+ *  a null value, and a `selector` that is not a string. `press_key` passes its
+ *  target through as given, so the shell refuses a bad one instead of the key
+ *  landing on whatever has the focus. */
 export function aeTypedActionParams(
   action: AeTypedBrowserAction,
   args: Record<string, unknown>,
 ): Record<string, unknown> {
   const params: Record<string, unknown> = {};
   if (action === "snapshot") return params;
+  if (action === "press_key") {
+    for (const name of ["key", "ref", "snapshot_id", "selector"]) {
+      if (args[name] != null) params[name] = args[name];
+    }
+    return params;
+  }
   if (typeof args.ref === "number") {
     params.ref = args.ref;
     if (typeof args.snapshot_id === "string") params.snapshot_id = args.snapshot_id;
@@ -50,7 +58,12 @@ export const AE_DESKTOP_WALK_NOTE =
   "This tree comes from the desktop app's own page walk (desktop 0.21 and later). It does " +
   "not enter shadow roots or iframes, leaves out dialogs rendered inside a zero-size or " +
   "hidden portal root, and has no size cap. If an element or dialog you expect is missing, " +
-  "call browser_screenshot to see the page.";
+  "call browser_screenshot to see the page. To reach a dialog that is on the screenshot " +
+  "but not in this tree, press Tab with browser_press_key until a screenshot shows the " +
+  "button you want has the focus, then press Enter.";
+
+export const AE_PRESS_KEY_UNSUPPORTED_ERROR =
+  "This desktop app is too old for key presses. Ask the user to update the Omnigent desktop app.";
 
 /** Run the action through the typed bridge, or return undefined when the shell
  *  has none, so the caller falls back to `browserExecute`. */

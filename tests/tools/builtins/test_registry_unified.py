@@ -155,6 +155,7 @@ def test_builtin_names_size_matches_registry() -> None:
                 "browser_snapshot",
                 "browser_click",
                 "browser_type",
+                "browser_press_key",
                 "browser_screenshot",
             }
         )

@@ -293,6 +293,7 @@ _BUILTIN_REGISTRY: dict[str, _BuiltinFactory | None] = {
     "browser_snapshot": None,
     "browser_click": None,
     "browser_type": None,
+    "browser_press_key": None,
     "browser_screenshot": None,
 }
 
