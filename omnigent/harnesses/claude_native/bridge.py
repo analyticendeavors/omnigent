@@ -1684,11 +1684,7 @@ def hold_approval_wait_marker(marker: Path) -> Iterator[None]:
     stop = threading.Event()
 
     def _refresh() -> None:
-        # Refresh only a marker that still exists: one removed on purpose (a
-        # fresh Claude launch clears the session's markers) must stay gone.
         while not stop.wait(APPROVAL_WAIT_MARKER_REFRESH_S):
-            if not marker.exists():
-                return
             touch_approval_wait_marker(marker)
 
     touch_approval_wait_marker(marker)
