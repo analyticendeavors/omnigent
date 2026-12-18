@@ -6,7 +6,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, CirclePlayIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   AE_START_CARD_QUERY_ROOT,
@@ -147,30 +147,41 @@ function Asked({ sessionId, card }: { sessionId: string; card: string }) {
     if (on !== null) aeSetStartCardOn(on);
   }, [on]);
   if (!query.data) return null;
-  return <Pressable card={card} facts={query.data} />;
+  return <Pressable card={card} facts={query.data} stamp={query.dataUpdatedAt} />;
 }
 
 function Pressable({
   card,
   facts,
+  stamp,
 }: {
   card: string;
   facts: NonNullable<Awaited<ReturnType<typeof aeFetchStartFacts>>>;
+  /** When the facts last came back; a card still asking after that may be pressed again. */
+  stamp: number;
 }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const flying = useRef(false);
   const holdId = aeHoldIdOf(card)!;
+  useEffect(() => {
+    if (!flying.current) setBusy(false);
+  }, [card, facts, stamp]);
   const press = async (answer: AeStartAnswer, parkId?: string) => {
-    if (busy) return;
+    if (flying.current || busy) return;
+    flying.current = true;
     setBusy(true);
     setError(null);
     try {
-      await aePressStart(holdId, answer, parkId);
-      if (parkId) overlayAeStatusIntoCaches(queryClient, parkId, "parked");
+      const { parked } = await aePressStart(holdId, answer, parkId);
+      if (parked) overlayAeStatusIntoCaches(queryClient, parked, "parked");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not reach the server. Try again.");
       setBusy(false);
+      void queryClient.invalidateQueries({ queryKey: [AE_START_CARD_QUERY_ROOT] });
+    } finally {
+      flying.current = false;
     }
   };
   return (

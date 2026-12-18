@@ -128,22 +128,32 @@ export async function aeFetchStartFacts(sessionId: string): Promise<AeStartFacts
   };
 }
 
+/** What a press did: the chat the server parked for it, if any. */
+export interface AePressed {
+  parked: string | null;
+}
+
 /**
- * Posts the press. A 409 means the card was answered already, from here or another device:
- * nothing more to do, so it resolves. Anything else that failed throws the server's words.
+ * Posts the press. Only a 409 with `same: true` (this card was answered that way already, from
+ * here or another device) counts as done; every other refusal or failure throws the server's
+ * words, so the card can show them and be pressed again.
  */
 export async function aePressStart(
   holdId: string,
   answer: AeStartAnswer,
   parkId?: string,
-): Promise<void> {
+): Promise<AePressed> {
   const res = await authenticatedFetch(`/v1/ae/held/${encodeURIComponent(holdId)}/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(parkId ? { answer, park_id: parkId } : { answer }),
   });
-  if (res.ok || res.status === 409) return;
-  const body = (await res.json().catch(() => null)) as { error?: { message?: unknown } } | null;
+  const body = (await res.json().catch(() => null)) as {
+    parked?: unknown;
+    error?: { message?: unknown; same?: unknown };
+  } | null;
+  if (res.ok) return { parked: typeof body?.parked === "string" ? body.parked : null };
+  if (res.status === 409 && body?.error?.same === true) return { parked: null };
   const message = body?.error?.message;
   throw new Error(
     typeof message === "string" ? message : `The server answered ${res.status}. Try again.`,

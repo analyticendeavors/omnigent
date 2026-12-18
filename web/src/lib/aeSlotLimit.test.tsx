@@ -147,15 +147,62 @@ describe("useAeSlotLimit", () => {
 });
 
 describe("aeRestingIdsOf", () => {
-  const by_status = { resting: [{ id: "a" }, { id: 4 }, null, { id: "b" }] };
+  // Shape of a real GET /v1/ae/capacity answer (the server spreads each status group
+  // to the top level), copied from the held messages server test with one resting row.
+  const row = (id: string) => ({
+    id,
+    title: "Busy",
+    status: "working",
+    live_status: null,
+    blocked: false,
+    failed: false,
+    started: 1700000000,
+    elapsed_s: 97582628,
+    next: null,
+    gate: null,
+    fork: null,
+    overflow: false,
+    task: null,
+    elapsed: "1129d 10h",
+    family: id,
+    helper: false,
+  });
+  const capacity = {
+    limit: 3,
+    helpers_count: false,
+    own_helper: null,
+    others_working: 0,
+    slots_used: 1,
+    moon: true,
+    now: "2026-12-18T08:30:28+00:00",
+    today: "2026-12-18",
+    timezone: "UTC",
+    working: [row("c6265312d9514f9694a6900d4f41b037")],
+    resting: [{ ...row("a"), quiet_since: 1700000100 }, { id: 4 }, null, row("b")],
+    blocked: [],
+    review: [],
+    parked: [],
+    reference: [],
+    unlabelled_running: [],
+  };
 
   it("reads the resting rows' ids of a capacity answer", () => {
-    expect(aeRestingIdsOf({ moon: true, by_status })).toEqual(["a", "b"]);
+    expect(aeRestingIdsOf(capacity)).toEqual(["a", "b"]);
   });
 
   it("is none when the server has the moon off, or an older server says nothing", () => {
-    expect(aeRestingIdsOf({ moon: false, by_status })).toEqual([]);
-    expect(aeRestingIdsOf({ by_status })).toEqual([]);
+    expect(aeRestingIdsOf({ ...capacity, moon: false })).toEqual([]);
+    expect(aeRestingIdsOf({ ...capacity, moon: undefined })).toEqual([]);
     expect(aeRestingIdsOf({ moon: true })).toEqual([]);
+  });
+
+  it("reaches the rules the sidebar reads", async () => {
+    mocks.fetch.mockResolvedValueOnce(json(200, capacity));
+    await expect(fetchAeSlotRules()).resolves.toEqual({
+      limit: 3,
+      helpersCount: false,
+      slotsUsed: 1,
+      restingIds: ["a", "b"],
+    });
   });
 });

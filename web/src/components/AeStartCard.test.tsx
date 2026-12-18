@@ -17,6 +17,11 @@ vi.mock("@/lib/identity", async (original) => ({
   ...(await original<object>()),
   authenticatedFetch: fetchMock,
 }));
+const overlayMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/aeStatusOverlay", async (original) => ({
+  ...(await original<object>()),
+  overlayAeStatusIntoCaches: overlayMock,
+}));
 
 const SID = "conv_a";
 const blank = { agent: null, depth: 0, turn: 0, timestamp: 0, responseId: "", itemId: "card" };
@@ -50,14 +55,16 @@ const posts = () =>
     .filter(([, init]) => init?.method === "POST")
     .map(([url, init]) => [url, JSON.parse(init.body)]);
 
-const draw = () =>
+const gets = () => fetchMock.mock.calls.filter(([, init]) => init?.method !== "POST");
+const draw = (client = new QueryClient()) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <AeStartCard sessionId={SID} />
     </QueryClientProvider>,
   );
 
 beforeEach(() => {
+  overlayMock.mockReset();
   fetchMock.mockReset();
   fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
     Promise.resolve(init?.method === "POST" ? json({ ok: true }) : json(facts)),
@@ -123,14 +130,64 @@ describe("AeStartCard", () => {
     }
   });
 
-  it("a press already answered elsewhere is no error", async () => {
+  it("a press already answered the same way, elsewhere, is no error", async () => {
     fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
-      Promise.resolve(init?.method === "POST" ? json({}, 409) : json(facts)),
+      Promise.resolve(
+        init?.method === "POST"
+          ? json({ error: { message: "This message was answered that way already.", same: true } }, 409)
+          : json(facts),
+      ),
     );
     draw();
     fireEvent.click(await screen.findByRole("button", { name: "Start it" }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a refused press clears busy, shows the server's words and asks for the facts again", async () => {
+    const refused = "That chat is no longer at work; the card has been refreshed.";
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        init?.method === "POST" ? json({ error: { message: refused } }, 409) : json(facts),
+      ),
+    );
+    draw();
+    fireEvent.click(await screen.findByRole("button", { name: /Park Drizzle/ }));
+    expect((await screen.findByRole("alert")).textContent).toBe(refused);
+    expect(screen.getByRole("button", { name: "Start it" })).not.toHaveProperty("disabled", true);
+    expect(overlayMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(gets().length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("draws the parked chat the server names, and only after a park that took", async () => {
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        init?.method === "POST"
+          ? json({ ok: true, answer: "park", parked: "c1", note: "kept" })
+          : json(facts),
+      ),
+    );
+    draw();
+    fireEvent.click(await screen.findByRole("button", { name: /Park StreamYard/ }));
+    await waitFor(() => expect(overlayMock).toHaveBeenCalledTimes(1));
+    expect(overlayMock.mock.calls[0]![1]).toBe("c1");
+  });
+
+  it("lets the buttons go again when the facts come back new", async () => {
+    const client = new QueryClient();
+    draw(client);
+    const start = await screen.findByRole("button", { name: "Start it" });
+    fireEvent.click(start);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await waitFor(() => expect(start).toHaveProperty("disabled", true));
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(init?.method === "POST" ? json({ ok: true }) : json({ ...facts, used: 3 })),
+    );
+    await act(() => client.invalidateQueries());
+    await screen.findByText("3 chats are at work. Start this one as the 4th?");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Start it" })).toHaveProperty("disabled", false),
+    );
   });
 
   it("says what failed and lets the person press again", async () => {

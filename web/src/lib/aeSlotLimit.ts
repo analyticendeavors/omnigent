@@ -36,9 +36,9 @@ export interface AeSlotRules {
   restingIds: string[];
 }
 
-/** The resting rows' ids of a capacity answer; none when its `moon` switch is off. */
-export function aeRestingIdsOf(answer: { moon?: unknown; by_status?: { resting?: unknown } }) {
-  const rows = answer.by_status?.resting;
+/** The top-level `resting` rows' ids of a capacity answer; none when its `moon` is off. */
+export function aeRestingIdsOf(answer: { moon?: unknown; resting?: unknown }) {
+  const rows = answer.resting;
   if (answer.moon !== true || !Array.isArray(rows)) return [];
   return rows.flatMap((row: { id?: unknown } | null) =>
     typeof row?.id === "string" ? [row.id] : [],
@@ -62,7 +62,7 @@ export function fetchAeSlotRules(): Promise<AeSlotRules> {
       helpers_count?: unknown;
       slots_used?: unknown;
       moon?: unknown;
-      by_status?: { resting?: unknown };
+      resting?: unknown;
     };
     const limit = parseAeSlotLimit(answer.limit);
     if (limit === null) throw new Error("GET /v1/ae/capacity carried no slot limit");
