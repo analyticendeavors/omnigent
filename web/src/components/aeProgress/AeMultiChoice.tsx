@@ -87,7 +87,8 @@ export function AeMultiChoice({
           const on = picked.has(index);
           return (
             <button
-              key={choice}
+              // oxlint-disable-next-line no-array-index-key -- the card's own order, never reordered; labels may repeat
+              key={index}
               type="button"
               role="checkbox"
               aria-checked={on}

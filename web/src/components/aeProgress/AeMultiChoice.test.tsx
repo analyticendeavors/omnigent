@@ -58,4 +58,22 @@ describe("AeMultiChoice", () => {
     for (const box of screen.getAllByRole("checkbox")) expect(box).toBeDisabled();
     expect(screen.getByTestId("ae-q-multi-send")).toBeDisabled();
   });
+
+  it("keeps each tick on its own tile when two choices share a label", () => {
+    const onSend = vi.fn();
+    render(
+      <AeMultiChoice
+        choices={["Yes", "Yes", "No"]}
+        details={["", "", ""]}
+        recommended={null}
+        busy={false}
+        onSend={onSend}
+      />,
+    );
+    const boxes = screen.getAllByRole("checkbox");
+    fireEvent.click(boxes[1]!);
+    expect(boxes.map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    fireEvent.click(screen.getByTestId("ae-q-multi-send"));
+    expect(onSend).toHaveBeenCalledWith("Yes");
+  });
 });
