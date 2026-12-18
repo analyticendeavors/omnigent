@@ -13184,6 +13184,22 @@ def test_hold_approval_wait_marker_refreshes_until_released(
     assert len(touches) == settled, "the refresher must stop when the block exits"
 
 
+def test_hold_approval_wait_marker_refresh_does_not_recreate_a_removed_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A marker removed while the hook is held stays gone across refresh ticks."""
+    monkeypatch.setattr(claude_native_bridge, "APPROVAL_WAIT_MARKER_REFRESH_S", 0.02)
+    marker = tmp_path / "approval-waits" / "digest.1234.wait"
+    marker.parent.mkdir()
+
+    with claude_native_bridge.hold_approval_wait_marker(marker):
+        assert marker.exists()
+        marker.unlink()
+        time.sleep(0.15)
+        assert not marker.exists()
+
+
 def test_augment_claude_args_registers_the_mcp_elicitation_hook_only_with_a_server(
     tmp_path: Path,
 ) -> None:

@@ -64,6 +64,31 @@ def test_live_hook_protects_a_prompt_even_during_a_torn_capture(
     assert not bridge.has_pending_user_prompt(native_bridge)
 
 
+def test_launch_clear_drops_a_dead_hooks_marker_that_still_blocks_delivery(
+    native_bridge: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A marker left by a hook killed with the old terminal blocks until the launch clears it."""
+    monkeypatch.setattr(bridge, "_capture_pane", lambda *_: "")
+    marker = _park_hook(native_bridge)
+    assert bridge.has_pending_user_prompt(native_bridge)
+    assert (
+        bridge.clear_session_approval_wait_markers("session-question", bridge_dir=native_bridge)
+        == 1
+    )
+    assert not marker.exists()
+    assert not bridge.has_pending_user_prompt(native_bridge)
+
+
+def test_launch_clear_leaves_another_sessions_markers_alone(native_bridge: Path) -> None:
+    """Only the named session's markers go."""
+    mine = _park_hook(native_bridge)
+    other = bridge.approval_wait_marker_path("session-other", bridge_dir=native_bridge)
+    bridge.touch_approval_wait_marker(other)
+    bridge.clear_session_approval_wait_markers("session-question", bridge_dir=native_bridge)
+    assert not mine.exists()
+    assert other.exists()
+
+
 @pytest.mark.parametrize(
     "pane",
     [
