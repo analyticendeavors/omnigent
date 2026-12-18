@@ -9,7 +9,7 @@ see the click.
 
 Layout (the contract shared with the guard hook):
 
-* Directory: ``$AE_REMEMBERED_TOOLS_DIR`` when set and non-empty, else
+* Directory: ``$AE_REMEMBERED_TOOLS_DIR`` when set and absolute, else
   ``${XDG_STATE_HOME:-$HOME/.local/state}/ae-remembered-tools``.
 * Marker: ``<dir>/<claude_session_id>/<tool_name>``, an empty regular file whose mtime is
   the grant time. The session id is Claude Code's session uuid (hook payload
@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import time
 from pathlib import Path
 
@@ -37,13 +38,44 @@ def remembered_tools_dir() -> Path:
     """
     Return the directory that holds the per-session marker folders.
 
-    :returns: ``$AE_REMEMBERED_TOOLS_DIR`` when set and non-empty, else the XDG state path.
+    A base value that is not an absolute path is ignored and the next rule applies.
+
+    :returns: ``$AE_REMEMBERED_TOOLS_DIR`` when set and absolute, else the XDG state path.
     """
     override = os.environ.get("AE_REMEMBERED_TOOLS_DIR", "")
-    if override:
+    if override and os.path.isabs(override):
         return Path(override)
-    state_home = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    state_home = os.environ.get("XDG_STATE_HOME", "")
+    if not (state_home and os.path.isabs(state_home)):
+        state_home = str(Path.home() / ".local" / "state")
     return Path(state_home) / "ae-remembered-tools"
+
+
+def clear_remembered_tools(claude_session_id: object) -> None:
+    """
+    Delete one Claude session's marker folder.
+
+    Claude's own session allow rule lives only in the process, so a fresh process for the
+    same uuid (``startup`` or a cold ``--resume``) must not inherit the markers. Never follows
+    a symlink: a symlinked session folder is left alone, and only regular files inside go.
+
+    :param claude_session_id: ``session_id`` from the hook payload.
+    :returns: None. A bad id, a missing folder or a symlink is a no-op.
+    :raises OSError: When a file cannot be removed; the caller reports it.
+    """
+    if not isinstance(claude_session_id, str) or not _SESSION_ID_RE.fullmatch(claude_session_id):
+        return
+    session_dir = remembered_tools_dir() / claude_session_id
+    try:
+        info = session_dir.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISDIR(info.st_mode):
+        return
+    for entry in session_dir.iterdir():
+        if stat.S_ISREG(entry.lstat().st_mode):
+            entry.unlink()
+    session_dir.rmdir()
 
 
 def prune_remembered_tools(root: Path, *, now: float | None = None) -> None:

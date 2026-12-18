@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from omnigent.harnesses.claude_native.ae_remembered_tools import (
+    clear_remembered_tools,
     prune_remembered_tools,
     record_remembered_tools,
     remembered_tools_dir,
@@ -119,3 +120,38 @@ def test_malformed_json_is_noop(root: Path) -> None:
     record_remembered_tools(SID, "{not json")
     record_remembered_tools(SID, "[]")
     assert not root.exists()
+
+
+def test_clear_removes_session_dir_and_keeps_others(root: Path) -> None:
+    other = "cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd"
+    record_remembered_tools(SID, _grant({"toolName": TOOL}))
+    record_remembered_tools(other, _grant({"toolName": TOOL}))
+    clear_remembered_tools(SID)
+    assert not (root / SID).exists()
+    assert (root / other / TOOL).exists()
+
+
+@pytest.mark.parametrize("sid", ["../x", "conv_abc123", "", None])
+def test_clear_bad_id_is_noop(root: Path, sid: object) -> None:
+    record_remembered_tools(SID, _grant({"toolName": TOOL}))
+    clear_remembered_tools(sid)
+    assert (root / SID / TOOL).exists()
+
+
+def test_clear_does_not_follow_symlinked_session_dir(root: Path, tmp_path: Path) -> None:
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "keep").touch()
+    root.mkdir()
+    (root / SID).symlink_to(victim, target_is_directory=True)
+    clear_remembered_tools(SID)
+    assert (victim / "keep").exists()
+    assert (root / SID).is_symlink()
+
+
+def test_relative_env_values_are_ignored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("AE_REMEMBERED_TOOLS_DIR", "relative/dir")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    assert remembered_tools_dir() == tmp_path / "state" / "ae-remembered-tools"
+    monkeypatch.setenv("XDG_STATE_HOME", "also/relative")
+    assert remembered_tools_dir() == Path.home() / ".local" / "state" / "ae-remembered-tools"

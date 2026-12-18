@@ -3188,3 +3188,56 @@ def test_permission_request_hook_output_unchanged_when_marker_write_raises(
     assert exit_code == 0
     assert captured.out == body
     assert "remember grant failed: disk full" in captured.err
+
+
+def _session_start_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> tuple[int, Path]:
+    """Run the default hook on a SessionStart with a remembered marker present."""
+    sid = "abababab-abab-abab-abab-abababababab"
+    marks = tmp_path / "marks"
+    (marks / sid).mkdir(parents=True)
+    (marks / sid / "mcp__m365__m365_email_reply").touch()
+    monkeypatch.setenv("AE_REMEMBERED_TOOLS_DIR", str(marks))
+    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    payload = {
+        "hook_event_name": "SessionStart",
+        "source": source,
+        "session_id": sid,
+        "transcript_path": str(tmp_path / "s.jsonl"),
+    }
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    code = claude_native_hook.main(["--bridge-dir", str(tmp_path / "bridge")])
+    return code, marks / sid
+
+
+@pytest.mark.parametrize(
+    ("source", "cleared"), [("startup", True), ("resume", True), ("compact", False)]
+)
+def test_session_start_clears_remembered_tools_only_for_a_new_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, cleared: bool
+) -> None:
+    """startup and resume drop the markers; compact keeps them."""
+    code, session_dir = _session_start_main(tmp_path, monkeypatch, source)
+    assert code == 0
+    assert session_dir.exists() is (not cleared)
+
+
+def test_session_start_output_unchanged_when_clear_raises(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing marker clear never changes the hook's stdout or exit code."""
+
+    def _boom(*_a: object, **_k: object) -> None:
+        raise OSError("read-only")
+
+    monkeypatch.setattr(
+        "omnigent.harnesses.claude_native.ae_remembered_tools.clear_remembered_tools", _boom
+    )
+    code, _ = _session_start_main(tmp_path, monkeypatch, "startup")
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out == ""
+    assert "clear remembered tools failed: read-only" in captured.err
