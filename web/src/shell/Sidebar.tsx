@@ -5477,8 +5477,9 @@ function ConversationRowImpl({
       title={isMobile ? (conversation.title ?? conversation.id) : undefined}
     >
       {/* Row 1: the session name. Working, needs-approval, unseen, and draft
-          markers render in the shared trailing indicator slot below. */}
-      <div className="flex w-full items-center">
+          markers render in the shared trailing indicator slot below. A resting
+          chat's moon greys the row (omnigent-ae). */}
+      <div className="flex w-full items-center has-[[data-ae-resting]]:text-muted-foreground">
         <AeTree.AeFamilyTreeIndent conversationId={conversation.id} selectionMode={selectionMode} />
         <AeConversationStatusIcon conversation={conversation} className="mr-1.5" />
         <AeFamilyDot conversationId={conversation.id} />

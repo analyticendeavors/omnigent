@@ -8,6 +8,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { useEffect, useSyncExternalStore } from "react";
 import { aeCachedConversationRows } from "@/lib/aeBadgeScope";
 import { aeStatusOf, isAeSlot } from "@/lib/aeLabels";
+import { aeSetRestingIds } from "@/lib/aeResting";
 import { AE_MASTER_CHAT_QUERY_KEY, readAeMasterChatId } from "@/lib/aeMasterChat";
 import { subscribeToQueryKeys } from "@/lib/aeQueryCacheSubscribe";
 import {
@@ -49,6 +50,7 @@ export function useAeServerSlots(): void {
       const rules = await fetchAeSlotRules();
       queryClient.setQueryData(AE_SLOT_LIMIT_QUERY_KEY, rules.limit);
       queryClient.setQueryData(AE_HELPERS_COUNT_QUERY_KEY, rules.helpersCount);
+      aeSetRestingIds(rules.restingIds);
       if (rules.slotsUsed === null) throw new Error("GET /v1/ae/capacity carried no slot count");
       return rules.slotsUsed;
     },

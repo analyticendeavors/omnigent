@@ -57,6 +57,8 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdow
 import { useAppName } from "@/lib/branding";
 import { cn } from "@/lib/utils";
 import { AeRabbitCard } from "@/components/AeRabbitCard";
+import { AeStartCard } from "@/components/AeStartCard";
+import { AE_START_PLACEHOLDER, aePendingHoldCard, useAeSwapOwns } from "@/lib/aeStartCard";
 import { QueuedMessagesStrip } from "@/pages/QueuedMessagesStrip";
 import {
   serverSwitcherHiddenForSurface,
@@ -2406,12 +2408,19 @@ function ComposerImpl(
   // lands while the user is typing, silently dropping their keystrokes.
   // Mirrored sub-agent prompts (targetSessionId set to a child session)
   // don't gate this session's inbox, so they don't lock it.
+  // The swap card's limit card leaves the box open: a typed line joins the saved message.
+  const swapOwns = useAeSwapOwns();
+  const swapCardUp = useChatStore((s) => {
+    const card = aePendingHoldCard(s.blocks, s.conversationId);
+    return card !== null && swapOwns(card);
+  });
   const hasPendingElicitation = useChatStore((s) =>
     s.blocks.some(
       (b) =>
         b.type === "elicitation" &&
         b.status === "pending" &&
-        (b.targetSessionId == null || b.targetSessionId === s.conversationId),
+        (b.targetSessionId == null || b.targetSessionId === s.conversationId) &&
+        !swapOwns(b.elicitationId),
     ),
   );
 
@@ -3739,6 +3748,7 @@ function ComposerImpl(
             label never peeks a nameless tray. */}
         {subAgentLabel ? <SubagentComposerTray label={subAgentLabel} /> : null}
         <AeRabbitCard sessionId={conversationId} />
+        <AeStartCard sessionId={conversationId} />
         <ComposerWorkspaceBar
           data-testid="composer-workspace-controls"
           className={cn(
@@ -3844,7 +3854,9 @@ function ComposerImpl(
                       ? "Waiting for agents…"
                       : isStreaming
                         ? "Send a follow-up (queued) — Esc to stop"
-                        : "Send a message…",
+                        : swapCardUp
+                          ? AE_START_PLACEHOLDER
+                          : "Send a message…",
           rows: 1,
           disabled:
             ((disabled || unreachable) && sendDisabledReason === null) ||

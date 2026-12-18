@@ -66,6 +66,7 @@ import {
 import { SCROLL_RESTORE_BUDGET_MS } from "@/shell/useScrollRestore";
 import { useAePublishDockQuestions } from "@/hooks/useAeActionDockItems";
 import { aeWithoutFamilyPrompts } from "@/lib/aeFamilyPrompts";
+import { useAeSwapOwns } from "@/lib/aeStartCard";
 
 export interface TranscriptProps {
   hostId: string | null | undefined;
@@ -177,7 +178,13 @@ function TranscriptImpl({
     sessionStatus,
   ]);
 
-  const pendingElicitations = useMemo(() => collectPendingElicitations(bubbles), [bubbles]);
+  // A limit card the swap card above the box answers is not shown twice (omnigent-ae).
+  const swapOwns = useAeSwapOwns();
+  const allPending = useMemo(() => collectPendingElicitations(bubbles), [bubbles]);
+  const pendingElicitations = useMemo(
+    () => allPending.filter((item) => !swapOwns(item.elicitationId)),
+    [allPending, swapOwns],
+  );
   // A reply still on its way retires the question too; one the server saved is not on its way.
   const replyOnItsWay = aeReplyOnItsWay(pendingUserMessages);
   const codexQuestions = useMemo(
@@ -186,8 +193,8 @@ function TranscriptImpl({
   );
   useAePublishDockQuestions(conversationId, pendingElicitations, codexQuestions);
   const streamBubbles = useMemo(
-    () => (pendingElicitations.length === 0 ? bubbles : stripPendingElicitations(bubbles)),
-    [bubbles, pendingElicitations.length],
+    () => (allPending.length === 0 ? bubbles : stripPendingElicitations(bubbles)),
+    [bubbles, allPending.length],
   );
   const committedUserIds = useMemo(() => {
     const ids = new Set<string>();

@@ -10,10 +10,12 @@ import {
   CirclePlayIcon,
   CircleParkingIcon,
   type LucideIcon,
+  MoonIcon,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Conversation } from "@/hooks/useConversations";
 import { type AeStatus, aeDisplayStatus } from "@/lib/aeLabels";
+import { useAeResting } from "@/lib/aeResting";
 import { cn } from "@/lib/utils";
 
 export const AE_STATUS_ICONS: Record<AeStatus, LucideIcon> = {
@@ -45,23 +47,27 @@ const TONES: Record<AeStatus, string> = {
 
 export interface AeStatusIconProps {
   status: AeStatus;
+  /** A working chat where nothing has moved for a while: a moon, muted (`lib/aeResting.ts`). */
+  resting?: boolean;
   className?: string;
 }
 
-export function AeStatusIcon({ status, className }: AeStatusIconProps) {
-  const Icon = AE_STATUS_ICONS[status];
-  const word = AE_STATUS_WORDS[status];
+export function AeStatusIcon({ status, resting = false, className }: AeStatusIconProps) {
+  const moon = resting && status === "working";
+  const Icon = moon ? MoonIcon : AE_STATUS_ICONS[status];
+  const word = moon ? "Resting" : AE_STATUS_WORDS[status];
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span
           data-testid="ae-status-icon"
           data-status={status}
+          data-ae-resting={moon ? "" : undefined}
           role="img"
           aria-label={word}
           className={cn(
             "inline-flex shrink-0 items-center justify-center",
-            TONES[status],
+            moon ? "text-muted-foreground" : TONES[status],
             className,
           )}
         >
@@ -82,10 +88,11 @@ export function AeConversationStatusIcon({
   conversation,
   className,
 }: {
-  conversation: Pick<Conversation, "labels" | "pending_elicitations_count">;
+  conversation: Pick<Conversation, "labels" | "pending_elicitations_count"> & { id?: string };
   className?: string;
 }) {
   const status = aeDisplayStatus(conversation);
+  const resting = useAeResting(conversation.id);
   if (status === null) return null;
-  return <AeStatusIcon status={status} className={className} />;
+  return <AeStatusIcon status={status} resting={resting} className={className} />;
 }

@@ -11,6 +11,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
 
 import {
   AE_SLOT_LIMIT_QUERY_KEY,
+  aeRestingIdsOf,
   fetchAeSlotLimit,
   fetchAeSlotRules,
   parseAeSlotLimit,
@@ -129,10 +130,10 @@ describe("useAeSlotLimit", () => {
     mocks.fetch.mockResolvedValueOnce(json(200, { limit: 6, helpers_count: true }));
     await refreshAeSlotLimit(qc);
     const fresh = await fetchAeSlotRules();
-    expect(fresh).toEqual({ limit: 6, helpersCount: true, slotsUsed: null });
+    expect(fresh).toEqual({ limit: 6, helpersCount: true, slotsUsed: null, restingIds: [] });
     expect(mocks.fetch.mock.calls.length).toBeGreaterThanOrEqual(2);
     finishOld(json(200, { limit: 3, helpers_count: false }));
-    await expect(old).resolves.toEqual({ limit: 3, helpersCount: false, slotsUsed: null });
+    await expect(old).resolves.toEqual({ limit: 3, helpersCount: false, slotsUsed: null, restingIds: [] });
   });
 
   it("stays on three when the route cannot answer", async () => {
@@ -142,5 +143,19 @@ describe("useAeSlotLimit", () => {
     renderProbe(new QueryClient());
     await waitFor(() => expect(mocks.fetch).toHaveBeenCalled());
     expect(screen.getByTestId("limit")).toHaveTextContent("3");
+  });
+});
+
+describe("aeRestingIdsOf", () => {
+  const by_status = { resting: [{ id: "a" }, { id: 4 }, null, { id: "b" }] };
+
+  it("reads the resting rows' ids of a capacity answer", () => {
+    expect(aeRestingIdsOf({ moon: true, by_status })).toEqual(["a", "b"]);
+  });
+
+  it("is none when the server has the moon off, or an older server says nothing", () => {
+    expect(aeRestingIdsOf({ moon: false, by_status })).toEqual([]);
+    expect(aeRestingIdsOf({ by_status })).toEqual([]);
+    expect(aeRestingIdsOf({ moon: true })).toEqual([]);
   });
 });

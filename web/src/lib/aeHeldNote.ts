@@ -10,4 +10,10 @@ export const AE_HELD_NOTE = {
   releasing: "Going in now.",
 } as const;
 
+/**
+ * The line while the swap card above the box asks instead (2026-12-18). Its button says
+ * "Start it"; the line says "press Start", as the voted picture has it.
+ */
+export const AE_HELD_NOTE_START = "Saved. Goes in when you press Start.";
+
 export type AeHeldState = keyof typeof AE_HELD_NOTE;

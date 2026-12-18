@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AE_STATUS_VALUES } from "@/lib/aeLabels";
 import { AeConversationStatusIcon, AeStatusIcon, AE_STATUS_WORDS } from "./AeStatusIcon";
+import { aeSetRestingIds } from "@/lib/aeResting";
 
 afterEach(cleanup);
 
@@ -49,5 +50,30 @@ describe("AeConversationStatusIcon", () => {
       />,
     );
     expect(screen.getByRole("img", { name: "Blocked" })).toHaveAttribute("data-status", "blocked");
+  });
+});
+
+describe("a resting chat", () => {
+  afterEach(() => aeSetRestingIds([]));
+
+  it("shows a muted moon in place of the working icon", () => {
+    renderIcon(<AeStatusIcon status="working" resting />);
+    const icon = screen.getByRole("img", { name: "Resting" });
+    expect(icon).toHaveAttribute("data-ae-resting");
+    expect(icon.className).toContain("text-muted-foreground");
+  });
+
+  it("is a working chat the server called resting, and only that", () => {
+    aeSetRestingIds(["conv_a", "conv_b"]);
+    const working = { labels: { "ae.status": "working" } };
+    renderIcon(<AeConversationStatusIcon conversation={{ id: "conv_a", ...working }} />);
+    expect(screen.getByRole("img", { name: "Resting" })).toBeTruthy();
+    cleanup();
+    renderIcon(<AeConversationStatusIcon conversation={{ id: "conv_c", ...working }} />);
+    expect(screen.getByRole("img", { name: "Working" })).toBeTruthy();
+    cleanup();
+    const parked = { id: "conv_b", labels: { "ae.status": "parked" } };
+    renderIcon(<AeConversationStatusIcon conversation={parked} />);
+    expect(screen.getByRole("img", { name: "Parked" })).toBeTruthy();
   });
 });

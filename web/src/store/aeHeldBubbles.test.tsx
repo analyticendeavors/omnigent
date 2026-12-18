@@ -17,7 +17,7 @@ import type { AnyBlock, BlockContext, MessageContentBlock } from "@/lib/blocks";
 import { aeActionInFlight, aeResetActionsInFlight } from "@/lib/aeQueuedActions";
 import { buildBubbles } from "@/lib/renderItems";
 import { ForkDialogContextProvider } from "@/shell/ForkDialogContext";
-import { aeAfterRead } from "./aeHeldBubbles";
+import { aeAfterRead, aeAroundCommand, aeNoteReceipt, type AeReceipt } from "./aeHeldBubbles";
 import {
   bindConversationForTest,
   handleSessionEvent,
@@ -836,5 +836,77 @@ describe("the other ways a message is sent", () => {
     expect(aeActionInFlight("card1")).toBeNull();
     const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
     expect(urls.filter((url) => url.includes("explain"))).toEqual([]);
+  });
+});
+
+describe("the findings left from the review of the first build", () => {
+  const blank = { agent: null, depth: 0, turn: 0, timestamp: 0, responseId: "", itemId: null };
+  const said = (text: string) => [{ type: "input_text", text }] as MessageContentBlock[];
+  const bubble = (n: number, more: Partial<PendingUserMessage> = {}): PendingUserMessage => ({
+    tempId: `pend_${n}`,
+    stableId: String(n).repeat(32),
+    content: said("/tidy the list"),
+    author: "ann",
+    createdAtS: 1_000,
+    aeHeld: { state: "held", lineId: `l${n}`, savedAt: 1_000 },
+    ...more,
+  });
+  const shown = (pending: PendingUserMessage[], blocks: AnyBlock[] = []) => ({
+    blocks,
+    pendingUserMessages: pending,
+    aeReceipts: [] as AeReceipt[],
+    isNativeTerminalSession: true,
+  });
+  const popHead = (s: ReturnType<typeof shown>) => ({
+    pendingUserMessages: s.pendingUserMessages.slice(1),
+  });
+  const card = (state: "pending" | "responded"): AnyBlock =>
+    ({
+      type: "elicitation",
+      ctx: { ...blank, itemId: "card" },
+      elicitationId: "elicit_hold_h1",
+      message: "",
+      phase: "input",
+      policyName: "ae_slot_cap",
+      contentPreview: "",
+      requestedSchema: {},
+      status: state,
+    }) as AnyBlock;
+  const event = { itemId: "item_9", name: "tidy", arguments: "the list" };
+
+  it("a command alike takes no saved line while the limit's card is open", () => {
+    const patch = aeAroundCommand(shown([bubble(1)], [card("pending")]), event, popHead);
+    expect(patch.pendingUserMessages?.map((p) => p.tempId) ?? ["pend_1"]).toEqual(["pend_1"]);
+    expect(patch.aeReceipts).toBeUndefined();
+    // Once the card is answered, the saved line can be the command.
+    const after = aeAroundCommand(shown([bubble(1)], [card("responded")]), event, popHead);
+    expect(after.pendingUserMessages).toEqual([]);
+  });
+
+  it("a duplicate's bubble on a native chat takes no item older than itself", () => {
+    const went = bubble(2, {
+      content: said("yes"),
+      aeHeld: { state: "delivered", lineId: "", savedAt: 0 },
+      createdAtS: 1_005,
+    });
+    const item = (at: number): AnyBlock => ({
+      type: "user_message",
+      ctx: { ...blank, itemId: `item_${at}`, createdAtS: at },
+      content: said("yes"),
+    });
+    const read = { due: new Set<string>(), typing: new Set<string>() };
+    expect(aeAfterRead(shown([went], [item(900)]), read).pendingUserMessages).toHaveLength(1);
+    expect(aeAfterRead(shown([went], [item(1_006)]), read).pendingUserMessages).toEqual([]);
+  });
+
+  it("a receipt about a saved message outlives 256 ordinary ones", () => {
+    let s = shown([bubble(3)]);
+    s = { ...s, aeReceipts: aeNoteReceipt(s, "item_saved", bubble(3).stableId) };
+    s = { ...s, pendingUserMessages: [] };
+    for (let n = 0; n < 300; n += 1) {
+      s = { ...s, aeReceipts: aeNoteReceipt(s, `item_${n}`, `${n}`.padStart(32, "x")) };
+    }
+    expect(s.aeReceipts).toHaveLength(256);
+    expect(s.aeReceipts.find((r) => r.itemId === "item_saved")).toMatchObject({ saved: true });
   });
 });

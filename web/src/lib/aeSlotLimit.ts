@@ -32,6 +32,17 @@ export interface AeSlotRules {
   helpersCount: boolean;
   /** `slots_used`, or `null` when the answer carried none. */
   slotsUsed: number | null;
+  /** The caller's resting chats (still working, nothing moved), when the server draws the moon. */
+  restingIds: string[];
+}
+
+/** The resting rows' ids of a capacity answer; none when its `moon` switch is off. */
+export function aeRestingIdsOf(answer: { moon?: unknown; by_status?: { resting?: unknown } }) {
+  const rows = answer.by_status?.resting;
+  if (answer.moon !== true || !Array.isArray(rows)) return [];
+  return rows.flatMap((row: { id?: unknown } | null) =>
+    typeof row?.id === "string" ? [row.id] : [],
+  );
 }
 
 let inFlightRules: Promise<AeSlotRules> | null = null;
@@ -50,12 +61,19 @@ export function fetchAeSlotRules(): Promise<AeSlotRules> {
       limit?: unknown;
       helpers_count?: unknown;
       slots_used?: unknown;
+      moon?: unknown;
+      by_status?: { resting?: unknown };
     };
     const limit = parseAeSlotLimit(answer.limit);
     if (limit === null) throw new Error("GET /v1/ae/capacity carried no slot limit");
     const used = answer.slots_used;
     const slotsUsed = typeof used === "number" && Number.isInteger(used) && used >= 0 ? used : null;
-    return { limit, helpersCount: answer.helpers_count === true, slotsUsed };
+    return {
+      limit,
+      helpersCount: answer.helpers_count === true,
+      slotsUsed,
+      restingIds: aeRestingIdsOf(answer),
+    };
   })();
   inFlightRules = request;
   const clear = () => {

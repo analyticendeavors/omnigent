@@ -7,7 +7,7 @@
 // Whether one went in is decided by its stable id: a receipt, an item under that id, or the
 // server's word. Only an item that cannot carry the id (a native chat's, a command's) is matched
 // by its words, and never for a line the server still lists.
-import { aeHeldText, type AeHold } from "@/lib/aeHeldMessages";
+import { AE_HOLD_CARD_PREFIX, aeHeldText, type AeHold } from "@/lib/aeHeldMessages";
 import type { AeHeldState } from "@/lib/aeHeldNote";
 import type { AnyBlock, MessageContentBlock } from "@/lib/blocks";
 import type { PostEventResponse } from "@/lib/sessionsApi";
@@ -30,6 +30,8 @@ export interface AeReceipt {
   early?: true;
   /** Matched by words alone, which proves nothing about a line the server still lists. */
   words?: true;
+  /** About a message the server saved: kept past the cap while others can go (see `note`). */
+  saved?: true;
 }
 
 /** What one look at the server says, beside what the page showed as saved when it asked. */
@@ -81,7 +83,8 @@ const isCommand = (p: PendingUserMessage, name: string, args: string): boolean =
 
 /** Whether an item under an id of its own reads as the message `p`, and is not older. */
 function readsAs(b: AnyBlock, p: PendingUserMessage, native: boolean): boolean {
-  if ((b.ctx.createdAtS ?? 0) < Math.floor(p.aeHeld?.savedAt ?? p.createdAtS ?? 0)) return false;
+  // `savedAt` is 0 on a bubble the server called a duplicate: then the bubble's own time bounds it.
+  if ((b.ctx.createdAtS ?? 0) < Math.floor(p.aeHeld?.savedAt || p.createdAtS || 0)) return false;
   if (b.ctx.createdBy && p.author && b.ctx.createdBy !== p.author) return false;
   if (b.type === "slash_command") return isCommand(p, b.name, b.arguments);
   if (b.type === "terminal_command") {
@@ -98,8 +101,19 @@ const isIn = (s: Pick<Shown, "blocks" | "aeReceipts">, stableId: string | undefi
   (s.aeReceipts.some((r) => !r.words && (r.itemId === stableId || r.stableId === stableId)) ||
     s.blocks.some((b) => b.ctx.itemId === stableId));
 
-const note = (receipts: AeReceipt[], receipt: AeReceipt): AeReceipt[] =>
-  [...receipts.filter((r) => r.itemId !== receipt.itemId), receipt].slice(-MAX_RECEIPTS);
+/**
+ * Past the cap the oldest receipt about an ordinary message goes first. A receipt about a saved
+ * one is what keeps a look the server answered late from showing it as saved again, and saved
+ * messages are few (one per press of the limit), so they never reach the cap between two looks.
+ */
+const note = (receipts: AeReceipt[], receipt: AeReceipt): AeReceipt[] => {
+  const all = [...receipts.filter((r) => r.itemId !== receipt.itemId), receipt];
+  if (all.length <= MAX_RECEIPTS) return all;
+  const drop = all.findIndex((r) => !r.saved);
+  return drop >= 0 && drop < all.length - 1
+    ? all.filter((_, i) => i !== drop)
+    : all.slice(-MAX_RECEIPTS);
+};
 
 /**
  * Take away the saved bubbles whose real message is among `items`: by id, then, for those that
@@ -119,7 +133,8 @@ function settle(s: Shown, items: AnyBlock[], byWords: (p: PendingUserMessage) =>
       const itemId = items.find((b) => b.ctx.itemId && isIts(b, p))?.ctx.itemId;
       if (!itemId) return true;
       used.add(itemId);
-      aeReceipts = note(aeReceipts, { itemId, stableId, early: true, ...(words && { words }) });
+      const receipt = { itemId, stableId, early: true, saved: true, ...(words && { words }) } as const;
+      aeReceipts = note(aeReceipts, receipt);
       return false;
     });
   const left = without(s.pendingUserMessages, (b, p) => b.ctx.itemId === p.stableId);
@@ -145,7 +160,13 @@ export function aeCameEarly(s: Shown, itemId: string, stableId?: string | null):
 export function aeNoteReceipt(s: Shown, itemId: string, stableId?: string | null): AeReceipt[] {
   const early = aeCameEarly(s, itemId, stableId);
   if (early && !stableId) return s.aeReceipts;
-  return note(s.aeReceipts, { itemId, ...(stableId && { stableId }), ...(early && { early }) });
+  const saved = early || s.pendingUserMessages.some((p) => p.aeHeld && p.stableId === stableId);
+  return note(s.aeReceipts, {
+    itemId,
+    ...(stableId && { stableId }),
+    ...(early && { early }),
+    ...(saved && stableId && { saved }),
+  });
 }
 
 /** `next` is the new list of messages on their way; the saved ones in `all` stay where they are. */
@@ -189,14 +210,25 @@ export const aeNamedBy =
 
 /**
  * A command's event names no message, so its words find the bubble: of two that read alike, an
- * ordinary one goes first, then one that is going in, then one that waits.
+ * ordinary one goes first, then one that is going in, then one that waits, but never while the
+ * limit's card is open.
  */
 export function aeAroundCommand<S extends Shown>(
   s: S,
   event: { itemId: string; name: string; arguments: string },
   rule: (s: S) => Partial<S>,
 ): Partial<S> {
-  const same = s.pendingUserMessages.filter((p) => isCommand(p, event.name, event.arguments));
+  // While the limit's card waits, no saved line has gone in: a command then is someone else's.
+  const waits = s.blocks.some(
+    (b) =>
+      b.type === "elicitation" &&
+      b.status === "pending" &&
+      b.elicitationId.startsWith(AE_HOLD_CARD_PREFIX),
+  );
+  const same = s.pendingUserMessages.filter(
+    (p) =>
+      !(waits && p.aeHeld?.state === "held") && isCommand(p, event.name, event.arguments),
+  );
   const it = aeFirstOut(same);
   const patch = aeAroundHeld(s, (p) => p === it, rule);
   if (!it?.aeHeld) return patch;
@@ -210,7 +242,7 @@ export const aeNoteWords = (
   p: PendingUserMessage | undefined,
 ): AeReceipt[] =>
   p?.aeHeld && p.stableId
-    ? note(aeReceipts, { itemId, stableId: p.stableId, early: true, words: true })
+    ? note(aeReceipts, { itemId, stableId: p.stableId, early: true, words: true, saved: true })
     : aeReceipts;
 
 export const aeFirstOut = (same: PendingUserMessage[]): PendingUserMessage | undefined =>
