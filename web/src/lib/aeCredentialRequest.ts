@@ -39,6 +39,23 @@ export interface AeCredentialRequest {
 
 /** How often a chat with an open or running request is read again. */
 export const AE_CREDENTIAL_POLL_MS = 5_000;
+/** How often a chat is read for a new request while the feature is on and nothing is open.
+ *  With the feature off the server says so and the chat is not read again. */
+export const AE_CREDENTIAL_IDLE_POLL_MS = 15_000;
+
+/** Error codes the server answers before anything runs, whatever their status: such an answer
+ *  is a refusal, never an outcome. Any other 5xx may have come after the run started. */
+const REFUSED_BEFORE_RUN = new Set(["credentials_off", "import_off"]);
+
+/** True when a failed answer proves the request was refused before anything ran. */
+export const aeCredentialRefusedBeforeRun = (status: number, code: string | null): boolean =>
+  status < 500 || (code !== null && REFUSED_BEFORE_RUN.has(code));
+
+export interface AeCredentialList {
+  /** False when the feature is off on this server; nothing is drawn or polled then. */
+  on: boolean;
+  requests: AeCredentialRequest[];
+}
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
@@ -103,38 +120,45 @@ export const aeCredentialOpen = (r: Pick<AeCredentialRequest, "state">): boolean
 export const aeCredentialRequestsKey = (sessionId: string) =>
   ["ae", "credential-requests", sessionId] as const;
 
+const OFF: AeCredentialList = { on: false, requests: [] };
+const NONE: readonly AeCredentialRequest[] = [];
+
 /** A chat's requests; none when the feature is off or the chat is not the user's own. */
-export async function fetchAeCredentialRequests(sessionId: string): Promise<AeCredentialRequest[]> {
+export async function fetchAeCredentialRequests(sessionId: string): Promise<AeCredentialList> {
   const res = await authenticatedFetch(
     `/v1/ae/sessions/${encodeURIComponent(sessionId)}/credential-requests`,
   );
-  if (res.status === 404) return [];
+  if (res.status === 404) return OFF;
   if (!res.ok) throw await apiErrorFromResponse(res);
   const body = (await res.json()) as { on?: unknown; requests?: unknown } | null;
-  if (!body || body.on !== true || !Array.isArray(body.requests)) return [];
-  return body.requests.flatMap((raw) => aeCredentialRequestOf(raw) ?? []);
+  if (!body || body.on !== true || !Array.isArray(body.requests)) return OFF;
+  return { on: true, requests: body.requests.flatMap((raw) => aeCredentialRequestOf(raw) ?? []) };
 }
 
-const NONE: readonly AeCredentialRequest[] = [];
+/** How long until the next read: soon while a request is open or running, slower while the
+ *  feature is on and the chat has none (an agent may file one), never while it is off. */
+export function aeCredentialPollMs(list: AeCredentialList | undefined): number | false {
+  if (!list?.on) return false;
+  return list.requests.some(aeCredentialOpen) ? AE_CREDENTIAL_POLL_MS : AE_CREDENTIAL_IDLE_POLL_MS;
+}
 
-/** A chat's requests: read on open, and on a timer only while one is open or running. */
+/** A chat's requests: read on open, then on the timer above while the page is visible. */
 export function useAeCredentialRequests(sessionId: string): readonly AeCredentialRequest[] {
   const { data } = useQuery({
     queryKey: aeCredentialRequestsKey(sessionId),
     queryFn: () => fetchAeCredentialRequests(sessionId),
     staleTime: AE_CREDENTIAL_POLL_MS,
     retry: false,
-    refetchInterval: (query) =>
-      query.state.data?.some(aeCredentialOpen) ? AE_CREDENTIAL_POLL_MS : false,
+    refetchInterval: (query) => aeCredentialPollMs(query.state.data),
   });
-  return data ?? NONE;
+  return data?.requests ?? NONE;
 }
 
 /** Read a chat's requests now; resolves when the answer, or its failure, is in. */
 export async function reloadAeCredentialRequests(
   queryClient: QueryClient,
   sessionId: string,
-): Promise<AeCredentialRequest[] | null> {
+): Promise<AeCredentialList | null> {
   const queryKey = aeCredentialRequestsKey(sessionId);
   await queryClient.cancelQueries({ queryKey });
   try {
