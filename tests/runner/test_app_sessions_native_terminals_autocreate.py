@@ -1172,6 +1172,67 @@ async def test_auto_create_claude_terminal_passes_session_effort(
 
 
 @pytest.mark.asyncio
+async def test_auto_create_claude_terminal_clears_stale_approval_markers_before_launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    A fresh Claude launch clears the session's approval-wait markers first.
+
+    A host restart can leave a marker from a hook that died with the old
+    terminal. The launch drops it with the launch's own bridge dir, before the
+    terminal starts, so the resume message is not refused as a pending prompt.
+
+    :param tmp_path: Pytest-provided temporary directory.
+    :param monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(claude_native_bridge, "_TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr(claude_native_bridge, "_BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:8000")
+    workspace = tmp_path / "workspace"
+    (workspace / ".omnigent").mkdir(parents=True)
+    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(workspace))
+    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / "config-home"))
+    monkeypatch.setattr(
+        "omnigent.harnesses.claude_native.forwarder.supervise_forwarder",
+        _no_op_forwarder,
+    )
+
+    captured: dict[str, Any] = {}
+    clears: list[tuple[str, Path | None, bool]] = []
+
+    def _record_clear(session_id: str, *, bridge_dir: Path | None = None) -> int:
+        """
+        Record one clear call and whether the terminal had launched yet.
+
+        :param session_id: Session whose markers are cleared.
+        :param bridge_dir: Bridge dir the clear was given.
+        :returns: Zero markers removed.
+        """
+        clears.append((session_id, bridge_dir, "spec" in captured))
+        return 0
+
+    monkeypatch.setattr(claude_native_bridge, "clear_session_approval_wait_markers", _record_clear)
+
+    fake_client = httpx.AsyncClient(
+        base_url="http://test-server",
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={"labels": {}})),
+    )
+    session_id = "f89fd41f6eefee45b2117ac0fcbc73fa"
+    await _auto_create_claude_terminal(
+        session_id,
+        _RecordingClaudeRegistry(captured),
+        lambda _sid, _evt: None,
+        server_client=fake_client,
+    )
+
+    assert clears == [(session_id, bridge_dir_for_bridge_id(session_id), False)]
+    assert "spec" in captured
+
+    await fake_client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_auto_create_claude_terminal_rejects_missing_recorded_workspace_before_setup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
