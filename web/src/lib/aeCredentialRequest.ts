@@ -45,7 +45,8 @@ export const AE_CREDENTIAL_IDLE_POLL_MS = 15_000;
 
 /** Error codes the server answers before anything runs, whatever their status: such an answer
  *  is a refusal, never an outcome. Any other 5xx may have come after the run started. */
-const REFUSED_BEFORE_RUN = new Set(["credentials_off", "import_off"]);
+// `admin_unknown` is the admin check that could not be asked, answered before the request is read.
+const REFUSED_BEFORE_RUN = new Set(["credentials_off", "import_off", "admin_unknown"]);
 
 /** True when a failed answer proves the request was refused before anything ran. */
 export const aeCredentialRefusedBeforeRun = (status: number, code: string | null): boolean =>
@@ -137,8 +138,13 @@ export async function fetchAeCredentialRequests(sessionId: string): Promise<AeCr
 
 /** How long until the next read: soon while a request is open or running, slower while the
  *  feature is on and the chat has none (an agent may file one), never while it is off. */
-export function aeCredentialPollMs(list: AeCredentialList | undefined): number | false {
-  if (!list?.on) return false;
+export function aeCredentialPollMs(
+  list: AeCredentialList | undefined,
+  failed = false,
+): number | false {
+  // A first read that failed has said nothing about the feature: try again, slowly.
+  if (!list) return failed ? AE_CREDENTIAL_IDLE_POLL_MS : false;
+  if (!list.on) return false;
   return list.requests.some(aeCredentialOpen) ? AE_CREDENTIAL_POLL_MS : AE_CREDENTIAL_IDLE_POLL_MS;
 }
 
@@ -149,7 +155,8 @@ export function useAeCredentialRequests(sessionId: string): readonly AeCredentia
     queryFn: () => fetchAeCredentialRequests(sessionId),
     staleTime: AE_CREDENTIAL_POLL_MS,
     retry: false,
-    refetchInterval: (query) => aeCredentialPollMs(query.state.data),
+    refetchInterval: (query) =>
+      aeCredentialPollMs(query.state.data, query.state.status === "error"),
   });
   return data?.requests ?? NONE;
 }

@@ -51,6 +51,7 @@ let onApprove: Reply;
 let approves: Record<string, unknown>[];
 let declines: number;
 let lists: number;
+let listFails: number;
 let client: QueryClient;
 
 beforeEach(() => {
@@ -60,6 +61,7 @@ beforeEach(() => {
   approves = [];
   declines = 0;
   lists = 0;
+  listFails = 0;
   onApprove = () => {
     rows = [sample({ ...rows[0], state: "done" })];
     return Response.json(rows[0]);
@@ -68,6 +70,10 @@ beforeEach(() => {
     const url = String(input);
     if (url.endsWith("/credential-requests")) {
       lists += 1;
+      if (listFails > 0) {
+        listFails -= 1;
+        return new Response("Bad gateway", { status: 502 });
+      }
       return Response.json({ on, requests: rows });
     }
     if (url.endsWith("/approve")) {
@@ -246,16 +252,24 @@ describe("AeCredentialCard", () => {
     expect(lists).toBe(1);
   });
 
-  it("shows a refusal the server made before anything ran", async () => {
-    onApprove = () =>
-      Response.json(
-        { error: { code: "credentials_off", message: "Credential requests are not set up" } },
-        { status: 503 },
-      );
+  it("shows a request after a first read that failed", async () => {
+    listFails = 1;
+    await open();
+    expect(screen.queryByTestId("ae-credential-card")).toBeNull();
+    await settle(AE_CREDENTIAL_IDLE_POLL_MS);
+    expect(card()).toBeTruthy();
+    expect(lists).toBe(2);
+  });
+
+  it("shows the admin check's refusal, made before anything ran", async () => {
+    const message =
+      "Could not check whether you can answer this request: the server's own sign-in check " +
+      "did not answer. Retry in a few seconds.";
+    onApprove = () => Response.json({ error: { code: "admin_unknown", message } }, { status: 503 });
     await open();
     fireEvent.click(approve());
     await settle();
-    expect(screen.getByRole("alert").textContent).toBe("Credential requests are not set up");
+    expect(screen.getByRole("alert").textContent).toBe(message);
   });
 
   it("stays unsure about any other 5xx", async () => {
@@ -283,6 +297,7 @@ describe("aeCredentialRequestOf", () => {
   it("trusts only a 4xx or a known pre-run code as a refusal", () => {
     expect(aeCredentialRefusedBeforeRun(409, "not_open")).toBe(true);
     expect(aeCredentialRefusedBeforeRun(503, "credentials_off")).toBe(true);
+    expect(aeCredentialRefusedBeforeRun(503, "admin_unknown")).toBe(true);
     expect(aeCredentialRefusedBeforeRun(503, null)).toBe(false);
     expect(aeCredentialRefusedBeforeRun(500, "internal")).toBe(false);
   });
