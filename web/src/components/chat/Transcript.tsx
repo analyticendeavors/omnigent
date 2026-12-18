@@ -12,6 +12,7 @@ import {
 import { Message, MessageContent } from "@/components/ai-elements/message";
 import { ElicitationCard } from "@/components/blocks/ApprovalCard";
 import { aePendingCodexQuestions, aeReplyOnItsWay } from "./aeCodexQuestions";
+import { AeCredentialCards } from "@/components/aeCredential/AeCredentialCard";
 import { AeSecretCards } from "@/components/aeSecret/AeSecretCard";
 import { AeSessionActivityLine } from "@/components/AeSessionActivity";
 import { CodexQuestionCard } from "./CodexQuestionCard";
@@ -451,6 +452,7 @@ function TranscriptImpl({
                     </Message>
                   ))}
                 <AeSecretCards sessionId={display.conversationId} />
+                <AeCredentialCards sessionId={display.conversationId} />
                 {/* Status line: working, quiet, waiting, or paused for a schedule. */}
                 <AeSessionActivityLine showsWorking={showWorkingIndicator} />
                 {/* Managed-sandbox stage cue; only when Working is absent. */}
