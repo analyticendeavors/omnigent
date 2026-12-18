@@ -4,7 +4,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { aePendingCodexQuestions } from "@/components/chat/aeCodexQuestions";
+import { aePendingCodexQuestions, aeReplyOnItsWay } from "@/components/chat/aeCodexQuestions";
 import { computeIsWorking, isBackgroundTasksOnly } from "@/components/chat/chatBubbleParts";
 import { useChildSessions, type ChildSessionInfo } from "@/hooks/useChildSessions";
 import type { Conversation } from "@/hooks/useConversations";
@@ -442,8 +442,8 @@ export function useAeChatActivity(showsWorking: boolean): AeChatActivity {
   const tasks = useAeScheduledTasks();
   const agents = useMemo(() => aeRunningAgentChips(children), [children]);
   const pendingQuestions = useMemo(
-    () => aePendingQuestionCount(blocks, conversationId, pendingMessages.length > 0),
-    [blocks, conversationId, pendingMessages.length],
+    () => aePendingQuestionCount(blocks, conversationId, aeReplyOnItsWay(pendingMessages)),
+    [blocks, conversationId, pendingMessages],
   );
   const createdIds = useMemo(() => createdScheduleIds(blocks), [blocks]);
   const step = useMemo(() => aeCurrentStep(blocks), [blocks]);

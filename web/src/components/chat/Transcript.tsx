@@ -11,7 +11,7 @@ import {
 } from "@/components/ai-elements/conversation";
 import { Message, MessageContent } from "@/components/ai-elements/message";
 import { ElicitationCard } from "@/components/blocks/ApprovalCard";
-import { aePendingCodexQuestions } from "./aeCodexQuestions";
+import { aePendingCodexQuestions, aeReplyOnItsWay } from "./aeCodexQuestions";
 import { AeSecretCards } from "@/components/aeSecret/AeSecretCard";
 import { AeSessionActivityLine } from "@/components/AeSessionActivity";
 import { CodexQuestionCard } from "./CodexQuestionCard";
@@ -179,7 +179,7 @@ function TranscriptImpl({
 
   const pendingElicitations = useMemo(() => collectPendingElicitations(bubbles), [bubbles]);
   // A reply still on its way retires the question too; one the server saved is not on its way.
-  const replyOnItsWay = pendingUserMessages.some((p) => !p.aeHeld);
+  const replyOnItsWay = aeReplyOnItsWay(pendingUserMessages);
   const codexQuestions = useMemo(
     () => (replyOnItsWay ? [] : pendingCodexQuestions(blocks)),
     [blocks, replyOnItsWay],
