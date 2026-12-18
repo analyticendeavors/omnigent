@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { showToast } from "@/components/ui/toast";
 import { AE_BTN, AE_BTN_MAIN } from "@/lib/aeButtonLook";
-import { aeMarkFixing } from "@/lib/aeConflictFix";
+import { AE_FIX_HOLD_MS, aeMarkFixing } from "@/lib/aeConflictFix";
 import { aeClock } from "@/lib/aeProgress";
 import { aeFixConflicts } from "@/lib/aeWaitingInbox";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
@@ -47,12 +47,22 @@ export function AeFixConflicts({
   const [busy, setBusy] = useState(false);
   // The instant echo of a click, until the shared list says the fix is the chat's.
   const [sentHere, setSentHere] = useState<Sent | null>(null);
+  // It also ends when the list shows another send (a new head's) or after the hold, so a fix
+  // that never became the chat's cannot leave a dead chip.
+  const other = sentHere !== null && sentAt != null && Math.abs(sentAt - sentHere.at) > 1;
   useEffect(() => {
-    if (fixing) setSentHere(null);
-  }, [fixing]);
+    if (fixing || other) setSentHere(null);
+  }, [fixing, other]);
+  useEffect(() => {
+    if (sentHere === null) return;
+    const timer = setTimeout(() => setSentHere(null), AE_FIX_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [sentHere]);
   const sent: Sent | null = fixing
     ? { at: sentAt ?? 0, to: sentTo ?? sessionId, title: sentToTitle ?? null }
-    : sentHere;
+    : other
+      ? null
+      : sentHere;
   const fix = async () => {
     setBusy(true);
     try {

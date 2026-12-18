@@ -147,7 +147,7 @@ describe("AeLookApprove", () => {
     expect(pr.getAttribute("href")).toBe("https://github.com/acme/widgets/pull/42");
   });
 
-  it("approves with a cookie POST and an empty body", async () => {
+  it("approves with a cookie POST naming the head the card shows", async () => {
     renderApprove();
     fireEvent.click(screen.getByTestId("ae-q-look-approve"));
     await waitFor(() =>
@@ -156,7 +156,7 @@ describe("AeLookApprove", () => {
     const [url, init] = mocks.fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/v1/ae/cards/card1/approve-look");
     expect(init.method).toBe("POST");
-    expect(init.body).toBe("{}");
+    expect(JSON.parse(init.body as string)).toEqual({ sha: SHA });
     expect(init.credentials).toBe("same-origin");
     expect(new Headers(init.headers).has("Authorization")).toBe(false);
   });
@@ -477,6 +477,16 @@ describe("AeLookApprove: the card follows the live head", () => {
     await waitFor(() => expect(calls(YES_URL, "POST")).toHaveLength(1));
     const [, init] = calls(YES_URL, "POST")[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string).sha).toBe(LIVE);
+  });
+
+  it("approves only the head it names: Approve only sends the live head", async () => {
+    routes();
+    renderApprove("sess1", false, { liveHead: LIVE });
+    fireEvent.click(await screen.findByTestId("ae-q-look-approve"));
+    const approve = "/v1/ae/cards/card1/approve-look";
+    await waitFor(() => expect(calls(approve, "POST")).toHaveLength(1));
+    const [, init] = calls(approve, "POST")[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ sha: LIVE });
   });
 
   it("names the move from the filed head once the card itself moved", () => {

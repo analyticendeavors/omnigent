@@ -15,7 +15,7 @@ vi.mock("@/lib/routing", () => ({
 
 import { AeFixConflicts } from "./AeFixConflicts";
 import { AeFixingRow } from "./AeFixingRow";
-import { aeResetFixMarks } from "@/lib/aeConflictFix";
+import { AE_FIX_HOLD_MS, aeResetFixMarks } from "@/lib/aeConflictFix";
 import {
   AE_WAITING_QUERY_KEY,
   aeResetWaitingTag,
@@ -176,6 +176,58 @@ describe("Fix conflicts on every surface at once", () => {
     expect(
       within(screen.getByTestId("timeline")).getByTestId("ae-fix-conflicts"),
     ).toHaveTextContent(/^Sent to Builder/);
+  });
+});
+
+describe("the click's own echo", () => {
+  /** The fix route answers with a send at `sentAt` seconds. */
+  function sends(sentAt: number) {
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/v1/ae/prs/fix-conflicts") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            message: "Fix conflicts: merge main in.",
+            session_id: "conv_b",
+            session_title: "Builder",
+            sent_at: sentAt,
+          }),
+        };
+      }
+      if (init?.method === "POST") {
+        return { ok: true, status: 200, json: async () => ({ queue_id: "qa_1" }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+  }
+  const props = { sessionId: "s1", prUrl: URL, nowMs: NOW };
+
+  async function press(view: ReturnType<typeof render>) {
+    fireEvent.click(screen.getByTestId("ae-fix-conflicts"));
+    await act(async () => {});
+    expect(screen.getByTestId("ae-fix-conflicts")).toHaveTextContent(/^Sent to Builder/);
+    return view;
+  }
+
+  it("ends after the hold when the list never lists the fix as the chat's", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    sends(NOW / 1000);
+    await press(render(withClient(<AeFixConflicts {...props} />)));
+    act(() => {
+      vi.advanceTimersByTime(AE_FIX_HOLD_MS);
+    });
+    expect(screen.getByTestId("ae-fix-conflicts")).toHaveTextContent("Fix conflicts");
+    expect(screen.getByTestId("ae-fix-conflicts")).toBeEnabled();
+  });
+
+  it("ends at once when the list shows another send", async () => {
+    sends(NOW / 1000);
+    const view = await press(render(withClient(<AeFixConflicts {...props} />)));
+    view.rerender(withClient(<AeFixConflicts {...props} sentAt={NOW / 1000 + 600} />));
+    expect(screen.getByTestId("ae-fix-conflicts")).not.toHaveTextContent(/^Sent/);
   });
 });
 

@@ -751,6 +751,7 @@ export function AeProgressSheet({
     <AeWaitingInbox items={others} sessionId={sessionId} nowMs={nowMs} byChat={isMaster} />
   );
   const folded = list && view !== null && !unfolded;
+  const fixing = aeFixingRows(waiting, sessionId, family, isMaster);
   const timeline = view && (
     <>
       {view.plan && <SinceBand seen={seen} nowMs={nowMs} />}
@@ -764,12 +765,21 @@ export function AeProgressSheet({
             nowMs={nowMs}
             sessionId={sessionId ?? null}
             merging={aeMergingRows(waiting, sessionId)}
-            fixing={aeFixingRows(waiting, sessionId, family, isMaster)}
+            fixing={fixing}
           />
           {inboxBox}
         </>
       ) : (
-        <OldHeader view={view} nowMs={nowMs} />
+        <>
+          <OldHeader view={view} nowMs={nowMs} />
+          {fixing.length > 0 && (
+            <section aria-label="Fixes sent" className="mt-2.5 px-1.5 py-1">
+              {fixing.map((item) => (
+                <AeFixingRow key={item.id} item={item} nowMs={nowMs} />
+              ))}
+            </section>
+          )}
+        </>
       )}
       {!view.plan && inboxBox}
       <Asks view={view} nowMs={nowMs} />

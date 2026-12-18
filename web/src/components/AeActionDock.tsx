@@ -954,9 +954,9 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     popups.length,
   );
   // The first thing on the owner, named on the track when no finish can be told. A merge with
-  // the owner's yes in is not on them: it merges on its own.
+  // the owner's yes in is not on them: it merges on its own. Nor is a conflict whose fix is sent.
   const firstOwn = aeWaitingOrder(waiting ?? []).find(
-    (i) => !i.merging && aeWaitingIsOwn(i, sessionId, family),
+    (i) => !i.merging && !i.fixing && aeWaitingIsOwn(i, sessionId, family),
   );
   // The owner's acts the server holds for this chat and its helpers until they are free.
   const ownQueued = useMemo(

@@ -1223,6 +1223,41 @@ describe("a merge wait with the owner's yes at its head", () => {
     await waitFor(async () => expect(await track()).toHaveTextContent("after your merge"));
   });
 
+  /** A conflict on this chat's pull request, its fix sent to the chat when `fixing`. */
+  const conflict = (fixing: boolean) =>
+    ({
+      id: "conflict:example/policies#625",
+      kind: "conflict",
+      text: "PR #625 (example/policies) conflicts with main: Tidy the policies",
+      choices: [],
+      pictures: [],
+      session_id: SID,
+      session_title: "Policy cleanup",
+      asked_at: AE_PROGRESS_MERGING_NOW_MS / 1000 - 600,
+      url: "https://github.com/example/policies/pull/625",
+      can_fix: true,
+      fix_sent_at: fixing ? AE_PROGRESS_MERGING_NOW_MS / 1000 - 60 : null,
+      ...(fixing ? { fixing: true, fix_sent_to: SID, fix_chat_busy: true } : {}),
+    }) as AeWaitingItem;
+
+  it("never names a conflict whose fix is sent as what the track waits on", async () => {
+    const held = { ...AE_PROGRESS_MERGING_SAMPLE, finish_basis: "lower_bound", behind_you: 1 };
+    setup(held, null, [conflict(true)]);
+    await waitFor(async () => expect(await track()).toHaveTextContent("3 left"));
+    expect(await track()).not.toHaveTextContent("after your");
+    cleanup();
+    setup(held, null, [conflict(false)]);
+    await waitFor(async () => expect(await track()).toHaveTextContent("after your merge"));
+  });
+
+  it("lists a sent fix in a timeline with no plan", async () => {
+    setup(AE_PROGRESS_SAMPLE, null, [conflict(true)]);
+    const sheet = await openSheet();
+    expect(within(sheet).getByTestId("ae-fixing-row")).toHaveTextContent(
+      /^PR #625 conflict: fix sent .+, working$/,
+    );
+  });
+
   it("a yes a new push voided counts on the owner as before", async () => {
     setup(AE_PROGRESS_MERGE_ON_YOU_SAMPLE, null, [
       aeMergingItemSample(SID, false) as AeWaitingItem,

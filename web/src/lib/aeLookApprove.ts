@@ -31,15 +31,16 @@ export const aeLookRef = (b: AeLookBinding) => `${b.repo}#${b.number}`;
 /** The head as GitHub shows it short. */
 export const aeLookShortSha = (b: AeLookBinding) => b.sha.slice(0, 7);
 
-/** `POST /v1/ae/cards/{id}/approve-look` with the browser's cookie. Throws the server's sentence. */
-export async function approveAeLook(cardId: string): Promise<void> {
+/** `POST /v1/ae/cards/{id}/approve-look` with the browser's cookie and the head the card showed,
+ *  so a card the server moved since approves nothing unseen. Throws the server's sentence. */
+export async function approveAeLook(cardId: string, sha: string): Promise<void> {
   let res: Response;
   try {
     res = await authenticatedFetch(`/v1/ae/cards/${encodeURIComponent(cardId)}/approve-look`, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: "{}",
+      body: JSON.stringify({ sha }),
     });
   } catch {
     throw new Error("Could not reach the server, so nothing was approved. Try again.");

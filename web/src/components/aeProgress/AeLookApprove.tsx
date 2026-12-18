@@ -128,7 +128,7 @@ export function AeLookApprove({
   const approve = () => {
     if (done || answered) return;
     run(async () => {
-      await approveAeLook(cardId);
+      await approveAeLook(cardId, binding.sha);
       setDone(true);
     });
   };
