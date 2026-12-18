@@ -3,7 +3,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { aeCredentialRequestOf } from "@/lib/aeCredentialRequest";
+import {
+  AE_CREDENTIAL_IDLE_POLL_MS,
+  aeCredentialRefusedBeforeRun,
+  aeCredentialRequestOf,
+} from "@/lib/aeCredentialRequest";
 import { useChatStore } from "@/store/chatStore";
 import { AeCredentialCards } from "./AeCredentialCard";
 
@@ -46,6 +50,7 @@ let on: boolean;
 let onApprove: Reply;
 let approves: Record<string, unknown>[];
 let declines: number;
+let lists: number;
 let client: QueryClient;
 
 beforeEach(() => {
@@ -54,13 +59,17 @@ beforeEach(() => {
   on = true;
   approves = [];
   declines = 0;
+  lists = 0;
   onApprove = () => {
     rows = [sample({ ...rows[0], state: "done" })];
     return Response.json(rows[0]);
   };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.endsWith("/credential-requests")) return Response.json({ on, requests: rows });
+    if (url.endsWith("/credential-requests")) {
+      lists += 1;
+      return Response.json({ on, requests: rows });
+    }
     if (url.endsWith("/approve")) {
       approves.push(JSON.parse(init!.body as string));
       return onApprove();
@@ -212,6 +221,51 @@ describe("AeCredentialCard", () => {
     expect(card()).toBeTruthy();
   });
 
+  it("shows a request filed after the chat opened with none", async () => {
+    rows = [];
+    await open();
+    expect(screen.queryByTestId("ae-credential-card")).toBeNull();
+    rows = [sample()];
+    await settle(AE_CREDENTIAL_IDLE_POLL_MS);
+    expect(card()).toBeTruthy();
+  });
+
+  it("shows a new request in a chat whose only request had ended", async () => {
+    rows = [sample({ id: "req-old", state: "done" })];
+    await open();
+    expect(screen.queryByTestId("ae-credential-card")).toBeNull();
+    rows = [sample({ id: "req-old", state: "done" }), sample()];
+    await settle(AE_CREDENTIAL_IDLE_POLL_MS);
+    expect(card().getAttribute("data-ae-credential")).toBe(ID);
+  });
+
+  it("reads once and stops while the feature is off", async () => {
+    on = false;
+    await open();
+    await settle(AE_CREDENTIAL_IDLE_POLL_MS * 4);
+    expect(lists).toBe(1);
+  });
+
+  it("shows a refusal the server made before anything ran", async () => {
+    onApprove = () =>
+      Response.json(
+        { error: { code: "credentials_off", message: "Credential requests are not set up" } },
+        { status: 503 },
+      );
+    await open();
+    fireEvent.click(approve());
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("Credential requests are not set up");
+  });
+
+  it("stays unsure about any other 5xx", async () => {
+    onApprove = () => new Response("Bad gateway", { status: 502 });
+    await open();
+    fireEvent.click(approve());
+    await settle();
+    expect(screen.getByRole("alert").textContent).toContain("Not sure it ran");
+  });
+
   it("hides a request that had already ended before the chat opened", async () => {
     rows = [sample({ state: "done" })];
     await open();
@@ -224,6 +278,13 @@ describe("aeCredentialRequestOf", () => {
     const r = aeCredentialRequestOf(sample({ credentials: [option("other", "Not a candidate")] }));
     expect(r?.options).toEqual([]);
     expect(r?.match).toBe("missing");
+  });
+
+  it("trusts only a 4xx or a known pre-run code as a refusal", () => {
+    expect(aeCredentialRefusedBeforeRun(409, "not_open")).toBe(true);
+    expect(aeCredentialRefusedBeforeRun(503, "credentials_off")).toBe(true);
+    expect(aeCredentialRefusedBeforeRun(503, null)).toBe(false);
+    expect(aeCredentialRefusedBeforeRun(500, "internal")).toBe(false);
   });
 
   it("refuses a record with an unknown state", () => {

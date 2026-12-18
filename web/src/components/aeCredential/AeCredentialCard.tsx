@@ -12,6 +12,7 @@ import {
   type AeCredentialOption,
   type AeCredentialRequest,
   aeCredentialOpen,
+  aeCredentialRefusedBeforeRun,
   approveAeCredential,
   declineAeCredential,
   reloadAeCredentialRequests,
@@ -122,7 +123,7 @@ export function AeCredentialCard({
       else await declineAeCredential(request.id);
     } catch (caught) {
       setError(
-        caught instanceof ApiError && caught.status < 500
+        caught instanceof ApiError && aeCredentialRefusedBeforeRun(caught.status, caught.code)
           ? caught.message
           : kind === "approve"
             ? LOST
