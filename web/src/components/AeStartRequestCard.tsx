@@ -2,8 +2,8 @@
 // another chat at a full count keeps working, and this card above its message box asks the owner.
 // It draws the swap card with the new chat's title; the server starts it once and tells the chat.
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { QueryClientContext, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useContext, useEffect, useRef, useState } from "react";
 import { AeStartCardView } from "@/components/AeStartCard";
 import { useAeFactsKey } from "@/lib/aeStartFactsKey";
 import {
@@ -20,8 +20,16 @@ import { overlayAeStatusIntoCaches } from "@/lib/aeStatusOverlay";
 import { useAeWaitingShown } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 
-/** This chat's oldest open start card, while the waiting list has one. */
+/**
+ * This chat's oldest open start card, while the waiting list has one. Like the limit card, no
+ * query hook runs where nothing can be asked: outside a query client it draws nothing.
+ */
 export function AeStartRequestCard({ sessionId }: { sessionId: string | null | undefined }) {
+  if (!useContext(QueryClientContext) || !sessionId) return null;
+  return <Listed sessionId={sessionId} />;
+}
+
+function Listed({ sessionId }: { sessionId: string }) {
   const item = aeStartRequestItem(useAeWaitingShown(), sessionId);
   if (!item?.start_id) return null;
   return <Asked key={item.start_id} requestId={item.start_id} />;

@@ -164,4 +164,10 @@ describe("AeStartRequestCard", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("ae-start-card")).toBeNull();
   });
+
+  it("draws nothing and asks nothing outside a query client, as in the chat page tests", () => {
+    const { container } = render(<AeStartRequestCard sessionId={SID} />);
+    expect(container.innerHTML).toBe("");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
