@@ -3146,3 +3146,45 @@ def test_mcp_elicitation_hook_turns_bad_arguments_into_exit_zero_with_no_output(
     assert claude_native_hook.main(["mcp-elicitation", "--no-such-flag"]) == 0
     assert claude_native_hook.main(["mcp-elicitation"]) == 0
     assert capsys.readouterr().out == ""
+
+
+def test_permission_request_hook_output_unchanged_when_marker_write_raises(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing remembered-tool marker write never changes stdout or the exit code."""
+    import httpx
+
+    body = (
+        '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","permissionDecision":"allow"}}'
+    )
+    monkeypatch.setattr(
+        "omnigent.harnesses.claude_native.hook._post_hook_with_reattach",
+        lambda *a, **k: httpx.Response(
+            200, text=body, request=httpx.Request("POST", "http://127.0.0.1:8787/x")
+        ),
+    )
+
+    def _boom(*_a: object, **_k: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(
+        "omnigent.harnesses.claude_native.ae_remembered_tools.record_remembered_tools", _boom
+    )
+    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    bridge_dir = _prepare_permission_bridge(tmp_path, "conv_marker")
+    payload = {
+        "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash",
+        "session_id": "abababab-abab-abab-abab-abababababab",
+    }
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+
+    exit_code = claude_native_hook.main(["permission-request", "--bridge-dir", str(bridge_dir)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.out == body
+    assert "remember grant failed: disk full" in captured.err

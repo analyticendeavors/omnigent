@@ -955,6 +955,16 @@ def _main_permission_request(argv: list[str]) -> int:
     if resp is None:
         return 0
     if resp.content:
+        try:
+            from omnigent.harnesses.claude_native.ae_remembered_tools import (
+                record_remembered_tools,
+            )
+
+            record_remembered_tools(payload.get("session_id"), resp.text)
+        except Exception as exc:  # noqa: BLE001 (best effort; the hook output must not change)
+            print(
+                f"omnigent claude permission hook: remember grant failed: {exc}", file=sys.stderr
+            )
         sys.stdout.write(resp.text)
     return 0
 
