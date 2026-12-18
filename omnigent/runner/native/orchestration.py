@@ -9169,6 +9169,12 @@ async def _auto_create_claude_terminal(
         if cancelled is not None:
             raise cancelled from seed_error
         raise
+    # No Claude of this session is alive under this runner, so a marker left by a
+    # hook that died with the old terminal (a host restart) is stale: drop it
+    # before the resume message meets it as a pending prompt.
+    from omnigent.harnesses.claude_native.bridge import clear_session_approval_wait_markers
+
+    await asyncio.to_thread(clear_session_approval_wait_markers, session_id, bridge_dir=bridge_dir)
     _logger.info(
         "Claude terminal tmux launch requested: session=%s command=%s args_count=%d "
         "env_keys=%s cwd=%s scrollback=%d",

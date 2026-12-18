@@ -1598,6 +1598,36 @@ def clear_approval_wait_marker(marker: Path) -> None:
         marker.unlink(missing_ok=True)
 
 
+def clear_session_approval_wait_markers(session_id: str, *, bridge_dir: Path | None = None) -> int:
+    """
+    Remove every approval-wait marker for one session.
+
+    Called when a fresh Claude is about to launch for the session: no Claude of
+    this session is alive under the runner then, so a marker left by a hook
+    that died with the old terminal (a host restart) cannot be live. Left in
+    place it reads as a parked permission prompt for up to
+    :data:`APPROVAL_WAIT_ORPHAN_GRACE_S` and refuses the resume message.
+
+    :param session_id: Omnigent session id, e.g. ``"conv_abc123"``.
+    :param bridge_dir: Derive the marker root from this bridge, matching the
+        hook writer and :func:`approval_wait_is_fresh`.
+    :returns: Number of markers removed.
+    """
+    root = bridge_dir.parent / _APPROVAL_WAIT_DIR_NAME if bridge_dir else _APPROVAL_WAIT_ROOT
+    try:
+        markers = list(root.glob(f"{_approval_wait_digest(session_id)}.*.wait"))
+    except OSError:
+        return 0
+    removed = 0
+    for marker in markers:
+        try:
+            marker.unlink()
+        except OSError:
+            continue
+        removed += 1
+    return removed
+
+
 def approval_wait_is_fresh(session_id: str, *, bridge_dir: Path | None = None) -> bool:
     """
     Whether a permission hook is parked on this session's verdict right now.
@@ -1654,7 +1684,11 @@ def hold_approval_wait_marker(marker: Path) -> Iterator[None]:
     stop = threading.Event()
 
     def _refresh() -> None:
+        # Refresh only a marker that still exists: one removed on purpose (a
+        # fresh Claude launch clears the session's markers) must stay gone.
         while not stop.wait(APPROVAL_WAIT_MARKER_REFRESH_S):
+            if not marker.exists():
+                return
             touch_approval_wait_marker(marker)
 
     touch_approval_wait_marker(marker)
