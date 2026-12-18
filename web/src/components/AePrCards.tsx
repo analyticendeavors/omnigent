@@ -282,6 +282,9 @@ function ConflictLine({ card }: { card: AePrCard }) {
             sessionId={item.session_id}
             prUrl={card.url}
             sentAt={item.fix_sent_at}
+            fixing={Boolean(item.fixing)}
+            sentTo={item.fix_sent_to}
+            sentToTitle={item.fix_sent_to_title}
             nowMs={Date.now()}
           />
         </span>

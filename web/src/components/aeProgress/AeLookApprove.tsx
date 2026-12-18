@@ -30,6 +30,7 @@ import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { aeClock } from "@/lib/aeProgress";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { cn } from "@/lib/utils";
+import { AeHeadMovedError, aeLookMovedText, aeLookPressAgainText } from "@/lib/aeLookHead";
 
 /** Past the gate read's 30 s server cache, with a margin. */
 const GATE_SETTLE_MS = 35_000;
@@ -50,12 +51,14 @@ const gateKey = (b: AeLookBinding) => ["ae-look-gate", b.repo, b.number] as cons
  */
 export function AeLookApprove({
   cardId,
-  binding,
+  binding: bound,
   sessionId = null,
   pictures = false,
   answered = false,
   ownPress = null,
   stalled = false,
+  filedSha = null,
+  liveHead = null,
 }: {
   cardId: string;
   binding: AeLookBinding;
@@ -68,7 +71,17 @@ export function AeLookApprove({
   ownPress?: string | null;
   /** The yes is in, but nothing runs any more: the gate stopped. */
   stalled?: boolean;
+  /** The head the card's pictures were filed at, when the card moved since. */
+  filedSha?: string | null;
+  /** The head GitHub has now, as the server last read it. */
+  liveHead?: string | null;
 }) {
+  // The card follows the live head: a press acts on it, and the card says what moved.
+  const binding = liveHead ? { ...bound, sha: liveHead } : bound;
+  const pictured = filedSha ?? bound.sha;
+  const moved = pictured.toLowerCase() !== binding.sha.toLowerCase();
+  // Each button names the commit it acts on once that is not the pictured one.
+  const at = moved ? ` (${aeLookShortSha(binding)})` : "";
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -96,6 +109,10 @@ export function AeLookApprove({
     work()
       .catch((error: unknown) => {
         if (error instanceof AeMergeYesError && error.unsure) setUnsure(true);
+        if (error instanceof AeHeadMovedError) {
+          setFailure(aeLookPressAgainText(error.head));
+          return;
+        }
         setFailure(error instanceof Error ? error.message : String(error));
       })
       .finally(() => {
@@ -210,9 +227,7 @@ export function AeLookApprove({
         ? "Approved"
         : answered
           ? "Answered"
-          : offer || yes !== null
-            ? AE_LOOK_APPROVE_ONLY
-            : "Approve"}
+          : `${offer || yes !== null ? AE_LOOK_APPROVE_ONLY : "Approve"}${at}`}
     </button>
   );
 
@@ -267,7 +282,7 @@ export function AeLookApprove({
               data-testid="ae-q-look-merge"
             >
               <GitMergeIcon className="size-3.5 shrink-0" aria-hidden />
-              {AE_LOOK_MERGE_LABEL}
+              {`${AE_LOOK_MERGE_LABEL}${at}`}
             </button>
             {approveButton}
             {mayHaveYes && takeBackButton}
@@ -283,6 +298,14 @@ export function AeLookApprove({
           {mayHaveYes && takeBackButton}
           {prLine}
         </div>
+      )}
+      {moved && !answered && !done && (
+        <p
+          className="mt-1 mb-0 text-[12.5px] text-amber-700 dark:text-[#e8a23a]"
+          data-testid="ae-q-look-moved"
+        >
+          {aeLookMovedText(pictured, binding.sha)}
+        </p>
       )}
       {failure && (
         <p

@@ -158,7 +158,7 @@ export function aeMarkMerging(
         pr: { ...raw, yes: { at: yes.at, head: yes.head, covers_look: yes.coversLook } },
       };
     });
-    const counted = items.filter((item) => !item.merging);
+    const counted = items.filter((item) => !item.merging && !item.fixing);
     const by = (key: "session_id" | "family_root") => {
       const out: Record<string, number> = {};
       for (const item of counted) {

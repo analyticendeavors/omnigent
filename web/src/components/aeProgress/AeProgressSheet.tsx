@@ -63,6 +63,8 @@ import {
 import { aeMergingWhen } from "@/lib/aeMergeForMe";
 import type { AeDockQuestion } from "@/lib/aeActionDock";
 import { AeMergingRow } from "./AeMergeForMe";
+import { AeFixingRow } from "./AeFixingRow";
+import { aeFixingRows } from "@/lib/aeConflictFix";
 import { AeQuestionCards } from "./AeQuestionCards";
 import { AeWaitingInbox } from "./AeWaitingInbox";
 
@@ -390,6 +392,7 @@ function OldHeader({ view, nowMs }: { view: AeProgressView; nowMs: number }) {
 }
 
 const LINE = "flex items-baseline justify-between gap-2.5";
+const NO_FIXING: readonly AeWaitingItem[] = [];
 
 /**
  * When the machine work is done, the merges that wait only on their checks, what then waits on
@@ -401,12 +404,14 @@ function MachineFinish({
   nowMs,
   sessionId,
   merging,
+  fixing = NO_FIXING,
 }: {
   view: AeProgressView;
   seen: AeProgressSeen | null;
   nowMs: number;
   sessionId: string | null;
   merging: readonly AeMergingFacts[];
+  fixing?: readonly AeWaitingItem[];
 }) {
   const plan = view.plan!;
   const finish = aeMachineFinishText(view, undefined, nowMs);
@@ -419,7 +424,13 @@ function MachineFinish({
         : null;
   const starts = aeAnswerStarts(view, nowMs);
   const moved = aeMovedSince(seen, undefined, nowMs);
-  if (finish === null && plan.onYouAfter === 0 && moved === null && merging.length === 0) {
+  if (
+    finish === null &&
+    plan.onYouAfter === 0 &&
+    moved === null &&
+    merging.length === 0 &&
+    fixing.length === 0
+  ) {
     return null;
   }
   return (
@@ -446,6 +457,9 @@ function MachineFinish({
       </div>
       {merging.map(({ item, pr }) => (
         <AeMergingRow key={item.id} pr={pr} sessionId={sessionId} nowMs={nowMs} />
+      ))}
+      {fixing.map((item) => (
+        <AeFixingRow key={item.id} item={item} nowMs={nowMs} />
       ))}
       {unknown !== null && unknown !== "Finish unknown" && (
         <p className="text-[12.5px] text-muted-foreground">{unknown}</p>
@@ -750,6 +764,7 @@ export function AeProgressSheet({
             nowMs={nowMs}
             sessionId={sessionId ?? null}
             merging={aeMergingRows(waiting, sessionId)}
+            fixing={aeFixingRows(waiting, sessionId, family, isMaster)}
           />
           {inboxBox}
         </>

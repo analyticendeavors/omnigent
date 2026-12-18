@@ -40,6 +40,8 @@ function renderApprove(
     ownPress?: string;
     stalled?: boolean;
     list?: AeWaitingList;
+    liveHead?: string;
+    filedSha?: string;
   } = {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -56,6 +58,8 @@ function renderApprove(
         answered={answered}
         ownPress={opts.ownPress}
         stalled={opts.stalled}
+        liveHead={opts.liveHead}
+        filedSha={opts.filedSha}
       />
     </QueryClientProvider>,
   );
@@ -453,6 +457,61 @@ describe("AeLookApprove: Looks good, merge for me", () => {
     );
     expect(screen.getByTestId("ae-q-look-take-back")).toBeTruthy();
   });
+});
+
+describe("AeLookApprove: the card follows the live head", () => {
+  const LIVE = `f215275${"e".repeat(33)}`;
+  beforeEach(() => mocks.fetch.mockReset());
+  afterEach(cleanup);
+
+  it("says commits arrived since the pictures, names the live commit and the press sends it", async () => {
+    routes();
+    renderApprove("sess1", false, { liveHead: LIVE });
+    const merge = await screen.findByTestId("ae-q-look-merge");
+    expect(screen.getByTestId("ae-q-look-moved").textContent).toBe(
+      "New commits since these pictures (0123456 to f215275)",
+    );
+    expect(merge.textContent).toBe("Looks good, merge for me (f215275)");
+    expect(screen.getByTestId("ae-q-look-approve").textContent).toBe("Approve only (f215275)");
+    fireEvent.click(merge);
+    await waitFor(() => expect(calls(YES_URL, "POST")).toHaveLength(1));
+    const [, init] = calls(YES_URL, "POST")[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string).sha).toBe(LIVE);
+  });
+
+  it("names the move from the filed head once the card itself moved", () => {
+    routes();
+    renderApprove(null, false, { sha: LIVE, filedSha: SHA, liveHead: LIVE });
+    expect(screen.getByTestId("ae-q-look-moved").textContent).toBe(
+      "New commits since these pictures (0123456 to f215275)",
+    );
+  });
+
+  it("shows no note while the card is at the live head", async () => {
+    routes();
+    renderApprove("sess1", false, { liveHead: SHA });
+    await screen.findByTestId("ae-q-look-merge");
+    expect(screen.queryByTestId("ae-q-look-moved")).toBeNull();
+    expect(screen.getByTestId("ae-q-look-merge").textContent).toBe("Looks good, merge for me");
+  });
+
+  it.each(["merge", "approve"])(
+    "a %s refused for a moved head rereads the list and the gate and says to press again",
+    async (button) => {
+      const moved = json(409, {
+        error: { code: "merge_head_moved", message: "New commits arrived.", head: LIVE },
+      });
+      routes(button === "merge" ? { post: moved } : { approve: moved });
+      const { client } = renderApprove("sess1");
+      const reread = vi.spyOn(client, "invalidateQueries");
+      fireEvent.click(await screen.findByTestId(`ae-q-look-${button}`));
+      expect((await screen.findByTestId("ae-q-look-error")).textContent).toBe(
+        "It moved to f215275 just now; the card shows it now. Press again.",
+      );
+      expect(reread).toHaveBeenCalledWith({ queryKey: AE_WAITING_QUERY_KEY });
+      expect(reread).toHaveBeenCalledWith({ queryKey: ["ae-look-gate", "acme/widgets", 42] });
+    },
+  );
 });
 
 describe("AeLookApprove: the press takes the card off the owner", () => {

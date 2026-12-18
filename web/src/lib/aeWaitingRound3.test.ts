@@ -8,12 +8,13 @@ import { aeBindWaitingClient } from "@/lib/aeServerQueue";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { aeActionNotSent, aeQueuedSent } from "@/lib/aeQueuedActions";
 import { type AePrCard, aePrConflicts } from "@/lib/aePrs";
-import { type AeWaitingItem, aeReplacedBy } from "@/lib/aeWaitingCards";
+import { type AeWaitingItem, aeCountsBySession, aeReplacedBy } from "@/lib/aeWaitingCards";
 import {
   aeAnswerItem,
   aeChatSummary,
   aeComposerAnswer,
   aeConflictItemFor,
+  aeInboxItems,
   aeOwnRowsOnYou,
   aeFixConflicts,
   aeRestoreCard,
@@ -118,6 +119,17 @@ describe("round 3 review fixes", () => {
     expect(aeOwnRowsOnYou(rows, "s1", family, { plan: true, master: false })).toBe(2);
     expect(aeOwnRowsOnYou(rows, "s1", family, { plan: false, master: false })).toBe(3);
     expect(aeOwnRowsOnYou(rows, "s1", family, { plan: false, master: true })).toBe(0);
+  });
+
+  it("leaves a conflict whose fix is sent out of Your move, off the track and out of the count", () => {
+    const conflict = item({ id: "conflict:o/r#5", kind: "conflict", choices: [] });
+    const sent = { ...conflict, fixing: true, fix_sent_at: 1, fix_sent_to: "s1" };
+    const flags = { plan: false, master: false };
+    expect(aeOwnRowsOnYou(aeInboxItems([conflict], null, "s1"), "s1", undefined, flags)).toBe(1);
+    expect(aeInboxItems([sent], null, "s1")).toEqual([]);
+    expect(aeOwnRowsOnYou(aeInboxItems([sent], null, "s1"), "s1", undefined, flags)).toBe(0);
+    expect(aeCountsBySession({ items: [conflict] })).toEqual({ s1: 1 });
+    expect(aeCountsBySession({ items: [sent] })).toEqual({});
   });
 });
 

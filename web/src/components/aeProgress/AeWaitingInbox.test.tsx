@@ -594,7 +594,11 @@ describe("a conflict in the inbox", () => {
     await act(async () => {});
     expect(fetchMock).toHaveBeenCalledWith("/v1/ae/prs/fix-conflicts", expect.anything());
     expect(queue().map((m) => m.text)).toEqual(["Merge main in. [fix]"]);
-    expect(within(r).getByTestId("ae-fix-conflicts")).toBeDisabled();
+    expect(within(r).getByTestId("ae-fix-conflicts")).toHaveAttribute("aria-disabled", "true");
+    expect(within(r).getByTestId("ae-fix-conflicts")).toHaveTextContent(/^Sent/);
+    // The shared list is marked at once: the conflict is the chat's now, not on the owner.
+    expect(cached()).toMatchObject({ total: 0 });
+    expect(cached().items[0]).toMatchObject({ fixing: true });
   });
 
   it("has no Open chat in the pane of the chat it belongs to", () => {

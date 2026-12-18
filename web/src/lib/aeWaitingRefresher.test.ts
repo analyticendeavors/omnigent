@@ -35,3 +35,36 @@ describe("the waiting list while a chat works and reads are slow", () => {
     stop();
   });
 });
+
+describe("the waiting list rereads for a chat with only an uncounted item", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("refetches once when a chat whose only item is a sent fix or a merge changes", async () => {
+    for (const mark of [{ fixing: true }, { merging: true }]) {
+      const qc = new QueryClient();
+      const only = { id: "conflict:o/r#5", kind: "conflict", session_id: "s1", ...mark };
+      qc.setQueryData(
+        AE_WAITING_QUERY_KEY,
+        aeReadWaitingList({ items: [only] as never, counts_by_session: {} }),
+      );
+      const read = vi.fn(async () => aeReadWaitingList({ items: [] }));
+      const stop = new QueryObserver(qc, {
+        queryKey: AE_WAITING_QUERY_KEY,
+        queryFn: read,
+        staleTime: Infinity,
+      }).subscribe(() => {});
+      const refresher = aeWaitingRefresher(qc);
+      refresher.changed(["s1"]);
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      await vi.advanceTimersByTimeAsync(10);
+      expect(read).toHaveBeenCalledTimes(1);
+      refresher.changed(["s2"]); // a chat with nothing listed reads nothing
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(read).toHaveBeenCalledTimes(1);
+      refresher.dispose();
+      stop();
+    }
+  });
+});

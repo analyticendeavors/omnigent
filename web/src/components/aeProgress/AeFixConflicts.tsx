@@ -1,22 +1,33 @@
 // Fix conflicts (omnigent-ae, 2026-12-10): one tap asks the pull request's chat to merge its base
 // in. The server reads the pull request again and hands back the line; it goes through the
-// chat's queue. One head is asked about once per 5 minutes, so the button says when it was sent.
+// chat's queue. While the server lists the fix as the chat's (`fixing`), the chip says where the
+// line went; a fix that did not clear the conflict in 30 minutes asks again.
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { showToast } from "@/components/ui/toast";
 import { AE_BTN, AE_BTN_MAIN } from "@/lib/aeButtonLook";
+import { aeMarkFixing } from "@/lib/aeConflictFix";
 import { aeClock } from "@/lib/aeProgress";
 import { aeFixConflicts } from "@/lib/aeWaitingInbox";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 
-/** The server's cooldown per head (pr_conflicts.COOLDOWN_S). */
-const COOLDOWN_MS = 5 * 60 * 1000;
+interface Sent {
+  at: number;
+  to: string;
+  title: string | null;
+}
 
 export function AeFixConflicts({
   sessionId,
   prUrl,
   sentAt,
   nowMs,
+  fixing = false,
+  sentTo,
+  sentToTitle,
   small = false,
 }: {
   sessionId: string;
@@ -24,54 +35,86 @@ export function AeFixConflicts({
   /** When the server last sent it for this head, epoch seconds. */
   sentAt?: number | null;
   nowMs: number;
+  /** The server lists the fix as the chat's: sent for this head, not yet past its wait. */
+  fixing?: boolean;
+  /** The chat the line went to, and its title when the caller may see it. */
+  sentTo?: string | null;
+  sentToTitle?: string | null;
   /** The dock's one-line pull request row: a 24 px button, also on a phone. */
   small?: boolean;
 }) {
+  const client = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const [sentHere, setSentHere] = useState<number | null>(null);
-  // Re-rendered once the cooldown ends, so the button comes back without a new clock from above.
-  const [, setEnded] = useState(0);
-  const last = Math.max(sentHere ?? 0, sentAt ? sentAt * 1000 : 0);
-  const now = Math.max(nowMs, Date.now());
-  const cooling = last > 0 && now - last < COOLDOWN_MS;
-  const left = cooling ? last + COOLDOWN_MS - now : 0;
+  // The instant echo of a click, until the shared list says the fix is the chat's.
+  const [sentHere, setSentHere] = useState<Sent | null>(null);
   useEffect(() => {
-    if (left <= 0) return;
-    const timer = setTimeout(() => setEnded((n) => n + 1), left + 50);
-    return () => clearTimeout(timer);
-  }, [left]);
+    if (fixing) setSentHere(null);
+  }, [fixing]);
+  const sent: Sent | null = fixing
+    ? { at: sentAt ?? 0, to: sentTo ?? sessionId, title: sentToTitle ?? null }
+    : sentHere;
   const fix = async () => {
     setBusy(true);
     try {
-      await aeFixConflicts(sessionId, prUrl);
-      setSentHere(Date.now());
+      const done = await aeFixConflicts(sessionId, prUrl);
+      setSentHere({ at: done.sentAt, to: done.sessionId, title: done.title });
+      aeMarkFixing(client, prUrl, done.sentAt, done.sessionId, done.title);
+      void client.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY }, { cancelRefetch: false });
     } catch (error) {
       showToast(`Fix conflicts not sent: ${error instanceof Error ? error.message : "try again"}.`);
     } finally {
       setBusy(false);
     }
   };
-  const label = busy
-    ? "Fixing…"
-    : cooling
-      ? `last sent ${aeClock(last / 1000, undefined, now)}`
-      : "Fix conflicts";
+  const chip = cn(
+    AE_BTN,
+    AE_BTN_MAIN,
+    "shrink-0 whitespace-nowrap",
+    small && "h-6 px-2 py-0 text-xs max-md:min-h-0",
+  );
+  const now = Math.max(nowMs, Date.now());
+  if (sent) {
+    const clock = sent.at ? ` ${aeClock(sent.at, undefined, now)}` : "";
+    return (
+      <span
+        className={cn(chip, "cursor-default opacity-60")}
+        aria-disabled="true"
+        data-testid="ae-fix-conflicts"
+      >
+        {sent.title ? (
+          <>
+            Sent to&nbsp;
+            <Link to={`/c/${sent.to}`} className="underline" data-testid="ae-fix-conflicts-chat">
+              {sent.title}
+            </Link>
+            {clock}
+          </>
+        ) : (
+          `Sent${clock}`
+        )}
+      </span>
+    );
+  }
+  // Sent for this head, past its wait, and still conflicting: the owner's again.
+  const again = sentAt ? `Fix sent ${aeClock(sentAt, undefined, now)} did not clear it` : null;
   return (
-    <button
-      type="button"
-      className={cn(
-        AE_BTN,
-        AE_BTN_MAIN,
-        "shrink-0 whitespace-nowrap",
-        small && "h-6 px-2 py-0 text-xs max-md:min-h-0",
-        (busy || cooling) && "opacity-60",
+    <span className="contents">
+      {again && !small && (
+        <span className="text-[12.5px] text-muted-foreground" data-testid="ae-fix-conflicts-again">
+          {again}
+        </span>
       )}
-      disabled={busy || cooling}
-      aria-label={cooling ? `Fix conflicts, ${label}` : undefined}
-      onClick={() => void fix()}
-      data-testid="ae-fix-conflicts"
-    >
-      {label}
-    </button>
+      <button
+        type="button"
+        className={cn(chip, busy && "opacity-60")}
+        disabled={busy}
+        title={again ?? undefined}
+        aria-label={again ? `Ask again: ${again}` : undefined}
+        onClick={() => void fix()}
+        data-testid="ae-fix-conflicts"
+      >
+        {busy ? "Fixing…" : again ? "Ask again" : "Fix conflicts"}
+      </button>
+    </span>
   );
 }

@@ -63,6 +63,7 @@ import { AeAwaitingMarker } from "@/components/AeAwaitingMarker";
 import { AePausedBand } from "@/components/aeProgress/AePausedBand";
 import { AeLookApprove } from "@/components/aeProgress/AeLookApprove";
 import { aeLookBinding } from "@/lib/aeLookApprove";
+import { aeLookHeads } from "@/lib/aeLookHead";
 import type { AeDockQuestion } from "@/lib/aeActionDock";
 import { AE_AWAITING_TITLE } from "@/lib/aeAwaiting";
 import { useComposerAttachments } from "@/hooks/useComposerAttachments";
@@ -608,6 +609,7 @@ export function QuestionCard({
           answered={done}
           ownPress={item.own_press ?? null}
           stalled={item.merge_stalled === true}
+          {...aeLookHeads(item)}
         />
       )}
       {prompt && (

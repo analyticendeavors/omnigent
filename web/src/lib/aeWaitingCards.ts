@@ -7,6 +7,7 @@
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { aeBindWaitingClient, aeHoldLineAnswers } from "@/lib/aeServerQueue";
+import { aeHoldFixes, aeListedChats } from "@/lib/aeConflictFix";
 import { AeOpenCounts, aePromptsOf } from "@/lib/aeOpenCounts";
 import { aeResetWaitingMemo, aeWaitingMemo } from "@/lib/aeWaitingMemo";
 import { fetchFileContent, fileContentToBlob } from "@/hooks/useFileContent";
@@ -81,6 +82,15 @@ export interface AeWaitingItem {
   can_fix?: boolean;
   /** A `conflict` item: when Fix conflicts was last sent for this head (epoch seconds). */
   fix_sent_at?: number | null;
+  /** A `conflict` item whose fix is sent and still the chat's: listed, never counted. */
+  fixing?: boolean;
+  /** A fixing conflict: the chat the line went to, its title when the caller may see it. */
+  fix_sent_to?: string | null;
+  fix_sent_to_title?: string | null;
+  /** A fixing conflict: whether that chat is running or waiting now. */
+  fix_chat_busy?: boolean;
+  /** A look card: the head GitHub has now, when the server read one. */
+  live_head?: string | null;
   /** The ids of the replaced cards this card now carries. */
   replaces?: string[];
   /** A look card's bound pull request as the server read it: {repo, number, sha, title}. */
@@ -352,7 +362,8 @@ export function aeCountsBySession(
   if (list.counts_by_session) return list.counts_by_session;
   const out: Record<string, number> = {};
   for (const item of list.items ?? []) {
-    if (item.session_id && !item.merging) out[item.session_id] = (out[item.session_id] ?? 0) + 1;
+    if (item.session_id && !item.merging && !item.fixing)
+      out[item.session_id] = (out[item.session_id] ?? 0) + 1;
   }
   return out;
 }
@@ -472,7 +483,7 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
   const res = await authenticatedFetch("/v1/ae/cards/waiting", { method: "GET", headers });
   // Items a line in this tab's queue answers stay queued until it sends (aeHoldLineAnswers).
   if (res.status === 304 && memo.list) {
-    return aeWithoutRunning(aeHoldLineAnswers(memo.list), startedMs);
+    return aeWithoutRunning(aeHoldFixes(aeHoldLineAnswers(memo.list), startedMs), startedMs);
   }
   if (!res.ok) throw new Error(`Could not read what waits on you (${res.status})`);
   const list = aeReadWaitingList((await readJson(res)) as Partial<AeWaitingList> | null);
@@ -480,7 +491,7 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
   memo.list = list;
   // A stopped chat that left the list starts clean when it stops again.
   aeStoppedPrune(list);
-  return aeWithoutRunning(aeHoldLineAnswers(list), startedMs);
+  return aeWithoutRunning(aeHoldFixes(aeHoldLineAnswers(list), startedMs), startedMs);
 }
 
 /** Test seam: forget the last tag. */
@@ -602,8 +613,11 @@ export function aeWaitingRefresher(queryClient: QueryClient, gapMs = 5_000) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const held = new Set<string>();
   const marked = (ids: Iterable<string>) => {
-    const counts = countsOf(queryClient.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY));
-    for (const id of ids) if (counts.has(id)) return true;
+    const list = queryClient.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY);
+    const counts = countsOf(list);
+    // An uncounted item (a merge under way, a fix sent) also clears on a reread.
+    const listed = aeListedChats(list);
+    for (const id of ids) if (counts.has(id) || listed.has(id)) return true;
     return false;
   };
   const invalidate = () => {

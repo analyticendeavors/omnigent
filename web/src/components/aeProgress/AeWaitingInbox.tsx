@@ -136,6 +136,9 @@ function KindButtons({
             sessionId={item.session_id}
             prUrl={item.url}
             sentAt={item.fix_sent_at}
+            fixing={Boolean(item.fixing)}
+            sentTo={item.fix_sent_to}
+            sentToTitle={item.fix_sent_to_title}
             nowMs={nowMs}
           />
         )}

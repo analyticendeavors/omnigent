@@ -634,6 +634,9 @@ function DockFix({ url, fallback }: { url: string; fallback: ReactElement | null
       sessionId={conflict.session_id}
       prUrl={url}
       sentAt={conflict.fix_sent_at}
+      fixing={Boolean(conflict.fixing)}
+      sentTo={conflict.fix_sent_to}
+      sentToTitle={conflict.fix_sent_to_title}
       nowMs={Date.now()}
       small
     />

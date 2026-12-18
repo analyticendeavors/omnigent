@@ -6,6 +6,7 @@
 
 import { authenticatedFetch } from "@/lib/identity";
 import { aeGitModeErrorText } from "@/lib/aeGitMode";
+import { aeRefusalCopy, aeThrowIfHeadMoved } from "@/lib/aeLookHead";
 import { parseAePrUrl } from "@/lib/aePrs";
 
 /** The owner's stored yes, as the waiting list reports it. */
@@ -267,7 +268,9 @@ async function send(
   // Only a refusal (4xx) says nothing was stored; a 5xx may come after the store wrote.
   if (!res.ok && what === "say" && res.status >= 500) throw lost();
   if (!res.ok) {
+    const copy = aeRefusalCopy(res);
     const text = await aeGitModeErrorText(res, "change");
+    await aeThrowIfHeadMoved(copy, text);
     throw new AeMergeYesError(
       text.startsWith("Changing the Git mode failed")
         ? `${what === "say" ? AE_MERGE_FOR_ME_LABEL : AE_MERGE_FOR_ME_TAKE_BACK} failed (${res.status}). Reload the page and try again.`

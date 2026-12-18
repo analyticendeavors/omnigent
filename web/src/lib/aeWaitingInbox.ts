@@ -77,6 +77,7 @@ export function aeInboxItems(
       !own.has(item.id) &&
       !merging.has(item.id) &&
       !item.merging &&
+      !item.fixing &&
       !(sessionId && item.session_id === sessionId && item.id.startsWith("merge:")) &&
       // This chat's own pop-up already shows as its card in the chat and the paused band.
       !(sessionId && item.session_id === sessionId && item.kind === "prompt"),
@@ -358,10 +359,18 @@ async function postJson(path: string, body: unknown): Promise<Record<string, unk
  * through the chat's own queue so it never lands in the middle of a turn. Throws with the
  * server's reason (a fork, a cooldown, no conflict now).
  */
-export async function aeFixConflicts(sessionId: string, prUrl: string): Promise<void> {
+export async function aeFixConflicts(
+  sessionId: string,
+  prUrl: string,
+): Promise<{ sentAt: number; sessionId: string; title: string | null }> {
   const data = await postJson("/v1/ae/prs/fix-conflicts", { session_id: sessionId, pr: prUrl });
   if (typeof data.message !== "string") throw new Error("the server sent no line to send");
   aeDeliver(sessionId, data.message);
+  return {
+    sentAt: typeof data.sent_at === "number" ? data.sent_at : Date.now() / 1000,
+    sessionId: typeof data.session_id === "string" ? data.session_id : sessionId,
+    title: typeof data.session_title === "string" ? data.session_title : null,
+  };
 }
 
 /** Undo a replace: the older card opens again and the chat is told, through its queue. */

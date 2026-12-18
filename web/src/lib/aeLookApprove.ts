@@ -4,6 +4,7 @@
 
 import { authenticatedFetch } from "@/lib/identity";
 import { aeGitModeErrorText } from "@/lib/aeGitMode";
+import { aeRefusalCopy, aeThrowIfHeadMoved } from "@/lib/aeLookHead";
 import type { AeOwnerYes } from "@/lib/aeMergeForMe";
 
 export interface AeLookBinding {
@@ -44,7 +45,9 @@ export async function approveAeLook(cardId: string): Promise<void> {
     throw new Error("Could not reach the server, so nothing was approved. Try again.");
   }
   if (!res.ok) {
+    const copy = aeRefusalCopy(res);
     const text = await aeGitModeErrorText(res, "change");
+    await aeThrowIfHeadMoved(copy, text);
     throw new Error(
       text.startsWith("Changing the Git mode failed")
         ? `Approve failed (${res.status}). Reload the page and try again.`
