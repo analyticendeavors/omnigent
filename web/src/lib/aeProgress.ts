@@ -214,6 +214,8 @@ export function aeWaitWord(kind: string | null | undefined): string {
       return "key";
     case "rabbit":
       return "check";
+    case "start":
+      return "start";
     default:
       return "answer";
   }

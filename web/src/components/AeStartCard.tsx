@@ -19,6 +19,7 @@ import {
   aeSetStartCardOn,
   aeStartQuestion,
 } from "@/lib/aeStartCard";
+import { useAeFactsKey } from "@/lib/aeStartFactsKey";
 import { overlayAeStatusIntoCaches } from "@/lib/aeStatusOverlay";
 import { cn } from "@/lib/utils";
 import { useChatStore } from "@/store/chatStore";
@@ -39,6 +40,10 @@ export interface AeStartCardViewProps {
   onStart: () => void;
   onNotNow: () => void;
   onPark: (chatId: string) => void;
+  /** The line beside Not now; a start card from a chat says what Not now does there. */
+  hint?: string;
+  /** The words above the tiles. */
+  parkLead?: string;
 }
 
 export function AeStartCardView({
@@ -49,6 +54,8 @@ export function AeStartCardView({
   onStart,
   onNotNow,
   onPark,
+  hint = AE_START_HINT,
+  parkLead = AE_START_PARK_LEAD,
 }: AeStartCardViewProps) {
   return (
     <section
@@ -77,12 +84,12 @@ export function AeStartCardView({
             Not now
           </Button>
           <span className="text-[15px] text-muted-foreground max-md:basis-full md:ml-auto">
-            {AE_START_HINT}
+            {hint}
           </span>
         </div>
         {chats.length > 0 && (
           <>
-            <p className="text-[15px] text-muted-foreground">{AE_START_PARK_LEAD}</p>
+            <p className="text-[15px] text-muted-foreground">{parkLead}</p>
             <ul className="grid gap-2.5 md:grid-cols-2">
               {chats.map((chat) => (
                 <li
@@ -147,27 +154,26 @@ function Asked({ sessionId, card }: { sessionId: string; card: string }) {
     if (on !== null) aeSetStartCardOn(on);
   }, [on]);
   if (!query.data) return null;
-  return <Pressable card={card} facts={query.data} stamp={query.dataUpdatedAt} />;
+  return <Pressable card={card} facts={query.data} />;
 }
 
 function Pressable({
   card,
   facts,
-  stamp,
 }: {
   card: string;
   facts: NonNullable<Awaited<ReturnType<typeof aeFetchStartFacts>>>;
-  /** When the facts last came back; a card still asking after that may be pressed again. */
-  stamp: number;
 }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const flying = useRef(false);
   const holdId = aeHoldIdOf(card)!;
+  // A refetch with the same facts keeps a press's wait; a changed card or count frees it.
+  const seen = useAeFactsKey(facts);
   useEffect(() => {
     if (!flying.current) setBusy(false);
-  }, [card, facts, stamp]);
+  }, [card, seen]);
   const press = async (answer: AeStartAnswer, parkId?: string) => {
     if (flying.current || busy) return;
     flying.current = true;

@@ -80,7 +80,9 @@ export function aeInboxItems(
       !item.fixing &&
       !(sessionId && item.session_id === sessionId && item.id.startsWith("merge:")) &&
       // This chat's own pop-up already shows as its card in the chat and the paused band.
-      !(sessionId && item.session_id === sessionId && item.kind === "prompt"),
+      !(sessionId && item.session_id === sessionId && item.kind === "prompt") &&
+      // So does its start card, above the message box.
+      !(sessionId && item.session_id === sessionId && item.kind === "start"),
   );
   if (!sessionId || !view) return listed;
   const ids = new Set([...listed, ...(queued ?? [])].map((item) => item.id));

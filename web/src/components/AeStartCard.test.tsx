@@ -134,7 +134,10 @@ describe("AeStartCard", () => {
     fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
       Promise.resolve(
         init?.method === "POST"
-          ? json({ error: { message: "This message was answered that way already.", same: true } }, 409)
+          ? json(
+              { error: { message: "This message was answered that way already.", same: true } },
+              409,
+            )
           : json(facts),
       ),
     );
@@ -188,6 +191,20 @@ describe("AeStartCard", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Start it" })).toHaveProperty("disabled", false),
     );
+  });
+
+  it("keeps a press's wait when a refetch brings the same facts back", async () => {
+    const client = new QueryClient();
+    draw(client);
+    const start = await screen.findByRole("button", { name: "Start it" });
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+      init?.method === "POST" ? new Promise(() => {}) : Promise.resolve(json(facts)),
+    );
+    fireEvent.click(start);
+    await waitFor(() => expect(start).toHaveProperty("disabled", true));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(gets().length).toBeGreaterThan(1));
+    expect(screen.getByRole("button", { name: "Start it" })).toHaveProperty("disabled", true);
   });
 
   it("says what failed and lets the person press again", async () => {

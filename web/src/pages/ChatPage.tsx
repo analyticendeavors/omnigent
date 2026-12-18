@@ -58,6 +58,7 @@ import { useAppName } from "@/lib/branding";
 import { cn } from "@/lib/utils";
 import { AeRabbitCard } from "@/components/AeRabbitCard";
 import { AeStartCard } from "@/components/AeStartCard";
+import { AeStartRequestCard } from "@/components/AeStartRequestCard";
 import { AE_START_PLACEHOLDER, aePendingHoldCard, useAeSwapOwns } from "@/lib/aeStartCard";
 import { QueuedMessagesStrip } from "@/pages/QueuedMessagesStrip";
 import {
@@ -3749,6 +3750,7 @@ function ComposerImpl(
         {subAgentLabel ? <SubagentComposerTray label={subAgentLabel} /> : null}
         <AeRabbitCard sessionId={conversationId} />
         <AeStartCard sessionId={conversationId} />
+        <AeStartRequestCard sessionId={conversationId} />
         <ComposerWorkspaceBar
           data-testid="composer-workspace-controls"
           className={cn(

@@ -35,7 +35,8 @@ export type AeWaitingKind =
   | "prompt"
   | "stuck"
   | "secret"
-  | "rabbit";
+  | "rabbit"
+  | "start";
 
 export interface AeWaitingPicture {
   path: string;
@@ -126,6 +127,9 @@ export interface AeWaitingItem {
   tool_name?: string | null;
   /** A `prompt` item: a question that needs words, not a tool approval. */
   is_question?: boolean;
+  /** A `start` item: the start card's id and the title of the chat it would start. */
+  start_id?: string;
+  start_title?: string;
   /** A `rabbit` item: the seconds the chat's own turns ran when it asked. */
   work_s?: number;
   /** A `rabbit` item: the owner's messages when it asked. */
@@ -187,6 +191,7 @@ export const AE_WAITING_KIND_LABEL: Record<AeWaitingKind, string> = {
   stuck: "STUCK",
   secret: "SECRET",
   rabbit: "CHECK",
+  start: "START",
   merge: "MERGE",
   conflict: "CONFLICT",
   stopped: "STOPPED",
@@ -201,7 +206,7 @@ const CARD_ORDER: Record<string, number> = { decide: 0, vote: 1, run: 2, task: 3
 // A `conflict:` item is a pull request's state, never a card: nothing answers or clears it.
 // A pop-up (`prompt:`) or a chat whose pop-up is gone (`stuck:`) is answered in its chat, never as a card.
 // A secret request (`secret:`) is answered in the vault card of its chat and nowhere else.
-// A rabbit hole check (`rabbit:`) is answered by its own card's buttons.
+// A rabbit hole check (`rabbit:`) is answered by its own card's buttons, a start card (`start:`) too.
 const PREFIXES = [
   "step:",
   "prstep:",
@@ -212,6 +217,7 @@ const PREFIXES = [
   "stuck:",
   "secret:",
   "rabbit:",
+  "start:",
 ];
 
 /** A progress step, never a card: a step on the user, or a merge wait the server read (`prstep:`). */

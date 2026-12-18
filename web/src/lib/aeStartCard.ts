@@ -34,7 +34,8 @@ export const AE_START_PLACEHOLDER = "Add to your message, or start something els
 
 const SUFFIX: Record<number, string> = { 1: "st", 2: "nd", 3: "rd" };
 
-const ordinal = (n: number): string => {
+/** 1st, 2nd, 3rd, 4th; 11th to 13th. */
+export const aeOrdinal = (n: number): string => {
   const tens = n % 100;
   if (tens >= 10 && tens <= 20) return `${n}th`;
   return `${n}${SUFFIX[n % 10] ?? "th"}`;
@@ -43,7 +44,7 @@ const ordinal = (n: number): string => {
 /** "4 chats are at work. Start this one as the 5th?", from the server's count. */
 export function aeStartQuestion(used: number): string {
   const at = used === 1 ? "1 chat is at work." : `${used} chats are at work.`;
-  return `${at} Start this one as the ${ordinal(used + 1)}?`;
+  return `${at} Start this one as the ${aeOrdinal(used + 1)}?`;
 }
 
 /** The hold id of a limit card, or null for any other card. */

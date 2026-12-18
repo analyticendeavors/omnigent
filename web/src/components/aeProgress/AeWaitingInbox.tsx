@@ -123,7 +123,7 @@ function KindButtons({
   const here = useContext(HereChat);
   const isStep = aeIsStepId(item.id);
   if (item.kind === "merge") return null;
-  if (item.kind === "prompt" || item.kind === "stuck") {
+  if (item.kind === "prompt" || item.kind === "stuck" || item.kind === "start") {
     return <PromptActions item={item} here={here} />;
   }
   if (item.kind === "secret") return <SecretActions item={item} here={here} />;
@@ -504,6 +504,7 @@ export function AeWaitingRow({
     (isStep(item) ||
       item.kind === "secret" ||
       item.kind === "rabbit" ||
+      item.kind === "start" ||
       (item.kind === "task" && item.choices.length === 0));
   const since = when && (
     <span
