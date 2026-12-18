@@ -236,8 +236,9 @@ function KindButtons({
       </span>
     );
   }
-  if (item.kind === "look" || item.choices.length === 0) {
-    if (item.kind === "task") {
+  // A card that takes several answers opens in full: its row cannot tick.
+  if (item.kind === "look" || item.choices.length === 0 || item.multi_select === true) {
+    if (item.kind === "task" && item.choices.length === 0) {
       return (
         <button
           type="button"

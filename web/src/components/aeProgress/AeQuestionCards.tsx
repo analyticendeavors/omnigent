@@ -56,6 +56,7 @@ import {
 import { aeAnswerItem, aeExplainItem, aeRestoreCard } from "@/lib/aeWaitingInbox";
 import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
 import { useChatStore } from "@/store/chatStore";
+import { AeMultiChoice } from "@/components/aeProgress/AeMultiChoice";
 import { useNavigate } from "@/lib/routing";
 import { useAeOpenPage } from "@/components/aeProgress/useAeOpenPage";
 import { cn } from "@/lib/utils";
@@ -406,6 +407,7 @@ export function QuestionCard({
   const stripPictures = aeStripPictures(item, choicePictures);
   const recommended = aeRecommendedIndex(item, choices);
   const tiles = Boolean(choicePictures) || details.some(Boolean);
+  const multi = item.multi_select === true && choices.length >= 2 && !choicePictures;
   // A step reported from the list is not a card: the chat cannot be asked to explain it.
   const isStep = aeIsStepId(item.id);
   const prompt = item.kind === "run" ? item.more?.trim() : undefined;
@@ -482,7 +484,7 @@ export function QuestionCard({
       </button>
     );
   // The words sit at the end of a plain choice row; with tiles or no choices, by the reply box.
-  const inChoiceRow = !tiles && choices.length > 0 && !prompt;
+  const inChoiceRow = !multi && !tiles && choices.length > 0 && !prompt;
   const badge = (index: number) =>
     index === recommended ? (
       <span className={BADGE} data-testid="ae-q-recommended">
@@ -618,7 +620,15 @@ export function QuestionCard({
           <AeCopyPrompt prompt={prompt} className={cn(AE_BTN, PRIMARY)} testId="ae-q-copy-prompt" />
         </div>
       )}
-      {tiles ? (
+      {multi ? (
+        <AeMultiChoice
+          choices={choices}
+          details={details}
+          recommended={recommended}
+          busy={busy}
+          onSend={send}
+        />
+      ) : tiles ? (
         <div
           className={cn(
             "mt-1.5 mb-2 grid grid-cols-1 gap-2",

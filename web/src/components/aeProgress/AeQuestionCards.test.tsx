@@ -418,6 +418,31 @@ describe("AeQuestionCards", () => {
     expect(within(figure).getByText(`A${"a".repeat(79)}`).className).toContain("wrap-anywhere");
   });
 
+  it("ticks several choices on a multi_select card and posts them once as one comma list", async () => {
+    const multi = item({ multi_select: true });
+    const client = seeded([multi]);
+    renderCards([multi], SID, client);
+    const boxes = screen.getAllByRole("checkbox");
+    expect(boxes.map((b) => b.textContent)).toEqual(item({}).choices);
+    fireEvent.click(boxes[2]!);
+    fireEvent.click(boxes[0]!);
+    expect(posts()).toEqual([]);
+    fireEvent.click(screen.getByTestId("ae-q-multi-send"));
+    fireEvent.click(screen.getByTestId("ae-q-multi-send"));
+    await act(async () => {});
+    const answer = `${item({}).choices[0]}, ${item({}).choices[2]}`;
+    expect(posts()).toEqual([answerPost(answer)]);
+    expect(client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!.queued[0]).toMatchObject({
+      queued_line: LINE(answer),
+    });
+  });
+
+  it("keeps one-click choices when multi_select is off or there is one choice", () => {
+    renderCards([item({ multi_select: true, choices: ["Only"] })]);
+    expect(screen.queryByTestId("ae-q-multi")).toBeNull();
+    expect(screen.getAllByTestId("ae-q-choice")).toHaveLength(1);
+  });
+
   it("fills only the recommended choice, with a badge; the rest are outlined", () => {
     renderCards([item({ recommended: 1 })]);
     const choices = screen.getAllByTestId("ae-q-choice");

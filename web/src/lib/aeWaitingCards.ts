@@ -75,6 +75,8 @@ export interface AeWaitingItem {
   reason?: string | null;
   /** A step's own id and chat, apart from the prefixed `id`. */
   step_id?: string;
+  /** Tick several choices and Send; the answer is the picked choices joined by commas. */
+  multi_select?: boolean;
   /** The recommended choice's index; null or missing when the asker recommends none. */
   recommended?: number | null;
   /** One picture per choice, aligned to `choices`; missing or empty when none. */

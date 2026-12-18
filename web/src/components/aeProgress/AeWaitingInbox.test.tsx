@@ -179,6 +179,13 @@ describe("the inbox", () => {
     expect(groups[1]).not.toHaveAttribute("data-stopped");
   });
 
+  it("opens a multi_select card's row in full instead of one-click choices", () => {
+    renderInbox([item({ multi_select: true })]);
+    expect(within(row("card_x")).queryAllByTestId("ae-row-choice")).toEqual([]);
+    fireEvent.click(within(row("card_x")).getByTestId("ae-row-open"));
+    expect(navigateMock).toHaveBeenCalledWith(item({}).url);
+  });
+
   it("gives each kind its own buttons", () => {
     renderInbox([VOTE, RUN, STEP, item({})]);
     const vote = within(row("card_vote"));
