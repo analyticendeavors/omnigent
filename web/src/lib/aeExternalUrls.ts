@@ -203,6 +203,14 @@ export function isAeYoutubePostsUrl(url: unknown): url is string {
   }
 }
 
+// Studio edit page of a Short (omnigent-ae patch, 2026-12-19). Owner rule: every
+// link to a YouTube Short that the Admin Center shows opens its Studio edit page,
+// which the allowlist below refused, so the link always fell back to the watch
+// page. One shape is admitted, https on `studio.youtube.com` with no userinfo or
+// port: `/video/<id>/edit` with an 11 character id (letters, digits, `_` and `-`).
+// A query, a fragment, a trailing slash and any other Studio path (analytics,
+// comments) are refused. A page view that carries nothing.
+//
 // Livestream video links (omnigent-ae patch, 2026-12-11). The Admin Center's
 // livestream schedule offers "YouTube" for a booked stream, which the
 // allowlists above refused, so the button could only fall back to "Copy link".
@@ -221,14 +229,16 @@ export function isAeYoutubePostsUrl(url: unknown): url is string {
 // social_comments.py, which admits dots anywhere, so this is the stricter one).
 const YOUTUBE_COMMENT = "(?=[A-Za-z0-9_.-]{1,120}$)[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)?";
 const YOUTUBE_VIDEO_LINK = new RegExp(
-  "^https://(?:(?:www\\.youtube\\.com/live/|youtu\\.be/)[A-Za-z0-9_-]{11}" +
+  "^https://(?:studio\\.youtube\\.com/video/[A-Za-z0-9_-]{11}/edit" +
+    "|(?:www\\.youtube\\.com/live/|youtu\\.be/)[A-Za-z0-9_-]{11}" +
     `|www\\.youtube\\.com/watch\\?v=[A-Za-z0-9_-]{11}(?:&lc=${YOUTUBE_COMMENT})?)$`,
 );
 
 /**
- * True for `https://www.youtube.com/watch?v=<id>`, `https://www.youtube.com/live/<id>`
- * and `https://youtu.be/<id>` with an 11 character video id, for the watch page
- * with `&lc=<comment id>` after it too, and nothing else.
+ * True for `https://www.youtube.com/watch?v=<id>`, `https://www.youtube.com/live/<id>`,
+ * `https://youtu.be/<id>` and `https://studio.youtube.com/video/<id>/edit` with an 11
+ * character video id, for the watch page with `&lc=<comment id>` after it too, and
+ * nothing else.
  */
 export function isAeYoutubeVideoUrl(url: unknown): url is string {
   if (typeof url !== "string" || !YOUTUBE_VIDEO_LINK.test(url)) return false;

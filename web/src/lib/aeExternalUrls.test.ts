@@ -322,6 +322,7 @@ describe("isAeYoutubeVideoUrl", () => {
     ["a live page", `https://www.youtube.com/live/${ID}`],
     ["a short link", `https://youtu.be/${ID}`],
     ["an id with hyphen and underscore", "https://www.youtube.com/watch?v=a-b_c-d_e-f"],
+    ["a Studio edit page", `https://studio.youtube.com/video/${ID}/edit`],
   ])("admits %s", (_name, url) => {
     expect(isAeYoutubeVideoUrl(url)).toBe(true);
   });
@@ -346,6 +347,21 @@ describe("isAeYoutubeVideoUrl", () => {
     ["a query on a live page", `https://www.youtube.com/live/${ID}?si=abc`],
     ["an embed page", `https://www.youtube.com/embed/${ID}`],
     ["a Shorts page", `https://www.youtube.com/shorts/${ID}`],
+    ["a Studio edit page with a trailing slash", `https://studio.youtube.com/video/${ID}/edit/`],
+    ["a Studio edit page with a query", `https://studio.youtube.com/video/${ID}/edit?x=1`],
+    ["a Studio edit page with a fragment", `https://studio.youtube.com/video/${ID}/edit#f`],
+    ["a Studio edit page over http", `http://studio.youtube.com/video/${ID}/edit`],
+    [
+      "a Studio edit page with a 10 character id",
+      `https://studio.youtube.com/video/${ID.slice(0, 10)}/edit`,
+    ],
+    ["a Studio edit page with a 12 character id", `https://studio.youtube.com/video/${ID}x/edit`],
+    ["another Studio path", `https://studio.youtube.com/video/${ID}/analytics`],
+    [
+      "a Studio edit page with userinfo",
+      `https://studio.youtube.com/video/${ID}/edit`.replace("https://", "https://evil.example@"),
+    ],
+    ["a Studio edit page with a port", `https://studio.youtube.com:8443/video/${ID}/edit`],
     ["an encoded character", WATCH.replace("Q", "%51")],
     ["an upper case host", WATCH.replace("www.youtube.com", "WWW.YOUTUBE.COM")],
     ["a trailing newline", `${WATCH}\n`],
