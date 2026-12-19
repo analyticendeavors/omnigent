@@ -29,12 +29,15 @@ import type { AeTablerIconNode } from "@/lib/aeTablerIconData";
 import "../aeSecret/AeSecret.css";
 import "./AeCredential.css";
 
-/** The clock, read again every second while `active`. */
+/** The clock, read again every second while `active`, and at once when it turns active, so a
+ *  card that starts counting later never shows a stale first second. */
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [active]);
   return now;

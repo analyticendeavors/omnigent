@@ -6,9 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AE_CREDENTIAL_IDLE_POLL_MS,
   AE_CREDENTIAL_POLL_MS,
+  AE_CREDENTIAL_REASON_MAX,
+  AE_CREDENTIAL_TITLE_MAX,
   aeCredentialLeft,
   aeCredentialPlain,
   aeCredentialRequestOf,
+  aeCredentialText,
 } from "@/lib/aeCredentialRequest";
 import { AeCredentialCards } from "./AeCredentialCard";
 
@@ -21,7 +24,7 @@ const START = Date.parse("2026-12-19T12:00:00Z");
 const LEFT_MS = (9 * 60 + 42) * 1000;
 /** A host under the cloud suffix the broker runs on, built at run time so no literal host sits
  *  in the source. */
-const AZURE_HOST = ["ae-broker", "azure" + "websites", "net"].join(".");
+const AZURE_HOST = ["ae-broker", ["azure", "websites"].join(""), "net"].join(".");
 
 function sample(over: Record<string, unknown> = {}) {
   return {
@@ -30,7 +33,8 @@ function sample(over: Record<string, unknown> = {}) {
     title: TITLE,
     reason: REASON,
     state: "waiting",
-    expires_at: new Date(START + LEFT_MS).toISOString(),
+    // Epoch seconds, as the box route sends it.
+    expires_at: (START + LEFT_MS) / 1000,
     ...over,
   };
 }
@@ -225,6 +229,17 @@ describe("AeCredentialCard", () => {
     expect(lists).toBe(2);
   });
 
+  it("counts from the current time when a running request goes back to waiting", async () => {
+    rows = [sample({ state: "running" })];
+    await open();
+    await settle(AE_CREDENTIAL_POLL_MS * 6 + 500);
+    rows = [sample()];
+    await settle(AE_CREDENTIAL_POLL_MS);
+    expect(screen.getByTestId("ae-credential-left").textContent).toBe(
+      aeCredentialLeft(START + LEFT_MS, Date.now()),
+    );
+  });
+
   it("never draws an address the agent put in the title or the reason", async () => {
     rows = [
       sample({
@@ -261,8 +276,15 @@ describe("aeCredentialRequestOf", () => {
     expect(aeCredentialRequestOf(sample(over))).toBeNull();
   });
 
+  it("reads an ISO 8601 expiry as well as epoch seconds", () => {
+    const iso = new Date(START + LEFT_MS).toISOString();
+    expect(aeCredentialRequestOf(sample({ expires_at: iso }))?.expiresAt).toBe(START + LEFT_MS);
+  });
+
   it("keeps a record whose expiry cannot be read, without a countdown", () => {
     expect(aeCredentialRequestOf(sample({ expires_at: "soon" }))?.expiresAt).toBeNull();
+    expect(aeCredentialRequestOf(sample({ expires_at: Number.NaN }))?.expiresAt).toBeNull();
+    expect(aeCredentialRequestOf(sample({ expires_at: null }))?.expiresAt).toBeNull();
   });
 
   it("formats the time left", () => {
@@ -277,5 +299,55 @@ describe("aeCredentialRequestOf", () => {
     );
     expect(aeCredentialPlain(AZURE_HOST)).toBe("(address removed)");
     expect(aeCredentialPlain("192.0.2.5:8080/x")).toBe("(address removed)");
+  });
+
+  const GONE = "(address removed)";
+  it.each([
+    ["a zero-width space inside a host", "go to evil\u200b.example\u200c.net now"],
+    ["ideographic full stops", "go to evil\u3002example\uff61net now"],
+    ["fullwidth letters and dots", "go to \uff45\uff56\uff49\uff4c\uff0e\uff4e\uff45\uff54 now"],
+    ["a bidi override", "go to \u202eten.elpmaxe.live\u202c now"],
+    ["bidi isolates and a word joiner", "go to \u2066evil\u2060.example.net\u2069 now"],
+    ["a byte order mark", "go to evil\ufeff.example.net now"],
+    ["hxxp", "go to hxxp://evil.example.net/x now"],
+    ["hxxps with a defanged colon and dot", "go to hxxps[:]//evil[.]example[.]net now"],
+    ["a bracketed IPv6 literal", "go to [2001:db8::1]:8443/x now"],
+    ["a scheme-less host and port", "go to broker:8443 now"],
+    ["a dotted host and port", "go to broker.example:8443 now"],
+    ["a dotted host with a path", "go to box.local/approve now"],
+    ["an xn-- label", "go to xn--e1afmkfd.xn--p1ai now"],
+    ["a documentation IPv4", "go to 192.0.2.5 now"],
+    ["a host after an underscore", "go to my_evil.example.net now"],
+  ])("removes an address hidden with %s", (_name, raw) => {
+    const out = aeCredentialText(raw, AE_CREDENTIAL_REASON_MAX);
+    expect(out).toContain(GONE);
+    expect(out).toMatch(/^go to .*now$/);
+    expect(out).not.toMatch(/example|evil|broker|xn--|2001|192\.0|elpmaxe/i);
+    expect(out).not.toMatch(/\p{Cf}/u);
+  });
+
+  it.each([
+    "deploy.sh",
+    "release.yml",
+    "Node.js",
+    "0.18.0",
+    "e.g.",
+    "src/lib/aeCredentialRequest.ts",
+  ])("keeps %s", (word) => {
+    expect(aeCredentialText(`see ${word} here`, AE_CREDENTIAL_REASON_MAX)).toBe(`see ${word} here`);
+  });
+
+  it("collapses whitespace and caps the title and the reason with an ellipsis", () => {
+    expect(aeCredentialText("  one\n\n two\t three  ", 50)).toBe("one two three");
+    const title = aeCredentialRequestOf(sample({ title: "word ".repeat(60) }))!.title;
+    expect(Array.from(title)).toHaveLength(AE_CREDENTIAL_TITLE_MAX);
+    expect(title).toMatch(/\S\u2026$/u);
+    expect(title).not.toContain("...");
+    const reason = aeCredentialRequestOf(sample({ reason: "x".repeat(900) }))!.reason;
+    expect(Array.from(reason)).toHaveLength(AE_CREDENTIAL_REASON_MAX);
+    expect(reason.endsWith("\u2026")).toBe(true);
+    expect(aeCredentialText("x".repeat(AE_CREDENTIAL_TITLE_MAX), AE_CREDENTIAL_TITLE_MAX)).toBe(
+      "x".repeat(AE_CREDENTIAL_TITLE_MAX),
+    );
   });
 });

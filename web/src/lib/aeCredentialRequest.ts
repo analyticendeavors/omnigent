@@ -52,26 +52,85 @@ export const AE_ICON_PHONE: AeTablerIconNode = [
 const REQUEST_ID = /^req-[0-9a-f]{16}$/;
 const REF = /^[0-9a-f]{6}$/;
 
-/** Web addresses in text the card shows: a scheme URL, a `www.` name, a dotted name ending in a
- *  common top-level domain, or an IPv4 address, with any path after it. The title and the reason
- *  reach the card from the agent, and the card must never show an address to follow, linked or
- *  not. File names (`release.yml`) are left alone. */
+/** File extensions a dotted word may end in and still be a file name, not a host (`deploy.sh`,
+ *  `Node.js`). Any other letters-only last label counts as a top-level domain. */
+const FILE_EXTENSIONS = new Set(
+  (
+    "sh py ts tsx js jsx mjs json yml yaml md txt csv toml lock html css ps1 zip png jpg svg mov " +
+    "patch log sql xml pdf"
+  ).split(" "),
+);
+
+/** Web addresses in text the card shows, matched after `aePlainText` has normalised it: a scheme
+ *  URL (`hxxp://` too), a `www.` name, a bracketed IPv6 literal, any word with an `xn--` label,
+ *  an IPv4 address, a dotted name (decided by `isAddress`), and a bare `host:port`. */
+const LABEL = String.raw`[\p{L}\p{N}_-]+`;
+const NOT_AFTER = String.raw`(?<![\p{L}\p{N}_-])`;
 const ADDRESS = new RegExp(
   [
-    String.raw`\b[a-z][a-z0-9+.-]*:\/\/\S*`,
-    String.raw`\bwww\.\S+`,
-    String.raw`\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ai|co|us|uk|ms|cloud|site|xyz|info|biz|me|sh|link|page|online|azure)\b(?:[/:]\S*)?`,
-    String.raw`\b\d{1,3}(?:\.\d{1,3}){3}\b(?:[/:]\S*)?`,
+    String.raw`${NOT_AFTER}[a-z][a-z0-9+.-]*:\/\/\S*`,
+    String.raw`${NOT_AFTER}www\.\S+`,
+    String.raw`\[[0-9a-f:.]*:[0-9a-f:.]*\](?::\d+)?\S*`,
+    String.raw`\S*${NOT_AFTER}xn--\S*`,
+    String.raw`${NOT_AFTER}\d{1,3}(?:\.\d{1,3}){3}(?![\p{N}])(?:[/:]\S*)?`,
+    String.raw`(${NOT_AFTER}(?:${LABEL}\.)+${LABEL}(?::\d{1,5})?(?:\/\S*)?)`,
+    String.raw`${NOT_AFTER}\p{L}[\p{L}\p{N}-]*:\d{2,5}(?![\p{N}])(?:\/\S*)?`,
   ].join("|"),
-  "gi",
+  "giu",
 );
 export const AE_CREDENTIAL_ADDRESS_HIDDEN = "(address removed)";
 
-/** Text with every web address replaced, so the card draws none. */
-export const aeCredentialPlain = (v: string): string =>
-  v.replace(ADDRESS, AE_CREDENTIAL_ADDRESS_HIDDEN);
+/** Whether a dotted word is a host: with a port or a path, or a last label of two or more letters
+ *  that is not a file extension. `0.18.0`, `e.g` and `deploy.sh` are not. */
+function isAddress(word: string): boolean {
+  if (/:\d|\//.test(word)) return true;
+  const last = word.split(".").at(-1)!.toLowerCase();
+  return /^\p{L}{2,}$/u.test(last) && !FILE_EXTENSIONS.has(last);
+}
 
-const text = (v: unknown): string => (typeof v === "string" ? aeCredentialPlain(v.trim()) : "");
+/** Every web address replaced, so the card draws none, linked or not. */
+export const aeCredentialPlain = (v: string): string =>
+  v.replace(ADDRESS, (match: string, dotted: string | undefined) =>
+    dotted !== undefined && !isAddress(dotted) ? match : AE_CREDENTIAL_ADDRESS_HIDDEN,
+  );
+
+/** The same text a reader sees, in the form the address match can trust: compatibility forms
+ *  folded (fullwidth letters and dots), ideographic full stops and defanged `[.]` and `[:]` turned
+ *  back into `.` and `:`, every format and bidi control removed (zero-width spaces, joiners,
+ *  overrides, isolates, the byte-order mark), and every run of whitespace one space. Dots with
+ *  spaces around them ("a . b . net") are not joined; the docs list that as a residual. */
+function aePlainText(v: string): string {
+  return v
+    .normalize("NFKC")
+    .replace(/[\u3002\uff61]/g, ".")
+    .replace(/[[({]\.[\])}]/g, ".")
+    .replace(/\[:\]/g, ":")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The longest title and reason drawn, in characters; a longer one ends in "…". */
+export const AE_CREDENTIAL_TITLE_MAX = 120;
+export const AE_CREDENTIAL_REASON_MAX = 500;
+
+/** Text from the box, made safe to draw: plain, every address removed, at most `max` characters. */
+export function aeCredentialText(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  const chars = Array.from(aeCredentialPlain(aePlainText(v)));
+  return chars.length <= max
+    ? chars.join("")
+    : `${chars
+        .slice(0, max - 1)
+        .join("")
+        .trimEnd()}…`;
+}
+
+/** `expires_at` as the box sends it, epoch seconds, or an ISO 8601 string; epoch milliseconds out. */
+function expiresMs(v: unknown): number | null {
+  const ms = typeof v === "number" ? v * 1000 : typeof v === "string" ? Date.parse(v) : Number.NaN;
+  return Number.isFinite(ms) ? ms : null;
+}
 
 /** One wire record, or null when a field has the wrong shape or the state is unknown. */
 export function aeCredentialRequestOf(raw: unknown): AeCredentialRequest | null {
@@ -79,17 +138,16 @@ export function aeCredentialRequestOf(raw: unknown): AeCredentialRequest | null 
   const r = raw as Record<string, unknown>;
   const state =
     OPEN_STATES.find((s) => s === r.state) ?? ENDED_STATES.find((s) => s === r.state) ?? null;
-  const title = text(r.title);
+  const title = aeCredentialText(r.title, AE_CREDENTIAL_TITLE_MAX);
   if (typeof r.request_id !== "string" || !REQUEST_ID.test(r.request_id)) return null;
   if (typeof r.ref !== "string" || !REF.test(r.ref) || !state || !title) return null;
-  const expires = typeof r.expires_at === "string" ? Date.parse(r.expires_at) : Number.NaN;
   return {
     id: r.request_id,
     ref: r.ref,
     title,
-    reason: text(r.reason),
+    reason: aeCredentialText(r.reason, AE_CREDENTIAL_REASON_MAX),
     state,
-    expiresAt: Number.isFinite(expires) ? expires : null,
+    expiresAt: expiresMs(r.expires_at),
   };
 }
 
