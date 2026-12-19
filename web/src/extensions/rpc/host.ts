@@ -85,6 +85,9 @@ export function buildExtensionDocument(
     "style-src 'unsafe-inline'",
     "connect-src 'none'",
     "img-src data: blob:",
+    // AE (2026-12-19): an extension may play a video it assembled into a blob: URL, as the
+    // Shorts review does with the preview parts it reads through the bridge.
+    "media-src blob:",
     "font-src data:",
     "form-action 'none'",
     "base-uri 'none'",

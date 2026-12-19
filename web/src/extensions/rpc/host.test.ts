@@ -89,6 +89,7 @@ describe("buildExtensionDocument", () => {
     expect(srcDoc).toContain("default-src 'none'");
     expect(srcDoc).toContain("connect-src 'none'");
     expect(srcDoc).toContain("img-src data: blob:");
+    expect(srcDoc).toContain("media-src blob:");
     expect(srcDoc).toContain("form-action 'none'");
     expect(srcDoc).toContain("base-uri 'none'");
     expect(srcDoc).toContain("webrtc 'none'");
