@@ -1,56 +1,34 @@
-// Credential requests (omnigent-ae, 2026-12-17), the page's side. An agent asks to run one
-// operation on one service account; the owner approves one saved credential for it, and the
-// broker runs it once. No value passes through here: the routes take a credential id only, and
-// entering a new key is refused by the server (`import_off`) until an isolated broker exists.
+// Credential requests (omnigent-ae, rewritten 2026-12-19 for Stage 4d), the page's side. An agent
+// files a request with the off-box broker; the owner approves or declines it there, from his own
+// bookmark, never from this page. The page only reads how the request stands, from the box route
+// below, and draws it without any link, host name or control that acts on the broker: a link in
+// a chat is what a misled agent could swap for a look-alike page.
 
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import type { AeTablerIconNode } from "@/lib/aeTablerIconData";
 import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 
-const STATES = ["open", "executing", "done", "failed", "unknown", "declined", "expired"] as const;
-const MATCHES = ["matched", "ambiguous", "missing"] as const;
+const OPEN_STATES = ["waiting", "running"] as const;
+const ENDED_STATES = ["done", "failed", "unknown", "declined", "expired", "void"] as const;
 
-export type AeCredentialState = (typeof STATES)[number];
-export type AeCredentialEnded = Exclude<AeCredentialState, "open" | "executing">;
-
-/** A saved credential as the public registry shows it: labels and readiness, never a vault. */
-export interface AeCredentialOption {
-  id: string;
-  label: string;
-  ready: boolean;
-  /** Why it cannot be used, in the registry's words; null when ready. */
-  unreadyReason: string | null;
-}
+export type AeCredentialOpenState = (typeof OPEN_STATES)[number];
+export type AeCredentialEnded = (typeof ENDED_STATES)[number];
+export type AeCredentialState = AeCredentialOpenState | AeCredentialEnded;
 
 export interface AeCredentialRequest {
+  /** `req-` and 16 lowercase hex characters, as the broker names it. */
   id: string;
-  service: string;
-  account: string;
-  operation: string;
-  /** The agent's own words, drawn as text only; may be empty. */
+  /** Six lowercase hex characters, the same Ref the broker's pages show. */
+  ref: string;
+  /** The filing reply's title, drawn as text only. */
+  title: string;
+  /** The agent's own words, drawn as text only and labelled as not checked; may be empty. */
   reason: string;
   state: AeCredentialState;
-  match: (typeof MATCHES)[number];
-  /** The unique match, when `match` is "matched". */
-  matchedId: string | null;
-  /** The saved credentials that fit, in the registry's words. */
-  options: AeCredentialOption[];
+  /** When the broker stops waiting for the owner, in epoch milliseconds; null when unreadable. */
+  expiresAt: number | null;
 }
-
-/** How often a chat with an open or running request is read again. */
-export const AE_CREDENTIAL_POLL_MS = 5_000;
-/** How often a chat is read for a new request while the feature is on and nothing is open.
- *  With the feature off the server says so and the chat is not read again. */
-export const AE_CREDENTIAL_IDLE_POLL_MS = 15_000;
-
-/** Error codes the server answers before anything runs, whatever their status: such an answer
- *  is a refusal, never an outcome. Any other 5xx may have come after the run started. */
-// `admin_unknown` is the admin check that could not be asked, answered before the request is read.
-const REFUSED_BEFORE_RUN = new Set(["credentials_off", "import_off", "admin_unknown"]);
-
-/** True when a failed answer proves the request was refused before anything ran. */
-export const aeCredentialRefusedBeforeRun = (status: number, code: string | null): boolean =>
-  status < 500 || (code !== null && REFUSED_BEFORE_RUN.has(code));
 
 export interface AeCredentialList {
   /** False when the feature is off on this server; nothing is drawn or polled then. */
@@ -58,63 +36,74 @@ export interface AeCredentialList {
   requests: AeCredentialRequest[];
 }
 
-const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+/** How often a chat with a waiting or running request is read again. */
+export const AE_CREDENTIAL_POLL_MS = 5_000;
+/** How often a chat is read for a new request while the feature is on and nothing is open.
+ *  With the feature off the server says so and the chat is not read again. */
+export const AE_CREDENTIAL_IDLE_POLL_MS = 15_000;
 
-function optionOf(raw: unknown): AeCredentialOption | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const r = raw as Record<string, unknown>;
-  if (typeof r.id !== "string" || !r.id || !text(r.label)) return null;
-  const ready = r.ready === true;
-  return {
-    id: r.id,
-    label: text(r.label),
-    ready,
-    unreadyReason: ready ? null : text(r.unready_reason) || "not set up",
-  };
-}
+/** Tabler `device-mobile`: the owner's own device, beside the "open from your bookmark" line. */
+export const AE_ICON_PHONE: AeTablerIconNode = [
+  ["path", { d: "M6 5a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-14z" }],
+  ["path", { d: "M11 4h2" }],
+  ["path", { d: "M12 17v.01" }],
+];
+
+const REQUEST_ID = /^req-[0-9a-f]{16}$/;
+const REF = /^[0-9a-f]{6}$/;
+
+/** Web addresses in text the card shows: a scheme URL, a `www.` name, a dotted name ending in a
+ *  common top-level domain, or an IPv4 address, with any path after it. The title and the reason
+ *  reach the card from the agent, and the card must never show an address to follow, linked or
+ *  not. File names (`release.yml`) are left alone. */
+const ADDRESS = new RegExp(
+  [
+    String.raw`\b[a-z][a-z0-9+.-]*:\/\/\S*`,
+    String.raw`\bwww\.\S+`,
+    String.raw`\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ai|co|us|uk|ms|cloud|site|xyz|info|biz|me|sh|link|page|online|azure)\b(?:[/:]\S*)?`,
+    String.raw`\b\d{1,3}(?:\.\d{1,3}){3}\b(?:[/:]\S*)?`,
+  ].join("|"),
+  "gi",
+);
+export const AE_CREDENTIAL_ADDRESS_HIDDEN = "(address removed)";
+
+/** Text with every web address replaced, so the card draws none. */
+export const aeCredentialPlain = (v: string): string =>
+  v.replace(ADDRESS, AE_CREDENTIAL_ADDRESS_HIDDEN);
+
+const text = (v: unknown): string => (typeof v === "string" ? aeCredentialPlain(v.trim()) : "");
 
 /** One wire record, or null when a field has the wrong shape or the state is unknown. */
 export function aeCredentialRequestOf(raw: unknown): AeCredentialRequest | null {
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Record<string, unknown>;
-  const state = STATES.find((s) => s === r.state);
-  const m = (r.match ?? {}) as Record<string, unknown>;
-  const match = MATCHES.find((s) => s === m.status);
-  if (typeof r.id !== "string" || !r.id || !state || !match) return null;
-  const service = text(r.service);
-  const account = text(r.account);
-  const operation = text(r.operation);
-  if (!service || !account || !operation) return null;
-  const candidates = Array.isArray(m.candidates)
-    ? m.candidates.filter((c): c is string => typeof c === "string")
-    : [];
-  // Only the candidates the server named, in its order: a listed credential that is not one of
-  // them could never be approved.
-  const known = new Map(
-    (Array.isArray(r.credentials) ? r.credentials : []).flatMap((c) => {
-      const o = optionOf(c);
-      return o ? [[o.id, o] as const] : [];
-    }),
-  );
-  const options = candidates.flatMap((c) => known.get(c) ?? []);
-  const matchedId =
-    match === "matched" && typeof m.credential_id === "string" ? m.credential_id : null;
+  const state =
+    OPEN_STATES.find((s) => s === r.state) ?? ENDED_STATES.find((s) => s === r.state) ?? null;
+  const title = text(r.title);
+  if (typeof r.request_id !== "string" || !REQUEST_ID.test(r.request_id)) return null;
+  if (typeof r.ref !== "string" || !REF.test(r.ref) || !state || !title) return null;
+  const expires = typeof r.expires_at === "string" ? Date.parse(r.expires_at) : Number.NaN;
   return {
-    id: r.id,
-    service,
-    account,
-    operation,
+    id: r.request_id,
+    ref: r.ref,
+    title,
     reason: text(r.reason),
     state,
-    // A unique match the page cannot draw is no match it can offer.
-    match: match === "matched" && !options.some((o) => o.id === matchedId) ? "missing" : match,
-    matchedId,
-    options: match === "missing" ? [] : options,
+    expiresAt: Number.isFinite(expires) ? expires : null,
   };
 }
 
 export const aeCredentialOpen = (r: Pick<AeCredentialRequest, "state">): boolean =>
-  r.state === "open" || r.state === "executing";
+  r.state === "waiting" || r.state === "running";
+
+/** "9:42 left": minutes and seconds, with hours in front past one hour; never negative. */
+export function aeCredentialLeft(expiresAt: number, now: number): string {
+  const total = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  const s = String(total % 60).padStart(2, "0");
+  const m = Math.floor(total / 60) % 60;
+  const h = Math.floor(total / 3600);
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s} left` : `${m}:${s} left`;
+}
 
 // ── reading ────────────────────────────────────────────────────────────
 
@@ -124,19 +113,22 @@ export const aeCredentialRequestsKey = (sessionId: string) =>
 const OFF: AeCredentialList = { on: false, requests: [] };
 const NONE: readonly AeCredentialRequest[] = [];
 
-/** A chat's requests; none when the feature is off or the chat is not the user's own. */
+/** A chat's requests; none when the feature is off, the body is malformed, or the chat is not
+ *  the user's own. */
 export async function fetchAeCredentialRequests(sessionId: string): Promise<AeCredentialList> {
   const res = await authenticatedFetch(
     `/v1/ae/sessions/${encodeURIComponent(sessionId)}/credential-requests`,
   );
   if (res.status === 404) return OFF;
   if (!res.ok) throw await apiErrorFromResponse(res);
-  const body = (await res.json()) as { on?: unknown; requests?: unknown } | null;
-  if (!body || body.on !== true || !Array.isArray(body.requests)) return OFF;
-  return { on: true, requests: body.requests.flatMap((raw) => aeCredentialRequestOf(raw) ?? []) };
+  const body: unknown = await res.json().catch(() => null);
+  if (typeof body !== "object" || body === null) return OFF;
+  const { on, requests } = body as { on?: unknown; requests?: unknown };
+  if (on !== true || !Array.isArray(requests)) return OFF;
+  return { on: true, requests: requests.flatMap((raw) => aeCredentialRequestOf(raw) ?? []) };
 }
 
-/** How long until the next read: soon while a request is open or running, slower while the
+/** How long until the next read: soon while a request is waiting or running, slower while the
  *  feature is on and the chat has none (an agent may file one), never while it is off. */
 export function aeCredentialPollMs(
   list: AeCredentialList | undefined,
@@ -161,45 +153,30 @@ export function useAeCredentialRequests(sessionId: string): readonly AeCredentia
   return data?.requests ?? NONE;
 }
 
-/** Read a chat's requests now; resolves when the answer, or its failure, is in. */
-export async function reloadAeCredentialRequests(
-  queryClient: QueryClient,
-  sessionId: string,
-): Promise<AeCredentialList | null> {
-  const queryKey = aeCredentialRequestsKey(sessionId);
-  await queryClient.cancelQueries({ queryKey });
+// ── hiding, in this browser only ───────────────────────────────────────
+
+/** Request ids the owner hid in this browser. Nothing is sent anywhere; the broker is unchanged. */
+const HIDDEN_KEY = "ae.credentialHidden";
+/** The newest ids kept, so the list never grows without end. */
+const HIDDEN_CAP = 200;
+
+export function aeCredentialHiddenIds(): Set<string> {
   try {
-    return await queryClient.fetchQuery({
-      queryKey,
-      queryFn: () => fetchAeCredentialRequests(sessionId),
-      staleTime: 0,
-      retry: false,
-    });
+    const raw: unknown = JSON.parse(window.localStorage.getItem(HIDDEN_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : []);
   } catch {
-    return null;
+    return new Set();
   }
 }
 
-// ── answering ──────────────────────────────────────────────────────────
-
-/** Approve exactly one saved credential for request `id`. Throws an ApiError, or a TypeError
- *  when no answer came. */
-export async function approveAeCredential(id: string, credentialId: string): Promise<void> {
-  const res = await authenticatedFetch(
-    `/v1/ae/credential-requests/${encodeURIComponent(id)}/approve`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ credential_id: credentialId }),
-    },
-  );
-  if (!res.ok) throw await apiErrorFromResponse(res);
-}
-
-export async function declineAeCredential(id: string): Promise<void> {
-  const res = await authenticatedFetch(
-    `/v1/ae/credential-requests/${encodeURIComponent(id)}/decline`,
-    { method: "POST" },
-  );
-  if (!res.ok) throw await apiErrorFromResponse(res);
+/** Hide one request in this browser. A storage that refuses the write (a private window) still
+ *  hides it until the page reloads, as the caller keeps its own copy. */
+export function aeCredentialHide(id: string): void {
+  const ids = [...aeCredentialHiddenIds()].filter((v) => v !== id);
+  ids.push(id);
+  try {
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(ids.slice(-HIDDEN_CAP)));
+  } catch {
+    // Kept in memory only; see above.
+  }
 }
