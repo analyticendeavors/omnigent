@@ -328,15 +328,28 @@ export function aeFamilyTree(
 
   // A handoff chat drawn under a member has no lead entry above; count it as it counts at the top.
   const nested = new Map<string, AeTreeLead["own"]>();
-  for (const [root, family] of plain?.byRoot ?? []) {
-    if (leads.has(root) || !position.has(root)) continue;
-    const ids = new Set(family.members.map((c) => c.id));
-    const others = family.members.filter((c) => c.id !== root);
-    const archived = (closedIn.archived.get(root) ?? []).filter((c) => !ids.has(c.id));
-    nested.set(root, {
-      count: others.length + archived.length,
-      open: others.filter((c) => !aeIsClosedMember(c)).length,
-    });
+  if (plain) {
+    // Count the rows in `ordered` only, as a top-level lead's `own` does: the plain grouping may
+    // hold pinned rows `ordered` leaves out, and older objects for the same ids.
+    const listedOthers = new Map<string, Conversation[]>();
+    for (const c of ordered) {
+      const root = plain.byRow.get(c.id)?.family.root;
+      if (!root || root === c.id) continue;
+      const list = listedOthers.get(root);
+      if (list) list.push(c);
+      else listedOthers.set(root, [c]);
+    }
+    for (const root of plain.byRoot.keys()) {
+      if (leads.has(root) || !position.has(root)) continue;
+      const others = listedOthers.get(root) ?? [];
+      const ids = new Set(others.map((c) => c.id));
+      ids.add(root);
+      const archived = (closedIn.archived.get(root) ?? []).filter((c) => !ids.has(c.id));
+      nested.set(root, {
+        count: others.length + archived.length,
+        open: others.filter((c) => !aeIsClosedMember(c)).length,
+      });
+    }
   }
 
   const groupTitles = new Map<string, string>();
@@ -489,6 +502,7 @@ function treeSignature(tree: AeFamilyTree): string {
       `C${id}:${entry.kind}:${row.family.root}:${row.through.map(Number).join("")}:${+row.more}:${detail}`,
     );
   }
+  for (const [id, own] of tree.nested) parts.push(`N${id}:${own.count}:${own.open}`);
   parts.push([...tree.standIns].join(","));
   return parts.join("\n");
 }

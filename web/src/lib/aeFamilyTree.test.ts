@@ -212,6 +212,49 @@ describe("aeFamilyTree", () => {
     expect(top.nested.size).toBe(0);
   });
 
+  it("counts a nested handoff chat from the listed rows only, not a pinned helper in the plain grouping", () => {
+    const d = row("d", orch("handoff"), { archived: true, updated_at: 3 });
+    const pinned = row("pinned", orch("handoff"));
+    const listed = (labels: Record<string, string>) => [
+      row("a"),
+      row("handoff", labels),
+      row("c", orch("handoff")),
+    ];
+    const closed = {
+      archived: new Map([["handoff", [d]]]),
+      open: new Set<string>(),
+      all: new Set<string>(),
+    };
+    const make = (labels: Record<string, string>) => {
+      const ordered = listed(labels);
+      return aeFamilyTree(ordered, aeFamilies(ordered, true, true), {
+        folded: new Set(),
+        byLead: false,
+        closed,
+        plain: aeFamilies([...ordered, pinned], true),
+      }).tree;
+    };
+    const nested = make({ "ae.orch": "1", "ae.opened_by": "a" });
+    const top = make({ "ae.orch": "1" });
+    expect(nested.nested.get("handoff")).toEqual({ count: 2, open: 1 });
+    expect(nested.nested.get("handoff")).toEqual(top.leads.get("handoff")?.own);
+  });
+
+  it("reads a nested handoff chat's open count from the row in the list, not an older plain object", () => {
+    const old = [
+      row("a"),
+      row("handoff", { "ae.orch": "1", "ae.opened_by": "a" }),
+      row("c", orch("handoff")),
+    ];
+    const fresh = [old[0], old[1], row("c", { ...orch("handoff"), "ae.status": "reference" })];
+    const { tree } = aeFamilyTree(fresh, aeFamilies(fresh, true, true), {
+      folded: new Set(),
+      byLead: false,
+      plain: aeFamilies(old, true),
+    });
+    expect(tree.nested.get("handoff")).toEqual({ count: 1, open: 0 });
+  });
+
   it("draws no row twice when nine chats open each other in a chain", () => {
     const chain = Array.from({ length: 9 }, (_, i) =>
       row(`a${i}`, i === 0 ? {} : { "ae.orch": "1", "ae.opened_by": `a${i - 1}` }),
@@ -383,6 +426,21 @@ describe("useAeStableTree", () => {
     rerender({ tree: treeFor(2) });
     expect(result.current).toBe(first);
     rerender({ tree: treeFor(3, ["lead"]) });
+    expect(result.current).not.toBe(first);
+  });
+
+  it("changes the stable tree when only a nested count changes", () => {
+    const withNested = (count: number, open: number) => ({
+      ...treeFor(1),
+      nested: new Map([["h", { count, open }]]),
+    });
+    const { result, rerender } = renderHook(({ tree }) => useAeStableTree(tree), {
+      initialProps: { tree: withNested(2, 1) },
+    });
+    const first = result.current;
+    rerender({ tree: withNested(2, 1) });
+    expect(result.current).toBe(first);
+    rerender({ tree: withNested(2, 0) });
     expect(result.current).not.toBe(first);
   });
 });
