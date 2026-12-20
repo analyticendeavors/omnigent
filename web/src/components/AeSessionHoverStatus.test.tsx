@@ -230,8 +230,9 @@ describe("AeSessionHoverStatus", () => {
     });
     const row = (id: string, labels: Record<string, string>, title: string) =>
       ({ id, title, labels }) as never;
-    const familyView = (rows: never[]) => ({
+    const familyView = (rows: never[], withOpeners = false) => ({
       families: aeFamilies(rows),
+      display: withOpeners ? aeFamilies(rows, false, true) : undefined,
       dots: true,
       filter: null,
       onFilter: () => {},
@@ -421,8 +422,13 @@ describe("AeSessionHoverStatus", () => {
       expect(screen.getByTestId("ae-hover-family-sessions").textContent).toBe("Sessions2 open");
     });
 
-    const hover = (rows: never[], sessionId: string, labels: Record<string, string> = {}) => {
-      const view = familyView(rows);
+    const hover = (
+      rows: never[],
+      sessionId: string,
+      labels: Record<string, string> = {},
+      drawnUnderOpener = false,
+    ) => {
+      const view = familyView(rows, drawnUnderOpener);
       return render(
         <AeFamilyContext.Provider value={view}>
           <AeSessionHoverStatus
@@ -471,6 +477,33 @@ describe("AeSessionHoverStatus", () => {
       ]);
       expect(items[0].textContent).toBe("BKid cwaits on you");
       expect(screen.getByTestId("ae-hover-family-more").textContent).toBe("+1 more");
+    });
+
+    describe("a handoff chat opened by the lead", () => {
+      const handoffRows = () => [
+        row("lead", {}, "PR3 lead"),
+        kid("a"),
+        row("handoff", { "ae.orch": "1", "ae.opened_by": "lead" }, "Handoff"),
+        kid("c", { labels: { "ae.orch": "handoff", "ae.role": "builder" } }),
+      ];
+
+      it("counts, lists and totals only the lead and its own helpers", async () => {
+        answerUsage();
+        hover(handoffRows(), "lead");
+        expect(screen.getByTestId("ae-hover-family-sessions").textContent).toBe("Sessions1 open");
+        const items = within(screen.getByTestId("ae-hover-family-open")).getAllByRole("listitem");
+        expect(items.map((li) => li.textContent)).toEqual(["BKid aidle"]);
+        await waitFor(() =>
+          expect(screen.getByTestId("ae-hover-family-spend").textContent).toBe("Cost$3.28"),
+        );
+      });
+
+      it("reads Opened by when the chat is drawn under its opener", () => {
+        answerUsage();
+        const rows = handoffRows();
+        hover(rows, "handoff", { "ae.orch": "1", "ae.opened_by": "lead" }, true);
+        expect(screen.getByTestId("ae-hover-started-by")).toHaveTextContent("Opened by PR3 lead");
+      });
     });
 
     it("says a stopped session with an open question card waits on you, a running one works", () => {

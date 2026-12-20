@@ -152,6 +152,33 @@ describe("aeTogglePinFamily", () => {
     expect(writePin.mock.calls.map(([w]) => w.id)).toEqual(["lead", "a", "g"]);
   });
 
+  describe("a handoff chat opened by the lead", () => {
+    const handoff = session("handoff", { "ae.orch": "1", "ae.opened_by": "lead" });
+    const helper = child("c", "working", "handoff");
+
+    it("is left out of its opener's pin cascade, with its helper", async () => {
+      sessionList([LEAD, child("a"), handoff, helper]);
+      toggle(LEAD, false);
+      await vi.waitFor(() => expect(writePin).toHaveBeenCalledTimes(2));
+      expect(writePin.mock.calls.map(([w]) => w.id)).toEqual(["lead", "a"]);
+    });
+
+    it.each(["lead", "no-such-chat"])(
+      "keeps its own helpers when it is the one pinned (opener label %s)",
+      async (opener) => {
+        sessionList([
+          LEAD,
+          child("a"),
+          session("handoff", { "ae.orch": "1", "ae.opened_by": opener }),
+          helper,
+        ]);
+        toggle(handoff, false);
+        await vi.waitFor(() => expect(writePin).toHaveBeenCalledTimes(2));
+        expect(writePin.mock.calls.map(([w]) => w.id)).toEqual(["handoff", "c"]);
+      },
+    );
+  });
+
   it("pins nothing and says so when the family needs more spots than are free", async () => {
     sessionList([LEAD, child("a"), child("b")]);
     pinned({ x: 1, y: 2 });

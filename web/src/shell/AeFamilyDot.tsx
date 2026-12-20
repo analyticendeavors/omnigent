@@ -82,8 +82,8 @@ export function AeFamilyDotButton({
  * second click widens it again) without opening the session.
  */
 export function AeFamilyDot({ conversationId }: { conversationId: string }) {
-  const { families, dots, tree } = useContext(AeFamilyContext);
-  const role = families.byRow.get(conversationId);
+  const { families, display, dots, tree } = useContext(AeFamilyContext);
+  const role = (display ?? families).byRow.get(conversationId);
   const treeDepth = tree?.rows.get(conversationId)?.depth;
   if (!role || (treeDepth === undefined ? !dots : treeDepth > 0)) return null;
   return <AeFamilyDotButton family={role.family} isLead={role.isLead} hint={aeFamilyHint(role)} />;
@@ -91,8 +91,8 @@ export function AeFamilyDot({ conversationId }: { conversationId: string }) {
 
 /** Shown above the list while it is narrowed to one family. */
 export function AeFamilyFilterBar() {
-  const { families, filter, onFilter } = useContext(AeFamilyContext);
-  const family = filter ? families.byRoot.get(filter) : undefined;
+  const { families, display, filter, onFilter } = useContext(AeFamilyContext);
+  const family = filter ? (display ?? families).byRoot.get(filter) : undefined;
   if (!filter) return null;
   return (
     <div

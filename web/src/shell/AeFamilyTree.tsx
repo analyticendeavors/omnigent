@@ -18,7 +18,7 @@ import {
 import type { Conversation } from "@/hooks/useConversations";
 import { aeAgentRole, aeRoleName } from "@/lib/aeAgentRole";
 import { useAeSessionUsages } from "@/lib/aeAgentUsage";
-import { AE_FAMILY_COLORS, aeCascadeMembers, aeFamilyHint } from "@/lib/aeFamily";
+import { AE_FAMILY_COLORS, aeFamilyHint } from "@/lib/aeFamily";
 import {
   AE_ARROW_UP_ICON,
   AE_FAMILY_BADGES,
@@ -392,10 +392,11 @@ function StandIn({
   const { families } = useContext(AeFamilyContext);
   const known = lead.standIn!.lead;
   const archived = known?.archived === true;
-  // A handoff chat drawn under a member is its own lead: "Archive family" leaves it open.
+  // The plain family: a handoff chat drawn under a member is its own lead, so "Archive family"
+  // leaves it open.
   const { archiveFamily, dialog } = useAeStandInArchive(
     family.root,
-    aeCascadeMembers(families, family),
+    families.byRoot.get(family.root)?.members ?? [],
   );
   const marker = lead.folded ? aeFamilyAwaiting<AeAwaiting>(null, lead.waiting) : null;
   return (

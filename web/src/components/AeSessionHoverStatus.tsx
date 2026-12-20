@@ -11,7 +11,7 @@ import { useAeRoles } from "@/hooks/useAeRoles";
 import { aeAgentRole, aeFormatCost, aeFormatTokens, aeRoleName } from "@/lib/aeAgentRole";
 import { AE_MODEL_FAMILY_BG, aeModelFamily, useAeSessionUsages } from "@/lib/aeAgentUsage";
 import type { Conversation } from "@/hooks/useConversations";
-import { aeCascadeMembers, aeFamilyParent, aeOrchParent } from "@/lib/aeFamily";
+import { aeFamilyParent, aeOrchParent } from "@/lib/aeFamily";
 import { AE_FAMILY_BADGES } from "@/lib/aeFamilyBadge";
 import { type AeRaiseDetail, aeModelPointText, aeRaiseDetail } from "@/lib/aeModelChange";
 import { relativeTime } from "@/lib/relativeTime";
@@ -180,9 +180,7 @@ function AeFamilyBlock({
   const familyRole = families.byRow.get(sessionId);
   if (!familyRole) return null;
   const { family } = familyRole;
-  // A handoff chat opened by a member is its own lead, left out of this family's lead block.
-  const cascade = aeCascadeMembers(families, family);
-  const isLead = familyRole.isLead && cascade.length > 1;
+  const isLead = familyRole.isLead && family.members.length > 1;
   const under = isLead ? [] : descendantsOf(family.members, sessionId);
   if (!isLead && under.length === 0) return null;
   const self = family.members.find((m) => m.id === sessionId);
@@ -191,7 +189,7 @@ function AeFamilyBlock({
     <FamilyBlockBody
       sessionId={sessionId}
       heading={isLead ? "Family" : "Its sessions"}
-      members={isLead ? cascade : self ? [self, ...under] : under}
+      members={isLead ? family.members : self ? [self, ...under] : under}
       isLead={isLead}
       labels={labels}
       updatedAt={updatedAt}
@@ -255,8 +253,9 @@ function FamilyBlockBody({
   const openOthers = others.filter((m) => !aeIsClosedMember(m));
   // Grouping > Family also counts a lead's archived children, as its "N closed" row does.
   const treeLead = isLead ? tree?.leads.get(sessionId) : undefined;
-  const count = treeLead?.count ?? others.length;
-  const open = treeLead ? (treeLead.closed?.open ?? treeLead.count) : openOthers.length;
+  // `own` leaves out handoff chats drawn under a member: count, list and spend agree.
+  const count = treeLead?.own.count ?? others.length;
+  const open = treeLead ? treeLead.own.open : openOthers.length;
   const spend = aeSpendLabel(usage.values(), mode);
   const spendRows =
     spend && mode === "both" && spend.parts
@@ -395,20 +394,27 @@ function AeRoleLine({
   labels: Record<string, string> | undefined;
   updatedAt: number;
 }) {
-  const { families } = useContext(AeFamilyContext);
+  const { families, display } = useContext(AeFamilyContext);
   const mode = useAeSpendDisplay();
   const role = aeAgentRole({ labels });
   const familyRole = families.byRow.get(sessionId);
+  // A row drawn under its opener (the display grouping) says who opened it.
+  const openedRole = display?.byRow.get(sessionId);
   const started = role !== null || aeOrchParent(labels) !== null;
-  const lead =
-    familyRole?.isLead === true && aeCascadeMembers(families, familyRole.family).length > 1;
+  const lead = familyRole?.isLead === true && familyRole.family.members.length > 1;
   // A child shows its own use; a lead's family total is AeFamilyBlock's.
   const ids = !lead && started ? [sessionId] : [];
   const usage = useAeSessionUsages(
     ids.map((id) => ({ id, stamp: id === sessionId ? updatedAt : 0 })),
     { enabled: ids.length > 0 },
   );
-  if (lead || !started) return null;
+  const openedLine =
+    openedRole?.opened && openedRole.parentTitle ? (
+      <p className="truncate text-xs text-muted-foreground" data-testid="ae-hover-started-by">
+        Opened by {openedRole.parentTitle}
+      </p>
+    ) : null;
+  if (lead || !started) return openedLine;
   const own = usage.get(sessionId);
   const ownSpend = own ? aeSpendLabel([own], mode) : null;
   const raise = aeRaiseDetail(
@@ -448,11 +454,12 @@ function AeRoleLine({
         <span className="min-w-0 truncate">{detail.join(" · ")}</span>
       </p>
       {raise && <RaiseLine raise={raise} />}
-      {familyRole?.parentTitle && (
-        <p className="truncate text-xs text-muted-foreground" data-testid="ae-hover-started-by">
-          Started by {familyRole.parentTitle}
-        </p>
-      )}
+      {openedLine ??
+        (familyRole?.parentTitle && (
+          <p className="truncate text-xs text-muted-foreground" data-testid="ae-hover-started-by">
+            Started by {familyRole.parentTitle}
+          </p>
+        ))}
     </>
   );
 }

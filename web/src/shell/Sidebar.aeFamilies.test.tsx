@@ -906,6 +906,44 @@ describe("Grouping > Family", () => {
       });
     });
 
+    describe("a handoff chat opened by another chat", () => {
+      const handoffRows = (openedBy = lead) => [
+        child("Helper of opener", "reference"),
+        mine(
+          row("Handoff", 45, {
+            "ae.orch": "1",
+            "ae.opened_by": openedBy,
+          }),
+        ),
+        child("Helper of handoff", "reference", sid("Handoff")),
+      ];
+
+      it("is drawn under its opener, and archiving the opener leaves it and its helper open", async () => {
+        family(handoffRows());
+        renderSidebar();
+        expect(rowItem("Handoff")).toBeTruthy();
+        rightClickArchive("Role routing build");
+        await waitFor(() => expect(mocks.archiveMany).toHaveBeenCalledTimes(1));
+        expect(archivedIds()).toEqual([lead, sid("Helper of opener")]);
+      });
+
+      it("takes its own helpers when archived", async () => {
+        family(handoffRows());
+        renderSidebar();
+        rightClickArchive("Handoff");
+        await waitFor(() => expect(mocks.archiveMany).toHaveBeenCalledTimes(1));
+        expect(archivedIds()).toEqual([sid("Handoff"), sid("Helper of handoff")]);
+      });
+
+      it("archives the same with a label that names a chat that does not exist", async () => {
+        family(handoffRows(sid("No such chat")));
+        renderSidebar();
+        rightClickArchive("Handoff");
+        await waitFor(() => expect(mocks.archiveMany).toHaveBeenCalledTimes(1));
+        expect(archivedIds()).toEqual([sid("Handoff"), sid("Helper of handoff")]);
+      });
+    });
+
     it("archives a session with no family alone", () => {
       family([child("Escalation tool", "working"), child("Families PR", "working")]);
       renderSidebar();

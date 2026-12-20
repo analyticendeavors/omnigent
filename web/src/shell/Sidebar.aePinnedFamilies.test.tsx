@@ -229,6 +229,45 @@ describe("Pinned families", () => {
     expect(kid.pinnedAt).toBeLessThan(1001);
   });
 
+  describe("a handoff chat opened by a pinned chat", () => {
+    const handed = (extra: Record<string, string> = {}) =>
+      conv("handoff", pin(1001, { "ae.orch": "1", "ae.opened_by": "lead", ...extra }));
+
+    it("is its own pinned row beside the opener, never a child of it", () => {
+      mocks.pinned = [conv("lead", pin(1000)), handed()];
+      renderTree();
+      expect(ids().slice(0, 2)).toEqual(["lead", "handoff"]);
+      expect(within(rowOf("handoff")).queryByTestId("ae-family-indent")).toBeNull();
+    });
+
+    it("draws when it is pinned alone", () => {
+      mocks.pinned = [handed()];
+      renderTree();
+      expect(ids()[0]).toBe("handoff");
+      expect(within(rowOf("handoff")).queryByTestId("ae-family-indent")).toBeNull();
+    });
+
+    it("draws with its pinned helper under it, and dragging the opener leaves both unwritten", async () => {
+      mocks.pinned = [
+        conv("lead", pin(1000)),
+        handed(),
+        conv("helper", pin(1002, { "ae.orch": "handoff" })),
+        conv("solo", pin(1003)),
+      ];
+      renderTree();
+      expect(ids().slice(0, 4)).toEqual(["lead", "handoff", "helper", "solo"]);
+      expect(within(rowOf("helper")).getByTestId("ae-family-indent")).toHaveAttribute(
+        "data-depth",
+        "1",
+      );
+      expect(await drag("lead", "solo")).toBe(true);
+      const written = mocks.reorderPins.mock.calls[0][0].map((w: { id: string }) => w.id);
+      expect(written).toContain("lead");
+      expect(written).not.toContain("handoff");
+      expect(written).not.toContain("helper");
+    });
+  });
+
   it("keeps a pinned session fixed under its lead even when reordering is off", async () => {
     mocks.filterHonored = false;
     renderTree();

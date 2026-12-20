@@ -1886,23 +1886,30 @@ function ConversationList({
       ),
     [allConversations, pinnedConversations],
   );
-  const families = useAeFamilies(
-    familyRows,
+  const familiesOn =
     view.familyDots ||
-      view.grouping === "family" ||
-      familyFilter !== null ||
-      pinnedConversationIds.length > 0,
-    view.grouping === "family",
-  );
+    view.grouping === "family" ||
+    familyFilter !== null ||
+    pinnedConversationIds.length > 0;
+  // The plain grouping decides what an action touches; the display one adds the opener link
+  // and only draws the family tree, its dots and its filter.
+  const families = useAeFamilies(familyRows, familiesOn, view.grouping === "family");
+  const display = useAeFamilies(familyRows, familiesOn, view.grouping === "family", true);
   // Another display (Shared, Archived) starts unfiltered.
   useEffect(() => setFamilyFilter(null), [activeTab]);
   // A family that left the list (archived, or down to one row) takes its filter along.
   useEffect(() => {
-    if (familyFilter !== null && !families.byRoot.has(familyFilter)) setFamilyFilter(null);
-  }, [familyFilter, families]);
+    if (familyFilter !== null && !display.byRoot.has(familyFilter)) setFamilyFilter(null);
+  }, [familyFilter, display]);
   const familyView = useMemo(
-    () => ({ families, dots: view.familyDots, filter: familyFilter, onFilter: setFamilyFilter }),
-    [families, view.familyDots, familyFilter],
+    () => ({
+      families,
+      display,
+      dots: view.familyDots,
+      filter: familyFilter,
+      onFilter: setFamilyFilter,
+    }),
+    [families, display, view.familyDots, familyFilter],
   );
   // Narrowed to a family, folders give way so its filed sessions list with the rest.
   const foldersHidden = grouped || familyFilter !== null;
@@ -1965,7 +1972,7 @@ function ConversationList({
   const familyFolds = useAeEffectiveFolds(
     useAeFamilyFolds(),
     activeId ?? null,
-    activeId ? (families.byRow.get(activeId)?.family.root ?? null) : null,
+    activeId ? (display.byRow.get(activeId)?.family.root ?? null) : null,
   );
   const familyClosed = useAeFamilyClosed(families, view.grouping === "family", searchQuery);
   // The one poller of the waiting list; every other reader follows it.
@@ -2042,7 +2049,7 @@ function ConversationList({
     // also present in the paginated list, and merging both would render it twice.
     const allWithPinned = dedupeConversationsById([...allConversations, ...pinnedConversations])
       .filter((c) => !isAeMasterChat(c, masterId))
-      .filter((c) => !familyFilter || families.byRow.get(c.id)?.family.root === familyFilter);
+      .filter((c) => !familyFilter || display.byRow.get(c.id)?.family.root === familyFilter);
     const notArchived = allWithPinned.filter((c) => c.archived !== true);
     // The filter picks the slice; the Pinned / Projects / Sessions structure is
     // then built from it, so every filter reuses the same layout.
@@ -2154,7 +2161,7 @@ function ConversationList({
       };
     }
     if (view.grouping === "family") {
-      const { tree: aeTree, ...groups } = aeFamilyTree(ordered, families, {
+      const { tree: aeTree, ...groups } = aeFamilyTree(ordered, display, {
         folded: familyFolds,
         byLead: view.ordering === "manual",
         searching: searchQuery !== "",
@@ -2214,6 +2221,7 @@ function ConversationList({
     startingId,
     ae,
     families,
+    display,
     familyFilter,
     familyFolds,
     familyClosed,
@@ -2230,7 +2238,11 @@ function ConversationList({
     [loadedSections.pinned, families, familyFolds, openCards],
   );
   const pinnedTree = useAeStableTree(pinnedLayout.tree);
-  const pinnedView = useMemo(() => ({ ...familyView, tree: pinnedTree }), [familyView, pinnedTree]);
+  // Pinned never nests by opener: its rows and dots read the plain grouping.
+  const pinnedView = useMemo(
+    () => ({ ...familyView, display: families, tree: pinnedTree }),
+    [familyView, families, pinnedTree],
+  );
   // A stand-in lead draws as its own entry; it is no session to navigate to or select.
   const standIns = loadedSections.aeTree?.unlisted;
   const config = useContext(SidebarConfigContext);

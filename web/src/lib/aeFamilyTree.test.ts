@@ -42,7 +42,7 @@ function build(
     openCards = undefined as ReadonlyMap<string, number> | undefined,
   } = {},
 ) {
-  return aeFamilyTree(ordered, aeFamilies(ordered, orphans), {
+  return aeFamilyTree(ordered, aeFamilies(ordered, orphans, true), {
     folded: new Set(folded),
     byLead,
     lookup,
@@ -171,6 +171,39 @@ describe("aeFamilyTree", () => {
     const { tree } = build(ordered);
     expect(tree.rows.get("helper")).toMatchObject({ depth: 1 });
     expect(tree.rows.get("handoff")).toMatchObject({ depth: 2 });
+  });
+
+  it("shows a nested handoff chat's archived helper in the closed group, and counts only the opener's own sessions", () => {
+    const d = row("d", orch("handoff"), { archived: true, updated_at: 3 });
+    const ordered = [
+      row("a"),
+      row("own", orch("a")),
+      row("handoff", { "ae.orch": "1", "ae.opened_by": "a" }),
+      row("c", orch("handoff")),
+    ];
+    const closed = {
+      archived: new Map([["handoff", [d]]]),
+      open: new Set(["a"]),
+      all: new Set<string>(),
+    };
+    const { sessions, tree } = build(ordered, { closed });
+    expect(sessions.map((c) => c.id)).toContain("d");
+    expect(tree.leads.get("a")?.own).toEqual({ count: 1, open: 1 });
+  });
+
+  it("draws no row twice when nine chats open each other in a chain", () => {
+    const chain = Array.from({ length: 9 }, (_, i) =>
+      row(`a${i}`, i === 0 ? {} : { "ae.orch": "1", "ae.opened_by": `a${i - 1}` }),
+    );
+    const ordered = [
+      ...chain,
+      row("h1", { "ae.orch": "1", "ae.opened_by": "a8" }),
+      row("h2", { "ae.orch": "1", "ae.opened_by": "a8" }),
+    ];
+    const { sessions } = build(ordered);
+    const seen = sessions.map((c) => c.id);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toHaveLength(ordered.length);
   });
 
   it("stands in for a lead that is not listed, as its own entry before its sessions", () => {
@@ -474,6 +507,20 @@ describe("aePinnedTree", () => {
     expect(out.tree).toBeNull();
     expect(out.rows.map((c) => c.id)).toEqual(["kid", "lone", "lead2", "ref", "other"]);
     expect(out.top).toHaveLength(5);
+  });
+
+  it("seats a handoff chat and its pinned opener as two rows, never one under the other", () => {
+    const out = tree([
+      row("a"),
+      row("b", { "ae.orch": "1", "ae.opened_by": "a" }),
+      row("c", orch("b")),
+    ]);
+    expect(out.top.map((c) => c.id)).toEqual(["a", "b"]);
+    expect(out.rows.map((c) => c.id)).toEqual(["a", "b", "c"]);
+    expect([...out.children]).toEqual(["c"]);
+    expect(tree([row("b", { "ae.orch": "1", "ae.opened_by": "a" })]).top.map((c) => c.id)).toEqual([
+      "b",
+    ]);
   });
 
   it("keeps only the lead of a folded family", () => {

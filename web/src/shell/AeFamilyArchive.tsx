@@ -36,9 +36,9 @@ import {
   type Conversation,
   useBulkArchiveConversations,
 } from "@/hooks/useConversations";
-import { aeOpenedBy } from "@/lib/aeFamily";
 import { aeFamilyOf, aeReadFamilySessions } from "@/lib/aeFamilyRead";
 import { aeIsClosedMember } from "@/lib/aeFamilyClosed";
+import { type AeFamilies, NO_FAMILIES } from "@/lib/aeFamily";
 import type { AeFamilyTree } from "@/lib/aeFamilyTree";
 import { AeFamilyContext } from "@/lib/aeFamilyView";
 import { useNavigate, useParams } from "@/lib/routing";
@@ -59,16 +59,18 @@ export function aeFamilyArchiveTargets(
 
 interface Seen {
   tree: AeFamilyTree | null | undefined;
+  /** The plain grouping, without opener links. */
+  plain: AeFamilies;
   activeId: string | undefined;
 }
 
 /** Keeps the tree and the open session in reach, so the row itself does not re-render on them. */
 function Source({ into }: { into: RefObject<Seen> }) {
-  const { tree } = useContext(AeFamilyContext);
+  const { tree, families: plain } = useContext(AeFamilyContext);
   const { conversationId } = useParams<{ conversationId: string }>();
   useLayoutEffect(() => {
-    into.current = { tree, activeId: conversationId };
-  }, [into, tree, conversationId]);
+    into.current = { tree, plain, activeId: conversationId };
+  }, [into, tree, plain, conversationId]);
   return null;
 }
 
@@ -211,7 +213,7 @@ export function useAeFamilyArchive(
   requestArchive: RequestArchive,
   { gate }: { gate: "tree" | "read" },
 ): { archiveFamily: (alone: () => void) => void; source: ReactNode; dialog: ReactNode } {
-  const seen = useRef<Seen>({ tree: null, activeId: undefined });
+  const seen = useRef<Seen>({ tree: null, plain: NO_FAMILIES, activeId: undefined });
   // A second Archive click while the read runs does nothing.
   const reading = useRef(false);
   const { archiveAll, ask, dialog } = useArchiveAll(requestArchive, () => seen.current.activeId);
@@ -219,9 +221,10 @@ export function useAeFamilyArchive(
 
   const archiveFamily = (alone: () => void) => {
     if (gate === "tree") {
+      // The plain grouping decides: a handoff chat drawn under its opener is still the lead of
+      // its own helpers, and `ae.opened_by` is never read here.
       const treeLead = seen.current.tree?.leads.get(lead.id);
-      // A handoff chat under its opener is no tree lead, yet it leads its own children.
-      if ((!treeLead || treeLead.standIn) && aeOpenedBy(lead.labels) === null) {
+      if (!seen.current.plain.byRoot.has(lead.id) || treeLead?.standIn) {
         alone();
         return;
       }

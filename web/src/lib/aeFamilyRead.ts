@@ -5,7 +5,7 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 import { type Conversation, fetchConversationsPage } from "@/hooks/useConversations";
-import { aeCascadeMembers, aeFamilies } from "@/lib/aeFamily";
+import { aeFamilies } from "@/lib/aeFamily";
 
 const READ_LIMIT = 200;
 const READ_PAGES = 5;
@@ -51,8 +51,5 @@ export async function aeReadFamilySessions(queryClient: QueryClient): Promise<Co
  * top session (it was started by or forked from another one).
  */
 export function aeFamilyOf(rows: readonly Conversation[], id: string): Conversation[] {
-  // Without the handoff chats drawn under a member: each leads its own family (archive, pin).
-  const families = aeFamilies(rows, true);
-  const family = families.byRoot.get(id);
-  return family ? aeCascadeMembers(families, family) : [];
+  return aeFamilies(rows, true).byRoot.get(id)?.members ?? [];
 }

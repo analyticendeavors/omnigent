@@ -59,6 +59,12 @@ export interface AeTreeLead {
   archivedCapped: boolean;
   /** Set when the family has closed sessions: its pill and tooltip read from it. */
   closed: AeClosedSummary | null;
+  /**
+   * The lead's own sessions, leaving out handoff chats drawn under a member and what hangs
+   * off them: what the hover card's Family block counts. Equals `count` and the open count
+   * when nothing is drawn by opener.
+   */
+  own: { count: number; open: number };
   folded: boolean;
   /** Folded with a hidden session waiting on a response. */
   needsResponse: boolean;
@@ -188,7 +194,12 @@ export function aeFamilyTree(
     // Reference sessions and the lead's archived children are closed, not rows.
     const openOthers = others.filter((c) => !aeIsClosedMember(c));
     const listedIds = new Set(members.map((c) => c.id));
-    const archived = (closedIn.archived.get(root) ?? []).filter((c) => !listedIds.has(c.id));
+    // A handoff chat drawn under a member is its own lead, so its archived helpers join this
+    // family's closed group too.
+    const archived = [root, ...members.map((c) => c.id)]
+      .filter((id, at, all) => all.indexOf(id) === at)
+      .flatMap((id) => closedIn.archived.get(id) ?? [])
+      .filter((c) => !listedIds.has(c.id));
     const closedRows = aeNewestFirst([...others.filter(aeIsClosedMember), ...archived]);
     const ids = new Set(openOthers.map((c) => c.id));
     // Each session under the listed session it forked from or was started by
@@ -232,6 +243,12 @@ export function aeFamilyTree(
     if (!real) standIns.add(root);
 
     const total = others.length + archived.length;
+    const ownOthers = others.filter((c) => !families.byRow.get(c.id)?.viaOpener);
+    const ownArchived = (closedIn.archived.get(root) ?? []).filter((c) => !listedIds.has(c.id));
+    const own = {
+      count: ownOthers.length + ownArchived.length,
+      open: ownOthers.filter((c) => !aeIsClosedMember(c)).length,
+    };
     const isFolded = folded.has(root) && total > 0;
     const hidden = isFolded ? others : [];
     const waiting = waitingOf(hidden, openCards);
@@ -240,6 +257,7 @@ export function aeFamilyTree(
       family,
       count: total,
       archivedCapped: closedIn.capped === true,
+      own,
       closed:
         closedRows.length === 0
           ? null

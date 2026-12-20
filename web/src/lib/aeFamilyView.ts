@@ -9,7 +9,10 @@ import { type AeFamilies, NO_FAMILIES, aeFamilies } from "@/lib/aeFamily";
 import type { AeFamilyTree } from "@/lib/aeFamilyTree";
 
 export interface AeFamilyView {
+  /** The plain grouping (starter and fork links): everything that acts or counts reads it. */
   families: AeFamilies;
+  /** The display grouping (adds opener links): the family tree and its dots only. */
+  display?: AeFamilies;
   /** The Show menu's "Family dots" switch. */
   dots: boolean;
   /** The family the list is narrowed to, by its top session's id. */
@@ -33,7 +36,7 @@ function signature(families: AeFamilies): string {
     for (const member of family.members) {
       const role = families.byRow.get(member.id);
       parts.push(
-        `${member.id}:${role?.forked ? 1 : 0}:${role?.opened ? 1 : 0}:${role?.parentTitle ?? ""}`,
+        `${member.id}:${role?.forked ? 1 : 0}:${role?.opened ? 1 : 0}:${role?.viaOpener ? 1 : 0}:${role?.parentTitle ?? ""}`,
       );
     }
   }
@@ -49,12 +52,13 @@ export function useAeFamilies(
   rows: readonly Conversation[],
   enabled: boolean,
   orphans = false,
+  openers = false,
 ): AeFamilies {
   const kept = useRef<{ key: string; families: AeFamilies }>({ key: "", families: NO_FAMILIES });
   return useMemo(() => {
-    const families = enabled ? aeFamilies(rows, orphans) : NO_FAMILIES;
+    const families = enabled ? aeFamilies(rows, orphans, openers) : NO_FAMILIES;
     const key = signature(families);
     if (key !== kept.current.key) kept.current = { key, families };
     return kept.current.families;
-  }, [rows, enabled, orphans]);
+  }, [rows, enabled, orphans, openers]);
 }

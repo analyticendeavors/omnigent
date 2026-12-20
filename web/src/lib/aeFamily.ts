@@ -150,7 +150,7 @@ export interface AeFamilyRole {
   parentTitle: string | null;
   /** Its own link is the chat that opened it (a handoff chat), not a starter or a fork source. */
   opened: boolean;
-  /** Its chain to the family root passes an opener link, so lead-only actions leave it out. */
+  /** Display grouping only: its chain to the family root passes an opener link. */
   viaOpener: boolean;
 }
 
@@ -256,12 +256,44 @@ export function assignFamilyColors(roots: readonly string[]): Map<string, number
  * needs two loaded members to show: a lone row has nothing to be marked against.
  * With *orphans* (the family tree view), a lone row started by an unlisted
  * session shows too, under that lead, rather than falling into the rest.
+ *
+ * With *openers* (the display grouping only: the family tree and its dots) a row with no
+ * starter or fork source is also linked to the chat that opened it. Every reader that acts
+ * on a family (archive, pin, spend, closed group) uses the plain grouping and never sees
+ * `ae.opened_by`.
  */
-export function aeFamilies(rows: readonly Conversation[], orphans = false): AeFamilies {
+export function aeFamilies(
+  rows: readonly Conversation[],
+  orphans = false,
+  openers = false,
+): AeFamilies {
   const byId = new Map(rows.map((row) => [row.id, row] as const));
-  // The display link: starter or fork source, else a listed same-owner opener.
-  const openerOnly = (row: Conversation) =>
-    aeFamilyParent(row.labels) === null ? aeOpenerOf(row, byId) : null;
+  // The candidate parent: starter or fork source, else (display only) a listed opener.
+  const candidate = (row: Conversation): string | null =>
+    aeFamilyParent(row.labels) ?? (openers ? aeOpenerOf(row, byId) : null);
+  // Parent steps to the top, or `null` past the depth `topOf` can follow or on a cycle.
+  const hops = (row: Conversation): number | null => {
+    const seen = new Set([row.id]);
+    let at: Conversation | undefined = row;
+    for (let steps = 0; steps <= MAX_DEPTH; steps += 1) {
+      const up: string | null = at ? candidate(at) : null;
+      if (up === null) return steps;
+      if (seen.has(up)) return null;
+      seen.add(up);
+      at = byId.get(up);
+      if (!at) return steps + 1;
+    }
+    return null;
+  };
+  // An opener link is kept only when the whole chain above it resolves inside the depth cap,
+  // so every row of a chain reaches the same top; otherwise the row stays at the top level.
+  const openerOnly = (row: Conversation): string | null => {
+    if (!openers || aeFamilyParent(row.labels) !== null) return null;
+    const opener = aeOpenerOf(row, byId);
+    const above = opener ? byId.get(opener) : undefined;
+    const up = above ? hops(above) : null;
+    return opener && up !== null && up + 1 <= MAX_DEPTH ? opener : null;
+  };
   const parentOf = (row: Conversation) => aeFamilyParent(row.labels) ?? openerOnly(row);
   const viaOpener = (row: Conversation): boolean => {
     let at: Conversation | undefined = row;
@@ -310,7 +342,7 @@ export function aeFamilies(rows: readonly Conversation[], orphans = false): AeFa
         forked: source !== null,
         parentTitle: parent ? (byId.get(parent)?.title ?? null) : null,
         opened: opener !== null,
-        viaOpener: viaOpener(row),
+        viaOpener: openers && viaOpener(row),
       });
     }
   }
@@ -350,13 +382,4 @@ export function aeFamilyHint(role: AeFamilyRole): string {
   const from = role.parentTitle ?? "a session not listed here";
   if (role.opened) return `Opened by ${from}`;
   return role.forked ? `Forked from ${from}` : `Started by ${from}`;
-}
-
-/**
- * A family's members for lead-only actions (archive family, spend total, pin cascade):
- * the ones whose chain to the root passes no opener link. A handoff chat opened by a
- * member is drawn in the family but is its own lead, so it is left out.
- */
-export function aeCascadeMembers(families: AeFamilies, family: AeFamily): Conversation[] {
-  return family.members.filter((row) => !families.byRow.get(row.id)?.viaOpener);
 }

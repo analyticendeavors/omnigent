@@ -4,7 +4,6 @@ import {
   AE_FAMILY_COLORS,
   aeFamilies,
   aeFamilyChildren,
-  aeCascadeMembers,
   aeFamilyHint,
   assignFamilyColors,
   familySlotChain,
@@ -144,10 +143,25 @@ describe("aeFamilyChildren", () => {
 
 describe("a handoff chat opened by another chat", () => {
   const opened = (opener: string) => ({ "ae.orch": "1", "ae.opened_by": opener });
+  const display = (rows: Conversation[]) => aeFamilies(rows, false, true);
 
-  it("nests under a listed opener and keeps its own slot and lead status", () => {
+  it("is ignored by the plain grouping, whatever the label says", () => {
+    const rows = [
+      row("opener", {}, "Planner"),
+      row("handoff", opened("opener")),
+      row("kid", { "ae.orch": "handoff" }),
+      row("ghost", opened("nobody")),
+    ];
+    const { byRoot, byRow } = aeFamilies(rows, true);
+    expect([...byRoot.keys()]).toEqual(["handoff"]);
+    expect(byRoot.get("handoff")!.members.map((c) => c.id)).toEqual(["handoff", "kid"]);
+    expect(byRow.get("handoff")).toMatchObject({ opened: false, viaOpener: false, isLead: true });
+    expect(byRow.has("opener")).toBe(false);
+  });
+
+  it("nests under a listed opener in the display grouping, keeping its own slot", () => {
     const rows = [row("opener", {}, "Planner"), row("handoff", opened("opener"), "Build")];
-    const { byRoot, byRow } = aeFamilies(rows);
+    const { byRoot, byRow } = display(rows);
     expect(byRoot.get("opener")!.members.map((c) => c.id)).toEqual(["opener", "handoff"]);
     expect(byRow.get("handoff")).toMatchObject({ opened: true, viaOpener: true, isLead: false });
     expect(aeFamilyHint(byRow.get("handoff")!)).toBe("Opened by Planner");
@@ -155,42 +169,62 @@ describe("a handoff chat opened by another chat", () => {
     expect(familySlotKey(rows[1], byId)).toBe("handoff");
     expect(familySlotChain(rows[1], byId)).toEqual([]);
     expect(aeFamilyChildren(rows, "opener")).toEqual([]);
-    expect(aeCascadeMembers(aeFamilies(rows), byRoot.get("opener")!).map((c) => c.id)).toEqual([
-      "opener",
-    ]);
   });
 
   it("shows at the top level when the opener is unlisted, archived or has another owner", () => {
     const handoff = row("handoff", opened("opener"));
-    expect(aeFamilies([handoff, row("x")]).byRow.has("handoff")).toBe(false);
+    expect(display([handoff, row("x")]).byRow.has("handoff")).toBe(false);
     const archived = { ...row("opener"), archived: true } as Conversation;
-    expect(aeFamilies([archived, handoff]).byRow.has("handoff")).toBe(false);
+    expect(display([archived, handoff]).byRow.has("handoff")).toBe(false);
     const mine = { ...row("opener"), owner: "a" } as Conversation;
     const theirs = { ...handoff, owner: "b" } as Conversation;
-    expect(aeFamilies([mine, theirs]).byRow.has("handoff")).toBe(false);
-    expect(
-      aeFamilies([mine, { ...handoff, owner: "a" } as Conversation]).byRow.has("handoff"),
-    ).toBe(true);
+    expect(display([mine, theirs]).byRow.has("handoff")).toBe(false);
+    expect(display([mine, { ...handoff, owner: "a" } as Conversation]).byRow.has("handoff")).toBe(
+      true,
+    );
   });
 
-  it("draws the handoff chat's own children in the family but out of its cascade", () => {
+  it("draws the handoff chat's own helpers in the family and marks them viaOpener", () => {
     const rows = [
       row("opener"),
       row("handoff", opened("opener")),
       row("kid", { "ae.orch": "handoff" }),
     ];
-    const all = aeFamilies(rows);
+    const all = display(rows);
     expect(all.byRoot.get("opener")!.members.map((c) => c.id)).toEqual([
       "opener",
       "handoff",
       "kid",
     ]);
     expect(all.byRow.get("kid")).toMatchObject({ opened: false, viaOpener: true });
-    expect(aeCascadeMembers(all, all.byRoot.get("opener")!).map((c) => c.id)).toEqual(["opener"]);
   });
 
-  it("ends on an opener loop", () => {
+  it("ends on an opener loop by leaving both at the top level", () => {
     const rows = [row("a", { "ae.opened_by": "b" }), row("b", { "ae.opened_by": "a" })];
-    expect(aeFamilies(rows).byRoot.size).toBe(1);
+    expect(display(rows).byRoot.size).toBe(0);
+  });
+
+  it("puts every row of a nine-long opener chain in one family or at the top level", () => {
+    const chain = Array.from({ length: 9 }, (_, i) =>
+      row(`a${i}`, i === 0 ? {} : { "ae.opened_by": `a${i - 1}` }),
+    );
+    const rows = [
+      ...chain,
+      row("h1", { "ae.opened_by": "a8" }),
+      row("h2", { "ae.opened_by": "a8" }),
+    ];
+    const { byRoot, byRow } = display(rows);
+    const seen = new Set<string>();
+    for (const family of byRoot.values()) {
+      for (const member of family.members) {
+        expect(seen.has(member.id)).toBe(false);
+        seen.add(member.id);
+        expect(byRow.get(member.id)!.family).toBe(family);
+      }
+    }
+    // The two handoffs past the depth cap draw at the top level, not under a mid-chain row.
+    expect(byRow.has("h1")).toBe(false);
+    expect(byRow.has("h2")).toBe(false);
+    expect(byRoot.get("a0")!.members).toHaveLength(9);
   });
 });
