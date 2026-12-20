@@ -61,16 +61,18 @@ interface Seen {
   tree: AeFamilyTree | null | undefined;
   /** The plain grouping, without opener links. */
   plain: AeFamilies;
+  /** The grouping the tree is drawn from, with opener links. */
+  display: AeFamilies | undefined;
   activeId: string | undefined;
 }
 
 /** Keeps the tree and the open session in reach, so the row itself does not re-render on them. */
 function Source({ into }: { into: RefObject<Seen> }) {
-  const { tree, families: plain } = useContext(AeFamilyContext);
+  const { tree, families: plain, display } = useContext(AeFamilyContext);
   const { conversationId } = useParams<{ conversationId: string }>();
   useLayoutEffect(() => {
-    into.current = { tree, plain, activeId: conversationId };
-  }, [into, tree, plain, conversationId]);
+    into.current = { tree, plain, display, activeId: conversationId };
+  }, [into, tree, plain, display, conversationId]);
   return null;
 }
 
@@ -213,7 +215,12 @@ export function useAeFamilyArchive(
   requestArchive: RequestArchive,
   { gate }: { gate: "tree" | "read" },
 ): { archiveFamily: (alone: () => void) => void; source: ReactNode; dialog: ReactNode } {
-  const seen = useRef<Seen>({ tree: null, plain: NO_FAMILIES, activeId: undefined });
+  const seen = useRef<Seen>({
+    tree: null,
+    plain: NO_FAMILIES,
+    display: undefined,
+    activeId: undefined,
+  });
   // A second Archive click while the read runs does nothing.
   const reading = useRef(false);
   const { archiveAll, ask, dialog } = useArchiveAll(requestArchive, () => seen.current.activeId);
@@ -221,10 +228,13 @@ export function useAeFamilyArchive(
 
   const archiveFamily = (alone: () => void) => {
     if (gate === "tree") {
-      // The plain grouping decides: a handoff chat drawn under its opener is still the lead of
-      // its own helpers, and `ae.opened_by` is never read here.
-      const treeLead = seen.current.tree?.leads.get(lead.id);
-      if (!seen.current.plain.byRoot.has(lead.id) || treeLead?.standIn) {
+      // No tree, no read. In the tree a lead reads its family; so does a handoff chat drawn under
+      // its opener that leads helpers of its own (the plain grouping). Nothing reads the label.
+      const { tree, plain, display } = seen.current;
+      const treeLead = tree?.leads.get(lead.id);
+      const nested = tree != null && display?.byRow.get(lead.id)?.opened === true;
+      const reads = treeLead ? !treeLead.standIn : nested && plain.byRoot.has(lead.id);
+      if (!reads) {
         alone();
         return;
       }

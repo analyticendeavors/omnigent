@@ -906,6 +906,54 @@ describe("Grouping > Family", () => {
       });
     });
 
+    describe("outside the Family tree", () => {
+      it("archives only the lead in flat grouping with the dots on, whatever its helpers", async () => {
+        family([child("Escalation tool", "working"), child("Families PR", "working")]);
+        setView({ grouping: "default" });
+        renderSidebar();
+        rightClickArchive("Role routing build");
+        expect(mocks.archiveOne).toHaveBeenCalledTimes(1);
+        expect(mocks.archiveMany).not.toHaveBeenCalled();
+      });
+
+      it.each([true, false])(
+        "archives only a handoff chat whose label names no chat, flat grouping, dots %s",
+        async (familyDots) => {
+          family([
+            mine(row("Handoff", 45, { "ae.orch": "1", "ae.opened_by": sid("No such chat") })),
+            child("Helper of handoff", "reference", sid("Handoff")),
+          ]);
+          setView({ grouping: "default", familyDots });
+          renderSidebar();
+          rightClickArchive("Handoff");
+          expect(mocks.archiveOne).toHaveBeenCalledTimes(1);
+          expect(mocks.archiveMany).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    describe("a nested handoff chat with two helpers, Family grouping", () => {
+      const rows = (label: Record<string, string>) => [
+        mine(row("Handoff", 45, { "ae.orch": "1", ...label })),
+        child("Helper one", "reference", sid("Handoff")),
+        child("Helper two", "reference", sid("Handoff")),
+      ];
+
+      it.each([
+        ["drawn under its opener", { "ae.opened_by": lead }],
+        ["with its label removed", {}],
+      ])("archives it and both helpers and leaves the opener open, %s", async (_name, label) => {
+        family(rows(label));
+        renderSidebar();
+        rightClickArchive("Handoff");
+        await waitFor(() => expect(mocks.archiveMany).toHaveBeenCalledTimes(1));
+        expect(archivedIds().sort()).toEqual(
+          [sid("Handoff"), sid("Helper one"), sid("Helper two")].sort(),
+        );
+        expect(archivedIds()).not.toContain(lead);
+      });
+    });
+
     describe("a handoff chat opened by another chat", () => {
       const handoffRows = (openedBy = lead) => [
         child("Helper of opener", "reference"),
