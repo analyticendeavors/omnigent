@@ -2167,6 +2167,7 @@ function ConversationList({
         searching: searchQuery !== "",
         closed: familyClosed,
         openCards,
+        plain: families,
         lookup: (id) =>
           allConversations.find((c) => c.id === id) ?? pinned.find((c) => c.id === id),
       });

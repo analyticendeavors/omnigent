@@ -254,8 +254,10 @@ function FamilyBlockBody({
   // Grouping > Family also counts a lead's archived children, as its "N closed" row does.
   const treeLead = isLead ? tree?.leads.get(sessionId) : undefined;
   // `own` leaves out handoff chats drawn under a member: count, list and spend agree.
-  const count = treeLead?.own.count ?? others.length;
-  const open = treeLead ? treeLead.own.open : openOthers.length;
+  // A handoff chat drawn under a member has no lead entry; `nested` counts it the same way.
+  const own = treeLead?.own ?? (isLead ? tree?.nested.get(sessionId) : undefined);
+  const count = own?.count ?? others.length;
+  const open = own ? own.open : openOthers.length;
   const spend = aeSpendLabel(usage.values(), mode);
   const spendRows =
     spend && mode === "both" && spend.parts

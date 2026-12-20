@@ -98,6 +98,11 @@ export interface AeFamilyTree {
   leads: ReadonlyMap<string, AeTreeLead>;
   /** Ids of the list entries that draw as a stand-in lead, not as a session. */
   standIns: ReadonlySet<string>;
+  /**
+   * A handoff chat drawn under a member that leads helpers of its own, by its id: the same
+   * `own` count a top-level lead has. Only the hover card reads it; no row draws from it.
+   */
+  nested: ReadonlyMap<string, AeTreeLead["own"]>;
   familyCount: number;
 }
 
@@ -114,6 +119,8 @@ export interface AeFamilyTreeOptions {
   searching?: boolean;
   /** Archived children and the open closed groups; none means nothing is closed but listed reference rows. */
   closed?: AeClosedInput;
+  /** The plain grouping (no opener links): counts a handoff chat drawn under a member (`nested`). */
+  plain?: AeFamilies;
 }
 
 /** The hidden sessions' pop-ups and open cards, running or not: both wait on you. */
@@ -158,6 +165,7 @@ export function aeFamilyTree(
     searching = false,
     closed: closedIn = NO_CLOSED,
     openCards,
+    plain,
   }: AeFamilyTreeOptions,
 ): {
   sessions: Conversation[];
@@ -318,6 +326,19 @@ export function aeFamilyTree(
     });
   }
 
+  // A handoff chat drawn under a member has no lead entry above; count it as it counts at the top.
+  const nested = new Map<string, AeTreeLead["own"]>();
+  for (const [root, family] of plain?.byRoot ?? []) {
+    if (leads.has(root) || !position.has(root)) continue;
+    const ids = new Set(family.members.map((c) => c.id));
+    const others = family.members.filter((c) => c.id !== root);
+    const archived = (closedIn.archived.get(root) ?? []).filter((c) => !ids.has(c.id));
+    nested.set(root, {
+      count: others.length + archived.length,
+      open: others.filter((c) => !aeIsClosedMember(c)).length,
+    });
+  }
+
   const groupTitles = new Map<string, string>();
   for (const c of familyRows) groupTitles.set(c.id, AE_FAMILIES_SECTION);
   for (const c of rest) groupTitles.set(c.id, AE_FAMILY_REST_SECTION);
@@ -332,6 +353,7 @@ export function aeFamilyTree(
         closedEntries.size === 0 ? standIns : new Set([...standIns, ...closedEntries.keys()]),
       leads,
       standIns,
+      nested,
       familyCount: ranked.length,
     },
   };

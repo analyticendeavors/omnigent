@@ -48,6 +48,7 @@ function build(
     lookup,
     closed,
     openCards,
+    plain: aeFamilies(ordered, orphans),
   });
 }
 
@@ -189,6 +190,26 @@ describe("aeFamilyTree", () => {
     const { sessions, tree } = build(ordered, { closed });
     expect(sessions.map((c) => c.id)).toContain("d");
     expect(tree.leads.get("a")?.own).toEqual({ count: 1, open: 1 });
+  });
+
+  it("counts a nested handoff chat's own and archived helpers as a top-level lead is counted", () => {
+    const d = row("d", orch("handoff"), { archived: true, updated_at: 3 });
+    const handoff = (labels: Record<string, string>) => [
+      row("a"),
+      row("handoff", labels),
+      row("c", orch("handoff")),
+    ];
+    const closed = {
+      archived: new Map([["handoff", [d]]]),
+      open: new Set<string>(),
+      all: new Set<string>(),
+    };
+    const nested = build(handoff({ "ae.orch": "1", "ae.opened_by": "a" }), { closed }).tree;
+    const top = build(handoff({ "ae.orch": "1" }), { closed }).tree;
+    expect(nested.leads.has("handoff")).toBe(false);
+    expect(nested.nested.get("handoff")).toEqual({ count: 2, open: 1 });
+    expect(nested.nested.get("handoff")).toEqual(top.leads.get("handoff")?.own);
+    expect(top.nested.size).toBe(0);
   });
 
   it("draws no row twice when nine chats open each other in a chain", () => {

@@ -12,6 +12,7 @@ vi.mock("@/hooks/useAeRoles", async (importOriginal) => ({
 
 import { authenticatedFetch } from "@/lib/identity";
 import { aeFamilies } from "@/lib/aeFamily";
+import { aeFamilyTree } from "@/lib/aeFamilyTree";
 import { AeFamilyContext } from "@/lib/aeFamilyView";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingCards";
 import { AeSessionHoverStatus } from "./AeSessionHoverStatus";
@@ -496,6 +497,49 @@ describe("AeSessionHoverStatus", () => {
         await waitFor(() =>
           expect(screen.getByTestId("ae-hover-family-spend").textContent).toBe("Cost$3.28"),
         );
+      });
+
+      it("counts a nested handoff chat's archived helper as the same chat counts at the top", () => {
+        answerUsage();
+        const archived = kid("old", {
+          archived: true,
+          labels: { "ae.orch": "handoff", "ae.role": "builder" },
+        });
+        const sessionsRow = (opener: Record<string, string>) => {
+          const rows = [
+            row("lead", {}, "PR3 lead"),
+            kid("a"),
+            row("handoff", { "ae.orch": "1", ...opener }, "Handoff"),
+            kid("c", { labels: { "ae.orch": "handoff", "ae.role": "builder" } }),
+          ];
+          const { tree } = aeFamilyTree(rows as never[], aeFamilies(rows, false, true), {
+            folded: new Set(),
+            byLead: false,
+            plain: aeFamilies(rows),
+            closed: {
+              archived: new Map([["handoff", [archived]]]),
+              open: new Set(),
+              all: new Set(),
+            },
+          });
+          const view = Object.assign(familyView(rows), { tree });
+          render(
+            <AeFamilyContext.Provider value={view}>
+              <AeSessionHoverStatus
+                sessionId="handoff"
+                state={{ kind: "idle" } as never}
+                updatedAt={NOW}
+                labels={{ "ae.orch": "1", ...opener }}
+              />
+            </AeFamilyContext.Provider>,
+          );
+          const text = screen.getByTestId("ae-hover-family-sessions").textContent;
+          cleanup();
+          return text;
+        };
+        const top = sessionsRow({});
+        expect(top).toBe("Sessions1 open \u00b7 1 closed");
+        expect(sessionsRow({ "ae.opened_by": "lead" })).toBe(top);
       });
 
       it("reads Opened by when the chat is drawn under its opener", () => {
