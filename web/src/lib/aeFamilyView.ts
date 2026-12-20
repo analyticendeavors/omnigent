@@ -32,7 +32,9 @@ function signature(families: AeFamilies): string {
     parts.push(`${family.root}:${family.color}:${family.leadTitle ?? ""}`);
     for (const member of family.members) {
       const role = families.byRow.get(member.id);
-      parts.push(`${member.id}:${role?.forked ? 1 : 0}:${role?.parentTitle ?? ""}`);
+      parts.push(
+        `${member.id}:${role?.forked ? 1 : 0}:${role?.opened ? 1 : 0}:${role?.parentTitle ?? ""}`,
+      );
     }
   }
   return parts.join("\n");

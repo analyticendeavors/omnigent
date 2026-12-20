@@ -162,6 +162,17 @@ describe("aeFamilyTree", () => {
     expect(build(ordered).tree.leads.get("lead")!.waiting).toEqual({ count: 0, cards: 0 });
   });
 
+  it("places a handoff chat under the listed chat that opened it", () => {
+    const ordered = [
+      row("lead"),
+      row("helper", orch("lead")),
+      row("handoff", { "ae.orch": "1", "ae.opened_by": "helper" }),
+    ];
+    const { tree } = build(ordered);
+    expect(tree.rows.get("helper")).toMatchObject({ depth: 1 });
+    expect(tree.rows.get("handoff")).toMatchObject({ depth: 2 });
+  });
+
   it("stands in for a lead that is not listed, as its own entry before its sessions", () => {
     const archived = row("gone", {}, { archived: true, title: "Old lead" });
     const ordered = [row("only", orch("gone")), row("rest")];

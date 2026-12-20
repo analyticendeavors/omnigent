@@ -18,7 +18,7 @@ import {
 import type { Conversation } from "@/hooks/useConversations";
 import { aeAgentRole, aeRoleName } from "@/lib/aeAgentRole";
 import { useAeSessionUsages } from "@/lib/aeAgentUsage";
-import { AE_FAMILY_COLORS, aeFamilyHint } from "@/lib/aeFamily";
+import { AE_FAMILY_COLORS, aeCascadeMembers, aeFamilyHint } from "@/lib/aeFamily";
 import {
   AE_ARROW_UP_ICON,
   AE_FAMILY_BADGES,
@@ -389,9 +389,14 @@ function StandIn({
   onNavigate?: (e: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const { family } = lead;
+  const { families } = useContext(AeFamilyContext);
   const known = lead.standIn!.lead;
   const archived = known?.archived === true;
-  const { archiveFamily, dialog } = useAeStandInArchive(family.root, family.members);
+  // A handoff chat drawn under a member is its own lead: "Archive family" leaves it open.
+  const { archiveFamily, dialog } = useAeStandInArchive(
+    family.root,
+    aeCascadeMembers(families, family),
+  );
   const marker = lead.folded ? aeFamilyAwaiting<AeAwaiting>(null, lead.waiting) : null;
   return (
     <li className="group relative" data-testid="ae-family-stand-in" data-family={family.root}>
@@ -420,7 +425,14 @@ function StandIn({
               family={family}
               isLead
               dashed={!known}
-              hint={aeFamilyHint({ family, isLead: true, forked: false, parentTitle: null })}
+              hint={aeFamilyHint({
+                family,
+                isLead: true,
+                forked: false,
+                parentTitle: null,
+                opened: false,
+                viaOpener: false,
+              })}
             />
             <span className={cn("min-w-0 truncate", !known && "italic")}>
               {known ? (known.title ?? known.id) : "Lead not loaded"}

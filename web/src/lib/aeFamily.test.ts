@@ -4,6 +4,7 @@ import {
   AE_FAMILY_COLORS,
   aeFamilies,
   aeFamilyChildren,
+  aeCascadeMembers,
   aeFamilyHint,
   assignFamilyColors,
   familySlotChain,
@@ -138,5 +139,58 @@ describe("aeFamilyChildren", () => {
   it("ends on an ae.orch loop and never lists the chat itself", () => {
     const rows = [row("a", { "ae.orch": "b" }), row("b", { "ae.orch": "a" })];
     expect(aeFamilyChildren(rows, "a").map((c) => c.id)).toEqual(["b"]);
+  });
+});
+
+describe("a handoff chat opened by another chat", () => {
+  const opened = (opener: string) => ({ "ae.orch": "1", "ae.opened_by": opener });
+
+  it("nests under a listed opener and keeps its own slot and lead status", () => {
+    const rows = [row("opener", {}, "Planner"), row("handoff", opened("opener"), "Build")];
+    const { byRoot, byRow } = aeFamilies(rows);
+    expect(byRoot.get("opener")!.members.map((c) => c.id)).toEqual(["opener", "handoff"]);
+    expect(byRow.get("handoff")).toMatchObject({ opened: true, viaOpener: true, isLead: false });
+    expect(aeFamilyHint(byRow.get("handoff")!)).toBe("Opened by Planner");
+    const byId = new Map(rows.map((r) => [r.id, r] as const));
+    expect(familySlotKey(rows[1], byId)).toBe("handoff");
+    expect(familySlotChain(rows[1], byId)).toEqual([]);
+    expect(aeFamilyChildren(rows, "opener")).toEqual([]);
+    expect(aeCascadeMembers(aeFamilies(rows), byRoot.get("opener")!).map((c) => c.id)).toEqual([
+      "opener",
+    ]);
+  });
+
+  it("shows at the top level when the opener is unlisted, archived or has another owner", () => {
+    const handoff = row("handoff", opened("opener"));
+    expect(aeFamilies([handoff, row("x")]).byRow.has("handoff")).toBe(false);
+    const archived = { ...row("opener"), archived: true } as Conversation;
+    expect(aeFamilies([archived, handoff]).byRow.has("handoff")).toBe(false);
+    const mine = { ...row("opener"), owner: "a" } as Conversation;
+    const theirs = { ...handoff, owner: "b" } as Conversation;
+    expect(aeFamilies([mine, theirs]).byRow.has("handoff")).toBe(false);
+    expect(
+      aeFamilies([mine, { ...handoff, owner: "a" } as Conversation]).byRow.has("handoff"),
+    ).toBe(true);
+  });
+
+  it("draws the handoff chat's own children in the family but out of its cascade", () => {
+    const rows = [
+      row("opener"),
+      row("handoff", opened("opener")),
+      row("kid", { "ae.orch": "handoff" }),
+    ];
+    const all = aeFamilies(rows);
+    expect(all.byRoot.get("opener")!.members.map((c) => c.id)).toEqual([
+      "opener",
+      "handoff",
+      "kid",
+    ]);
+    expect(all.byRow.get("kid")).toMatchObject({ opened: false, viaOpener: true });
+    expect(aeCascadeMembers(all, all.byRoot.get("opener")!).map((c) => c.id)).toEqual(["opener"]);
+  });
+
+  it("ends on an opener loop", () => {
+    const rows = [row("a", { "ae.opened_by": "b" }), row("b", { "ae.opened_by": "a" })];
+    expect(aeFamilies(rows).byRoot.size).toBe(1);
   });
 });

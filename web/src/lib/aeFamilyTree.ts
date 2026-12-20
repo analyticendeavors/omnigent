@@ -8,7 +8,13 @@
 import { useMemo, useRef, useSyncExternalStore } from "react";
 import type { Conversation } from "@/hooks/useConversations";
 import { aePromptsOf } from "@/lib/aeOpenCounts";
-import { AE_FORK_SOURCE_KEY, type AeFamilies, type AeFamily, aeOrchParent } from "@/lib/aeFamily";
+import {
+  AE_FORK_SOURCE_KEY,
+  type AeFamilies,
+  type AeFamily,
+  aeOpenerOf,
+  aeOrchParent,
+} from "@/lib/aeFamily";
 import {
   AE_CLOSED_SHOWN,
   type AeClosedInput,
@@ -188,10 +194,13 @@ export function aeFamilyTree(
     // Each session under the listed session it forked from or was started by
     // (a fork copies its source's ae.orch, so the fork label wins), else under
     // the lead; a session a cycle never reaches goes under the lead too.
+    // A handoff chat with no other link goes under the listed chat that opened it.
+    const memberById = new Map(members.map((c) => [c.id, c] as const));
     const childrenOf = new Map<string, Conversation[]>();
     for (const c of openOthers) {
       const fork = c.labels?.[AE_FORK_SOURCE_KEY]?.trim();
-      const parent = fork && ids.has(fork) ? fork : aeOrchParent(c.labels);
+      const parent =
+        fork && ids.has(fork) ? fork : (aeOrchParent(c.labels) ?? aeOpenerOf(c, memberById));
       const key = parent && parent !== c.id && ids.has(parent) ? parent : root;
       const list = childrenOf.get(key);
       if (list) list.push(c);

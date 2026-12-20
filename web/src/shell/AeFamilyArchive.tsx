@@ -36,6 +36,7 @@ import {
   type Conversation,
   useBulkArchiveConversations,
 } from "@/hooks/useConversations";
+import { aeOpenedBy } from "@/lib/aeFamily";
 import { aeFamilyOf, aeReadFamilySessions } from "@/lib/aeFamilyRead";
 import { aeIsClosedMember } from "@/lib/aeFamilyClosed";
 import type { AeFamilyTree } from "@/lib/aeFamilyTree";
@@ -219,7 +220,8 @@ export function useAeFamilyArchive(
   const archiveFamily = (alone: () => void) => {
     if (gate === "tree") {
       const treeLead = seen.current.tree?.leads.get(lead.id);
-      if (!treeLead || treeLead.standIn) {
+      // A handoff chat under its opener is no tree lead, yet it leads its own children.
+      if ((!treeLead || treeLead.standIn) && aeOpenedBy(lead.labels) === null) {
         alone();
         return;
       }
