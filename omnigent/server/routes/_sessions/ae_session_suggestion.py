@@ -23,6 +23,7 @@ import logging
 import math
 import os
 import re
+import stat
 import tempfile
 import threading
 import time
@@ -174,10 +175,21 @@ def _load_locked() -> None:
             if not name.endswith(".json") or not _SESSION_ID_RE.fullmatch(path.stem):
                 continue
             session_id = path.stem
-            entry: tuple[float, dict[str, Any]] | None = None
+            # Regular files only: opening a named pipe with no writer would block
+            # forever while holding the lock, and a link may point anywhere.
+            if not stat.S_ISREG(os.lstat(path).st_mode):
+                continue
             try:
                 with path.open("rb") as handle:
-                    doc = json.loads(handle.read(_MAX_FILE_BYTES))
+                    raw = handle.read(_MAX_FILE_BYTES)
+            except OSError as exc:
+                # Unreadable is not invalid: keep the file, skip it for this process.
+                _warn_once("load", exc)
+                continue
+            entry: tuple[float, dict[str, Any]] | None = None
+            clamped = False
+            try:
+                doc = json.loads(raw)
                 stored_at = doc["stored_at"] if isinstance(doc, dict) else None
                 event = _valid_event(session_id, doc["event"]) if isinstance(doc, dict) else None
                 if (
@@ -186,15 +198,19 @@ def _load_locked() -> None:
                     and math.isfinite(stored_at)
                     and event is not None
                 ):
+                    clamped = stored_at > now
                     stored_at = min(float(stored_at), now)
                     if now - stored_at <= _MAX_AGE_S:
                         entry = (stored_at, event)
-            except (OSError, ValueError, KeyError):
+            except (ValueError, KeyError):
                 entry = None
             if entry is None:
                 path.unlink(missing_ok=True)
             else:
                 found.append((entry[0], session_id, entry[1]))
+                if clamped:
+                    # Count the age from this load across later restarts.
+                    _write_file(session_id, entry[0], entry[1])
         except Exception as exc:  # noqa: BLE001 (one bad file must not stop the load)
             _warn_once("load", exc)
     found.sort(key=lambda item: item[0])
@@ -209,8 +225,10 @@ def forget(session_id: str) -> None:
     with _lock:
         # Load first, or a later load would bring back the entry dropped here.
         _load_locked()
-        if _latest.pop(session_id, None) is not None:
-            _delete_file(session_id)
+        _latest.pop(session_id, None)
+        # Always, even with no memory entry: after a failed write or listing,
+        # memory and disk can disagree, and a skipped file would replay after a restart.
+        _delete_file(session_id)
         _forgotten_at[session_id] = time.monotonic()
         _forgotten_at.move_to_end(session_id)
         while len(_forgotten_at) > _MAX_SESSIONS:

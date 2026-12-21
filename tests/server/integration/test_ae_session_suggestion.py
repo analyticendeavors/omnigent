@@ -277,6 +277,7 @@ async def test_forget_and_running_remove_the_file(
     assert not (store_dir / f"{session_id}.json").exists()
 
     assert (await _post(client, session_id, {"suggestion": "Again"})).status_code == 202
+    assert (store_dir / f"{session_id}.json").exists()
     session_helpers._publish_status(session_id, "running")
     assert not (store_dir / f"{session_id}.json").exists()
 
@@ -297,6 +298,8 @@ async def test_future_stored_at_is_clamped(store_dir: Path) -> None:
 
     assert ae_session_suggestion.snapshot_for("conv_f") != []
     assert ae_session_suggestion._latest["conv_f"][0] <= time.time()
+    on_disk = json.loads((store_dir / "conv_f.json").read_text())
+    assert on_disk["stored_at"] <= time.time()
 
 
 async def test_bad_files_are_ignored_and_deleted(store_dir: Path) -> None:
@@ -380,3 +383,51 @@ async def test_disk_error_on_write_keeps_the_route_and_memory_working(
     assert ae_session_suggestion.snapshot_for(session_id)[0]["suggestion"] == "Still here"
     # The failed write left no temp file behind.
     assert not store_dir.exists() or list(store_dir.iterdir()) == []
+
+
+async def test_forget_removes_a_file_that_memory_does_not_hold(store_dir: Path) -> None:
+    ae_session_suggestion.snapshot_for("conv_none")  # load once, the directory is empty
+    path = _write_entry(store_dir, "conv_x", time.time(), _event("conv_x", "Hi"))
+    assert "conv_x" not in ae_session_suggestion._latest
+
+    ae_session_suggestion.forget("conv_x")
+
+    assert not path.exists()
+
+
+async def test_unreadable_file_is_kept_and_the_rest_load(
+    monkeypatch: pytest.MonkeyPatch, store_dir: Path
+) -> None:
+    now = time.time()
+    bad = _write_entry(store_dir, "conv_bad", now, _event("conv_bad", "Hi"))
+    _write_entry(store_dir, "conv_ok", now, _event("conv_ok", "Fine"))
+    real_open = Path.open
+
+    def _open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name == "conv_bad.json":
+            raise OSError("io error")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", _open)
+
+    assert ae_session_suggestion.snapshot_for("conv_ok") != []
+    assert bad.exists()
+    assert ae_session_suggestion.snapshot_for("conv_bad") == []
+
+
+async def test_only_regular_files_load(tmp_path: Path, store_dir: Path) -> None:
+    target = _write_entry(
+        tmp_path / "elsewhere", "conv_target", time.time(), _event("conv_l", "Hi")
+    )
+    store_dir.mkdir(parents=True, exist_ok=True)
+    link = store_dir / "conv_l.json"
+    link.symlink_to(target)
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(store_dir / "conv_p.json")
+
+    assert ae_session_suggestion.snapshot_for("conv_l") == []
+    assert ae_session_suggestion.snapshot_for("conv_p") == []
+    assert link.is_symlink()
+    assert target.exists()
+    if hasattr(os, "mkfifo"):
+        assert (store_dir / "conv_p.json").exists()
