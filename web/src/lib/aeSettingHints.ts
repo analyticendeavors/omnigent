@@ -200,6 +200,11 @@ export const AE_SETTING_HINTS = {
     hint: `Starts a review now. It counts as a review (Monthly can slip up to 8 weeks) and is capped at ${AE_INSIGHTS_COST_CAP}.`,
     source: "tooltip",
   },
+  "insights.apply_all": {
+    label: "Apply all",
+    hint: "Applies every waiting item from the latest review. Skips any whose field changed and any two that change one field. Each keeps its Undo.",
+    source: "tooltip",
+  },
   "chat.spend_display": {
     label: "Spend shows",
     hint: "Tokens (default): new input plus output, cache reads excluded. Cost: API-rate estimate. Both: each. Off: no spend shown.",

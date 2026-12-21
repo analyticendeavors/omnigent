@@ -3,10 +3,12 @@
 // signed-in user's own suggestions (`GET /v1/ae/preset-suggestions`) and the
 // actions on them (`POST .../{id}/apply|undo|dismiss`, `POST
 // /v1/ae/preset-review/run`). Apply and Undo answer the saved roles, which go
-// into the roles cache so the list above shows the change at once.
+// into the roles cache so the list above shows the change at once. Apply all
+// (2026-12-21) posts the latest review's id to `.../apply-all`.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { type AeApplyAllOutcome, aeParseApplyAll } from "@/lib/aePresetApplyAll";
 import { aeParseRolesState } from "@/lib/aeRoles";
 import { authenticatedFetch } from "@/lib/identity";
 import { AE_ROLES_QUERY_KEY } from "./useAeRoles";
@@ -45,10 +47,16 @@ export interface AePresetSuggestion {
   can_undo: boolean;
   /** One line per change, rendered by the server ("Builder: A high to B medium"). */
   changes_text?: string;
+  created_at?: string;
+  /** The field it changes no longer holds its "from" value; the server sets can_apply false. */
+  stale?: boolean;
+  stale_message?: string | null;
 }
 
-export type AePresetReviewAction = "run" | "apply" | "undo" | "dismiss";
-export type AePresetReviewResult = { ok: true } | { ok: false; message: string };
+export type AePresetReviewAction = "run" | "apply" | "undo" | "dismiss" | "apply-all";
+export type AePresetReviewResult = { ok: true; body?: unknown } | { ok: false; message: string };
+export type AePresetApplyAllResult =
+  ({ ok: true } & AeApplyAllOutcome) | { ok: false; message: string };
 
 async function errorMessage(res: Response): Promise<string> {
   try {
@@ -100,13 +108,15 @@ export function useAePresetReviewActions() {
       const path =
         action === "run"
           ? "/v1/ae/preset-review/run"
-          : `/v1/ae/preset-suggestions/${encodeURIComponent(id ?? "")}/${action}`;
+          : action === "apply-all"
+            ? "/v1/ae/preset-suggestions/apply-all"
+            : `/v1/ae/preset-suggestions/${encodeURIComponent(id ?? "")}/${action}`;
       let res: Response;
       try {
         res = await authenticatedFetch(path, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: "{}",
+          body: action === "apply-all" ? JSON.stringify({ review_id: id }) : "{}",
         });
       } catch (error) {
         // The request may have landed: read the roles again before trusting the list.
@@ -123,7 +133,7 @@ export function useAePresetReviewActions() {
       const body = (await res.json().catch(() => null)) as { roles?: unknown } | null;
       const roles = aeParseRolesState(body?.roles);
       if (roles) queryClient.setQueryData(AE_ROLES_QUERY_KEY, roles);
-      else if (action === "apply" || action === "undo") {
+      else if (action === "apply" || action === "undo" || action === "apply-all") {
         // The preset changed but the answer did not carry the roles: fetch them.
         void queryClient.invalidateQueries({ queryKey: AE_ROLES_QUERY_KEY });
       }
@@ -131,7 +141,7 @@ export function useAePresetReviewActions() {
         queryClient.invalidateQueries({ queryKey: AE_PRESET_SUGGESTIONS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: AE_PRESET_REVIEW_QUERY_KEY }),
       ]);
-      return { ok: true };
+      return { ok: true, body };
     },
     [queryClient],
   );
@@ -141,6 +151,10 @@ export function useAePresetReviewActions() {
       apply: (id: string) => act("apply", id),
       undo: (id: string) => act("undo", id),
       dismiss: (id: string) => act("dismiss", id),
+      applyAll: async (reviewId: string): Promise<AePresetApplyAllResult> => {
+        const result = await act("apply-all", reviewId);
+        return result.ok ? { ok: true, ...aeParseApplyAll(result.body) } : result;
+      },
     }),
     [act],
   );
