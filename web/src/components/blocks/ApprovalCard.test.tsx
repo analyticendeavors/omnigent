@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -2067,6 +2067,90 @@ describe("ApprovalCard — AE single-choice form shows one button per choice", (
     expect(screen.queryByTestId("approval-card-choices")).toBeNull();
   });
 
+  const typedSchema = {
+    type: "object",
+    properties: {
+      choice: { type: "string", enum: ["Small (Recommended)", "Large"], title: "Which size?" },
+      typed_answer: { type: "string", title: "Or type your own answer" },
+    },
+  };
+  const typeAndSend = (words: string) => {
+    fireEvent.change(screen.getByTestId("ae-typed-answer-box"), { target: { value: words } });
+    fireEvent.click(screen.getByTestId("ae-typed-answer-send"));
+  };
+
+  it("sends typed words back in the tool's typed field, and a tile still sends its value", () => {
+    const spy = renderChoice(typedSchema);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("button", { name: /Small/ })).toBeDefined();
+    typeAndSend("Medium, with the Pro line");
+    expect(spy).toHaveBeenCalledExactlyOnceWith(
+      "elic_c",
+      "accept",
+      { typed_answer: "Medium, with the Pro line" },
+      { source: "card" },
+    );
+  });
+
+  it("a tile on a typed pop-up sends only the choice", () => {
+    const spy = renderChoice(typedSchema);
+    fireEvent.click(screen.getByRole("button", { name: "Large" }));
+    expect(spy).toHaveBeenCalledExactlyOnceWith(
+      "elic_c",
+      "accept",
+      { choice: "Large" },
+      { source: "card" },
+    );
+  });
+
+  it("typed words on another tool's choice decline it and go to the chat as a message", async () => {
+    const enqueueFor = vi.fn();
+    useChatStore.setState({ conversationId: "s1", blocks: [], enqueueFor });
+    const spy = renderChoice(envSchema());
+    typeAndSend("Neither, run it on staging");
+    expect(spy).toHaveBeenCalledExactlyOnceWith("elic_c", "decline", undefined, { source: "card" });
+    await waitFor(() =>
+      expect(enqueueFor).toHaveBeenCalledExactlyOnceWith(
+        "s1",
+        "Typed answer to your pop-up, which I declined: Neither, run it on staging",
+      ),
+    );
+  });
+
+  it("offers no decline box where the words could not reach the asking chat", () => {
+    render(
+      <ApprovalCard
+        elicitationId="elic_c"
+        message="Which environment?"
+        phase="pre_tool_use"
+        policyName="claude_native_permission"
+        contentPreview=""
+        requestedSchema={envSchema()}
+        status="pending"
+        response={null}
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "dev" })).toBeDefined();
+    expect(screen.queryByTestId("ae-typed-answer")).toBeNull();
+  });
+
+  it("shows the typed words on the folded line of an answered pop-up", () => {
+    render(
+      <ApprovalCard
+        elicitationId="elic_c"
+        message="Which size?"
+        phase="pre_tool_use"
+        policyName="claude_native_permission"
+        contentPreview=""
+        requestedSchema={typedSchema}
+        status="responded"
+        response={{ action: "accept", content: { typed_answer: "Medium, with the Pro line" } }}
+      />,
+    );
+    expect(screen.getByText("You typed: Medium, with the Pro line")).toBeDefined();
+  });
+
   it("adds Dismiss when no choice declines, and Dismiss posts decline", () => {
     const spy = renderChoice(envSchema());
     expect(screen.getByRole("button", { name: "dev" })).toBeDefined();
@@ -2142,7 +2226,8 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
     const { props } = choose(values, "T", "m");
     render(<ApprovalCard {...props} status="pending" response={null} />);
     expect(labelOf(screen.getByRole("button", { name: long }))).toBe(long);
-    expect(screen.getByTestId("approval-card-choices").querySelectorAll("button")).toHaveLength(7);
+    // Six tiles, Dismiss, and the reply box's Send.
+    expect(screen.getByTestId("approval-card-choices").querySelectorAll("button")).toHaveLength(8);
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeDefined();
   });

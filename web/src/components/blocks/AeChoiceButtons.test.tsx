@@ -54,4 +54,67 @@ describe("AeChoiceButtons on a phone", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(onReject).toHaveBeenCalledOnce();
   });
+
+  it("draws no reply box unless the card hands it one", () => {
+    render(<AeChoiceButtons field={field} onChoose={vi.fn()} onReject={vi.fn()} />);
+    expect(screen.queryByTestId("ae-typed-answer")).toBeNull();
+  });
+
+  it("sends typed words once, trimmed, and then no tile answers", () => {
+    const onSend = vi.fn();
+    const onChoose = vi.fn();
+    render(
+      <AeChoiceButtons
+        field={field}
+        onChoose={onChoose}
+        onReject={vi.fn()}
+        typed={{ mode: "answer", onSend }}
+      />,
+    );
+    const box = screen.getByPlaceholderText("Or type your own answer…");
+    const send = screen.getByTestId("ae-typed-answer-send") as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(box, { target: { value: "   " } });
+    expect(send.disabled).toBe(true);
+    fireEvent.change(box, { target: { value: "  Say F2 or larger  " } });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("Say F2 or larger");
+    fireEvent.click(screen.getByRole("button", { name: "Park it" }));
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it("sends on Enter, keeps Shift+Enter for a new line, and says what a decline box does", () => {
+    const onSend = vi.fn();
+    render(
+      <AeChoiceButtons
+        field={field}
+        onChoose={vi.fn()}
+        onReject={vi.fn()}
+        typed={{ mode: "decline", onSend }}
+      />,
+    );
+    const box = screen.getByPlaceholderText("Or say no, and what to do instead…");
+    expect(box.getAttribute("aria-label")).toBe("Decline, and say what to do instead");
+    fireEvent.change(box, { target: { value: "No, use staging" } });
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("No, use staging");
+  });
+
+  it("a tile press quiets the reply box", () => {
+    const onSend = vi.fn();
+    render(
+      <AeChoiceButtons
+        field={field}
+        onChoose={vi.fn()}
+        onReject={vi.fn()}
+        typed={{ mode: "answer", onSend }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Park it" }));
+    const box = screen.getByTestId("ae-typed-answer-box") as HTMLTextAreaElement;
+    expect(box.disabled).toBe(true);
+  });
 });

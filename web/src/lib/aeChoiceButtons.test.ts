@@ -48,6 +48,42 @@ describe("aeChoiceField", () => {
     expect(aeChoiceField(schema({ enum: ["Yes", "No"] }, { required: undefined }))).toBeNull();
   });
 
+  it("takes typed words as a decline when the form lists only its values", () => {
+    expect(aeChoiceField(schema({ enum: ["Yes", "No"] }))?.typed).toBe("decline");
+  });
+
+  it("is a choice with the typed field beside it, and typed words are then an answer", () => {
+    const pair = (required: string[], typed: Record<string, unknown> = { type: "string" }) => ({
+      type: "object",
+      properties: { Pick: { type: "string", enum: ["Small", "Large"] }, typed_answer: typed },
+      required,
+    });
+    const field = aeChoiceField(pair([]));
+    expect(field?.name).toBe("Pick");
+    expect(field?.typed).toBe("answer");
+    expect(field?.choices.map((c) => c.value)).toEqual(["Small", "Large"]);
+    expect(aeChoiceField(pair(["Pick"]))?.typed).toBe("answer");
+    // A required or listed typed field is an ordinary second field: the form stays.
+    expect(aeChoiceField(pair(["Pick", "typed_answer"]))).toBeNull();
+    expect(aeChoiceField(pair([], { type: "string", enum: ["a", "b"] }))).toBeNull();
+  });
+
+  it("keeps the form for a second field that is not the typed one, or a third field", () => {
+    const two = {
+      type: "object",
+      properties: { Pick: { type: "string", enum: ["a", "b"] }, notes: { type: "string" } },
+      required: ["Pick"],
+    };
+    expect(aeChoiceField(two)).toBeNull();
+    const three = {
+      ...two,
+      properties: { ...two.properties, typed_answer: { type: "string" } },
+    };
+    expect(aeChoiceField(three)).toBeNull();
+    const alone = { type: "object", properties: { typed_answer: { type: "string" } } };
+    expect(aeChoiceField(alone)).toBeNull();
+  });
+
   it("needs its own Reject unless a choice declines", () => {
     expect(aeChoiceField(schema({ enum: ["Yes", "No"] }))?.needsReject).toBe(false);
     expect(

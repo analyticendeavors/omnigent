@@ -8,21 +8,26 @@ import { useAeArmed } from "@/hooks/useAeArmed";
 import { useAeCardKeyRegistration } from "@/hooks/useAeCardKeys";
 import { Button } from "@/components/ui/button";
 import { aeChoiceRepeatsMessage, type AeChoiceField } from "@/lib/aeChoiceButtons";
+import type { AeTypedSend } from "@/lib/aeTypedAnswer";
 import { cn } from "@/lib/utils";
 import { AeActionTile } from "./AeActionTile";
 import { aeTileGridClass } from "./AeOptionTile";
+import { AeTypedAnswerRow } from "./AeTypedAnswerRow";
 
 export function AeChoiceButtons({
   field,
   message,
   onChoose,
   onReject,
+  typed,
 }: {
   field: AeChoiceField;
   /** The question the card shows; a legend that only repeats its end is hidden (kept for screen readers). */
   message?: string;
   onChoose: (content: Record<string, string>) => void;
   onReject: () => void;
+  /** The reply box for the owner's own words; left out where the card cannot take them. */
+  typed?: AeTypedSend;
 }) {
   // One tap only: a double tap must not post the verdict twice.
   const [sent, setSent] = useState(false);
@@ -102,6 +107,13 @@ export function AeChoiceButtons({
           ))}
         </div>
       </div>
+      {typed && (
+        <AeTypedAnswerRow
+          mode={typed.mode}
+          disabled={sent}
+          onSend={(w) => once(() => typed.onSend(w))()}
+        />
+      )}
       {field.needsReject && !dismissOnLegend && <div className="flex justify-end">{dismiss}</div>}
     </fieldset>
   );

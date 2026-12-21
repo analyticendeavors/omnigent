@@ -51,6 +51,7 @@ import { summarizeApproval } from "@/lib/aeApprovalSummary";
 import { aePermissionActions } from "@/lib/aePermissionActions";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
+import { AE_TYPED_FIELD, aeTypedAnswered, aeTypedDecline, aeTypedFor } from "@/lib/aeTypedAnswer";
 import { aeChoiceCardParts } from "@/lib/aeChoiceCard";
 import { aeOptionLabel, aeSplitReading } from "@/lib/aeReadFirst";
 import { aeAnswerVia, useAeRevealTop } from "@/hooks/useAeRevealTop";
@@ -413,6 +414,14 @@ export function ApprovalCard({
   // AE: who asks, what to read and the question of a choice card.
   const aeChoiceParts =
     aeChoice && !isExternalUrl ? aeChoiceCardParts(message, toolName, aeChoice) : null;
+  // AE: the reply box for the owner's own words on a choice card.
+  const aeTyped = aeTypedFor(aeChoice?.typed, {
+    inOwnChat: !onSubmit && !requester && !scopedConversationId,
+    answer: (words) => submit(elicitationId, "accept", { [AE_TYPED_FIELD]: words }),
+    decline: aeAnswerVia(cardRef, (words: string) => {
+      void aeTypedDecline({ elicitationId, toolName, words });
+    }),
+  });
   // What the header's "· <tag>" slot shows. Native bridges stamp a synthetic
   // `policy_name` (provenance, not a policy anyone wrote), so name the product
   // that asked — and show nothing when the stamp names no vendor. A real policy
@@ -644,20 +653,24 @@ export function ApprovalCard({
       response.action === "decline" &&
       !(typeof response.content?.feedback === "string" && response.content.feedback) &&
       !("reason" in response && response.reason);
+    const aeTypedSaid = aeChoice ? aeTypedAnswered(elicitationId, response) : null;
     if (aeChoice && aeChoiceParts && aeChoiceParts.question) {
       const choice = aeChoice.choices.find((c) => c.value === selectedAnswer);
-      if (choice || plainDecline) {
+      if (choice || plainDecline || aeTypedSaid) {
         return (
           <AeAnsweredLine
             icon={
-              choice ? (
+              choice || (aeTypedSaid && accepted) ? (
                 <CheckIcon className="size-4 text-success" />
               ) : (
                 <InfoIcon className="size-4 text-muted-foreground" />
               )
             }
             question={aeChoiceParts.question}
-            answer={choice ? aeOptionLabel(choice.fullLabel).text : "Dismissed, no answer given"}
+            answer={
+              aeTypedSaid ??
+              (choice ? aeOptionLabel(choice.fullLabel).text : "Dismissed, no answer given")
+            }
             reading={aeChoiceParts.reading}
             plainReading
             lead={requesterLine}
@@ -1105,6 +1118,7 @@ export function ApprovalCard({
                   ...(aeChoiceParts?.titleShown ? { title: aeChoiceParts.question } : {}),
                 }}
                 message={aeChoiceParts?.question ?? message}
+                typed={aeTyped}
                 onChoose={submitSchemaAnswers}
                 onReject={() => submitBinary("decline")}
               />

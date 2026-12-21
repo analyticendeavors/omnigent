@@ -11,6 +11,7 @@
 // component modules, and a constant two files share lives here.
 
 import { enumLabel, schemaFields } from "@/components/blocks/ElicitationSchemaForm";
+import { aeIsTypedProp, type AeTypedMode } from "@/lib/aeTypedAnswer";
 
 /** One button: the enum value it submits, the short label, and the full label. */
 export interface AeChoice {
@@ -29,6 +30,8 @@ export interface AeChoiceField {
   choices: AeChoice[];
   /** True when no choice declines, so the card adds a Reject button of its own. */
   needsReject: boolean;
+  /** How typed words travel: back as the tool's typed field, or as a decline plus a chat message. Unset: none taken. */
+  typed?: AeTypedMode;
 }
 
 const DECLINE_LIKE = /^(no|decline|cancel|deny|reject)\b/i;
@@ -121,17 +124,22 @@ export function aeChoiceRepeatsMessage(field: AeChoiceField, message: string | u
  * The single-choice form in ``schema``, or null when it is anything else:
  * exactly one property, a required string whose schema lists 2 to 6 string
  * values in `enum` (oneOf and const forms keep the dropdown), and not an
- * AskUserQuestion. An optional field keeps the form, since buttons would force a value.
+ * AskUserQuestion. An optional field keeps the form, since buttons would force a value,
+ * unless the tool's typed field sits beside it: then a tile or typed words answers.
  */
 export function aeChoiceField(
   schema: Record<string, unknown> | null | undefined,
   isAskUserQuestion = false,
 ): AeChoiceField | null {
   if (isAskUserQuestion) return null;
-  const fields = schemaFields(schema);
+  const all = schemaFields(schema);
+  // A tool that takes typed words declares the typed field beside its one choice (AE).
+  const typedAt =
+    all.length === 2 ? all.findIndex((f) => aeIsTypedProp(f.name, f.prop, f.required)) : -1;
+  const fields = typedAt < 0 ? all : all.filter((_, i) => i !== typedAt);
   if (fields.length !== 1) return null;
   const { name, prop, required } = fields[0];
-  if (!required) return null;
+  if (!required && typedAt < 0) return null;
   if (prop.type !== "string" || !Array.isArray(prop.enum)) return null;
   if (prop.enum.length < AE_CHOICE_MIN || prop.enum.length > AE_CHOICE_MAX) return null;
   if (!prop.enum.every((v) => typeof v === "string")) return null;
@@ -146,5 +154,6 @@ export function aeChoiceField(
     description: typeof prop.description === "string" ? prop.description : "",
     choices,
     needsReject: !choices.some(aeChoiceDeclines),
+    typed: typedAt < 0 ? "decline" : "answer",
   };
 }

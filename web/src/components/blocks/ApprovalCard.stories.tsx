@@ -240,6 +240,30 @@ export const ChoiceWithDismiss: Story = {
   },
 };
 
+// The asking tool declared the typed field beside its choice: the reply box sends an answer.
+const typedQuestion = "Which size should the cover be?";
+const typedSchema = {
+  type: "object",
+  properties: {
+    choice: { type: "string", enum: ["Small (Recommended)", "Large"], title: typedQuestion },
+    typed_answer: { type: "string", title: "Or type your own answer" },
+  },
+};
+
+export const ChoiceWithTypedAnswer: Story = {
+  args: { ...sendArgs, message: `ae asks: ${typedQuestion}`, requestedSchema: typedSchema },
+};
+
+export const AnsweredTyped: Story = {
+  args: {
+    ...sendArgs,
+    message: `ae asks: ${typedQuestion}`,
+    requestedSchema: typedSchema,
+    status: "responded",
+    response: { action: "accept", content: { typed_answer: "Medium, and keep the Pro line" } },
+  },
+};
+
 export const ShortConfirm: Story = {
   args: {
     ...sendArgs,
