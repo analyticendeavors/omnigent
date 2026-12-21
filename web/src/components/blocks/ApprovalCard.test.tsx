@@ -2560,6 +2560,34 @@ describe("ApprovalCard — the master chat's own ask card (2026-11-29)", () => {
     });
     expect(screen.getByTestId("ae-ask-answered").textContent).toContain('You picked "Upload now"');
   });
+
+  it("sends typed words as the answer, alone and once, and shows them on the answered card (2026-12-21)", () => {
+    const submitSpy = vi.fn();
+    useChatStore.setState({ submitApproval: submitSpy } as Partial<
+      ReturnType<typeof useChatStore.getState>
+    >);
+    const schema = askSchema(undefined, { session: true, typed: true });
+    renderAsk({ schema });
+    fireEvent.change(screen.getByTestId("ae-typed-answer-box"), { target: { value: "Friday" } });
+    fireEvent.click(screen.getByTestId("ae-typed-answer-send"));
+    fireEvent.click(screen.getByTestId("ae-typed-answer-send"));
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+    expect(submitSpy.mock.calls[0].slice(0, 3)).toEqual([
+      "elic_ask",
+      "accept",
+      { typed_answer: "Friday" },
+    ]);
+    cleanup();
+    renderAsk({
+      schema,
+      status: "responded",
+      response: { action: "accept", content: { typed_answer: "Friday" } },
+    });
+    expect(screen.getByTestId("ae-ask-answered").textContent).toContain("You typed: Friday");
+    cleanup();
+    renderAsk();
+    expect(screen.queryByTestId("ae-typed-answer")).toBeNull();
+  });
 });
 
 describe("ApprovalCard — the master chat's queue card (2026-11-30)", () => {

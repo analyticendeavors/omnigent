@@ -6,7 +6,7 @@ import {
   AE_ASK_NOT_NOW,
 } from "@/lib/aeMasterCard";
 import codePoints from "@/lib/aeReadingCodePoints.json";
-import { askSchema, changed, SESSION_ID } from "@/lib/aeMasterCardFixture";
+import { askSchema, changed, SESSION_ID, TYPED_PROP } from "@/lib/aeMasterCardFixture";
 
 const walk = () => askSchema(undefined, { walk: true, session: true, waited: "2d 14h" });
 
@@ -160,5 +160,55 @@ describe("aeAskCardOf reading", () => {
   it.each(codePoints.refused)("refuses U+%i in a reading", (point) => {
     expect(aeAskCardOf(withReading(`see${String.fromCodePoint(point)}this`))).toBeNull();
     expect(aeReadingShowable(`see${String.fromCodePoint(point)}this`)).toBe(false);
+  });
+});
+
+describe("aeAskCardOf typed answer (2026-12-21)", () => {
+  interface Fields {
+    properties: Record<string, unknown>;
+    required?: unknown;
+  }
+  const typed = (edit: (schema: Fields) => void = () => undefined) =>
+    changed(askSchema(undefined, { walk: true, session: true, typed: true }), (_card, schema) =>
+      edit(schema as unknown as Fields),
+    );
+
+  it("says whether the pop-up takes typed words", () => {
+    expect(aeAskCardOf(typed())?.typed).toBe(true);
+    expect(aeAskCardOf(walk())?.typed).toBe(false);
+    expect(aeAskCardOf(typed((s) => void (s.required = [])))?.typed).toBe(true);
+  });
+
+  it.each<[string, (schema: Fields) => void]>([
+    ["listed values", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, enum: ["a"] })],
+    ["a default", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, default: "yes" })],
+    ["another type", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, type: "number" })],
+    ["no object", (s) => void (s.properties.typed_answer = "words")],
+    ["a required choice", (s) => void (s.required = ["choice"])],
+    ["a required typed field", (s) => void (s.required = ["typed_answer"])],
+    ["a third field", (s) => void (s.properties.note = TYPED_PROP)],
+    [
+      "another name",
+      (s) => {
+        delete s.properties.typed_answer;
+        s.properties.note = TYPED_PROP;
+      },
+    ],
+  ])("refuses a typed field with %s", (_name, edit) => {
+    expect(aeAskCardOf(typed(edit))).toBeNull();
+  });
+
+  it("says what was typed on the answered line, only for a card that takes words", () => {
+    const words = { action: "accept", content: { typed_answer: " Hold until Friday " } };
+    expect(aeAskAnsweredLine(aeAskCardOf(typed())!, words)).toEqual({
+      text: "You typed: Hold until Friday",
+      kind: "pick",
+    });
+    expect(aeAskAnsweredLine(aeAskCardOf(walk())!, words).text).toBe("Closed elsewhere");
+  });
+
+  it("does not show typed words that came with a value the card never offered", () => {
+    const both = { action: "accept", content: { choice: "Other", typed_answer: "Friday" } };
+    expect(aeAskAnsweredLine(aeAskCardOf(typed())!, both).text).toBe("Closed elsewhere");
   });
 });

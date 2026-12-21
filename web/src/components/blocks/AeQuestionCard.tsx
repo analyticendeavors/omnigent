@@ -30,9 +30,11 @@ import {
 import { Link, useLocation } from "@/lib/routing";
 import { sessionNavigationSearch } from "@/lib/sessionNavigation";
 import { AE_KEY_CHIP_MCARD } from "@/lib/aeTile";
+import type { AeTypedSend } from "@/lib/aeTypedAnswer";
 import { cn } from "@/lib/utils";
 import { AeClampedMessage } from "./AeClampedMessage";
 import { AeReadFirst } from "./AeReadFirst";
+import { AeTypedAnswerRow } from "./AeTypedAnswerRow";
 
 // Text from a session may have no spaces at all; every such string wraps inside the card.
 const WRAP = "[overflow-wrap:anywhere]";
@@ -332,16 +334,19 @@ export function AeAnsweredQuestion({
 /**
  * The master chat's own question (2026-11-29): the agent's words, so the card says so, has no ref,
  * no place in a walk and no numbers, and every choice is a tile whose label is bold. A relay tile
- * says exactly what it sends; Skip and Stop belong to a walk, Not now to a plain question.
+ * says exactly what it sends; Skip and Stop belong to a walk, Not now to a plain question. With
+ * `typed` the owner can type an answer under the tiles instead; one answer goes, once.
  */
 export function AeAskCard({
   card,
   onChoose,
+  typed,
   className,
   revealRef,
 }: {
   card: AeAskCardData;
   onChoose: (content: Record<string, string>) => void;
+  typed?: AeTypedSend;
   className?: string;
   revealRef?: RefObject<HTMLSpanElement | null>;
 }) {
@@ -350,11 +355,12 @@ export function AeAskCard({
   const rootRef = useRef<HTMLDivElement>(null);
   const isArmed = useAeArmed(rootRef);
   useAeCardKeyRegistration({ kind: "choice", root: () => rootRef.current, armed: isArmed });
-  const pick = (value: string) => () => {
+  const once = (send: () => void) => {
     if (sent) return;
     setSent(true);
-    onChoose({ [AE_CARD_FIELD]: value });
+    send();
   };
+  const pick = (value: string) => () => once(() => onChoose({ [AE_CARD_FIELD]: value }));
   const footers = [card.skip, card.stop, card.notNow].filter((f) => f !== null);
   return (
     <div
@@ -446,6 +452,14 @@ export function AeAskCard({
             );
           })}
         </div>
+        {typed && (
+          <AeTypedAnswerRow
+            mode={typed.mode}
+            draft={typed.draft}
+            disabled={sent}
+            onSend={(words) => once(() => typed.onSend(words))}
+          />
+        )}
       </fieldset>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {footers.map((footer) => (

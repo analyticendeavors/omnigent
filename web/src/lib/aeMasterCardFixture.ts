@@ -127,15 +127,25 @@ export interface AskFixtureChoice {
   relay?: boolean;
 }
 
-/** A tool-shaped ask pop-up schema (2026-11-29): a walk when `walk` is true, else Not now. */
+/** The typed field as `ask_card.typed_property` builds it (2026-12-21). */
+export const TYPED_PROP = { type: "string", title: "Or type your own answer", maxLength: 2000 };
+
+/** A tool-shaped ask pop-up schema (2026-11-29): a walk when `walk` is true, else Not now;
+ * with `typed`, the typed field beside the choice and nothing required. */
 export function askSchema(
   choices: AskFixtureChoice[] = [
     { label: "Hold for the thumbnail", recommended: true, relay: true },
     { label: "Upload now", relay: true },
   ],
-  opts: { walk?: boolean; session?: boolean; waited?: string; extra?: Obj } = {},
+  opts: {
+    walk?: boolean;
+    session?: boolean;
+    waited?: string;
+    typed?: boolean;
+    extra?: Obj;
+  } = {},
 ): Record<string, unknown> {
-  const { walk = false, session = false, waited, extra = {} } = opts;
+  const { walk = false, session = false, waited, typed = false, extra = {} } = opts;
   const rows = choices.map((c) => ({
     value: `${c.label}${c.recommended ? " (Recommended)" : ""}`,
     label: c.label,
@@ -152,8 +162,11 @@ export function askSchema(
   const values = [...rows.map((r) => r.value), ...Object.values(footers).map((f) => f.value)];
   return {
     type: "object",
-    properties: { choice: { type: "string", title: "message", enum: values } },
-    required: ["choice"],
+    properties: {
+      choice: { type: "string", title: "message", enum: values },
+      ...(typed ? { typed_answer: TYPED_PROP } : {}),
+    },
+    ...(typed ? {} : { required: ["choice"] }),
     "x-ae-card": {
       v: 1,
       kind: "ask",

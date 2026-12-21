@@ -422,7 +422,8 @@ export function ApprovalCard({
     aeChoice && !isExternalUrl ? aeChoiceCardParts(message, toolName, aeChoice) : null;
   // AE: the reply box for the owner's own words on a choice card.
   const aeTypedOwn = useAeTypedOwnChat(elicitationId);
-  const aeTyped = aeTypedFor(aeChoice?.typed, {
+  const aeAskMode = aeAsk?.typed ? "answer" : undefined;
+  const aeTyped = aeTypedFor(aeAsk ? aeAskMode : aeChoice?.typed, {
     elicitationId,
     inOwnChat: !onSubmit && !requester && !scopedConversationId && aeTypedOwn,
     answer: (words) => submit(elicitationId, "accept", { [AE_TYPED_FIELD]: words }),
@@ -919,6 +920,7 @@ export function ApprovalCard({
       <AeAskCard
         card={aeAsk}
         onChoose={submitSchemaAnswers}
+        typed={aeTyped}
         className={className}
         revealRef={cardRef}
       />

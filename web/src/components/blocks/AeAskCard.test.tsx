@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { createRef } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useAeCardKeys } from "@/hooks/useAeCardKeys";
 import { aeAskCardOf } from "@/lib/aeMasterCard";
 import { askSchema, SESSION_ID } from "@/lib/aeMasterCardFixture";
 import { AeAnsweredAsk, AeAskCard } from "./AeQuestionCard";
@@ -175,5 +176,104 @@ describe("AeAskCard reading (2026-12-01)", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: /what you read/ })).toBeNull();
+  });
+});
+
+describe("AeAskCard typed answer (2026-12-21)", () => {
+  function Keys() {
+    useAeCardKeys();
+    return null;
+  }
+  const drawTyped = () => {
+    const onChoose = vi.fn();
+    const onSend = vi.fn();
+    const card = aeAskCardOf(askSchema(undefined, { walk: true, session: true, typed: true }))!;
+    render(
+      <MemoryRouter>
+        <Keys />
+        <div data-ae-main-chat="">
+          <div data-ae-question="elic_ask">
+            <AeAskCard card={card} onChoose={onChoose} typed={{ mode: "answer", onSend }} />
+          </div>
+        </div>
+      </MemoryRouter>,
+    );
+    const box = screen.getByTestId<HTMLTextAreaElement>("ae-typed-answer-box");
+    return { card, onChoose, onSend, box };
+  };
+  const tile = () => screen.getByRole<HTMLButtonElement>("button", { name: "Upload now" });
+
+  it("draws the reply box under the tiles, above the footer, only when typed", () => {
+    const { box, card } = drawTyped();
+    expect(box.placeholder).toBe("Or type your own answer…");
+    const after = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(tile(), box)).toBe(true);
+    expect(after(box, screen.getByRole("button", { name: card.stop!.value }))).toBe(true);
+    cleanup();
+    draw();
+    expect(screen.queryByTestId("ae-typed-answer")).toBeNull();
+  });
+
+  it("sends typed words once and then takes no tile", () => {
+    const { box, onSend, onChoose, card } = drawTyped();
+    fireEvent.change(box, { target: { value: "  Hold until Friday " } });
+    fireEvent.click(screen.getByTestId("ae-typed-answer-send"));
+    fireEvent.click(screen.getByTestId("ae-typed-answer-send"));
+    fireEvent.click(tile());
+    fireEvent.click(screen.getByRole("button", { name: card.stop!.value }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith("Hold until Friday");
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(box.disabled).toBe(true);
+    expect(tile().disabled).toBe(true);
+  });
+
+  it("closes the box once a tile is picked", () => {
+    const { box, onSend, onChoose } = drawTyped();
+    fireEvent.change(box, { target: { value: "Hold" } });
+    fireEvent.click(tile());
+    expect(onChoose).toHaveBeenCalledWith({ choice: "Upload now" });
+    expect(box.disabled).toBe(true);
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.click(screen.getByTestId("ae-typed-answer-send"));
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("answers a digit on the page, never one typed in the box, and Enter there picks no tile", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // jsdom has no layout: every element counts as in view.
+    const rect = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue({ top: 10, bottom: 50 } as DOMRect);
+    try {
+      const { box, onChoose, onSend } = drawTyped();
+      vi.advanceTimersByTime(700); // past the window in which a new card takes no key
+      box.focus();
+      fireEvent.keyDown(box, { key: "2" });
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(onChoose).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+      box.blur();
+      // The same key outside the box does pick, so the keys were live above.
+      fireEvent.keyDown(document.body, { key: "2" });
+      expect(onChoose).toHaveBeenCalledWith({ choice: "Upload now" });
+    } finally {
+      rect.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the typed line on the answered card", () => {
+    const card = aeAskCardOf(askSchema(undefined, { session: true, typed: true }))!;
+    render(
+      <AeAnsweredAsk
+        card={card}
+        response={{ action: "accept", content: { typed_answer: "Hold until Friday" } }}
+      />,
+    );
+    const line = screen.getByTestId("ae-ask-answered");
+    expect(line.textContent).toContain("You typed: Hold until Friday");
+    expect(line.dataset.kind).toBe("pick");
   });
 });

@@ -13,10 +13,11 @@ import { AE_MASTER_CHAT_QUERY_KEY, readAeMasterChatId } from "@/lib/aeMasterChat
 import { subscribeToQueryKeys } from "@/lib/aeQueryCacheSubscribe";
 import { AE_MCP_TOOL_NAME } from "@/lib/aeChoiceCard";
 import { aeSafeReading } from "@/lib/aeSafeReading";
+import { AE_TYPED_FIELD, aeIsTypedProp, aeTypedAnswered } from "@/lib/aeTypedAnswer";
 
 /** The key of the card's data inside the pop-up's `requestedSchema`. */
 export const AE_CARD_KEY = "x-ae-card";
-/** The one field the pop-up carries. */
+/** The field the pop-up's tiles answer; the ask card may carry the typed answer beside it. */
 export const AE_CARD_FIELD = "choice";
 /** The words a recommended choice's value ends with; the tile shows a tag instead. */
 export const AE_RECOMMENDS_SUFFIX = " (the session recommends)";
@@ -486,6 +487,21 @@ export interface AeAskCardData {
   skip: { value: string; label: string } | null;
   stop: { value: string; label: string } | null;
   notNow: { value: string; label: string } | null;
+  /** The pop-up takes the owner's own words as its answer, so the card has the reply box. */
+  typed: boolean;
+}
+
+/**
+ * Whether the pop-up's fields are the choice alone (false) or the choice beside the tool's typed
+ * field, neither required (true). Null for any other set of fields: the plain pop-up draws those.
+ */
+function askTakesWords(schema: Record<string, unknown>, props: Obj): boolean | null {
+  const others = Object.keys(props).filter((name) => name !== AE_CARD_FIELD);
+  if (others.length === 0) return false;
+  const typed = props[AE_TYPED_FIELD];
+  if (others.length !== 1 || !isObj(typed) || "default" in typed) return null;
+  if (Array.isArray(schema.required) ? schema.required.length > 0 : schema.required) return null;
+  return aeIsTypedProp(AE_TYPED_FIELD, typed, false) ? true : null;
 }
 
 function parseAskChoice(raw: unknown): AeAskChoice | null {
@@ -508,7 +524,8 @@ function parseAskChoice(raw: unknown): AeAskChoice | null {
  * whose values are the label or the label plus " (Recommended)"; at most one recommended and only
  * the first; `relay` and `waited` only with a session, `waited` only in a walk; either Skip and
  * Stop (a walk) or the one fixed Not now button; every string within its cap; and the schema's own
- * enum listing exactly the choices then the footer values.
+ * enum listing exactly the choices then the footer values. The one field allowed beside the choice
+ * is the typed answer (2026-12-21), which gives the card its reply box.
  */
 export function aeAskCardOf(
   requestedSchema: Record<string, unknown> | null | undefined,
@@ -567,7 +584,9 @@ export function aeAskCardOf(
   const expected = [...choices.map((c) => c.value), ...footers];
   if (!Array.isArray(offered) || offered.length !== expected.length) return null;
   if (!expected.every((value, i) => offered[i] === value)) return null;
-  return { question, reading, choices, session, waited, skip, stop, notNow };
+  const typed = isObj(props) ? askTakesWords(requestedSchema, props) : null;
+  if (typed === null) return null;
+  return { question, reading, choices, session, waited, skip, stop, notNow, typed };
 }
 
 /** The answered ask card in one line. It never says sent: only the tool knows what it posted. */
@@ -586,9 +605,10 @@ export function aeAskAnsweredLine(
   if (card.stop && picked === card.stop.value) return { text: "Stopped here", kind: "stop" };
   if (card.notNow && picked === card.notNow.value) return { text: "Not now", kind: "dismissed" };
   const choice = card.choices.find((c) => c.value === picked);
-  return choice
-    ? { text: `You picked "${choice.label}"`, kind: "pick" }
-    : { text: "Closed elsewhere", kind: "elsewhere" };
+  if (choice) return { text: `You picked "${choice.label}"`, kind: "pick" };
+  // No id: it only finds the words of a decline, and those returned above.
+  const said = picked ? null : aeTypedAnswered("", response, card.typed ? "answer" : undefined);
+  return said ? { text: said, kind: "pick" } : { text: "Closed elsewhere", kind: "elsewhere" };
 }
 
 /** The ask card to draw for this pop-up, under the same master chat rules as the other cards. */
