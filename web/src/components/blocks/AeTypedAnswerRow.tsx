@@ -22,15 +22,18 @@ const LABEL: Record<AeTypedMode, string> = {
 
 export function AeTypedAnswerRow({
   mode,
+  draft,
   disabled,
   onSend,
 }: {
   mode: AeTypedMode;
+  /** Words of an answer the server refused: the box opens with them. */
+  draft?: string;
   /** The pop-up was answered: the box and the button go quiet. */
   disabled: boolean;
   onSend: (words: string) => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(draft ?? "");
   const words = aeTypedWords(text);
   const send = () => {
     if (disabled || !words) return;

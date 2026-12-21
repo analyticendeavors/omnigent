@@ -2103,10 +2103,16 @@ describe("ApprovalCard — AE single-choice form shows one button per choice", (
     );
   });
 
+  const pendingBlock = (targetSessionId?: string) =>
+    [
+      { type: "elicitation", elicitationId: "elic_c", status: "pending", targetSessionId },
+    ] as unknown as ReturnType<typeof useChatStore.getState>["blocks"];
+
   it("typed words on another tool's choice decline it and go to the chat as a message", async () => {
     const enqueueFor = vi.fn();
-    useChatStore.setState({ conversationId: "s1", blocks: [], enqueueFor });
+    useChatStore.setState({ conversationId: "s1", blocks: pendingBlock(), enqueueFor });
     const spy = renderChoice(envSchema());
+    spy.mockResolvedValue(true);
     typeAndSend("Neither, run it on staging");
     expect(spy).toHaveBeenCalledExactlyOnceWith("elic_c", "decline", undefined, { source: "card" });
     await waitFor(() =>
@@ -2117,7 +2123,39 @@ describe("ApprovalCard — AE single-choice form shows one button per choice", (
     );
   });
 
+  it("a refused decline queues nothing", async () => {
+    const enqueueFor = vi.fn();
+    useChatStore.setState({ conversationId: "s1", blocks: pendingBlock(), enqueueFor });
+    const spy = renderChoice(envSchema());
+    spy.mockResolvedValue(false);
+    typeAndSend("Neither, run it on staging");
+    await waitFor(() => expect(spy).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    expect(enqueueFor).not.toHaveBeenCalled();
+  });
+
+  it("offers no decline box on a helper's pop-up drawn in its lead's chat", () => {
+    // The dock draws the helper's card with no requester; the store block names the helper.
+    useChatStore.setState({ conversationId: "lead", blocks: pendingBlock("child") });
+    renderChoice(envSchema());
+    expect(screen.getByRole("button", { name: "dev" })).toBeDefined();
+    expect(screen.queryByTestId("ae-typed-answer")).toBeNull();
+  });
+
+  it("still takes a typed answer on a helper's pop-up when the tool offered the field", () => {
+    useChatStore.setState({ conversationId: "lead", blocks: pendingBlock("child") });
+    const spy = renderChoice(typedSchema);
+    typeAndSend("Medium");
+    expect(spy).toHaveBeenCalledExactlyOnceWith(
+      "elic_c",
+      "accept",
+      { typed_answer: "Medium" },
+      { source: "card" },
+    );
+  });
+
   it("offers no decline box where the words could not reach the asking chat", () => {
+    useChatStore.setState({ conversationId: "s1", blocks: pendingBlock() });
     render(
       <ApprovalCard
         elicitationId="elic_c"
@@ -2133,6 +2171,27 @@ describe("ApprovalCard — AE single-choice form shows one button per choice", (
     );
     expect(screen.getByRole("button", { name: "dev" })).toBeDefined();
     expect(screen.queryByTestId("ae-typed-answer")).toBeNull();
+  });
+
+  it("names a tile's value, not typed words, when the choice itself is called typed_answer", () => {
+    render(
+      <ApprovalCard
+        elicitationId="elic_c"
+        message="Which size?"
+        phase="pre_tool_use"
+        policyName="claude_native_permission"
+        contentPreview=""
+        requestedSchema={{
+          type: "object",
+          properties: { typed_answer: { type: "string", enum: ["Small", "Large"] } },
+          required: ["typed_answer"],
+        }}
+        status="responded"
+        response={{ action: "accept", content: { typed_answer: "Small" } }}
+      />,
+    );
+    expect(screen.getByText("Small")).toBeDefined();
+    expect(screen.queryByText(/You typed/)).toBeNull();
   });
 
   it("shows the typed words on the folded line of an answered pop-up", () => {
@@ -2226,8 +2285,7 @@ describe("ApprovalCard — a single-choice card, patch A (2026-11-29)", () => {
     const { props } = choose(values, "T", "m");
     render(<ApprovalCard {...props} status="pending" response={null} />);
     expect(labelOf(screen.getByRole("button", { name: long }))).toBe(long);
-    // Six tiles, Dismiss, and the reply box's Send.
-    expect(screen.getByTestId("approval-card-choices").querySelectorAll("button")).toHaveLength(8);
+    expect(screen.getByTestId("approval-card-choices").querySelectorAll("button")).toHaveLength(7);
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeDefined();
   });

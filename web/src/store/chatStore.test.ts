@@ -9595,6 +9595,21 @@ describe("chatStore — submitApproval", () => {
     }
   });
 
+  it("answers true once the server took the verdict, false otherwise", async () => {
+    useChatStore.setState({ conversationId: "conv_abc", blocks: [elicitationBlock("elic_ok")] });
+    expect(await useChatStore.getState().submitApproval("elic_ok", "decline")).toBe(true);
+
+    useChatStore.setState({ conversationId: "conv_abc", blocks: [elicitationBlock("elic_no")] });
+    fetchMock.mockImplementationOnce(async () => new Response("{}", { status: 500 }));
+    expect(await useChatStore.getState().submitApproval("elic_no", "decline")).toBe(false);
+    // The refused card is pending again.
+    const block = useChatStore.getState().blocks[0];
+    expect(block?.type === "elicitation" && block.status).toBe("pending");
+
+    useChatStore.setState({ conversationId: null });
+    expect(await useChatStore.getState().submitApproval("elic_ok", "decline")).toBe(false);
+  });
+
   it("preserves Codex MCP persistence metadata in the resolve payload", async () => {
     useChatStore.setState({
       conversationId: "conv_abc",

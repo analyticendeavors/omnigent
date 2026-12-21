@@ -139,7 +139,8 @@ export function aeChoiceField(
   const fields = typedAt < 0 ? all : all.filter((_, i) => i !== typedAt);
   if (fields.length !== 1) return null;
   const { name, prop, required } = fields[0];
-  if (!required && typedAt < 0) return null;
+  // Alone the choice must be required; beside the typed field it must not be, or words alone break the form.
+  if (required !== typedAt < 0) return null;
   if (prop.type !== "string" || !Array.isArray(prop.enum)) return null;
   if (prop.enum.length < AE_CHOICE_MIN || prop.enum.length > AE_CHOICE_MAX) return null;
   if (!prop.enum.every((v) => typeof v === "string")) return null;

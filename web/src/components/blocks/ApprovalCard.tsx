@@ -51,7 +51,13 @@ import { summarizeApproval } from "@/lib/aeApprovalSummary";
 import { aePermissionActions } from "@/lib/aePermissionActions";
 import { withApprovalSource } from "@/lib/aeApprovalSource";
 import { aeChoiceField, aeShortChoiceLabels } from "@/lib/aeChoiceButtons";
-import { AE_TYPED_FIELD, aeTypedAnswered, aeTypedDecline, aeTypedFor } from "@/lib/aeTypedAnswer";
+import {
+  AE_TYPED_FIELD,
+  aeTypedAnswered,
+  aeTypedDecline,
+  aeTypedFor,
+  useAeTypedOwnChat,
+} from "@/lib/aeTypedAnswer";
 import { aeChoiceCardParts } from "@/lib/aeChoiceCard";
 import { aeOptionLabel, aeSplitReading } from "@/lib/aeReadFirst";
 import { aeAnswerVia, useAeRevealTop } from "@/hooks/useAeRevealTop";
@@ -415,11 +421,13 @@ export function ApprovalCard({
   const aeChoiceParts =
     aeChoice && !isExternalUrl ? aeChoiceCardParts(message, toolName, aeChoice) : null;
   // AE: the reply box for the owner's own words on a choice card.
+  const aeTypedOwn = useAeTypedOwnChat(elicitationId);
   const aeTyped = aeTypedFor(aeChoice?.typed, {
-    inOwnChat: !onSubmit && !requester && !scopedConversationId,
+    elicitationId,
+    inOwnChat: !onSubmit && !requester && !scopedConversationId && aeTypedOwn,
     answer: (words) => submit(elicitationId, "accept", { [AE_TYPED_FIELD]: words }),
     decline: aeAnswerVia(cardRef, (words: string) => {
-      void aeTypedDecline({ elicitationId, toolName, words });
+      void aeTypedDecline({ elicitationId, words });
     }),
   });
   // What the header's "· <tag>" slot shows. Native bridges stamp a synthetic
@@ -653,7 +661,7 @@ export function ApprovalCard({
       response.action === "decline" &&
       !(typeof response.content?.feedback === "string" && response.content.feedback) &&
       !("reason" in response && response.reason);
-    const aeTypedSaid = aeChoice ? aeTypedAnswered(elicitationId, response) : null;
+    const aeTypedSaid = aeChoice ? aeTypedAnswered(elicitationId, response, aeChoice.typed) : null;
     if (aeChoice && aeChoiceParts && aeChoiceParts.question) {
       const choice = aeChoice.choices.find((c) => c.value === selectedAnswer);
       if (choice || plainDecline || aeTypedSaid) {

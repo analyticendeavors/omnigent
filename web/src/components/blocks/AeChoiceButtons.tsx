@@ -110,6 +110,7 @@ export function AeChoiceButtons({
       {typed && (
         <AeTypedAnswerRow
           mode={typed.mode}
+          draft={typed.draft}
           disabled={sent}
           onSend={(w) => once(() => typed.onSend(w))()}
         />

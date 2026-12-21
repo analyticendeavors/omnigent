@@ -62,7 +62,8 @@ describe("aeChoiceField", () => {
     expect(field?.name).toBe("Pick");
     expect(field?.typed).toBe("answer");
     expect(field?.choices.map((c) => c.value)).toEqual(["Small", "Large"]);
-    expect(aeChoiceField(pair(["Pick"]))?.typed).toBe("answer");
+    // A required choice beside the typed field keeps the form: words alone would break it.
+    expect(aeChoiceField(pair(["Pick"]))).toBeNull();
     // A required or listed typed field is an ordinary second field: the form stays.
     expect(aeChoiceField(pair(["Pick", "typed_answer"]))).toBeNull();
     expect(aeChoiceField(pair([], { type: "string", enum: ["a", "b"] }))).toBeNull();

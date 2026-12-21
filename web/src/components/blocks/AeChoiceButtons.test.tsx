@@ -117,4 +117,20 @@ describe("AeChoiceButtons on a phone", () => {
     const box = screen.getByTestId("ae-typed-answer-box") as HTMLTextAreaElement;
     expect(box.disabled).toBe(true);
   });
+
+  it("opens the reply box with the words of an answer the server refused", () => {
+    const onSend = vi.fn();
+    render(
+      <AeChoiceButtons
+        field={field}
+        onChoose={vi.fn()}
+        onReject={vi.fn()}
+        typed={{ mode: "answer", onSend, draft: "Say F2 or larger" }}
+      />,
+    );
+    const box = screen.getByTestId("ae-typed-answer-box") as HTMLTextAreaElement;
+    expect(box.value).toBe("Say F2 or larger");
+    fireEvent.click(screen.getByTestId("ae-typed-answer-send"));
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("Say F2 or larger");
+  });
 });

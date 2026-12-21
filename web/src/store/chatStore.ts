@@ -1295,7 +1295,8 @@ export interface ChatActions {
     // the active conversation; a side-chat approval card passes its child id so
     // the verdict resolves the CHILD's elicitation, not the main conversation's.
     conversationId?: string,
-  ) => Promise<void>;
+    // AE: true once the server took the verdict; false when it was refused and rolled back.
+  ) => Promise<boolean>;
   /**
    * Set the active session's effort. ``null`` clears the override.
    */
@@ -3153,7 +3154,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     // in the CHILD's entry, so reading/writing the active conversation's blocks
     // would answer the wrong session and leave the child blocked.
     const sessionId = conversationId ?? get().conversationId;
-    if (!sessionId) return;
+    if (!sessionId) return false;
     const scopedState = conversationId ? (setterForState(conversationId) ?? get()) : get();
     const write = setterFor(sessionId);
     const targetSessionId =
@@ -3195,6 +3196,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
         ...(content === undefined ? {} : { content }),
         ...(meta === undefined ? {} : { _meta: meta }),
       });
+      return true;
     } catch {
       // Roll back to pending so the user can retry. Surfacing the
       // error is a future affordance — for now, the buttons
@@ -3212,6 +3214,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
         ),
       }));
     }
+    return false;
   },
 
   flashUserMessage: (itemId) => {
