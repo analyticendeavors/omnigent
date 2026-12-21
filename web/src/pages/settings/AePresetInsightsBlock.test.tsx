@@ -543,6 +543,18 @@ describe("Apply all", () => {
     expect(screen.getByTestId("ae-hint-insights.apply_all")).toBeInTheDocument();
   });
 
+  it("counts undone items as waiting and leaves stale ones out", async () => {
+    serve({
+      suggestions: [
+        suggestion({ id: "a" }),
+        suggestion({ id: "u", status: "undone", can_apply: true }),
+        suggestion({ id: "s", stale: true, can_apply: false }),
+      ],
+    });
+    mount(stateOf({ insights: ON }));
+    expect(await screen.findByText("2 suggestions waiting")).toBeInTheDocument();
+  });
+
   it("does not count stale items or items from an older review", async () => {
     serve({
       suggestions: [
