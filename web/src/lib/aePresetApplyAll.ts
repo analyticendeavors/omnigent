@@ -32,21 +32,27 @@ const time = (s: AePresetSuggestion) => {
 };
 
 /**
- * The review Apply all acts on, and the ids it would apply: the newest open own
- * suggestion names the review (ties and missing times keep list order, which is
- * newest first), and every open own one of that review that is not stale counts.
+ * The review Apply all acts on, and the ids it would apply. The newest suggestion in
+ * the list, of any kind or status, names the latest review (ties and missing times
+ * keep list order, which is newest first); every open own one of that review that is
+ * not stale counts. An older review never becomes the target once a newer one exists,
+ * even when the newer one has nothing left open.
  */
-export function aeApplyAllTarget(own: AePresetSuggestion[]): {
+export function aeApplyAllTarget(all: AePresetSuggestion[] | undefined): {
   reviewId: string | null;
   ids: string[];
 } {
-  const open = own.filter((s) => s.kind === "own" && s.status === "open");
   let latest: AePresetSuggestion | null = null;
-  for (const s of open) if (!latest || time(s) > time(latest)) latest = s;
+  for (const s of all ?? []) if (!latest || time(s) > time(latest)) latest = s;
   if (!latest) return { reviewId: null, ids: [] };
   const reviewId = latest.review_id;
-  const ids = open.filter((s) => s.review_id === reviewId && s.stale !== true).map((s) => s.id);
-  return { reviewId, ids };
+  const ids = (all ?? [])
+    .filter(
+      (s) =>
+        s.review_id === reviewId && s.kind === "own" && s.status === "open" && s.stale !== true,
+    )
+    .map((s) => s.id);
+  return { reviewId: ids.length ? reviewId : null, ids };
 }
 
 const REASONS = new Set(["stale", "conflict", "failed"]);

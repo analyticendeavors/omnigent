@@ -46,6 +46,18 @@ describe("aeApplyAllTarget", () => {
   });
 });
 
+describe("aeApplyAllTarget with a finished newest review", () => {
+  it("never falls back to an older review's open suggestions", () => {
+    const target = aeApplyAllTarget([
+      sg({ id: "new-done", review_id: "rv_new", status: "applied" }),
+      sg({ id: "new-gone", review_id: "rv_new", status: "dismissed" }),
+      sg({ id: "old-a", review_id: "rv_old", created_at: "2026-12-07T07:00:00Z" }),
+      sg({ id: "old-b", review_id: "rv_old", created_at: "2026-12-07T07:00:00Z" }),
+    ]);
+    expect(target).toEqual({ reviewId: null, ids: [] });
+  });
+});
+
 describe("aeParseApplyAll", () => {
   it("keeps well formed items and fills in a missing reason or message", () => {
     const out = aeParseApplyAll({
