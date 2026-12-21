@@ -6,20 +6,32 @@ After each finished turn a native forwarder may post
 user's next message (see ``harnesses/ae_prompt_suggest_core.py``). This
 validates the payload and broadcasts it as a transient ``session.suggestion``
 event for the composer's ghost text. Nothing reaches the database: the latest
-list is held in memory until a clear, the next ``running`` edge, or six
-hours, and a new stream subscriber gets it replayed. The type string and
+list is held in memory until a clear, the next ``running`` edge, or seven
+days, and a new stream subscriber gets it replayed. When the data directory
+is anchored (``OMNIGENT_ADMIN_CREDENTIALS_PATH`` is set) each held entry is
+also kept as one small file under ``ae-session-suggestions/``, so it
+survives a server restart; unset, the store is memory-only. The type string and
 bounds come from :mod:`omnigent.util.ae_session_suggestion`, which the
 forwarder shares.
 """
 
 from __future__ import annotations
 
+import contextlib
+import json
+import logging
+import math
+import os
+import re
+import tempfile
 import threading
 import time
 from collections import OrderedDict
+from pathlib import Path
 from typing import Any
 
 from omnigent.errors import ErrorCode, OmnigentError
+from omnigent.server.admin_list import resolve_data_dir
 from omnigent.server.routes._sessions.common import _session_status_cache, session_stream
 from omnigent.server.schemas import SessionEventInput, SessionSuggestionEvent
 from omnigent.util.ae_session_suggestion import (
@@ -37,23 +49,168 @@ __all__ = [
     "snapshot_for",
 ]
 
-_MAX_AGE_S = 6 * 3600
+_MAX_AGE_S = 7 * 24 * 3600
 _MAX_SESSIONS = 1000
 
-# Session id to (stored at, ``session.suggestion`` event). A lock guards it
-# because ``_publish_status`` can run off the event loop.
+_logger = logging.getLogger(__name__)
+_DIR_NAME = "ae-session-suggestions"
+_SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_TMP_PREFIX = ".ae-suggestion-"
+_TMP_SUFFIX = ".tmp"
+_MAX_FILE_BYTES = 8192
+
+# Session id to (stored at in wall-clock epoch seconds, ``session.suggestion``
+# event). Wall-clock because it is also written to disk and must mean the same
+# thing after a restart. A lock guards it because ``_publish_status`` can run off the event loop.
 _latest: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
 # Session id to the monotonic time ``forget`` last ran. A guess whose status
 # read began before that stamp may be for a turn that has already started, so
 # ``_remember`` refuses it. Same cap and eviction as ``_latest``.
 _forgotten_at: OrderedDict[str, float] = OrderedDict()
 _lock = threading.Lock()
+# True once this process has read the durable files (or tried to).
+_loaded = False
+# Operation kinds already warned about, so a bad disk logs once per kind.
+_warned: set[str] = set()
+
+
+def _warn_once(kind: str, exc: BaseException) -> None:
+    if kind in _warned:
+        return
+    _warned.add(kind)
+    _logger.warning(
+        "Prompt suggestion store: %s failed (%s); holding suggestions in memory only.", kind, exc
+    )
+
+
+def _store_dir() -> Path | None:
+    """The durable directory, or ``None`` (memory-only) when the data dir is not anchored."""
+    if not os.environ.get("OMNIGENT_ADMIN_CREDENTIALS_PATH", "").strip():
+        return None
+    return resolve_data_dir() / _DIR_NAME
+
+
+def _file_for(session_id: str) -> Path | None:
+    directory = _store_dir()
+    if directory is None or not _SESSION_ID_RE.fullmatch(session_id):
+        return None
+    return directory / f"{session_id}.json"
+
+
+def _write_file(session_id: str, stored_at: float, event: dict[str, Any]) -> None:
+    """Atomically write one entry. Caller holds ``_lock``. Never raises on disk trouble."""
+    path = _file_for(session_id)
+    if path is None:
+        return
+    tmp: str | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=_TMP_PREFIX, suffix=_TMP_SUFFIX)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"stored_at": stored_at, "event": event}, handle)
+        os.replace(tmp, path)
+    except (OSError, ValueError, TypeError) as exc:
+        _warn_once("write", exc)
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+
+
+def _delete_file(session_id: str) -> None:
+    """Remove one entry's file. Caller holds ``_lock``. Never raises on disk trouble."""
+    path = _file_for(session_id)
+    if path is None:
+        return
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        _warn_once("delete", exc)
+
+
+def _valid_event(session_id: str, raw: object) -> dict[str, Any] | None:
+    """The rebuilt event when ``raw`` is a well-formed suggestion for ``session_id``."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        event = SessionSuggestionEvent(**raw).model_dump()
+    except (TypeError, ValueError):
+        return None
+    suggestions = event.get("suggestions")
+    if (
+        event.get("type") != SESSION_SUGGESTION_SSE_TYPE
+        or event.get("conversation_id") != session_id
+        or not isinstance(suggestions, list)
+        or not 1 <= len(suggestions) <= MAX_SUGGESTIONS
+        or not all(_is_one_line(v) for v in suggestions)
+        or event.get("suggestion") != suggestions[0]
+    ):
+        return None
+    return event
+
+
+def _load_locked() -> None:
+    """Read the durable files once per process. Caller holds ``_lock``."""
+    global _loaded
+    if _loaded:
+        return
+    directory = _store_dir()
+    if directory is None:
+        return
+    _loaded = True
+    now = time.time()
+    found: list[tuple[float, str, dict[str, Any]]] = []
+    try:
+        names = list(directory.iterdir())
+    except OSError as exc:
+        if not isinstance(exc, FileNotFoundError):
+            _warn_once("load", exc)
+        return
+    for path in names:
+        try:
+            name = path.name
+            if name.startswith(_TMP_PREFIX) and name.endswith(_TMP_SUFFIX):
+                path.unlink(missing_ok=True)
+                continue
+            if not name.endswith(".json") or not _SESSION_ID_RE.fullmatch(path.stem):
+                continue
+            session_id = path.stem
+            entry: tuple[float, dict[str, Any]] | None = None
+            try:
+                with path.open("rb") as handle:
+                    doc = json.loads(handle.read(_MAX_FILE_BYTES))
+                stored_at = doc["stored_at"] if isinstance(doc, dict) else None
+                event = _valid_event(session_id, doc["event"]) if isinstance(doc, dict) else None
+                if (
+                    isinstance(stored_at, (int, float))
+                    and not isinstance(stored_at, bool)
+                    and math.isfinite(stored_at)
+                    and event is not None
+                ):
+                    stored_at = min(float(stored_at), now)
+                    if now - stored_at <= _MAX_AGE_S:
+                        entry = (stored_at, event)
+            except (OSError, ValueError, KeyError):
+                entry = None
+            if entry is None:
+                path.unlink(missing_ok=True)
+            else:
+                found.append((entry[0], session_id, entry[1]))
+        except Exception as exc:  # noqa: BLE001 (one bad file must not stop the load)
+            _warn_once("load", exc)
+    found.sort(key=lambda item: item[0])
+    for _, session_id, _ in found[: max(0, len(found) - _MAX_SESSIONS)]:
+        _delete_file(session_id)
+    for stored_at, session_id, event in found[-_MAX_SESSIONS:]:
+        _latest[session_id] = (stored_at, event)
 
 
 def forget(session_id: str) -> None:
     """Drop the held suggestion for ``session_id`` (a clear, or a turn starting)."""
     with _lock:
-        _latest.pop(session_id, None)
+        # Load first, or a later load would bring back the entry dropped here.
+        _load_locked()
+        if _latest.pop(session_id, None) is not None:
+            _delete_file(session_id)
         _forgotten_at[session_id] = time.monotonic()
         _forgotten_at.move_to_end(session_id)
         while len(_forgotten_at) > _MAX_SESSIONS:
@@ -64,35 +221,43 @@ def snapshot_for(session_id: str) -> list[dict[str, Any]]:
     """
     The held ``session.suggestion`` event for a new subscriber, as a list of 0 or 1.
 
-    An entry older than six hours is dropped rather than replayed.
+    An entry older than seven days is dropped rather than replayed.
     """
     with _lock:
+        _load_locked()
         entry = _latest.get(session_id)
         if entry is None:
             return []
         stored_at, event = entry
-        if time.monotonic() - stored_at > _MAX_AGE_S:
+        if time.time() - stored_at > _MAX_AGE_S:
             del _latest[session_id]
+            _delete_file(session_id)
             return []
         return [dict(event)]
 
 
 def reset_for_tests() -> None:
-    """Clear every held suggestion."""
+    """Clear every held suggestion in memory (durable files stay, as in a restart)."""
+    global _loaded
     with _lock:
         _latest.clear()
         _forgotten_at.clear()
+        _loaded = False
 
 
 def _remember(session_id: str, event: dict[str, Any], observed_at: float) -> None:
     """Hold ``event`` unless ``forget`` ran at or after ``observed_at``."""
     with _lock:
+        _load_locked()
         if _forgotten_at.get(session_id, float("-inf")) >= observed_at:
             return
-        _latest[session_id] = (time.monotonic(), dict(event))
+        stored_at = time.time()
+        _latest[session_id] = (stored_at, dict(event))
         _latest.move_to_end(session_id)
+        _write_file(session_id, stored_at, dict(event))
         while len(_latest) > _MAX_SESSIONS:
-            _latest.popitem(last=False)
+            evicted, _ = _latest.popitem(last=False)
+            _delete_file(evicted)
 
 
 def _is_one_line(value: object) -> bool:
