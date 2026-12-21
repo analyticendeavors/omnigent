@@ -196,8 +196,10 @@ describe("AeRolesSettingsSection", () => {
     const page = document.body.textContent ?? "";
     const prefixes = ["roles.", "rules.", "reviewer.", "preset.", "insights."];
     // "reviewer.older" sits inside the model picker's list, which exists only while it is open (AeReviewerRows.test.tsx).
+    // "insights.apply_all" shows only while two or more suggestions wait (AePresetInsightsBlock.test.tsx).
+    const hidden = new Set(["reviewer.older", "insights.apply_all"]);
     const ids = (Object.keys(AE_SETTING_HINTS) as AeSettingHintId[]).filter(
-      (id) => id !== "reviewer.older" && prefixes.some((prefix) => id.startsWith(prefix)),
+      (id) => !hidden.has(id) && prefixes.some((prefix) => id.startsWith(prefix)),
     );
     expect(ids.length).toBeGreaterThan(20);
     for (const id of ids) {

@@ -3,12 +3,20 @@
 // (the server creates the task on save and deletes it when the switch goes off).
 // Below it: who reviews, how often, which presets, when the last and next review
 // are, a Run now button, and the user's own suggestions with Apply, Undo and
-// Dismiss. Starter-preset suggestions show in Admin Center, not here.
+// Dismiss. Starter-preset suggestions show in Admin Center, not here. Apply all
+// (2026-12-21) sits beside Run now; its summary line and the rows' skip lines stay
+// until the next action on the card.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { AeHint } from "@/components/AeHint";
 import { AE_INSIGHTS_COST_CAP, type AeSettingHintId } from "@/lib/aeSettingHints";
+import {
+  AE_APPLY_ALL_MIN,
+  type AeApplyAllSegment,
+  aeApplyAllSummary,
+  aeApplyAllTarget,
+} from "@/lib/aePresetApplyAll";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { showToast } from "@/components/ui/toast";
@@ -90,11 +98,13 @@ function SuggestionRow({
   suggestion,
   busy,
   failure,
+  skipped,
   onAct,
 }: {
   suggestion: AePresetSuggestion;
   busy: boolean;
   failure: string | undefined;
+  skipped?: string;
   onAct: (action: "apply" | "undo" | "dismiss") => void;
 }) {
   const applied = suggestion.status === "applied";
@@ -123,10 +133,12 @@ function SuggestionRow({
             ))}
           </div>
         ) : null}
-        {failure ? (
+        {failure || (!skipped && suggestion.stale && suggestion.stale_message) ? (
           <div role="alert" className="mt-1 text-xs text-destructive">
-            {failure}
+            {failure || suggestion.stale_message}
           </div>
+        ) : skipped ? (
+          <div className="mt-1 text-xs text-warning">Skipped: {skipped}</div>
         ) : null}
       </div>
       <div className="flex flex-wrap gap-2">
@@ -171,6 +183,15 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
   const queryClient = useQueryClient();
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [failures, setFailures] = useState<Record<string, string>>({});
+  const [applyingAll, setApplyingAll] = useState(false);
+  const [summary, setSummary] = useState<{ parts: AeApplyAllSegment[]; failed?: boolean } | null>(
+    null,
+  );
+  const [skips, setSkips] = useState<Record<string, string>>({});
+  const clearResult = () => {
+    setSummary(null);
+    setSkips({});
+  };
 
   const change = async (next: AeInsights, message: string) => {
     if (saving) return;
@@ -207,6 +228,7 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
     : AE_INSIGHTS_FREQUENCY_DEFAULT;
 
   const runNow = async () => {
+    clearResult();
     setRunning(true);
     const result = await actions.run();
     setRunning(false);
@@ -216,6 +238,7 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
     );
   };
   const act = async (id: string, action: "apply" | "undo" | "dismiss") => {
+    clearResult();
     setBusyIds((ids) => new Set(ids).add(id));
     setFailures((f) => {
       const { [id]: _gone, ...rest } = f;
@@ -251,6 +274,17 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
     return () => clearInterval(timer);
   }, [watchFrom, lastReviewAt, queryClient]);
   const mine = aeOwnSuggestions(suggestionsQuery.data);
+  const target = aeApplyAllTarget(mine);
+  const applyAll = async () => {
+    if (!target.reviewId) return;
+    clearResult();
+    setApplyingAll(true);
+    const result = await actions.applyAll(target.reviewId);
+    setApplyingAll(false);
+    if (!result.ok) return setSummary({ parts: [{ text: result.message }], failed: true });
+    setSummary({ parts: aeApplyAllSummary(result) });
+    setSkips(Object.fromEntries(result.skipped.map((s) => [s.id, s.message])));
+  };
   const open = mine.filter((s) => s.status === "open").length;
   const reviewer = info?.reviewer;
   const reviewerText = reviewer
@@ -405,16 +439,51 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
                 : undefined
             }
           >
+            {target.ids.length >= AE_APPLY_ALL_MIN && (
+              <span className="inline-flex items-center">
+                <Button
+                  size="sm"
+                  disabled={applyingAll || busyIds.size > 0}
+                  onClick={() => void applyAll()}
+                >
+                  Apply all {target.ids.length}
+                </Button>
+                <AeHint id="insights.apply_all" />
+              </span>
+            )}
             <Button size="sm" variant="outline" disabled={running} onClick={() => void runNow()}>
               Run now
             </Button>
           </Row>
+          {summary && (
+            <div
+              role="status"
+              data-testid="ae-apply-all-summary"
+              className={`border-t border-border px-4 py-2 text-xs break-words ${summary.failed ? "text-destructive" : "bg-success/10"}`}
+            >
+              {summary.parts.map((p) => (
+                <span
+                  key={`${p.tone ?? ""}${p.text}`}
+                  className={
+                    p.tone === "success"
+                      ? "font-medium text-success"
+                      : p.tone === "warning"
+                        ? "font-medium text-warning"
+                        : undefined
+                  }
+                >
+                  {p.text}
+                </span>
+              ))}
+            </div>
+          )}
           {mine.map((s) => (
             <SuggestionRow
               key={s.id}
               suggestion={s}
-              busy={busyIds.has(s.id)}
+              busy={busyIds.has(s.id) || applyingAll}
               failure={failures[s.id]}
+              skipped={skips[s.id]}
               onAct={(action) => void act(s.id, action)}
             />
           ))}
