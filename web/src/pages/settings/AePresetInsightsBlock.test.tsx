@@ -523,3 +523,102 @@ describe("the roles cache after Apply", () => {
     expect(rolesRead()).toBe(false);
   });
 });
+
+describe("Apply all", () => {
+  const APPLY_ALL = "/v1/ae/preset-suggestions/apply-all";
+  const two = () => [
+    suggestion({ id: "a", review_id: "rv_new", preset_title: "Quick fix" }),
+    suggestion({ id: "b", review_id: "rv_new", preset_title: "Quick fix" }),
+  ];
+
+  it("hides with one eligible suggestion and shows Apply all 2 with two", async () => {
+    serve({ suggestions: [suggestion({ id: "a" })] });
+    const { unmount } = mount(stateOf({ insights: ON }));
+    await screen.findByTestId("ae-preset-suggestion-a");
+    expect(screen.queryByRole("button", { name: /Apply all/ })).toBeNull();
+    unmount();
+    serve({ suggestions: two() });
+    mount(stateOf({ insights: ON }));
+    expect(await screen.findByRole("button", { name: "Apply all 2" })).toBeEnabled();
+    expect(screen.getByTestId("ae-hint-insights.apply_all")).toBeInTheDocument();
+  });
+
+  it("does not count stale items or items from an older review", async () => {
+    serve({
+      suggestions: [
+        ...two(),
+        suggestion({ id: "s", review_id: "rv_new", stale: true, can_apply: false }),
+        suggestion({
+          id: "o",
+          review_id: "rv_old",
+          created_at: "2026-01-01T00:00:00Z",
+        }),
+      ].map((s, i) => (s.created_at ? s : { ...s, created_at: `2026-12-21T07:00:0${i}Z` })),
+    });
+    mount(stateOf({ insights: ON }));
+    expect(await screen.findByRole("button", { name: "Apply all 2" })).toBeInTheDocument();
+  });
+
+  it("a stale row shows the server's message and no Apply button", async () => {
+    const message =
+      "Planner on Quick fix changed since the review. Dismiss it or edit the preset yourself.";
+    serve({
+      suggestions: [suggestion({ stale: true, stale_message: message, can_apply: false })],
+    });
+    mount(stateOf({ insights: ON }));
+    const row = await screen.findByTestId("ae-preset-suggestion-sg_1");
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(row.querySelector("button")?.textContent).toBe("Dismiss");
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+  });
+
+  it("posts the latest review, shows grouped counts and the skip lines, and clears on the next action", async () => {
+    const skip = "Planner on Quick fix changed since the review.";
+    const calls = serve({
+      suggestions: [
+        ...two(),
+        suggestion({ id: "c", review_id: "rv_new", preset_title: "Quick fix" }),
+        suggestion({ id: "y", review_id: "rv_new", preset_title: "YOLO" }),
+      ],
+      post: {
+        [APPLY_ALL]: json({
+          ok: true,
+          applied: [
+            suggestion({ id: "a", preset_title: "Quick fix", status: "applied" }),
+            suggestion({ id: "b", preset_title: "Quick fix", status: "applied" }),
+            suggestion({ id: "y", preset_title: "YOLO", status: "applied" }),
+          ],
+          skipped: [{ id: "c", reason: "stale", message: skip }],
+        }),
+      },
+    });
+    mount(stateOf({ insights: ON }));
+    fireEvent.click(await screen.findByRole("button", { name: "Apply all 4" }));
+    const summary = await screen.findByRole("status");
+    expect(summary).toHaveTextContent(
+      `Applied 3 (Quick fix 2, YOLO 1). Skipped 1: ${skip} Each applied item keeps its own Undo.`,
+    );
+    const post = calls.find((c) => c.url === APPLY_ALL);
+    expect(JSON.parse(post?.body ?? "{}")).toEqual({ review_id: "rv_new" });
+    const line = screen.getByText(`Skipped: ${skip}`);
+    expect(line).toHaveClass("text-warning");
+    expect(screen.getByTestId("ae-preset-suggestion-c")).toContainElement(line);
+    fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[0]);
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(screen.queryByText(`Skipped: ${skip}`)).toBeNull();
+  });
+
+  it("shows the server's message when the call fails outright", async () => {
+    serve({
+      suggestions: two(),
+      post: {
+        [APPLY_ALL]: json({ error: { code: "bad", message: "The review is gone." } }, 404),
+      },
+    });
+    mount(stateOf({ insights: ON }));
+    fireEvent.click(await screen.findByRole("button", { name: "Apply all 2" }));
+    const summary = await screen.findByRole("status");
+    expect(summary).toHaveTextContent("The review is gone.");
+    expect(summary).toHaveClass("text-destructive");
+  });
+});
