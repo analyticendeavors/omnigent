@@ -13,7 +13,7 @@ import { AE_MASTER_CHAT_QUERY_KEY, readAeMasterChatId } from "@/lib/aeMasterChat
 import { subscribeToQueryKeys } from "@/lib/aeQueryCacheSubscribe";
 import { AE_MCP_TOOL_NAME } from "@/lib/aeChoiceCard";
 import { aeSafeReading } from "@/lib/aeSafeReading";
-import { AE_TYPED_FIELD, aeIsTypedProp, aeTypedAnswered } from "@/lib/aeTypedAnswer";
+import { AE_TYPED_FIELD, AE_TYPED_MAX, aeIsTypedProp, aeTypedAnswered } from "@/lib/aeTypedAnswer";
 
 /** The key of the card's data inside the pop-up's `requestedSchema`. */
 export const AE_CARD_KEY = "x-ae-card";
@@ -493,13 +493,15 @@ export interface AeAskCardData {
 
 /**
  * Whether the pop-up's fields are the choice alone (false) or the choice beside the tool's typed
- * field, neither required (true). Null for any other set of fields: the plain pop-up draws those.
+ * field, neither required (true). The typed field must be exactly what the tool declares, since the
+ * reply box holds words to its own cap and to no other rule. Null for anything else: the plain
+ * pop-up draws those.
  */
 function askTakesWords(schema: Record<string, unknown>, props: Obj): boolean | null {
   const others = Object.keys(props).filter((name) => name !== AE_CARD_FIELD);
   if (others.length === 0) return false;
-  const typed = props[AE_TYPED_FIELD];
-  if (others.length !== 1 || !isObj(typed) || "default" in typed) return null;
+  const typed = exact(props[AE_TYPED_FIELD], ["type", "title", "maxLength"]);
+  if (others.length !== 1 || !typed || typed.maxLength !== AE_TYPED_MAX) return null;
   if (Array.isArray(schema.required) ? schema.required.length > 0 : schema.required) return null;
   return aeIsTypedProp(AE_TYPED_FIELD, typed, false) ? true : null;
 }
@@ -600,14 +602,18 @@ export function aeAskAnsweredLine(
     return response.reason === "unanswered"
       ? { text: "Expired, not answered", kind: "expired" }
       : { text: "Closed elsewhere", kind: "elsewhere" };
-  const picked = response.content?.[AE_CARD_FIELD];
+  const picked = response.content?.[AE_CARD_FIELD] ?? "";
+  // The tool refuses a pick sent with words, so the line names neither.
+  if (picked !== "" && aeTypedAnswered("", response, "answer"))
+    return { text: "Closed elsewhere", kind: "elsewhere" };
   if (card.skip && picked === card.skip.value) return { text: "Skipped", kind: "skip" };
   if (card.stop && picked === card.stop.value) return { text: "Stopped here", kind: "stop" };
   if (card.notNow && picked === card.notNow.value) return { text: "Not now", kind: "dismissed" };
-  const choice = card.choices.find((c) => c.value === picked);
+  // The tool also takes the recommended choice's bare label.
+  const choice = card.choices.find((c) => c.value === picked || c.label === picked);
   if (choice) return { text: `You picked "${choice.label}"`, kind: "pick" };
   // No id: it only finds the words of a decline, and those returned above.
-  const said = picked ? null : aeTypedAnswered("", response, card.typed ? "answer" : undefined);
+  const said = aeTypedAnswered("", response, card.typed ? "answer" : undefined);
   return said ? { text: said, kind: "pick" } : { text: "Closed elsewhere", kind: "elsewhere" };
 }
 

@@ -181,6 +181,11 @@ describe("aeAskCardOf typed answer (2026-12-21)", () => {
 
   it.each<[string, (schema: Fields) => void]>([
     ["listed values", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, enum: ["a"] })],
+    ["a shorter cap", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, maxLength: 2 })],
+    ["a longer cap", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, maxLength: 9000 })],
+    ["no cap", (s) => void (s.properties.typed_answer = { type: "string", title: "Or type" })],
+    ["a oneOf", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, oneOf: [] })],
+    ["a pattern", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, pattern: "^a$" })],
     ["a default", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, default: "yes" })],
     ["another type", (s) => void (s.properties.typed_answer = { ...TYPED_PROP, type: "number" })],
     ["no object", (s) => void (s.properties.typed_answer = "words")],
@@ -210,5 +215,26 @@ describe("aeAskCardOf typed answer (2026-12-21)", () => {
   it("does not show typed words that came with a value the card never offered", () => {
     const both = { action: "accept", content: { choice: "Other", typed_answer: "Friday" } };
     expect(aeAskAnsweredLine(aeAskCardOf(typed())!, both).text).toBe("Closed elsewhere");
+  });
+
+  it("names neither when an offered pick came with words, as the tool refuses both", () => {
+    const card = aeAskCardOf(typed())!;
+    for (const choice of ["Upload now", card.stop!.value]) {
+      const both = { action: "accept", content: { choice, typed_answer: "Wait" } };
+      expect(aeAskAnsweredLine(card, both).text).toBe("Closed elsewhere");
+    }
+    const blank = { action: "accept", content: { choice: "Upload now", typed_answer: " " } };
+    expect(aeAskAnsweredLine(card, blank).text).toBe('You picked "Upload now"');
+  });
+
+  it("names the recommended choice from its bare label, which the tool accepts", () => {
+    const card = aeAskCardOf(typed())!;
+    const first = card.choices.find((c) => c.recommended)!;
+    expect(first.value).toBe(`${first.label} (Recommended)`);
+    const bare = { action: "accept", content: { choice: first.label } };
+    expect(aeAskAnsweredLine(card, bare)).toEqual({
+      text: `You picked "${first.label}"`,
+      kind: "pick",
+    });
   });
 });
