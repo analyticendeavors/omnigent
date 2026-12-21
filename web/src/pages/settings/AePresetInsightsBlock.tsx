@@ -274,7 +274,7 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
     return () => clearInterval(timer);
   }, [watchFrom, lastReviewAt, queryClient]);
   const mine = aeOwnSuggestions(suggestionsQuery.data);
-  const target = aeApplyAllTarget(mine);
+  const target = aeApplyAllTarget(suggestionsQuery.data);
   const applyAll = async () => {
     if (!target.reviewId) return;
     clearResult();
@@ -284,8 +284,14 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
     if (!result.ok) return setSummary({ parts: [{ text: result.message }], failed: true });
     setSummary({ parts: aeApplyAllSummary(result) });
     setSkips(Object.fromEntries(result.skipped.map((s) => [s.id, s.message])));
+    // A row's older Apply failure no longer holds once Apply all applied it.
+    const done = new Set(result.applied.map((s) => s.id));
+    setFailures((f) => Object.fromEntries(Object.entries(f).filter(([id]) => !done.has(id))));
   };
-  const open = mine.filter((s) => s.status === "open").length;
+  // Waiting means it can still be applied: open or undone, and not stale.
+  const open = mine.filter(
+    (s) => (s.status === "open" || s.status === "undone") && s.stale !== true,
+  ).length;
   const reviewer = info?.reviewer;
   const reviewerText = reviewer
     ? `Default planner (${reviewer.preset_title ?? "your default"}: ${aeModelLabel(reviewer.model)} ${reviewer.effort}), capped at ${COST_CAP} per run`
