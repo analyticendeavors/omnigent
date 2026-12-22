@@ -10,6 +10,7 @@ import {
   aeLookShortSha,
   type AeLookBinding,
 } from "@/lib/aeLookApprove";
+import { aeShowMergeRefused } from "@/lib/aeProgressMergeRefusal";
 import { fetchAePrCard } from "@/lib/aePrs";
 import { aeDropSettled } from "@/lib/aeServerQueue";
 import type { AeWaitingList } from "@/lib/aeWaitingCards";
@@ -73,6 +74,15 @@ export function AeLookOwnMerge({
           updateWaiting={false}
           sessionId={sessionId ?? undefined}
           onCancel={() => setConfirming(false)}
+          onRefused={(error) =>
+            aeShowMergeRefused(
+              error,
+              (fresh) =>
+                fresh.state === "open" &&
+                fresh.merge.allowed &&
+                aeLookSameHead(binding, fresh.head_sha ?? null),
+            )
+          }
           onMerged={() => {
             setMerged(true);
             client.setQueryData<AeWaitingList>(

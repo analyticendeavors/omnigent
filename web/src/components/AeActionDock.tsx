@@ -41,6 +41,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { showToast } from "@/components/ui/toast";
+import { aeShowMergeRefused } from "@/lib/aeProgressMergeRefusal";
 import {
   useAeActionDockItems,
   useAeChatPopups,
@@ -718,6 +719,7 @@ function DockConfirm({
         sessionId={sessionId}
         onCancel={onDone}
         onMerged={onDone}
+        onRefused={(error) => aeShowMergeRefused(error)}
       />
     </div>
   );

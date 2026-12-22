@@ -455,6 +455,32 @@ describe("AeActionDock", () => {
     expect(JSON.parse(String(init!.body))).toMatchObject({ sha: SHA, method: "squash" });
   });
 
+  it("a refused merge that closes the confirm leaves its reason on screen", async () => {
+    const running = card(180, {
+      ci: { state: "pending", passing: 8, failing: 0, pending: 4, total: 12 },
+      merge: { ...card(180).merge, allowed: false, reason: "CI is still running." },
+    });
+    serve({ 180: card(180) });
+    renderDock([`Opened ${url(180)}`]);
+    fireEvent.click(await screen.findByTestId("ae-dock-merge"));
+    const message = "CI is still running: 8 of 12 checks passed, 4 to go.";
+    vi.mocked(authenticatedFetch).mockImplementation(() =>
+      json({ error: { code: "merge_blocked", message, card: running } }, 409),
+    );
+    const seen: unknown[] = [];
+    const listen = (event: Event) => seen.push((event as CustomEvent).detail.content);
+    window.addEventListener("omnigent:toast", listen);
+    try {
+      fireEvent.click(
+        within(screen.getByTestId("ae-dock-confirm")).getByRole("button", { name: /into main/ }),
+      );
+      await waitFor(() => expect(screen.queryByTestId("ae-dock-confirm")).toBeNull());
+      expect(seen).toEqual([`#180 was not merged. ${message} Press Merge again when they finish.`]);
+    } finally {
+      window.removeEventListener("omnigent:toast", listen);
+    }
+  });
+
   it("a draft shows with Mark ready, which turns it into the Merge line", async () => {
     serve({
       180: card(180, {

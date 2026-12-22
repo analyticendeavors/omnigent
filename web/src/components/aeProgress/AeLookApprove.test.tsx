@@ -5,7 +5,8 @@
 // a green box with Take it back (a DELETE), and today's card in every other case.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
@@ -13,6 +14,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
 
 import { AeLookApprove } from "./AeLookApprove";
 import { AeMergingRow } from "./AeMergeForMe";
+import { AeQuestionCards } from "./AeQuestionCards";
 import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { aeLookBinding } from "@/lib/aeLookApprove";
 import { aeOnYou, type AeProgressView, parseAeProgress } from "@/lib/aeProgress";
@@ -672,6 +674,41 @@ describe("AeLookApprove: the owner's own Merge", () => {
   });
 
   it.each([
+    ["in a toast when new commits close the confirm", "e".repeat(40), true],
+    ["in the confirm, with no toast, when it stays", SHA, false],
+  ])("says why a merge was refused %s", async (_name, head, closes) => {
+    const message = "New commits arrived since the card was read; look again, then merge.";
+    ownRoutes(prCard());
+    const rest = mocks.fetch.getMockImplementation()!;
+    mocks.fetch.mockImplementation((url: string, init?: RequestInit) =>
+      url === `${PR_URL}/merge`
+        ? Promise.resolve(
+            json(409, {
+              error: { code: "merge_head_moved", message, card: prCard({ head_sha: head }) },
+            }),
+          )
+        : rest(url, init),
+    );
+    const toasts = hearToasts();
+    try {
+      renderApprove("sess1", false, { ownPress: "justfile" });
+      const merge = screen.getByTestId("ae-q-look-own-merge");
+      await waitFor(() => expect(merge).toBeEnabled());
+      fireEvent.click(merge);
+      fireEvent.click(screen.getByRole("button", { name: "Squash into main" }));
+      if (closes) {
+        await waitFor(() => expect(screen.queryByTestId("ae-q-look-confirm")).toBeNull());
+        expect(toasts.seen).toEqual([`#42 was not merged. ${message}`]);
+      } else {
+        expect((await screen.findByRole("alert")).textContent).toBe(`Not merged: ${message}`);
+        expect(toasts.seen).toEqual([]);
+      }
+    } finally {
+      toasts.stop();
+    }
+  });
+
+  it.each([
     ["new commits", { head_sha: "f".repeat(40) }, /New commits arrived/],
     [
       "checks still running",
@@ -698,5 +735,286 @@ describe("AeLookApprove: the owner's own Merge", () => {
     expect(screen.queryByTestId("ae-q-look-armed")).toBeNull();
     fireEvent.click(screen.getByTestId("ae-q-look-take-back"));
     await waitFor(() => expect(calls(YES_URL, "DELETE")).toHaveLength(1));
+  });
+});
+
+const PR_READ_URL = "/v1/ae/prs/acme/widgets/42";
+const DRAFT_REFUSAL =
+  "acme/widgets#42 is still a draft, so nothing was recorded. Mark it ready, then press again.";
+const refusal = (message: string, over: object = {}) => json(409, { error: { message, ...over } });
+/** An answer the test releases when it wants to. */
+function held() {
+  let release: (r: Response) => void = () => {};
+  const answer = () =>
+    new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+  return { answer, release: (r: Response) => release(r) };
+}
+/** Toasts shown while the test runs. */
+function hearToasts() {
+  const seen: string[] = [];
+  const listen = (event: Event) => seen.push(String((event as CustomEvent).detail.content));
+  window.addEventListener("omnigent:toast", listen);
+  return { seen, stop: () => window.removeEventListener("omnigent:toast", listen) };
+}
+
+describe("AeLookApprove: a press never looks dead", () => {
+  let toasts = hearToasts();
+  beforeEach(() => {
+    mocks.fetch.mockReset();
+    toasts.stop();
+    toasts = hearToasts();
+  });
+  afterEach(() => {
+    toasts.stop();
+    cleanup();
+  });
+
+  const cardTree = (client: QueryClient) => (
+    <QueryClientProvider client={client}>
+      <AeLookApprove cardId="card1" binding={BOUND} sessionId="sess1" pictures />
+    </QueryClientProvider>
+  );
+
+  it("says in words that a press is on its way while the server has not answered", async () => {
+    const post = held();
+    routes({ post: post.answer });
+    renderApprove("sess1");
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    expect((await screen.findByTestId("ae-q-look-pending")).textContent).toBe(
+      "Sending your yes...",
+    );
+    post.release(refusal(DRAFT_REFUSAL));
+    await waitFor(() => expect(screen.queryByTestId("ae-q-look-pending")).toBeNull());
+  });
+
+  it("keeps a refusal that lands after the card was unmounted and drawn again", async () => {
+    const post = held();
+    routes({ post: post.answer });
+    const { client, unmount } = renderApprove("sess1");
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    unmount();
+    render(cardTree(client));
+    post.release(refusal(DRAFT_REFUSAL));
+    expect((await screen.findByTestId("ae-q-look-error")).textContent).toBe(DRAFT_REFUSAL);
+  });
+
+  it("keeps the last refusal on screen while a second press is in flight", async () => {
+    routes({ post: refusal(DRAFT_REFUSAL) });
+    renderApprove("sess1");
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    await screen.findByTestId("ae-q-look-error");
+    const post = held();
+    routes({ post: post.answer });
+    await waitFor(() => expect(screen.getByTestId("ae-q-look-merge")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("ae-q-look-merge"));
+    await waitFor(() => expect(screen.getByTestId("ae-q-look-merge")).toBeDisabled());
+    expect(screen.getByTestId("ae-q-look-error").textContent).toBe(DRAFT_REFUSAL);
+    post.release(refusal("Another sentence."));
+    await waitFor(() =>
+      expect(screen.getByTestId("ae-q-look-error").textContent).toBe("Another sentence."),
+    );
+  });
+
+  it("says a refusal that lands while a typed reply holds the card read only", async () => {
+    const post = held();
+    routes({ post: post.answer });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const items = [
+      { ...listed().items[0], pictures: [{ path: "/out/menu.png", session_id: "sess1" }] },
+    ] as AeWaitingItem[];
+    const tree = (shown: AeWaitingItem[]) => (
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <AeQuestionCards items={shown} sessionId="sess1" />
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+    const view = render(tree(items));
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    fireEvent.change(screen.getByTestId("ae-q-reply"), { target: { value: "looks fine" } });
+    view.rerender(tree([]));
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card1");
+    expect(screen.queryByTestId("ae-q-look")).toBeNull();
+    post.release(refusal(DRAFT_REFUSAL));
+    await waitFor(() =>
+      expect([...toasts.seen, screen.getByTestId("ae-q-card").textContent].join(" ")).toContain(
+        DRAFT_REFUSAL,
+      ),
+    );
+  });
+
+  /** Route the pull request's own read beside the rest; `card` is read at each call. */
+  function withPull(card: () => object | null) {
+    const rest = mocks.fetch.getMockImplementation()!;
+    mocks.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.split("?")[0] !== PR_READ_URL) return rest(url, init);
+      const body = card();
+      return Promise.resolve(body ? json(200, body) : json(502, {}));
+    });
+  }
+  const DRAFT_HELP =
+    "This pull request is still a draft, so it cannot take your yes. Mark it ready, then press again.";
+
+  it("sends nothing twice when the card is drawn again during a press", async () => {
+    const post = held();
+    routes({ post: post.answer });
+    const { client, unmount } = renderApprove("sess1");
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    unmount();
+    render(cardTree(client));
+    const merge = screen.getByTestId("ae-q-look-merge");
+    expect(merge).toBeDisabled();
+    expect(screen.getByTestId("ae-q-look-pending").textContent).toBe("Sending your yes...");
+    fireEvent.click(merge);
+    post.release(json(200, { sha: SHA, at: 1_765_500_000, covers_look: true }));
+    await screen.findByTestId("ae-q-look-armed");
+    expect(calls(YES_URL, "POST")).toHaveLength(1);
+    expect(toasts.seen).toEqual([]);
+  });
+
+  it("says a refusal in a toast when no card is drawn, and on the card once it is back", async () => {
+    const post = held();
+    routes({ post: post.answer });
+    const { client, unmount } = renderApprove("sess1");
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    unmount();
+    post.release(refusal(DRAFT_REFUSAL));
+    await waitFor(() => expect(toasts.seen).toEqual([DRAFT_REFUSAL]));
+    render(cardTree(client));
+    expect(screen.getByTestId("ae-q-look-error").textContent).toBe(DRAFT_REFUSAL);
+  });
+
+  it.each([
+    ["a draft", { state: "open", draft: true }, DRAFT_HELP],
+    [
+      "a merged pull request",
+      { state: "merged", draft: false },
+      /^This pull request is already merged/,
+    ],
+    ["a closed pull request", { state: "closed", draft: false }, /^This pull request is closed/],
+  ])("offers no yes on %s and says what to do", async (_name, card, why) => {
+    routes();
+    withPull(() => card);
+    renderApprove("sess1");
+    const merge = await screen.findByTestId("ae-q-look-merge");
+    await waitFor(() => expect(merge).toBeDisabled());
+    const help = screen.getByTestId("ae-q-look-help").textContent!;
+    expect(help).toMatch(why);
+    expect(merge.title).toBe(help);
+    expect(screen.getByTestId("ae-q-look-approve")).toBeEnabled();
+    fireEvent.click(merge);
+    expect(calls(YES_URL, "POST")).toHaveLength(0);
+  });
+
+  it("leaves the yes on when the pull request cannot be read", async () => {
+    routes();
+    withPull(() => null);
+    renderApprove("sess1");
+    const merge = await screen.findByTestId("ae-q-look-merge");
+    await waitFor(() => expect(calls(PR_READ_URL).length).toBeGreaterThan(0));
+    await tick();
+    expect(merge).toBeEnabled();
+  });
+
+  it("rereads the pull request after a draft refusal, and drops the refusal when the draft ends", async () => {
+    let draft = false;
+    routes({ post: refusal(DRAFT_REFUSAL) });
+    withPull(() => ({ state: "open", draft }));
+    const { client } = renderApprove("sess1");
+    const merge = await screen.findByTestId("ae-q-look-merge");
+    await waitFor(() => expect(calls(PR_READ_URL)).toHaveLength(1));
+    draft = true;
+    fireEvent.click(merge);
+    expect((await screen.findByTestId("ae-q-look-error")).textContent).toBe(DRAFT_REFUSAL);
+    await waitFor(() => expect(merge).toBeDisabled());
+    expect(calls(`${PR_READ_URL}?fresh=true`)).toHaveLength(1);
+    expect(screen.getByTestId("ae-q-look-help").textContent).toBe(DRAFT_HELP);
+    expect(screen.getByTestId("ae-q-look-error")).toBeTruthy();
+    draft = false;
+    await tick();
+    await client.refetchQueries({ queryKey: ["ae-pr"] });
+    await waitFor(() => expect(screen.queryByTestId("ae-q-look-error")).toBeNull());
+    expect(merge).toBeEnabled();
+  });
+
+  it("drops a refusal once the card shows another head", async () => {
+    routes({ post: refusal("Refused for this commit.") });
+    const { client, unmount } = renderApprove("sess1");
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    await screen.findByTestId("ae-q-look-error");
+    unmount();
+    render(
+      <QueryClientProvider client={client}>
+        <AeLookApprove cardId="card1" binding={{ ...BOUND, sha: "e".repeat(40) }} />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByTestId("ae-q-look-error")).toBeNull();
+  });
+
+  it("reads Approved on a fresh card whose look is already recorded, and still offers the yes", async () => {
+    routes({
+      gate: json(200, {
+        mode: "ask",
+        ask_reason: "mode",
+        owner_yes: false,
+        look_approved: true,
+        head: SHA,
+      }),
+    });
+    renderApprove("sess1");
+    expect(await screen.findByTestId("ae-q-look-merge")).toBeEnabled();
+    const approve = screen.getByTestId("ae-q-look-approve");
+    expect(approve.textContent).toBe("Approved");
+    expect(approve).toBeDisabled();
+  });
+
+  it("lets a card settled elsewhere go, and says why", async () => {
+    routes({
+      approve: refusal("that question was already answered or closed", { settled: true }),
+    });
+    const { client } = renderApprove("sess1", false, { list: listed() });
+    fireEvent.click(await screen.findByTestId("ae-q-look-approve"));
+    await waitFor(() =>
+      expect(toasts.seen).toEqual([
+        "This card was already answered or closed, so nothing was sent and it leaves your list.",
+      ]),
+    );
+    expect(
+      client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)!.items.map((i) => i.id),
+    ).toEqual(["card2"]);
+  });
+
+  it("keeps Take it back after a yes the server never answers", async () => {
+    routes({ post: held().answer });
+    renderApprove("sess1");
+    const merge = await screen.findByTestId("ae-q-look-merge");
+    expect(screen.queryByTestId("ae-q-look-take-back")).toBeNull();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(merge);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await screen.findByTestId("ae-q-look-error")).toBeTruthy();
+    expect(screen.getByTestId("ae-q-look-take-back")).toBeEnabled();
+  });
+
+  it("gives up on a press the server never answers", async () => {
+    routes({ approve: held().answer });
+    renderApprove();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByTestId("ae-q-look-approve"));
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await screen.findByTestId("ae-q-look-error")).textContent).toMatch(
+      /^The server has not answered for a minute/,
+    );
+    expect(screen.getByTestId("ae-q-look-approve")).toBeEnabled();
   });
 });

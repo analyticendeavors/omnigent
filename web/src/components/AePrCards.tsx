@@ -375,12 +375,15 @@ export function ConfirmMerge({
   sessionId,
   onCancel,
   onMerged,
+  onRefused,
 }: {
   card: AePrCard;
   updateWaiting: boolean;
   sessionId?: string;
   onCancel: () => void;
   onMerged: (result: AeMergeResult) => void;
+  /** A refusal whose fresh card may take this confirm, and its reason, off the screen. */
+  onRefused?: (error: AePrError) => void;
 }) {
   const queryClient = useQueryClient();
   const methods = card.merge.methods;
@@ -402,6 +405,7 @@ export function ConfirmMerge({
     onError: (error) => {
       // A refused merge (gate shut, head moved) carries the fresh card.
       if (error instanceof AePrError && error.card) {
+        onRefused?.(error);
         queryClient.setQueryData(["ae-pr", card.repo, card.number], error.card);
       }
     },

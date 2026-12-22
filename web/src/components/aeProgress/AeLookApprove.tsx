@@ -1,4 +1,3 @@
-import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GitMergeIcon, GitPullRequestIcon } from "lucide-react";
 import { AE_BTN, AE_BTN_MAIN, AE_BTN_OTHER } from "@/lib/aeButtonLook";
@@ -8,6 +7,7 @@ import {
   AE_LOOK_MERGE_LABEL,
   AE_LOOK_STALLED_TEXT,
   aeLookArmedText,
+  aeLookBlocked,
   aeLookFullSha,
   aeLookOwnPressText,
   aeLookPrUrl,
@@ -18,19 +18,24 @@ import {
   fetchAeLookGate,
   type AeLookBinding,
 } from "@/lib/aeLookApprove";
-import {
-  AE_MERGE_FOR_ME_TAKE_BACK,
-  AeMergeYesError,
-  sayAeMergeYes,
-  takeBackAeMergeYes,
-} from "@/lib/aeMergeForMe";
+import { AE_MERGE_FOR_ME_TAKE_BACK, sayAeMergeYes, takeBackAeMergeYes } from "@/lib/aeMergeForMe";
 import { aeMarkMerging } from "@/components/aeProgress/AeMergeForMe";
 import { AeLookOwnMerge } from "@/components/aeProgress/AeLookOwnMerge";
 import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { aeClock } from "@/lib/aeProgress";
+import {
+  AE_LOOK_PENDING_TEXT,
+  type AeLookAct,
+  type AeLookPress,
+  aeLookRefusalText,
+  aeRunLookPress,
+  useAeLookPress,
+} from "@/lib/aeProgressLookPress";
+import { fetchAePrCard } from "@/lib/aePrs";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { cn } from "@/lib/utils";
-import { AeHeadMovedError, aeLookMovedText, aeLookPressAgainText } from "@/lib/aeLookHead";
+import { aeLookMovedText } from "@/lib/aeLookHead";
+import { AE_PR_POLL_MS } from "@/components/AePrCards";
 
 /** Past the gate read's 30 s server cache, with a margin. */
 const GATE_SETTLE_MS = 35_000;
@@ -48,6 +53,10 @@ const gateKey = (b: AeLookBinding) => ["ae-look-gate", b.repo, b.number] as cons
  * merging row carries it on, with Take it back. When the pull request changes a file the gate
  * always sends to the owner (`ownPress`), or a yes is in and the merge stopped (`stalled`), the
  * card offers the owner's own Merge instead (2026-12-16).
+ *
+ * A press never looks dead (2026-12-21): a line says it is on its way, a refusal stays until the
+ * next answer or until its cause ends (`useAeLookPress`), and a pull request that cannot take a
+ * yes says why beside the disabled button.
  */
 export function AeLookApprove({
   cardId,
@@ -86,16 +95,11 @@ export function AeLookApprove({
   // Each button names the commit it acts on once that is not the pictured one.
   const at = moved ? ` (${aeLookShortSha(binding)})` : "";
   const client = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  // The yes this card's own press stored, from the server's answer.
-  const [localYes, setLocalYes] = useState<{ at: number; look: boolean } | null>(null);
-  // A press whose answer was lost: a yes may be stored, so Take it back stays.
-  const [unsure, setUnsure] = useState(false);
-  // When the last call ended: a gate read from before it says nothing about the yes now.
-  const [actedAt, setActedAt] = useState(0);
-  const inFlight = useRef(false);
+  const press = useAeLookPress(cardId);
+  const { unsure, actedAt } = press;
+  const busy = press.act !== null;
+  const done = press.doneSha === binding.sha;
+  const localYes = press.yes?.sha === binding.sha ? press.yes : null;
   const gate = useQuery({
     queryKey: gateKey(binding),
     queryFn: () => fetchAeLookGate(binding),
@@ -104,43 +108,31 @@ export function AeLookApprove({
     staleTime: 30_000,
   });
 
-  const run = (work: () => Promise<void>) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setFailure(null);
-    work()
-      .catch((error: unknown) => {
-        if (error instanceof AeMergeYesError && error.unsure) setUnsure(true);
-        if (error instanceof AeHeadMovedError) {
-          setFailure(aeLookPressAgainText(error.head));
-          return;
-        }
-        setFailure(error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => {
-        inFlight.current = false;
-        setBusy(false);
-        setActedAt(Date.now());
-        void client.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
-        void client.invalidateQueries({ queryKey: gateKey(binding) });
-        // The step on this card reads the yes too.
-        if (sessionId) void client.invalidateQueries({ queryKey: aeProgressQueryKey(sessionId) });
-      });
-  };
+  const run = (act: AeLookAct, work: () => Promise<Partial<AeLookPress>>) =>
+    void aeRunLookPress(client, { cardId, sha: binding.sha, act }, work, (refused) => {
+      void client.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
+      void client.invalidateQueries({ queryKey: gateKey(binding) });
+      // The step on this card reads the yes too.
+      if (sessionId) void client.invalidateQueries({ queryKey: aeProgressQueryKey(sessionId) });
+      // The page's own read may be older than what the server just refused on.
+      if (refused && act === "yes")
+        fetchAePrCard(binding.repo, binding.number, true).then(
+          (card) => client.setQueryData(["ae-pr", binding.repo, binding.number], card),
+          () => {},
+        );
+    });
   const approve = () => {
     if (done || answered) return;
-    run(async () => {
+    run("approve", async () => {
       await approveAeLook(cardId, binding.sha);
-      setDone(true);
       onAnswered?.();
+      return { doneSha: binding.sha };
     });
   };
   const merge = () => {
     if (!sessionId) return;
-    run(async () => {
+    run("yes", async () => {
       const yes = await sayAeMergeYes(binding, binding.sha, sessionId, true);
-      setLocalYes({ at: yes.at, look: yes.coversLook });
       onAnswered?.();
       try {
         aeMarkMerging(
@@ -152,13 +144,13 @@ export function AeLookApprove({
       } catch {
         // Only the early guess is lost: the refetch after this call takes the card away.
       }
+      return { yes: { at: yes.at, look: yes.coversLook, sha: binding.sha } };
     });
   };
   const takeBack = () =>
-    run(async () => {
+    run("take", async () => {
       await takeBackAeMergeYes(binding);
-      setLocalYes(null);
-      setUnsure(false);
+      return { yes: null, unsure: false };
     });
 
   const read = gate.data;
@@ -186,6 +178,21 @@ export function AeLookApprove({
     Boolean(sessionId) &&
     aeLookFullSha(binding) &&
     read?.askMode === true;
+  // A yes on a draft or a pull request that is not open is refused, so the card does not offer it.
+  const pull = useQuery({
+    queryKey: ["ae-pr", binding.repo, binding.number],
+    queryFn: () => fetchAePrCard(binding.repo, binding.number),
+    enabled: offer,
+    refetchInterval: AE_PR_POLL_MS,
+    retry: false,
+  });
+  const blocked = offer ? aeLookBlocked(pull.data) : null;
+  const failure = aeLookRefusalText(
+    press.failure,
+    binding.sha,
+    { draft: pull.data?.draft, readAt: pull.dataUpdatedAt },
+    yes !== null || readNoYes,
+  );
   const armedText =
     yes !== null
       ? aeLookArmedText(binding, yes.at === null ? null : aeClock(yes.at), lookOk)
@@ -222,13 +229,13 @@ export function AeLookApprove({
   const approveButton = (
     <button
       type="button"
-      disabled={busy || done || answered}
+      disabled={busy || lookOk || answered}
       className={cn(AE_BTN, offer || yes !== null ? AE_BTN_OTHER : AE_BTN_MAIN)}
       onClick={approve}
       aria-label={`Approve the look of ${aeLookRef(binding)} at ${aeLookShortSha(binding)}`}
       data-testid="ae-q-look-approve"
     >
-      {done
+      {done || (lookOk && !answered)
         ? "Approved"
         : answered
           ? "Answered"
@@ -280,7 +287,8 @@ export function AeLookApprove({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || blocked !== null}
+              title={blocked ?? undefined}
               className={cn(AE_BTN, AE_BTN_MAIN, "inline-flex items-center gap-1.5")}
               onClick={merge}
               aria-label={`${AE_LOOK_MERGE_LABEL}: ${aeLookRef(binding)} at commit ${aeLookShortSha(binding)}`}
@@ -294,7 +302,7 @@ export function AeLookApprove({
           </div>
           <div className="mt-1.5 flex">{prLine}</div>
           <p className="mt-1 mb-0 text-[12.5px] text-muted-foreground" data-testid="ae-q-look-help">
-            {AE_LOOK_MERGE_HELP}
+            {blocked ?? AE_LOOK_MERGE_HELP}
           </p>
         </>
       ) : (
@@ -310,6 +318,15 @@ export function AeLookApprove({
           data-testid="ae-q-look-moved"
         >
           {aeLookMovedText(pictured, binding.sha)}
+        </p>
+      )}
+      {press.act && (
+        <p
+          role="status"
+          className="mt-1 mb-0 text-[12.5px] text-muted-foreground"
+          data-testid="ae-q-look-pending"
+        >
+          {AE_LOOK_PENDING_TEXT[press.act]}
         </p>
       )}
       {failure && (

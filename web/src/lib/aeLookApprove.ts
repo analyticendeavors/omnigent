@@ -6,6 +6,8 @@ import { authenticatedFetch } from "@/lib/identity";
 import { aeGitModeErrorText } from "@/lib/aeGitMode";
 import { aeRefusalCopy, aeThrowIfHeadMoved } from "@/lib/aeLookHead";
 import type { AeOwnerYes } from "@/lib/aeMergeForMe";
+import type { AePrCard } from "@/lib/aePrs";
+import { AeActRefused } from "@/lib/aeServerQueue";
 
 export interface AeLookBinding {
   repo: string;
@@ -48,13 +50,42 @@ export async function approveAeLook(cardId: string, sha: string): Promise<void> 
   if (!res.ok) {
     const copy = aeRefusalCopy(res);
     const text = await aeGitModeErrorText(res, "change");
+    const answer = (await copy
+      ?.clone()
+      .json()
+      .catch(() => null)) as {
+      error?: { settled?: unknown };
+    } | null;
     await aeThrowIfHeadMoved(copy, text);
+    if (answer?.error?.settled === true)
+      throw new AeActRefused(
+        text.includes("already answered or closed") ? AE_LOOK_SETTLED_TEXT : text,
+        res.status,
+        true,
+      );
     throw new Error(
       text.startsWith("Changing the Git mode failed")
         ? `Approve failed (${res.status}). Reload the page and try again.`
         : text,
     );
   }
+}
+
+/** A press on a card that another tab, the phone or the chat already settled. */
+export const AE_LOOK_SETTLED_TEXT =
+  "This card was already answered or closed, so nothing was sent and it leaves your list.";
+
+/** Why the server would refuse a yes on this pull request, or null when it can take one (or is not read). */
+export function aeLookBlocked(
+  card: Partial<Pick<AePrCard, "state" | "draft">> | undefined,
+): string | null {
+  if (card?.state === "merged")
+    return "This pull request is already merged, so it needs no yes. Press Approve only to close this card.";
+  if (card?.state === "closed")
+    return "This pull request is closed, so it cannot take your yes. Reopen it on GitHub, then press again.";
+  if (card?.draft === true)
+    return "This pull request is still a draft, so it cannot take your yes. Mark it ready, then press again.";
+  return null;
 }
 
 /** The two-button form's words (the look card on a pull request that merges on Ask me to merge). */
