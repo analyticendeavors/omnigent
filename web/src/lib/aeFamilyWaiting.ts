@@ -31,26 +31,35 @@ function cachedRows(queryClient: ReturnType<typeof useQueryClient>): Conversatio
   return [...listedRows(queryClient), ...one];
 }
 
-/** One chat's id and labels; null for one that is gone or not the user's to read. */
+/** One chat's id, labels and archived flag; null for one that is gone or not the user's to read. */
 async function readOne(id: string): Promise<Conversation | null> {
   try {
-    const { labels } = await getSessionSlim(id);
-    return { id, labels: labels ?? {} } as Conversation;
+    const { labels, archived } = await getSessionSlim(id);
+    return { id, labels: labels ?? {}, archived } as Conversation;
   } catch (error) {
     if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return null;
     throw error;
   }
 }
 
+/** The ids of the chats `sessionId` started (`useAeRelatedIds`). */
+export function useAeFamilyChildIds(
+  sessionId: string | null | undefined,
+  items: readonly AeWaitingItem[] | undefined,
+): ReadonlySet<string> {
+  return useAeRelatedIds(sessionId, items, aeChildChatsOf);
+}
+
 /**
- * The ids of the chats `sessionId` started. The sidebar keeps its own lists current; the
+ * The ids of the chats `pick` relates to `sessionId`. The sidebar keeps its own lists current; the
  * rail's list is read here too (the rail may be closed, and a phone has none). A waiting chat
  * no list page holds (an older one, or one started a moment ago) is read on its own, once.
  * Empty without a `sessionId`, which is how the master chat opts out.
  */
-export function useAeFamilyChildIds(
+export function useAeRelatedIds(
   sessionId: string | null | undefined,
   items: readonly AeWaitingItem[] | undefined,
+  pick: (rows: readonly Conversation[], sessionId: string) => readonly Conversation[],
 ): ReadonlySet<string> {
   const queryClient = useQueryClient();
   const others = sessionId
@@ -85,9 +94,7 @@ export function useAeFamilyChildIds(
   // A string, so the snapshot compares by value.
   const ids = useSyncExternalStore(subscribe, () =>
     sessionId
-      ? [...new Set(aeChildChatsOf(cachedRows(queryClient), sessionId).map((row) => row.id))]
-          .sort()
-          .join(",")
+      ? [...new Set(pick(cachedRows(queryClient), sessionId).map((row) => row.id))].sort().join(",")
       : "",
   );
   return ids ? new Set(ids.split(",")) : AE_NO_FAMILY;

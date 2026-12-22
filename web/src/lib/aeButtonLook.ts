@@ -40,3 +40,6 @@ export const AE_EXPLAIN_Q =
 
 /** A conflict's red words: the PR row, the merge card and the waiting item. */
 export const AE_CONFLICT_TEXT = "text-red-600 dark:text-red-400";
+
+/** A card that waits on the user in another chat's name: grey edge and ground, never amber. */
+export const AE_NEUTRAL_CARD = "border-foreground/30 bg-foreground/[0.03]";

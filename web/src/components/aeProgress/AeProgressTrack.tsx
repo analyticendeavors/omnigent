@@ -17,7 +17,9 @@ import {
   aeTrackWaitLine,
   type AeProgressView,
 } from "@/lib/aeProgress";
+import { aeHandedOffTrackLabel } from "@/lib/aeFamilyHandedOff";
 import { cn } from "@/lib/utils";
+import { AeHandedOffPill } from "./AeHandedOffPill";
 import { AeProgressBar } from "./AeProgressMarks";
 
 // Each tier is the track button's own width (measured 2026-12-09: 309 px at a
@@ -158,17 +160,22 @@ function TrackRow({
   onYou,
   paused,
   wait,
+  handed,
 }: {
   view: AeProgressView | null;
   nowMs: number;
   onYou: number;
   paused: number;
   wait?: string | null;
+  handed: number;
 }) {
+  const beside = paused > 0 && onYou > 0 ? 2 : paused > 0 || onYou > 0 ? 1 : 0;
+  const handedPill = <AeHandedOffPill count={handed} beside={beside} record={view !== null} />;
   if (!view) {
     return (
       <span className="flex h-full min-w-0 items-center gap-2 whitespace-nowrap">
         <Pills paused={paused} onYou={onYou} />
+        {handedPill}
       </span>
     );
   }
@@ -199,6 +206,7 @@ function TrackRow({
           {aeLeftText(aeLeft(view))}
         </span>
         <Pills paused={paused} onYou={onYou} className={PILL_GONE} lined={segments.length > 0} />
+        {handedPill}
         {finish !== null && (
           <span
             data-testid="ae-progress-finish"
@@ -245,13 +253,15 @@ export const AeProgressTrack = forwardRef<
     paused?: number;
     /** What the first wait on the owner is ("vote", "merge"), for the line with no finish. */
     wait?: string | null;
+    /** Open questions in the handoff chats this chat opened: the grey pill's count. */
+    handed?: number;
     open: boolean;
     /** The tray's id, while it is open. */
     controls?: string;
     onClick: () => void;
   }
 >(function AeProgressTrack(
-  { view, nowMs, onYou, paused = 0, wait = null, open, controls, onClick },
+  { view, nowMs, onYou, paused = 0, wait = null, handed = 0, open, controls, onClick },
   ref,
 ) {
   return (
@@ -261,13 +271,25 @@ export const AeProgressTrack = forwardRef<
       ref={ref}
       type="button"
       data-testid="ae-progress-track"
-      aria-label={aeTrackLabel(view, undefined, nowMs, open, onYou, paused)}
+      aria-label={aeHandedOffTrackLabel(
+        aeTrackLabel(view, undefined, nowMs, open, onYou, paused),
+        handed,
+        view === null && onYou === 0 && paused === 0,
+        open,
+      )}
       aria-expanded={open}
       aria-controls={controls}
       onClick={onClick}
       className="@container relative order-first flex h-6 min-w-0 flex-1 cursor-pointer rounded-md text-left text-sm text-foreground outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <TrackRow view={view} nowMs={nowMs} onYou={onYou} paused={paused} wait={wait} />
+      <TrackRow
+        view={view}
+        nowMs={nowMs}
+        onYou={onYou}
+        paused={paused}
+        wait={wait}
+        handed={handed}
+      />
     </button>
   );
 });

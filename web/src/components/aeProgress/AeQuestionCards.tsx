@@ -43,6 +43,7 @@ import {
   AE_BTN_OTHER,
   AE_EXPLAIN,
   AE_EXPLAIN_Q,
+  AE_NEUTRAL_CARD,
   AE_TILE,
   AE_TILE_MAIN,
 } from "@/lib/aeButtonLook";
@@ -96,8 +97,13 @@ const PASTE =
 // opaque band in the card's own colour: --muted is translucent in both themes, so it sits over
 // the page colour as an inset layer, with the card's amber tint over that. Tiles scrolling under
 // the band stay hidden behind it.
+const PINNED_ROW =
+  "max-md:sticky max-md:bottom-0 max-md:z-[1] max-md:-mx-3 max-md:-mb-2.5 max-md:px-3 max-md:pb-2.5 max-md:rounded-b-xl max-md:bg-background";
 const PINNED =
-  "max-md:sticky max-md:bottom-0 max-md:z-[1] max-md:-mx-3 max-md:-mb-2.5 max-md:px-3 max-md:pb-2.5 max-md:rounded-b-xl max-md:bg-background max-md:shadow-[inset_0_0_0_999px_rgb(232_162_58/0.07),inset_0_0_0_999px_color-mix(in_oklch,var(--muted)_85%,transparent)] dark:max-md:shadow-[inset_0_0_0_999px_rgb(232_162_58/0.07),inset_0_0_0_999px_color-mix(in_oklch,var(--muted)_70%,transparent)]";
+  "max-md:shadow-[inset_0_0_0_999px_rgb(232_162_58/0.07),inset_0_0_0_999px_color-mix(in_oklch,var(--muted)_85%,transparent)] dark:max-md:shadow-[inset_0_0_0_999px_rgb(232_162_58/0.07),inset_0_0_0_999px_color-mix(in_oklch,var(--muted)_70%,transparent)]";
+// The same band in a neutral card's colour.
+const PINNED_NEUTRAL =
+  "max-md:shadow-[inset_0_0_0_999px_color-mix(in_oklch,var(--foreground)_3%,transparent),inset_0_0_0_999px_color-mix(in_oklch,var(--muted)_85%,transparent)] dark:max-md:shadow-[inset_0_0_0_999px_color-mix(in_oklch,var(--foreground)_3%,transparent),inset_0_0_0_999px_color-mix(in_oklch,var(--muted)_70%,transparent)]";
 const EXPLAIN = AE_EXPLAIN;
 /** The choice a `task` card offers when its asker gave none. */
 const TASK_DONE = "Done";
@@ -330,10 +336,13 @@ export function QuestionCard({
   onDismiss,
   onJump,
   from = null,
+  neutral = false,
 }: {
   item: AeWaitingItem;
   /** The family chat that asked, by name; null for this chat's own. */
   from?: string | null;
+  /** A handoff chat's question: grey, since it is not one of this chat's own waits. */
+  neutral?: boolean;
   /** Answered elsewhere: shown read-only under the reply typed for it. */
   gone?: boolean;
   /** Focus the reply field on mount (the card was opened from a row's Answer). */
@@ -539,7 +548,12 @@ export function QuestionCard({
   );
   return (
     <article
-      className="@container/card mt-1.5 rounded-xl border border-amber-500/60 bg-amber-500/[0.07] px-3 py-2.5 dark:border-[#e8a23a]/60 dark:bg-[#e8a23a]/[0.07]"
+      className={cn(
+        "@container/card mt-1.5 rounded-xl border px-3 py-2.5",
+        neutral
+          ? AE_NEUTRAL_CARD
+          : "border-amber-500/60 bg-amber-500/[0.07] dark:border-[#e8a23a]/60 dark:bg-[#e8a23a]/[0.07]",
+      )}
       aria-label={`Question: ${item.text}`}
       data-testid="ae-q-card"
       data-item={item.id}
@@ -715,7 +729,7 @@ export function QuestionCard({
           unless the pane is too short for it (keyboard up, landscape): then it scrolls along. */}
       <div
         ref={answerRow}
-        className={pinFits ? PINNED : undefined}
+        className={pinFits ? cn(PINNED_ROW, neutral ? PINNED_NEUTRAL : PINNED) : undefined}
         data-pinned={pinFits ? "" : undefined}
         data-testid="ae-q-answer-row"
       >

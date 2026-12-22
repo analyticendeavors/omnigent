@@ -2290,6 +2290,152 @@ describe("the dock with this chat's open questions", () => {
     });
   });
 
+  describe("a handoff chat's questions (the Handed off band)", () => {
+    const HANDED = ask({
+      id: "card_lights",
+      text: "When should the fix go live?",
+      choices: ["Go live tonight", "Wait for the weekend test"],
+      session_id: "h1",
+      session_title: "Bedroom ceiling lights",
+      url: "/c/h1?message=resp_9",
+    });
+    const LABELS = { h1: { "ae.opened_by": "s1" } } as Record<string, Record<string, string>>;
+    const list = (over: Partial<AeWaitingList>) => ({
+      items: [],
+      counts: {},
+      counts_by_session: {},
+      total: 0,
+      degraded: [],
+      ...over,
+    });
+
+    /** The dock with the sidebar's rows holding this chat and the chats `LABELS` names. */
+    function renderHanded(
+      progress: object | null,
+      items: AeWaitingItem[],
+      bySession: Record<string, number>,
+    ) {
+      const view = renderWithQuestions(progress, items, [], bySession);
+      const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
+      vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
+        String(input).includes("/v1/sessions?")
+          ? json({
+              data: ["s1", "h1"].map((id) => ({ id, labels: LABELS[id] ?? {}, updated_at: 1 })),
+              has_more: false,
+              last_id: null,
+            })
+          : routes(input, init),
+      );
+      return view;
+    }
+
+    it("makes a track and a tray by itself, with no record and nothing on this chat", async () => {
+      renderHanded(null, [HANDED], { h1: 1 });
+      const track = await screen.findByTestId("ae-progress-track");
+      expect(within(track).getByTestId("ae-progress-handed-off")).toHaveTextContent("1 handed off");
+      expect(within(track).queryByTestId("ae-progress-on-you")).toBeNull();
+      expect(track).toHaveAccessibleName("1 handed off. Open the questions");
+      pressQuietly(track);
+      const band = within(screen.getByTestId("ae-dock-tray")).getByTestId("ae-handed-off");
+      expect(within(band).getByTestId("ae-q-from")).toHaveTextContent("Bedroom ceiling lights");
+      expect(screen.queryByTestId("ae-questions")).toBeNull();
+      expect(screen.queryByTestId("ae-timeline-fold")).toBeNull();
+      expectNoSubmitButtons();
+    });
+
+    it("leaves this chat's count, finish and own list as they are", async () => {
+      const plain = renderWithQuestions(AE_PROGRESS_PLAN_SAMPLE, [ask()], [], { s1: 1 });
+      const before = await screen.findByTestId("ae-progress-finish");
+      const finish = before.textContent;
+      plain.unmount();
+      renderHanded(AE_PROGRESS_PLAN_SAMPLE, [ask(), HANDED], { s1: 1, h1: 1 });
+      const pill = await screen.findByTestId("ae-progress-handed-off");
+      expect(pill).toHaveTextContent("1 handed off");
+      expect(screen.getByTestId("ae-progress-on-you")).toHaveTextContent("1 on you");
+      expect(screen.getByTestId("ae-progress-finish").textContent).toBe(finish);
+      pressQuietly(screen.getByTestId("ae-progress-track"));
+      const own = within(screen.getByTestId("ae-questions")).getAllByTestId("ae-q-card");
+      expect(own.map((one) => one.dataset.item)).toEqual(["card_budget"]);
+    });
+
+    it("comes after the folded timeline, and before it once unfolded", async () => {
+      renderHanded(AE_PROGRESS_SAMPLE, [HANDED], { h1: 1 });
+      await screen.findByTestId("ae-progress-handed-off");
+      pressQuietly(screen.getByTestId("ae-progress-track"));
+      const fold = screen.getByTestId("ae-timeline-fold");
+      const band = screen.getByTestId("ae-handed-off");
+      expect(fold).toHaveAttribute("aria-expanded", "false");
+      expect(fold.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.queryAllByTestId("ae-progress-ask")).toHaveLength(0);
+      pressQuietly(fold);
+      const steps = screen.getAllByTestId("ae-progress-ask");
+      expect(
+        band.compareDocumentPosition(steps[0]!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("keeps the tray open on the band when this chat's own last question goes", async () => {
+      const view = renderHanded(AE_PROGRESS_SAMPLE, [ask(), HANDED], { s1: 1, h1: 1 });
+      await screen.findByTestId("ae-progress-handed-off");
+      pressQuietly(screen.getByTestId("ae-progress-track"));
+      act(() => {
+        view.qc.setQueryData(
+          AE_WAITING_QUERY_KEY,
+          list({ items: [HANDED], counts_by_session: { h1: 1 }, total: 1 }),
+        );
+      });
+      await waitFor(() => expect(screen.queryByTestId("ae-questions")).toBeNull());
+      expect(screen.getByTestId("ae-handed-off")).toBeTruthy();
+      // The band's last question answered: nothing is left to answer, so the tray closes.
+      act(() => {
+        view.qc.setQueryData(AE_WAITING_QUERY_KEY, list({}));
+      });
+      await waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
+    });
+
+    it("keeps the tray open under a typed reply when the card is answered elsewhere", async () => {
+      const view = renderHanded(null, [HANDED], { h1: 1 });
+      pressQuietly(await screen.findByTestId("ae-progress-track"));
+      fireEvent.change(screen.getByTestId("ae-q-reply"), { target: { value: "after dinner" } });
+      act(() => {
+        view.qc.setQueryData(AE_WAITING_QUERY_KEY, list({}));
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId("ae-q-note")).toHaveTextContent("Answered elsewhere"),
+      );
+      expect(screen.getByTestId("ae-q-reply")).toHaveValue("after dinner");
+      pressQuietly(screen.getByTestId("ae-q-dismiss"));
+      await waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
+    });
+
+    it("shows the answered line with Undo for an answer the band sent", async () => {
+      const view = renderHanded(AE_PROGRESS_SAMPLE, [HANDED], { h1: 1 });
+      await screen.findByTestId("ae-progress-handed-off");
+      act(() => {
+        view.qc.setQueryData(
+          AE_WAITING_QUERY_KEY,
+          list({ queued: [{ ...HANDED, queue_id: "q9", queued_line: "Go live tonight" }] }),
+        );
+      });
+      const line = await screen.findByTestId("ae-queued-answers");
+      expect(within(line).getByTestId("ae-queued-undo-all")).toBeEnabled();
+      expect(screen.queryByTestId("ae-progress-handed-off")).toBeNull();
+    });
+
+    it("shows no band in the master chat", async () => {
+      const view = renderHanded(null, [HANDED], { h1: 1 });
+      await screen.findByTestId("ae-progress-handed-off");
+      act(() => {
+        view.qc.setQueryData(AE_MASTER_CHAT_QUERY_KEY, {
+          sessionId: "s1",
+          waiting: 1,
+          unseen: false,
+        });
+      });
+      await waitFor(() => expect(screen.queryByTestId("ae-progress-handed-off")).toBeNull());
+    });
+  });
+
   describe("W9: the tray closes after the owner's last card", () => {
     // With a progress record the track and its tray stay after the cards go: the case that broke.
     /** Answer posts succeed; list reads give `before` until one does, then `after`. */

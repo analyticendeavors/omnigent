@@ -705,7 +705,8 @@ function FoldedSummary({ view, nowMs }: { view: AeProgressView; nowMs: number })
  * the steps), then a view that has a record (`aeProgressShows`); with no record, the questions
  * alone. While the list shows, the timeline folds to one line under it (Show opens it).
  * A chat lists its own waits and those of the family chats it started; the master chat lists
- * every chat's.
+ * every chat's. `handedOff`, the band of its handoff chats' questions, comes after its own waits
+ * and folds the timeline as they do.
  */
 export function AeProgressSheet({
   view,
@@ -714,6 +715,7 @@ export function AeProgressSheet({
   heading,
   questions = NO_QUESTIONS,
   popups,
+  handedOff,
 }: {
   view: AeProgressView | null;
   nowMs: number;
@@ -725,6 +727,8 @@ export function AeProgressSheet({
   questions?: readonly AeWaitingItem[];
   /** This chat's pop-ups, for the paused band above the cards. */
   popups?: readonly AeDockQuestion[];
+  /** The handoff chats' questions (`AeHandedOffBand`), when any is open. */
+  handedOff?: ReactNode;
 }) {
   const [unfolded, setUnfolded] = useState(false);
   const foldId = useId();
@@ -750,12 +754,13 @@ export function AeProgressSheet({
   const inboxBox = others.length > 0 && (
     <AeWaitingInbox items={others} sessionId={sessionId} nowMs={nowMs} byChat={isMaster} />
   );
-  const folded = list && view !== null && !unfolded;
+  const folds = view !== null && (list || Boolean(handedOff));
+  const folded = folds && !unfolded;
   const fixing = aeFixingRows(waiting, sessionId, family, isMaster);
   const timeline = view && (
     <>
       {view.plan && <SinceBand seen={seen} nowMs={nowMs} />}
-      {!list && heading}
+      {!folds && heading}
       {view.plan ? (
         <>
           <PlanHeader view={view} nowMs={nowMs} />
@@ -802,9 +807,9 @@ export function AeProgressSheet({
           popups={popups}
         />
       )}
-      {list && view && (
+      {folds && (
         // The tray's heading, as a fold: one line under the list, Show opens the timeline.
-        <h2 className="mt-2 border-t border-border/60 pt-2">
+        <h2 className={list ? "mt-2 border-t border-border/60 pt-2" : "mt-0.5 pt-0.5"}>
           <button
             type="button"
             aria-expanded={!folded}
@@ -823,16 +828,9 @@ export function AeProgressSheet({
           </button>
         </h2>
       )}
-      {folded ? (
-        inboxBox
-      ) : list && view ? (
-        <div id={foldId}>{timeline}</div>
-      ) : (
-        <>
-          {timeline}
-          {!view && inboxBox}
-        </>
-      )}
+      {(folded || !view) && inboxBox}
+      {handedOff}
+      {!folded && (folds ? <div id={foldId}>{timeline}</div> : timeline)}
     </div>
   );
 }

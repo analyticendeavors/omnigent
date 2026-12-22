@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -152,6 +153,54 @@ describe("progress track", () => {
     expect(line.children).toHaveLength(15);
     expect(line.firstElementChild!.className).toContain("h-[3px]");
     expect(screen.getByTestId("ae-progress-on-you").className).toContain("@max-[110px]:hidden");
+  });
+
+  describe("the grey handed off pill", () => {
+    const show = (over: Partial<ComponentProps<typeof AeProgressTrack>>) =>
+      render(
+        <AeProgressTrack
+          view={parseAeProgress(AE_PROGRESS_SAMPLE)}
+          nowMs={AE_PROGRESS_SAMPLE_NOW_MS}
+          onYou={0}
+          open={false}
+          onClick={() => {}}
+          {...over}
+        />,
+      );
+    const pill = () => screen.getByTestId("ae-progress-handed-off");
+
+    it("sits after what is left in grey, with a title, and shows only with a count", () => {
+      show({ handed: 1 });
+      expect(pill()).toHaveTextContent("1 handed off");
+      expect(pill()).toHaveAttribute("title", expect.stringContaining("Answer them here"));
+      expect(pill().className).not.toMatch(/warning|amber/);
+      expect(screen.getByRole("button")).toHaveAccessibleName(/^1 handed off\. Progress: 5 left/);
+      cleanup();
+      show({});
+      expect(screen.queryByTestId("ae-progress-handed-off")).toBeNull();
+      expect(screen.getByRole("button")).toHaveAccessibleName(/^Progress: 5 left/);
+    });
+
+    it("goes first on a narrow track, and stays on a phone's when it is the only pill", () => {
+      show({ handed: 1 });
+      expect(pill()).toHaveClass("@max-[110px]:hidden");
+      cleanup();
+      show({ handed: 1, onYou: 2 });
+      expect(pill()).toHaveClass("@max-[290px]:hidden");
+      cleanup();
+      show({ handed: 1, onYou: 2, paused: 1 });
+      expect(pill()).toHaveClass("@max-[380px]:hidden");
+    });
+
+    it("names no zero wait when it is alone with no record", () => {
+      show({ view: null, handed: 2 });
+      expect(screen.getByRole("button")).toHaveAccessibleName("2 handed off. Open the questions");
+      cleanup();
+      show({ view: null, handed: 2, onYou: 1 });
+      expect(screen.getByRole("button")).toHaveAccessibleName(
+        "2 handed off. Waiting on you: 1. Open your questions",
+      );
+    });
   });
 
   it("caps a long chat's blocks, line and sheet header, keeping every kind", async () => {

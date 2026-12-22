@@ -26,6 +26,7 @@ import {
 import { ConfirmMerge, MERGED_TEXT } from "@/components/AePrCards";
 import { AeDockChildPrompt } from "@/components/AeDockChildPrompt";
 import { AeQueuedAnswers } from "@/components/aeProgress/AeQueuedAnswers";
+import { AeHandedOffBand } from "@/components/aeProgress/AeHandedOffBand";
 import { AeProgressSheet } from "@/components/aeProgress/AeProgressSheet";
 import { AeProgressTrack, useAeProgressNow } from "@/components/aeProgress/AeProgressTrack";
 import { AeYourMovePill } from "@/components/aeProgress/AeYourMovePill";
@@ -106,6 +107,7 @@ import {
 } from "@/lib/aeWaitingCards";
 import { aeActInFlight } from "@/lib/aeServerQueue";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
+import { aeHandedOffHoldKey, aeHandedOffItems, useAeOpenedChatIds } from "@/lib/aeFamilyHandedOff";
 import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
 import { aeConflictItemFor, aeInboxItems, aeOwnRowsOnYou } from "@/lib/aeWaitingInbox";
 import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
@@ -933,6 +935,12 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // A card held after the list dropped it (answered elsewhere under a typed reply) keeps the
   // pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
+  // The questions of the handoff chats it opened: a band and a grey pill of their own, never in
+  // this chat's counts. The master chat already lists every chat's.
+  const opened = useAeOpenedChatIds(isMaster ? null : sessionId, waiting);
+  const handed = aeHandedOffItems(waiting, sessionId, opened);
+  const handedHold = useAeCardHold(sessionId && aeHandedOffHoldKey(sessionId));
+  const showHanded = handed.count > 0 || handedHold !== null;
   const inbox = aeInboxItems(waiting, progress, sessionId, family, waitingList?.queued);
   const hasCards = progress !== null || questions.length > 0 || hold !== null;
   // This chat's own and its family's rows make a pane too, and count (aeOwnRowsOnYou: with a plan
@@ -943,7 +951,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     master: isMaster,
   });
   // A chat paused on a pop-up gets the track and tray with no cards: its band and paused pill.
-  const pane = hasCards || rowsOnYou > 0 || popups.length > 0;
+  const pane = hasCards || rowsOnYou > 0 || popups.length > 0 || showHanded;
   // The server's one count for this chat and its family: every surface shows the same number.
   // Its pop-ups show as paused, the rest as on you: two parts of that one count.
   const { paused, onYou } = aeOnYouParts(
@@ -958,10 +966,14 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const firstOwn = aeWaitingOrder(waiting ?? []).find(
     (i) => !i.merging && !i.fixing && aeWaitingIsOwn(i, sessionId, family),
   );
-  // The owner's acts the server holds for this chat and its helpers until they are free.
+  // The owner's acts the server holds for this chat, its helpers and the handoff chats it opened
+  // (answered in the band) until they are free.
   const ownQueued = useMemo(
-    () => (waitingList?.queued ?? []).filter((i) => aeWaitingIsOwn(i, sessionId, family)),
-    [waitingList, sessionId, family],
+    () =>
+      (waitingList?.queued ?? []).filter(
+        (i) => aeWaitingIsOwn(i, sessionId, family) || aeWaitingIsOwn(i, sessionId, opened),
+      ),
+    [waitingList, sessionId, family, opened],
   );
   const firstWait = firstOwn
     ? aeWaitWord(firstOwn.id.startsWith("prstep:") ? "merge" : firstOwn.kind)
@@ -1066,14 +1078,15 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // included; one opened with none stays, and so does one the dock carries to another chat.
   const ownRows = isMaster ? 0 : inbox.filter((i) => aeWaitingIsOwn(i, sessionId, family)).length;
   const sending = ownQueued.filter((i) => aeActInFlight(i.id)).length;
-  const openOwn = questions.length + ownRows + popups.length + sending;
+  const openOwn = questions.length + ownRows + popups.length + sending + handed.count;
   const openOwnBefore = useRef({ sessionId, count: openOwn });
   useEffect(() => {
     const before = openOwnBefore.current;
     openOwnBefore.current = { sessionId, count: openOwn };
     if (before.sessionId !== sessionId) return;
-    if (before.count > 0 && openOwn === 0 && hold === null) setOpenTray(null);
-  }, [sessionId, openOwn, hold]);
+    if (before.count > 0 && openOwn === 0 && hold === null && handedHold === null)
+      setOpenTray(null);
+  }, [sessionId, openOwn, hold, handedHold]);
   // A timeline left open must not come back by itself with a later record or question.
   useEffect(() => {
     if (!sheet) setOpenTray((was) => (was === "timeline" ? null : was));
@@ -1163,6 +1176,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           onYou={onYou}
           paused={paused}
           wait={firstWait}
+          handed={handed.count}
           open={timelineOpen}
           controls={timelineOpen ? trayId : undefined}
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
@@ -1355,6 +1369,11 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
                   sessionId={sessionId}
                   questions={questions}
                   popups={popups}
+                  handedOff={
+                    showHanded && sessionId ? (
+                      <AeHandedOffBand sessionId={sessionId} handed={handed} />
+                    ) : undefined
+                  }
                   heading={<h2 className={cn(TRAY_HEADING, "pt-1")}>Timeline</h2>}
                 />
               </div>
