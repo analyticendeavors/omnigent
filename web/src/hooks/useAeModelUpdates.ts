@@ -51,13 +51,17 @@ export interface AeRowChange {
   to: AeRowValue;
 }
 
-/** Saves the changes with a toast line. "saved" once the saved preset has them; "draft" when a
- * row on screen differs from the saved one (an unsaved edit of its own), so only the draft took
- * them; false when nothing changed. */
-export type AeSaveRows = (
-  changes: AeRowChange[],
-  message: string,
-) => Promise<"saved" | "draft" | false>;
+/** What a save did: `how` is "saved" once the saved preset has the changes, or "draft" when a row
+ * on screen differs from the saved one (an unsaved edit of its own), so only the draft took them.
+ * `already` names the rows whose new value is what is saved already: they get no Undo, since an
+ * Undo there would save the older model the user never saved. */
+export interface AeSaveResult {
+  how: "saved" | "draft";
+  already: readonly string[];
+}
+
+/** Saves the changes with a toast line; false when nothing changed or the save was refused. */
+export type AeSaveRows = (changes: AeRowChange[], message: string) => Promise<AeSaveResult | false>;
 
 /** A row's content, to match a slot across the draft and the saved table. */
 const rowText = (row: unknown) => JSON.stringify(row);
@@ -131,11 +135,15 @@ export function useAeModelUpdates(
       const free = (i: number) => i >= 0 && i < now.length && !taken.has(i);
       const find = (from: number) => {
         const row = was[from];
+        // A row that was already in the list (the same object) is untouched and belongs to its
+        // own slot, so it is matched by identity only; content and place go to new rows (an edit,
+        // or the copies Discard or a save brings back).
+        const fresh = (i: number) => free(i) && !was.includes(now[i]);
         const tries = [
           () => now.findIndex((r, i) => free(i) && r === row),
-          () => (free(from) && rowText(now[from]) === rowText(row) ? from : -1),
-          () => now.findIndex((r, i) => free(i) && rowText(r) === rowText(row)),
-          () => (now.length === was.length && free(from) ? from : -1),
+          () => (fresh(from) && rowText(now[from]) === rowText(row) ? from : -1),
+          () => now.findIndex((r, i) => fresh(i) && rowText(r) === rowText(row)),
+          () => (now.length === was.length && fresh(from) ? from : -1),
         ];
         for (const attempt of tries) {
           const at = attempt();
@@ -215,9 +223,10 @@ export function useAeModelUpdates(
         : `${entries.length} models updated.`,
     );
     if (!result) return;
-    setMine(id, (mine) => ({ ...mine, ...Object.fromEntries(entries.map((e) => [e.key, e])) }));
+    const kept = entries.filter((e) => !result.already.includes(e.key));
+    setMine(id, (mine) => ({ ...mine, ...Object.fromEntries(kept.map((e) => [e.key, e])) }));
     setFocusKey(entries[0].key);
-    const how = result === "saved" ? "and saved" : "but not saved yet";
+    const how = result.how === "saved" ? "and saved" : "but not saved yet";
     setAnnouncement(
       entries.length === 1
         ? `${entries[0].name} updated to ${entries[0].toLabel} ${how}`
@@ -248,7 +257,7 @@ export function useAeModelUpdates(
       Object.fromEntries(Object.entries(mine).filter(([k]) => !gone.includes(k))),
     );
     setFocusKey(entries[0].key);
-    const how = result === "saved" ? "and saved" : "but not saved yet";
+    const how = result.how === "saved" ? "and saved" : "but not saved yet";
     setAnnouncement(
       entries.length === 1
         ? `${entries[0].name} restored to ${entries[0].fromLabel} ${how}`

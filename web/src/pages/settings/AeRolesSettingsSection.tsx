@@ -214,7 +214,7 @@ export function AeRolesSettingsSection() {
           ? `${message} Not saved yet, because that row also has unsaved edits; press Save to keep it.`
           : `${message} Not saved yet, because some of those rows also have unsaved edits; press Save to keep them.`,
       );
-      return "draft";
+      return { how: "draft", already: changes.filter((c) => same(c.key, c.to)).map((c) => c.key) };
     }
     const roles = onto(target.roles);
     const ok = await commit(aeReplacePreset(state, { ...target, roles }), message);
@@ -229,7 +229,7 @@ export function AeRolesSettingsSection() {
       }
       return { ...all, [target.id]: next };
     });
-    return "saved";
+    return { how: "saved", already: [] };
   };
 
   const submitForm = async (details: AePresetDetails) => {

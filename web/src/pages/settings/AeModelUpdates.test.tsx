@@ -127,7 +127,7 @@ function Editor({ roles = ROLES }: { roles?: AeRoleTable }) {
           ...d,
           roles: changes.reduce((t, c) => aeWithRow(t, c.key, c.to), d.roles),
         }));
-        return "saved";
+        return { how: "saved", already: [] };
       }}
       onMakeDefault={() => {}}
       onEdit={() => {}}
@@ -354,6 +354,35 @@ describe("the update nudge in the preset editor", () => {
     await press(screen.getByRole("button", { name: "Undo the update of Reviewer 2" }));
     expect(latest.roles.reviewer).toMatchObject({
       reviewers: [expect.anything(), { model: "gpt-5.6-sol", effort: "max" }],
+    });
+  });
+
+  describe("with two reviewers that match after an update", () => {
+    const PAIR = {
+      ...ROLES,
+      reviewer: {
+        mode: "multi",
+        reviewers: [
+          { mode: "fixed", model: "claude-sonnet-5-6", effort: "medium" },
+          { mode: "fixed", model: "claude-sonnet-5-5", effort: "medium" },
+        ],
+      },
+    } as AeRoleTable;
+
+    it("keeps the Undo on the updated reviewer when its effort is changed", async () => {
+      render(<Editor roles={PAIR} />);
+      await press(screen.getByRole("button", { name: "Update Reviewer 2 to Sonnet 5.6" }));
+      const effort = screen.getByRole("radiogroup", { name: "Reviewer 2 effort" });
+      fireEvent.click(within(effort).getByRole("radio", { name: "High" }));
+      expect(screen.getByTestId("ae-model-updated-reviewer:1")).toHaveTextContent("Was Sonnet 5.5");
+      expect(screen.queryByTestId("ae-model-updated-reviewer:0")).not.toBeInTheDocument();
+    });
+
+    it("gives the untouched twin no Undo when the updated reviewer is removed", async () => {
+      render(<Editor roles={PAIR} />);
+      await press(screen.getByRole("button", { name: "Update Reviewer 2 to Sonnet 5.6" }));
+      fireEvent.click(screen.getByRole("button", { name: "Remove Reviewer 2" }));
+      expect(screen.queryByText(/^Was /)).not.toBeInTheDocument();
     });
   });
 

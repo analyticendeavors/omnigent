@@ -25,7 +25,7 @@ function setup() {
   let table = OLD;
   const save: AeSaveRows = async (changes) => {
     table = changes.reduce((t, c) => aeWithRow(t, c.key, c.to), table);
-    return "saved";
+    return { how: "saved", already: [] };
   };
   const hook = renderHook(
     ({ id, roles, ids }: Props) => useAeModelUpdates(id, roles, CLAUDE, [], save, ids),
