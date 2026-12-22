@@ -218,6 +218,19 @@ describe("AeQuestionCards", () => {
     expect(within(rows[0]).getByTestId("ae-q-kind").textContent).toBe("TASK");
   });
 
+  it("keeps a link whole when its words hold a question mark, and links the detail line", () => {
+    const notes = "https://github.com/acme/widgets/pull/1";
+    renderCards([item({ text: `Read [Ready? Notes](${notes}) now? Then see ${notes}.` })]);
+    const card = screen.getByTestId("ae-q-card");
+    expect(within(card).getByTestId("ae-q-text").textContent).toBe(
+      "Read Ready? Notes (github.com) now?",
+    );
+    expect(within(card).getByRole("link", { name: "widgets - PR 1" })).toHaveAttribute(
+      "href",
+      notes,
+    );
+  });
+
   it("posts a choice once to the server's queue, and moves the card to queued", async () => {
     const client = seeded([item({})]);
     renderCards([item({})], SID, client);

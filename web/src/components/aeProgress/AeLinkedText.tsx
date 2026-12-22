@@ -1,6 +1,6 @@
 import { Fragment, useMemo } from "react";
 import { SessionAwareAnchor } from "@/components/blocks/AeSessionLink";
-import { aeLinkParts } from "@/lib/aeLinkLabel";
+import { aeLinkParts, aeLinkTitle } from "@/lib/aeLinkLabel";
 
 /**
  * A card's plain words with its web links live: each shows its page's name, the full address on
@@ -12,7 +12,7 @@ export function AeLinkedText({ text }: { text: string }) {
   return parts.map((part, index) =>
     "href" in part ? (
       // oxlint-disable-next-line no-array-index-key -- parts of one fixed text, never reordered
-      <SessionAwareAnchor key={index} href={part.href} title={part.href}>
+      <SessionAwareAnchor key={index} href={part.href} title={aeLinkTitle(part.href)}>
         {part.label}
       </SessionAwareAnchor>
     ) : (
