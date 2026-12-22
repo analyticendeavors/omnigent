@@ -52,6 +52,19 @@ export function aeHandedOffItems(
   return { cards, prompts, count: cards.length + prompts.length };
 }
 
+/**
+ * The answers to the band's cards that the server still holds. A handoff chat's other queued acts
+ * (a card cleared, a step marked done) are its own: this chat's Undo must not take them back.
+ */
+export function aeHandedOffQueued(
+  queued: readonly AeWaitingItem[] | undefined,
+  sessionId: string | null | undefined,
+  opened: ReadonlySet<string>,
+): AeWaitingItem[] {
+  const answers = (queued ?? []).filter((item) => item.queued_act === "answer");
+  return aeHandedOffItems(answers, sessionId, opened).cards;
+}
+
 /** The band's heading: "Handed off · 1 question". */
 export function aeHandedOffLabel(count: number): string {
   return `Handed off · ${count} ${count === 1 ? "question" : "questions"}`;

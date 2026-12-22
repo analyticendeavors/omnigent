@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +12,7 @@ import type { Conversation } from "@/hooks/useConversations";
 import {
   aeHandedOffItems,
   aeHandedOffLabel,
+  aeHandedOffQueued,
   aeHandedOffTrackLabel,
   aeOpenedChatsOf,
   useAeOpenedChatIds,
@@ -82,6 +83,24 @@ describe("aeHandedOffItems", () => {
   });
 });
 
+describe("aeHandedOffQueued", () => {
+  it("takes answers to the band's cards, never a handoff chat's other queued acts", () => {
+    const queued = (id: string, kind: string, chat: string, queued_act: string) => ({
+      ...item(id, kind, chat),
+      queued_act,
+    });
+    const acts = [
+      queued("card_answered", "decide", "handoff", "answer"),
+      queued("card_cleared", "decide", "handoff", "dismiss"),
+      queued("step:handoff:s1", "step", "handoff", "done"),
+      queued("step:handoff:s2", "step", "handoff", "answer"),
+      queued("card_own", "decide", "me", "answer"),
+    ];
+    const taken = aeHandedOffQueued(acts, "me", new Set(["handoff"]));
+    expect(taken.map((one) => one.id)).toEqual(["card_answered"]);
+  });
+});
+
 describe("the band's words", () => {
   it("counts in the heading", () => {
     expect(aeHandedOffLabel(1)).toBe("Handed off · 1 question");
@@ -113,7 +132,8 @@ describe("useAeOpenedChatIds", () => {
         reads.push(one);
         return Response.json({ id: one, labels: BY_ME, archived: one === "shut", items: [] });
       }
-      return Response.json({ data: [row("me"), row("handoff", BY_ME)], has_more: false });
+      const data = [row("me", {}, { owner: "a" }), row("handoff", BY_ME)];
+      return Response.json({ data, has_more: false });
     });
   });
   afterEach(cleanup);
@@ -122,10 +142,11 @@ describe("useAeOpenedChatIds", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
-    return renderHook(({ waiting }) => useAeOpenedChatIds(sessionId, waiting), {
+    const view = renderHook(({ waiting }) => useAeOpenedChatIds(sessionId, waiting), {
       wrapper,
       initialProps: { waiting: items },
     });
+    return { ...view, client };
   }
 
   it("reads a waiting chat no list holds once, and leaves out one that is archived", async () => {
@@ -134,6 +155,20 @@ describe("useAeOpenedChatIds", () => {
     await waitFor(() => expect([...result.current]).toEqual(["handoff", "older"]));
     rerender({ waiting: [...waiting] });
     await waitFor(() => expect(reads.sort()).toEqual(["older", "shut"]));
+  });
+
+  it("takes a list's row over the older copy of a chat it read on its own", async () => {
+    const waiting = ["older", "third"].map((id) => item(`card_${id}`, "decide", id));
+    const { result, client } = run("me", waiting);
+    await waitFor(() => expect([...result.current]).toEqual(["handoff", "older", "third"]));
+    const list = (rows: Conversation[]) =>
+      act(() => {
+        client.setQueryData(["conversations", "later page"], { pages: [{ data: rows }] });
+      });
+    list([row("older", BY_ME, { archived: true })]);
+    expect([...result.current]).toEqual(["handoff", "third"]);
+    list([row("older", BY_ME, { owner: "b" }), row("third", BY_ME, { owner: "a" })]);
+    expect([...result.current]).toEqual(["handoff", "third"]);
   });
 
   it("names none without a chat, as for the master chat", () => {

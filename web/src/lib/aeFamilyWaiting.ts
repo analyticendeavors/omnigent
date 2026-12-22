@@ -24,11 +24,17 @@ function listedRows(queryClient: ReturnType<typeof useQueryClient>): Conversatio
     .flatMap(([, list]) => list?.pages?.flatMap((page) => page.data ?? []) ?? []);
 }
 
+/**
+ * The listed rows, and the chats read on their own that no list holds. Those reads are never
+ * refreshed, so a list's row replaces one: it may say the chat is archived, or another owner's.
+ */
 function cachedRows(queryClient: ReturnType<typeof useQueryClient>): Conversation[] {
+  const listed = listedRows(queryClient);
+  const known = new Set(listed.map((row) => row.id));
   const one = queryClient
     .getQueriesData<Conversation | null>({ queryKey: ONE_KEY })
-    .flatMap(([, row]) => (row ? [row] : []));
-  return [...listedRows(queryClient), ...one];
+    .flatMap(([, row]) => (row && !known.has(row.id) ? [row] : []));
+  return [...listed, ...one];
 }
 
 /** One chat's id, labels and archived flag; null for one that is gone or not the user's to read. */

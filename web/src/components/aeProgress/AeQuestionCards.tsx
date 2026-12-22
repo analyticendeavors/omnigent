@@ -334,6 +334,7 @@ export function QuestionCard({
   attached,
   onAttached,
   onDismiss,
+  onAnswered,
   onJump,
   from = null,
   neutral = false,
@@ -355,8 +356,11 @@ export function QuestionCard({
   onAttached?: (files: File[]) => void;
   /** Drop a gone card and its typed reply. */
   onDismiss: () => void;
+  /** An answer went out from this card. */
+  onAnswered?: () => void;
   onJump: () => void;
 }) {
+  const accent = neutral ? "text-muted-foreground" : AMBER_TEXT;
   const queued = useChatStore((st) => st.queuedMessages);
   useAeActionsInFlight();
   // The server could not send this act with the chat's queue: the item is open again.
@@ -399,6 +403,7 @@ export function QuestionCard({
     try {
       aeAnswerItem(item, clean, undefined, files);
       queuedRef.current = true;
+      onAnswered?.();
       onReply("");
       // Cleared only once queued: a throw above keeps the files for another try.
       attachments.clear();
@@ -438,7 +443,7 @@ export function QuestionCard({
     gone || done || isStep ? null : explained && !hasMore ? (
       <span
         role="status"
-        className={cn("inline-flex items-center gap-1 text-[12px] md:hidden", AMBER_TEXT)}
+        className={cn("inline-flex items-center gap-1 text-[12px] md:hidden", accent)}
         data-testid="ae-q-explain-status-q"
       >
         <span aria-hidden="true" className="inline-block size-[7px] rounded-full bg-current" />
@@ -474,7 +479,7 @@ export function QuestionCard({
         role="status"
         className={cn(
           "inline-flex items-center gap-1.5 px-1.5 text-[12.5px] max-md:hidden",
-          AMBER_TEXT,
+          accent,
         )}
         data-testid="ae-q-explain-status"
       >
@@ -603,7 +608,9 @@ export function QuestionCard({
           onOpen={(index) => setViewer({ index, pick: false })}
         />
       )}
-      {moreOpen && item.more && <MoreBlock text={item.more} asked={explained} onAsk={askChat} />}
+      {moreOpen && item.more && (
+        <MoreBlock text={item.more} asked={explained} neutral={neutral} onAsk={askChat} />
+      )}
       {item.kind === "vote" && item.page && item.session_id && (
         <div className="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5">
           <button
@@ -1030,19 +1037,31 @@ function ExplainMark() {
 }
 
 /** The card's stored extra words, shown at once, with a way to ask the chat for more. */
-function MoreBlock({ text, asked, onAsk }: { text: string; asked: boolean; onAsk: () => void }) {
+function MoreBlock({
+  text,
+  asked,
+  neutral,
+  onAsk,
+}: {
+  text: string;
+  asked: boolean;
+  neutral: boolean;
+  onAsk: () => void;
+}) {
+  const accent = neutral ? "text-muted-foreground" : AMBER_TEXT;
   const paragraphs = text
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean);
   return (
     <div
-      className="mb-2 rounded-r-lg border-l-[3px] border-amber-500 bg-black/[0.04] px-2.5 py-[7px] text-[13px] text-foreground/90 dark:border-[#e8a23a] dark:bg-black/[0.16] dark:text-[#d6d8de]"
+      className={cn(
+        "mb-2 rounded-r-lg border-l-[3px] bg-black/[0.04] px-2.5 py-[7px] text-[13px] text-foreground/90 dark:bg-black/[0.16] dark:text-[#d6d8de]",
+        neutral ? "border-foreground/30" : "border-amber-500 dark:border-[#e8a23a]",
+      )}
       data-testid="ae-q-more"
     >
-      <h4
-        className={cn("mb-[3px] text-[11px] font-semibold tracking-[0.08em] uppercase", AMBER_TEXT)}
-      >
+      <h4 className={cn("mb-[3px] text-[11px] font-semibold tracking-[0.08em] uppercase", accent)}>
         More from the chat
       </h4>
       {paragraphs.map((paragraph, index) => (
@@ -1053,7 +1072,7 @@ function MoreBlock({ text, asked, onAsk }: { text: string; asked: boolean; onAsk
       ))}
       <p className="mb-0">
         {asked ? (
-          <span role="status" className={cn("text-[12.5px]", AMBER_TEXT)}>
+          <span role="status" className={cn("text-[12.5px]", accent)}>
             Asked the chat to explain
           </span>
         ) : (

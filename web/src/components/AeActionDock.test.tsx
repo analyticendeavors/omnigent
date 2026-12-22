@@ -2386,11 +2386,39 @@ describe("the dock with this chat's open questions", () => {
       });
       await waitFor(() => expect(screen.queryByTestId("ae-questions")).toBeNull());
       expect(screen.getByTestId("ae-handed-off")).toBeTruthy();
-      // The band's last question answered: nothing is left to answer, so the tray closes.
+    });
+
+    it("keeps the tray open when the band's last question is answered in its own chat", async () => {
+      const view = renderHanded(AE_PROGRESS_SAMPLE, [HANDED], { h1: 1 });
+      await screen.findByTestId("ae-progress-handed-off");
+      pressQuietly(screen.getByTestId("ae-progress-track"));
       act(() => {
         view.qc.setQueryData(AE_WAITING_QUERY_KEY, list({}));
       });
+      await waitFor(() => expect(screen.queryByTestId("ae-handed-off")).toBeNull());
+      expect(screen.getByTestId("ae-dock-tray")).toBeTruthy();
+    });
+
+    it("closes the tray when the band's last question is answered in the band", async () => {
+      renderHanded(AE_PROGRESS_SAMPLE, [HANDED], { h1: 1 });
+      const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
+      let answered = false;
+      vi.mocked(authenticatedFetch).mockImplementation((input, init) => {
+        const path = String(input);
+        if (path.endsWith("/cards/card_lights/answer")) {
+          answered = true;
+          return json({ ok: true, queue_id: "q9" });
+        }
+        return answered && path.startsWith("/v1/ae/cards/waiting")
+          ? json(list({}))
+          : routes(input, init);
+      });
+      await screen.findByTestId("ae-progress-handed-off");
+      pressQuietly(screen.getByTestId("ae-progress-track"));
+      const band = within(screen.getByTestId("ae-handed-off"));
+      fireEvent.click(band.getByRole("button", { name: /Go live tonight/ }));
       await waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
+      expect(answered).toBe(true);
     });
 
     it("keeps the tray open under a typed reply when the card is answered elsewhere", async () => {
@@ -2408,18 +2436,42 @@ describe("the dock with this chat's open questions", () => {
       await waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
     });
 
-    it("shows the answered line with Undo for an answer the band sent", async () => {
+    it("takes back only the band's answers with Undo, not the handoff chat's other acts", async () => {
       const view = renderHanded(AE_PROGRESS_SAMPLE, [HANDED], { h1: 1 });
       await screen.findByTestId("ae-progress-handed-off");
+      const queuedAct = (id: string, queue_id: string, queued_act: string, session_id = "h1") => ({
+        ...HANDED,
+        id,
+        session_id,
+        queue_id,
+        queued_act,
+        queued_line: id,
+      });
       act(() => {
         view.qc.setQueryData(
           AE_WAITING_QUERY_KEY,
-          list({ queued: [{ ...HANDED, queue_id: "q9", queued_line: "Go live tonight" }] }),
+          list({
+            queued: [
+              queuedAct("card_lights", "q9", "answer"),
+              queuedAct("card_old", "q8", "dismiss"),
+              { ...queuedAct("step:h1:s2", "q7", "done"), kind: "step" },
+              queuedAct("card_mine", "q6", "dismiss", "s1"),
+            ],
+          }),
         );
       });
       const line = await screen.findByTestId("ae-queued-answers");
-      expect(within(line).getByTestId("ae-queued-undo-all")).toBeEnabled();
       expect(screen.queryByTestId("ae-progress-handed-off")).toBeNull();
+      expect(line).toHaveTextContent("2 answered");
+      fireEvent.click(within(line).getByTestId("ae-queued-undo-all"));
+      const undone = () =>
+        vi
+          .mocked(authenticatedFetch)
+          .mock.calls.map(([input]) => String(input))
+          .filter((path) => path.endsWith("/undo"));
+      await waitFor(() =>
+        expect(undone()).toEqual(["/v1/ae/queue/q6/undo", "/v1/ae/queue/q9/undo"]),
+      );
     });
 
     it("shows no band in the master chat", async () => {

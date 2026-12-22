@@ -92,6 +92,19 @@ describe("a nested handoff chat's helpers", () => {
     expect(none.tree.nestedFolds.size).toBe(0);
   });
 
+  it("stay in view when the handoff chat is closed: it has no row to carry a chip", () => {
+    const ordered = FAMILY.map((c) =>
+      c.id === "handoff" ? row("handoff", { ...opened("lead"), "ae.status": "reference" }) : c,
+    );
+    const built = build(ordered, { openCards: new Map([["helper", 1]]) });
+    // The handoff chat itself is in the family's closed group, one folded row after these.
+    expect(ids(built).slice(0, 3)).toEqual(["lead", "helper", "sibling"]);
+    expect(ids(built)).not.toContain("handoff");
+    expect([...built.tree.closed.values()][0]).toMatchObject({ kind: "fold", count: 1 });
+    expect(built.tree.nestedFolds.size).toBe(0);
+    expect(aeNestedAbove(aeFamilies(ordered, true, true), "helper")).toBeNull();
+  });
+
   it("leave a fork and a second handoff chat in view, under the handoff row", () => {
     const built = build([
       ...FAMILY,

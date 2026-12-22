@@ -247,6 +247,18 @@ describe("Pinned families", () => {
       expect(within(rowOf("handoff")).queryByTestId("ae-family-indent")).toBeNull();
     });
 
+    it("keeps its pinned helper in view with no chip, in the Family tree's grouping too", () => {
+      mocks.pinned = [
+        conv("lead", pin(1000)),
+        handed(),
+        conv("helper", pin(1002, { "ae.orch": "handoff" })),
+      ];
+      renderTree("family");
+      expect(ids().slice(0, 3)).toEqual(["lead", "handoff", "helper"]);
+      expect(within(rowOf("handoff")).getByTestId("ae-family-fold")).toBeTruthy();
+      expect(screen.queryByTestId("ae-nested-fold")).toBeNull();
+    });
+
     it("draws with its pinned helper under it, and dragging the opener leaves both unwritten", async () => {
       mocks.pinned = [
         conv("lead", pin(1000)),

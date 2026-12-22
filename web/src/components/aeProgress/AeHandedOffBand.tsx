@@ -20,12 +20,19 @@ interface Draft {
 
 const chatName = (item: AeWaitingItem) => item.session_title?.trim() || "A handoff chat";
 
-export function AeHandedOffBand({ sessionId, handed }: { sessionId: string; handed: AeHandedOff }) {
-  // A typed reply belongs to one chat's band.
-  return <Band key={sessionId} sessionId={sessionId} handed={handed} />;
+interface BandProps {
+  sessionId: string;
+  handed: AeHandedOff;
+  /** A card was answered here, by its id: the dock may close behind the last one. */
+  onAnswered?: (id: string) => void;
 }
 
-function Band({ sessionId, handed }: { sessionId: string; handed: AeHandedOff }) {
+export function AeHandedOffBand(props: BandProps) {
+  // A typed reply belongs to one chat's band.
+  return <Band key={props.sessionId} {...props} />;
+}
+
+function Band({ sessionId, handed, onAnswered }: BandProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -74,6 +81,7 @@ function Band({ sessionId, handed }: { sessionId: string; handed: AeHandedOff })
           onReply={(text) => edit(item, { text })}
           attached={drafts[item.id]?.files}
           onAttached={(files) => edit(item, { files })}
+          onAnswered={() => onAnswered?.(item.id)}
           onDismiss={() => edit(item, { text: "", files: [] })}
           onJump={() => navigate(item.url)}
         />

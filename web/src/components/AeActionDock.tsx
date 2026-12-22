@@ -107,7 +107,12 @@ import {
 } from "@/lib/aeWaitingCards";
 import { aeActInFlight } from "@/lib/aeServerQueue";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
-import { aeHandedOffHoldKey, aeHandedOffItems, useAeOpenedChatIds } from "@/lib/aeFamilyHandedOff";
+import {
+  aeHandedOffHoldKey,
+  aeHandedOffItems,
+  aeHandedOffQueued,
+  useAeOpenedChatIds,
+} from "@/lib/aeFamilyHandedOff";
 import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
 import { aeConflictItemFor, aeInboxItems, aeOwnRowsOnYou } from "@/lib/aeWaitingInbox";
 import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
@@ -966,15 +971,14 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const firstOwn = aeWaitingOrder(waiting ?? []).find(
     (i) => !i.merging && !i.fixing && aeWaitingIsOwn(i, sessionId, family),
   );
-  // The owner's acts the server holds for this chat, its helpers and the handoff chats it opened
-  // (answered in the band) until they are free.
+  // The owner's acts the server holds for this chat and its helpers until they are free, and
+  // apart from them the answers to the band's cards; one line shows both.
   const ownQueued = useMemo(
-    () =>
-      (waitingList?.queued ?? []).filter(
-        (i) => aeWaitingIsOwn(i, sessionId, family) || aeWaitingIsOwn(i, sessionId, opened),
-      ),
-    [waitingList, sessionId, family, opened],
+    () => (waitingList?.queued ?? []).filter((i) => aeWaitingIsOwn(i, sessionId, family)),
+    [waitingList, sessionId, family],
   );
+  const handedQueued = aeHandedOffQueued(waitingList?.queued, sessionId, opened);
+  const queuedActs = [...ownQueued, ...handedQueued];
   const firstWait = firstOwn
     ? aeWaitWord(firstOwn.id.startsWith("prstep:") ? "merge" : firstOwn.kind)
     : null;
@@ -1078,15 +1082,32 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // included; one opened with none stays, and so does one the dock carries to another chat.
   const ownRows = isMaster ? 0 : inbox.filter((i) => aeWaitingIsOwn(i, sessionId, family)).length;
   const sending = ownQueued.filter((i) => aeActInFlight(i.id)).length;
-  const openOwn = questions.length + ownRows + popups.length + sending + handed.count;
-  const openOwnBefore = useRef({ sessionId, count: openOwn });
+  const openOwn = questions.length + ownRows + popups.length + sending;
+  // A handoff chat's question can also be answered in that chat, which is no reason to close a
+  // timeline being read here. So the band's last card closes the tray only when answered in it.
+  const answeredInBand = useRef(new Set<string>());
+  const handedLive = [...handed.cards, ...handed.prompts].map((i) => i.id).join(" ");
+  const handedSending = handedQueued
+    .filter((i) => aeActInFlight(i.id))
+    .map((i) => i.id)
+    .join(" ");
+  const openBefore = useRef({ sessionId, own: openOwn, live: handedLive, sending: handedSending });
   useEffect(() => {
-    const before = openOwnBefore.current;
-    openOwnBefore.current = { sessionId, count: openOwn };
-    if (before.sessionId !== sessionId) return;
-    if (before.count > 0 && openOwn === 0 && hold === null && handedHold === null)
-      setOpenTray(null);
-  }, [sessionId, openOwn, hold, handedHold]);
+    const before = openBefore.current;
+    openBefore.current = { sessionId, own: openOwn, live: handedLive, sending: handedSending };
+    const answered = answeredInBand.current;
+    if (before.sessionId !== sessionId) {
+      answered.clear();
+      return;
+    }
+    // A card that came back (its answer refused or taken back) is open again.
+    const was = before.live.split(" ");
+    for (const id of handedLive.split(" ")) if (!was.includes(id)) answered.delete(id);
+    if (openOwn > 0 || handedLive || handedSending || hold !== null || handedHold !== null) return;
+    const last = `${before.live} ${before.sending}`.trim();
+    const answeredLast = last !== "" && last.split(" ").every((id) => answered.has(id));
+    if (before.own > 0 || answeredLast) setOpenTray(null);
+  }, [sessionId, openOwn, handedLive, handedSending, hold, handedHold]);
   // A timeline left open must not come back by itself with a later record or question.
   useEffect(() => {
     if (!sheet) setOpenTray((was) => (was === "timeline" ? null : was));
@@ -1100,7 +1121,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
       ? `${listOpen}|${summary.lead.key}|${summary.badges.map((b) => b.label).join("|")}`
       : "",
   );
-  if (!summary && !sheet && ownQueued.length === 0) return null;
+  if (!summary && !sheet && queuedActs.length === 0) return null;
   const toggle = (
     next: "timeline" | "list" | null,
     opener: HTMLElement | null = null,
@@ -1183,8 +1204,8 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
         />
       )}
       {/* With a track the line lives in the tray; while it is closed, a short one keeps Undo here. */}
-      {pane && !open && <AeQueuedAnswers queued={ownQueued} inBar short />}
-      {!pane && <AeQueuedAnswers queued={ownQueued} inBar />}
+      {pane && !open && <AeQueuedAnswers queued={queuedActs} inBar short />}
+      {!pane && <AeQueuedAnswers queued={queuedActs} inBar />}
       {!pane && othersWaiting > 0 && (
         <AeYourMovePill
           ref={trackRef}
@@ -1299,7 +1320,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           data-testid="ae-dock-tray"
           data-ae-tray={timelineOpen ? "timeline" : "dock"}
         >
-          {pane && <AeQueuedAnswers queued={ownQueued} />}
+          {pane && <AeQueuedAnswers queued={queuedActs} />}
           <div
             ref={scrollerRef}
             className={
@@ -1371,7 +1392,11 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
                   popups={popups}
                   handedOff={
                     showHanded && sessionId ? (
-                      <AeHandedOffBand sessionId={sessionId} handed={handed} />
+                      <AeHandedOffBand
+                        sessionId={sessionId}
+                        handed={handed}
+                        onAnswered={(id) => answeredInBand.current.add(id)}
+                      />
                     ) : undefined
                   }
                   heading={<h2 className={cn(TRAY_HEADING, "pt-1")}>Timeline</h2>}

@@ -521,10 +521,11 @@ describe("Grouping > Family", () => {
 
   describe("a nested handoff chat with an open helper", () => {
     const lead = sid("Role routing build");
-    const show = (helper: Partial<Conversation> = {}) => {
+    const show = (helper: Partial<Conversation> = {}, handoff: Partial<Conversation> = {}) => {
+      const labels = { "ae.orch": "1", "ae.opened_by": lead, ...handoff.labels };
       const rows = [
         ...ROWS,
-        row("Handoff", 45, { "ae.orch": "1", "ae.opened_by": lead }),
+        { ...row("Handoff", 45), ...handoff, labels },
         { ...row("Handoff helper", 44, { "ae.orch": sid("Handoff") }), ...helper },
       ];
       useConvMock.mockImplementation(() => conversationPage(rows));
@@ -573,6 +574,19 @@ describe("Grouping > Family", () => {
       fireEvent.click(chip());
       expect(item.queryByTestId("session-state-badge")).toBeNull();
       expect(chip().className).not.toContain("mr-4");
+    });
+
+    it("keeps a waiting helper in view once its handoff chat is closed", () => {
+      show({ pending_elicitations_count: 1 }, { labels: { "ae.status": "reference" } });
+      expect(rowItem("Handoff")).toBeNull();
+      expect(within(rowItem("Handoff helper")).getByTestId("session-state-badge")).toBeTruthy();
+      expect(screen.queryByTestId("ae-nested-fold")).toBeNull();
+    });
+
+    it("puts no marker on the opener for a handoff chat's question while the family is open", () => {
+      show({}, { pending_elicitations_count: 1 });
+      expect(within(rowItem("Handoff")).getByTestId("session-state-badge")).toBeTruthy();
+      expect(within(rowItem("Role routing build")).queryByTestId("session-state-badge")).toBeNull();
     });
   });
 

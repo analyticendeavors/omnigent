@@ -88,6 +88,23 @@ describe("AeHandedOffBand", () => {
     expect(screen.getByRole("heading").className).toContain("text-muted-foreground");
   });
 
+  it("keeps the asked status and the chat's extra words grey too; the kind tag stays amber", () => {
+    show(
+      handedOf([
+        item({ explain_asked: true }),
+        { ...OLDER, more: "Both fit.", explain_asked: true },
+      ]),
+    );
+    for (const id of ["ae-q-explain-status", "ae-q-explain-status-q"]) {
+      expect(cardOf("card_lights").getByTestId(id).className).not.toMatch(/amber|e8a23a/);
+    }
+    fireEvent.click(cardOf("card_door").getByTestId("ae-q-explain"));
+    const more = cardOf("card_door").getByTestId("ae-q-more");
+    expect(more.outerHTML).toContain("Asked the chat to explain");
+    expect(more.outerHTML).not.toMatch(/amber|e8a23a/);
+    expect(cardOf("card_door").getByTestId("ae-q-kind").className).toMatch(/amber|e8a23a/);
+  });
+
   it("answers a card in place by its own id", async () => {
     show(handedOf([item(), OLDER]));
     fireEvent.click(cardOf("card_door").getByRole("button", { name: "Back" }));
