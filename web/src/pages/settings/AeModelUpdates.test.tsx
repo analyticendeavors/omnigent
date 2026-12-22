@@ -394,6 +394,35 @@ describe("the update nudge in the preset editor", () => {
       expect(screen.queryByTestId("ae-model-updated-reviewer:0")).not.toBeInTheDocument();
     });
 
+    it("keeps the Undo on its reviewer when a removal and an addition are discarded", async () => {
+      render(<Editor roles={THREE} />);
+      await press(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
+      const updated = latest;
+      fireEvent.click(screen.getByRole("button", { name: "Remove Reviewer 1" }));
+      // An added reviewer brings the list back to three, then Discard puts the saved list back.
+      const added = latest.roles.reviewer as { mode: "multi"; reviewers: unknown[] };
+      act(() =>
+        setLatest({
+          ...latest,
+          roles: {
+            ...latest.roles,
+            reviewer: {
+              ...added,
+              reviewers: [
+                ...added.reviewers,
+                { mode: "fixed", model: "claude-haiku-5-5", effort: "low" },
+              ],
+            },
+          } as AeRoleTable,
+        }),
+      );
+      act(() => setLatest(JSON.parse(JSON.stringify(updated)) as AeRoleDraft));
+      expect(screen.getByTestId("ae-model-updated-reviewer:1")).toHaveTextContent(
+        "Was GPT-5.6-Sol",
+      );
+      expect(screen.queryByTestId("ae-model-updated-reviewer:0")).not.toBeInTheDocument();
+    });
+
     it("drops the Undo when the updated reviewer is removed, and gives none to the next one", async () => {
       render(<Editor roles={THREE} />);
       await press(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));

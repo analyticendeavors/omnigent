@@ -181,15 +181,30 @@ export function AeRolesSettingsSection() {
     const shown = drafts[target.id]?.roles ?? target.roles;
     const sameList =
       aeReviewerList(shown.reviewer).length === aeReviewerList(target.roles.reviewer).length;
-    const savable = changes.every((c) => {
-      const row = aeRowAt(target.roles, c.key);
+    const same = (key: string, row: unknown) => {
+      const at = aeRowAt(target.roles, key);
       return (
-        (sameList || !c.key.startsWith("reviewer:")) &&
-        row !== null &&
-        JSON.stringify(row) === JSON.stringify(c.from)
+        (sameList || !key.startsWith("reviewer:")) &&
+        at !== null &&
+        JSON.stringify(at) === JSON.stringify(row)
       );
-    });
-    if (!savable) {
+    };
+    // Already saved that way (the row was picked back to an older model and not saved): the
+    // draft simply returns to what is saved, with nothing to save and nothing to undo.
+    if (changes.every((c) => same(c.key, c.to))) {
+      setDrafts((all) => {
+        const current = all[target.id];
+        if (!current) return all;
+        const next = { ...current, roles: onto(current.roles) };
+        if (!aeSameRoles(next, { roles: target.roles, rules: target.rules }))
+          return { ...all, [target.id]: next };
+        const { [target.id]: _dropped, ...rest } = all;
+        return rest;
+      });
+      showToast(`${message} That is what is saved.`);
+      return false;
+    }
+    if (!changes.every((c) => same(c.key, c.from))) {
       setDrafts((all) => {
         const current = all[target.id] ?? { roles: target.roles, rules: target.rules };
         return { ...all, [target.id]: { ...current, roles: onto(current.roles) } };
@@ -197,7 +212,7 @@ export function AeRolesSettingsSection() {
       showToast(
         changes.length === 1
           ? `${message} Not saved yet, because that row also has unsaved edits; press Save to keep it.`
-          : `${message} Not saved yet, because those rows also have unsaved edits; press Save to keep them.`,
+          : `${message} Not saved yet, because some of those rows also have unsaved edits; press Save to keep them.`,
       );
       return "draft";
     }

@@ -117,26 +117,39 @@ export function useAeModelUpdates(
   const [record, setRecord] = useState<Record_>({ presetId, roles, done: {} });
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  // Follow the slots when the reviewer list grows or shrinks (a removal, or Discard bringing a
-  // removed one back): same object, or failing that the same content, in its new place. A
-  // record whose slot is gone is dropped.
+  // Follow the slots whenever the reviewer list changes (a removal, an edit, a save, or Discard
+  // bringing a removed one back): the same object anywhere, else the same content in the same
+  // place, else the same content elsewhere, else (when the length is unchanged, so an edit in
+  // place) the same place. A record whose slot is gone is dropped.
   if (record.presetId !== presetId || record.roles !== roles) {
     let mine = record.done[presetId] ?? {};
     const was = aeReviewerList(record.roles.reviewer);
     const now = aeReviewerList(roles.reviewer);
-    if (record.presetId === presetId && now.length !== was.length) {
+    const changed = now.length !== was.length || now.some((row, i) => row !== was[i]);
+    if (record.presetId === presetId && changed) {
       const taken = new Set<number>();
-      const find = (row: unknown) => {
-        const free = (i: number) => !taken.has(i);
-        let at = now.findIndex((r, i) => free(i) && r === row);
-        if (at < 0) at = now.findIndex((r, i) => free(i) && rowText(r) === rowText(row));
-        if (at >= 0) taken.add(at);
-        return at;
+      const free = (i: number) => i >= 0 && i < now.length && !taken.has(i);
+      const find = (from: number) => {
+        const row = was[from];
+        const tries = [
+          () => now.findIndex((r, i) => free(i) && r === row),
+          () => (free(from) && rowText(now[from]) === rowText(row) ? from : -1),
+          () => now.findIndex((r, i) => free(i) && rowText(r) === rowText(row)),
+          () => (now.length === was.length && free(from) ? from : -1),
+        ];
+        for (const attempt of tries) {
+          const at = attempt();
+          if (at >= 0) {
+            taken.add(at);
+            return at;
+          }
+        }
+        return -1;
       };
       mine = Object.fromEntries(
         Object.entries(mine).flatMap(([key, entry]) => {
           if (!key.startsWith("reviewer:")) return [[key, entry]];
-          const at = find(was[Number(key.slice(9))]);
+          const at = find(Number(key.slice(9)));
           return at < 0 ? [] : [[`reviewer:${at}`, { ...entry, key: `reviewer:${at}` }]];
         }),
       );

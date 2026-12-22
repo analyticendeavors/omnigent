@@ -744,6 +744,67 @@ describe("AeRolesSettingsSection", () => {
       expect(puts()[0].presets[1].roles.builder).toEqual(fixed(SONNET_NEW, "high"));
     });
 
+    it("saves nothing and offers no Undo when the update is what is already saved", async () => {
+      const onNew = {
+        ...BALANCED,
+        roles: { ...BALANCED.roles, builder: fixed(SONNET_NEW, "medium") },
+      };
+      serve(stateOf({ revision: 4, presets: [SAVE_TOKENS, onNew, YOLO] }));
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      fireEvent.click(modelTrigger("Builder"));
+      const tree = within(screen.getByRole("tree"));
+      const older = tree.queryAllByRole("treeitem", { name: /^Older models, collapsed/ });
+      if (older[0]) fireEvent.click(older[0]);
+      fireEvent.click(tree.getByRole("treeitem", { name: /^Sonnet( 5\.5)?$/ }));
+      expect(editor().getByRole("button", { name: "Save" })).toBeEnabled();
+      fireEvent.click(editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      await waitFor(() =>
+        expect(mocks.showToast).toHaveBeenCalledWith(
+          "Builder now on Sonnet 5.6. That is what is saved.",
+        ),
+      );
+      expect(puts()).toHaveLength(0);
+      expect(editor().getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Undo the update of Builder" })).toBeNull();
+    });
+
+    it("changes only the draft when Update all meets one row with unsaved edits", async () => {
+      serve(stateOf({ revision: 4 }));
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      const builderEffort = editor().getByRole("radiogroup", { name: "Builder effort" });
+      fireEvent.click(within(builderEffort).getByRole("radio", { name: "High" }));
+      fireEvent.click(editor().getByTestId("ae-model-update-all"));
+      await waitFor(() =>
+        expect(mocks.showToast).toHaveBeenCalledWith(
+          "2 models updated. Not saved yet, because some of those rows also have unsaved edits; press Save to keep them.",
+        ),
+      );
+      expect(puts()).toHaveLength(0);
+      expect(modelTrigger("Builder")).toHaveTextContent("Sonnet 5.6");
+      expect(modelTrigger("Reviewer")).toHaveTextContent("Sonnet 5.6");
+    });
+
+    it("changes only the draft when the reviewer list has unsaved changes", async () => {
+      const two = {
+        mode: "multi" as const,
+        reviewers: [fixed(SONNET, "medium"), fixed(HAIKU, "low")],
+      };
+      const balanced = { ...BALANCED, roles: { ...BALANCED.roles, reviewer: two } };
+      serve(stateOf({ revision: 4, presets: [SAVE_TOKENS, balanced, YOLO] }));
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      fireEvent.click(editor().getByRole("button", { name: "Remove Reviewer 2" }));
+      fireEvent.click(editor().getByRole("button", { name: /^Update Reviewer to Sonnet 5\.6/ }));
+      await waitFor(() =>
+        expect(mocks.showToast).toHaveBeenCalledWith(
+          "Reviewer now on Sonnet 5.6. Not saved yet, because that row also has unsaved edits; press Save to keep it.",
+        ),
+      );
+      expect(puts()).toHaveLength(0);
+    });
+
     it("puts back only the draft when the saved row has since changed", async () => {
       serve(stateOf({ revision: 4 }));
       renderSection();

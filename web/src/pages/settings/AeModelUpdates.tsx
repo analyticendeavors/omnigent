@@ -72,7 +72,9 @@ export function AeUpdateChip({
         type="button"
         disabled={disabled}
         aria-label={`Update ${name} to ${update.toLabel}${update.note ? `. ${update.note}` : ""}`}
-        onClick={() => state.update(rowKey)}
+        onClick={(event) => {
+          if (event.detail <= 1) state.update(rowKey);
+        }}
         className={ACTION}
       >
         Update
@@ -133,7 +135,9 @@ export function AeUpdateBanner({
               disabled={disabled}
               aria-label={`Update all: ${changeText(state.pending)}`}
               title={changeText(state.pending)}
-              onClick={state.updateAll}
+              onClick={(event) => {
+                if (event.detail <= 1) state.updateAll();
+              }}
               className={ACTION}
             >
               Update all
