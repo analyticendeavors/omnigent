@@ -190,7 +190,10 @@ export async function aeRunLookPress(
     if (was.scope === scope) {
       store({ ...was, failure: null, ...changed, act: null, actedAt: Date.now() });
       onTaken?.();
-    } else store({ ...was, act: null });
+    } else {
+      store({ ...was, act: null });
+      if (press.act === "yes") showToast(AE_LOOK_OVERTAKEN, { duration: AE_REFUSAL_TOAST_MS });
+    }
   } catch (error: unknown) {
     refused = true;
     const failure = refusalOf(error, press.act, press.binding);

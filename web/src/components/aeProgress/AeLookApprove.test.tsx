@@ -1159,6 +1159,77 @@ describe("AeLookApprove: a press never looks dead", () => {
     ]);
   });
 
+  it("says so when a yes the server stored was overtaken by new commits", async () => {
+    const post = held();
+    routes({ post: post.answer });
+    const client = newClient();
+    const view = render(show(client));
+    fireEvent.click(await screen.findByTestId("ae-q-look-merge"));
+    view.rerender(show(client, { sha: "e".repeat(40) }));
+    await act(tick);
+    post.release(json(200, { sha: SHA, at: 1_765_500_000, covers_look: true }));
+    await waitFor(() => expect(screen.getByTestId("ae-q-look-approve")).toBeEnabled());
+    expect(toasts.seen).toEqual([
+      "New commits arrived while your press was on its way, so it does not count for them. Look again, then press again.",
+    ]);
+  });
+
+  it("reads the pull request again after a refused yes, however fresh the last read", async () => {
+    let card = { state: "open", draft: false };
+    routes({ post: refusal(DRAFT_REFUSAL) });
+    withPull(() => card);
+    // The app's own client keeps a read for 30 s.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+    });
+    render(show(client));
+    const merge = await screen.findByTestId("ae-q-look-merge");
+    await waitFor(() => expect(calls(PR_READ_URL)).toHaveLength(1));
+    card = { state: "open", draft: true };
+    fireEvent.click(merge);
+    await screen.findByTestId("ae-q-look-error");
+    await waitFor(() => expect(merge).toBeDisabled());
+    expect(screen.getByTestId("ae-q-look-help").textContent).toBe(DRAFT_HELP);
+  });
+
+  it("brings a press's line and its outcome into view, and nothing on a plain draw", async () => {
+    const seen: (string | undefined)[] = [];
+    const had = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrolled(this: HTMLElement) {
+      seen.push(this.dataset.testid);
+    };
+    try {
+      let post = held();
+      routes({ post: () => post.answer() });
+      const client = newClient();
+      const view = render(show(client));
+      const press = async () => {
+        await waitFor(() => expect(screen.getByTestId("ae-q-look-merge")).toBeEnabled());
+        fireEvent.click(screen.getByTestId("ae-q-look-merge"));
+        await screen.findByTestId("ae-q-look-pending");
+      };
+      await press();
+      expect(seen).toEqual(["ae-q-look-pending"]);
+      post.release(refusal("Refused here."));
+      await screen.findByTestId("ae-q-look-error");
+      expect(seen).toEqual(["ae-q-look-pending", "ae-q-look-error"]);
+      // Drawn again with the refusal stored, and read again: no press, no scroll.
+      view.unmount();
+      render(show(client));
+      await screen.findByTestId("ae-q-look-merge");
+      expect(screen.getByTestId("ae-q-look-error")).toBeTruthy();
+      await act(() => client.refetchQueries({ queryKey: ["ae-pr"] }));
+      expect(seen).toHaveLength(2);
+      post = held();
+      await press();
+      post.release(json(200, { sha: SHA, at: 1_765_500_000, covers_look: true }));
+      await screen.findByTestId("ae-q-look-armed");
+      expect(seen.slice(2)).toEqual(["ae-q-look-pending", "ae-q-look-armed"]);
+    } finally {
+      Element.prototype.scrollIntoView = had;
+    }
+  });
+
   it("never shows one card's refusal on another card or another pull request", async () => {
     routes({ post: refusal("Refused here.") });
     const client = newClient();

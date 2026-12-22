@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GitMergeIcon, GitPullRequestIcon } from "lucide-react";
 import { AE_BTN, AE_BTN_MAIN, AE_BTN_OTHER } from "@/lib/aeButtonLook";
@@ -35,6 +35,7 @@ import {
   aeRunLookPress,
   useAeLookPress,
 } from "@/lib/aeProgressLookPress";
+import { useAeLookInView } from "@/lib/aeProgressLookInView";
 import { type AeBranchUpdate, aeBranchUpdatePending } from "@/lib/aeActionDock";
 import { AE_PR_POLL_MS, type AePrCard, fetchAePrCard } from "@/lib/aePrs";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
@@ -102,6 +103,8 @@ export function AeLookApprove({
   const press = useAeLookPress(cardId, aeLookScope(binding));
   const { unsure, actedAt, done, yes: localYes } = press;
   const busy = press.act !== null;
+  const root = useRef<HTMLDivElement>(null);
+  const followPress = useAeLookInView(root, busy);
   const pullKey = ["ae-pr", binding.repo, binding.number] as const;
   const gate = useQuery({
     queryKey: gateKey(binding),
@@ -111,7 +114,8 @@ export function AeLookApprove({
     staleTime: 30_000,
   });
 
-  const run = (act: AeLookAct, work: () => Promise<AeLookTaken>) =>
+  const run = (act: AeLookAct, work: () => Promise<AeLookTaken>) => {
+    followPress();
     void aeRunLookPress(client, { cardId, binding, act }, work, (refused) => {
       void client.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
       void client.invalidateQueries({ queryKey: gateKey(binding) });
@@ -125,10 +129,13 @@ export function AeLookApprove({
             client.fetchQuery({
               queryKey: pullKey,
               queryFn: () => fetchAePrCard(binding.repo, binding.number, true),
+              // The app keeps a read for 30 s, and would hand that one back here.
+              staleTime: 0,
             }),
           )
           .catch(() => {});
     });
+  };
   const approve = () => {
     if (done || answered) return;
     run("approve", async () => {
@@ -279,6 +286,7 @@ export function AeLookApprove({
 
   return (
     <div
+      ref={root}
       className="mt-1.5 mb-2"
       data-testid="ae-q-look"
       data-form={own ? "own" : yes !== null ? "armed" : offer ? "merge" : "plain"}
