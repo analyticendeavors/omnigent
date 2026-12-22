@@ -184,6 +184,28 @@ function renderCards(
 }
 
 describe("AeQuestionCards", () => {
+  it("draws a web link in a card's words, its extra words and a row as a named link", () => {
+    const release = "https://github.com/o/widgets/actions/workflows/release.yml";
+    const text = `Start the practice run: open ${release} signed in, press Run workflow.`;
+    renderCards([
+      item({ text, kind: "task", choices: [], more: `See ${release}.` }),
+      item({ ...OWNERS, text: `Who owns ${release}?` }),
+    ]);
+    const card = screen.getByTestId("ae-q-card");
+    const link = within(card).getByRole("link", { name: "widgets - release.yml" });
+    expect(link).toHaveAttribute("href", release);
+    expect(link).toHaveAttribute("target", "_blank");
+    fireEvent.click(within(card).getByTestId("ae-q-explain"));
+    expect(within(screen.getByTestId("ae-q-more")).getByRole("link")).toHaveAttribute(
+      "href",
+      release,
+    );
+    expect(within(screen.getByTestId("ae-q-row")).getByRole("link")).toHaveAttribute(
+      "href",
+      release,
+    );
+  });
+
   it("shows the newest question in full and the rest as rows", () => {
     renderCards([item({}), TASK]);
     expect(screen.getByText("Waiting on you · 2")).toBeTruthy();
