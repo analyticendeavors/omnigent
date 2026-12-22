@@ -634,3 +634,63 @@ describe("Apply all", () => {
     expect(summary).toHaveClass("text-destructive");
   });
 });
+
+describe("Undo window and History", () => {
+  it("an applied one inside the window says until when Undo lasts", async () => {
+    serve({
+      suggestions: [
+        suggestion({
+          status: "applied",
+          can_apply: false,
+          can_undo: true,
+          undo_until: "2099-01-02T16:10:00Z",
+        }),
+      ],
+    });
+    mount(stateOf({ insights: ON }));
+    const row = await screen.findByTestId("ae-preset-suggestion-sg_1");
+    expect(row).toHaveTextContent(/Undo until Jan\s[12], \d/);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(screen.queryByTestId("ae-preset-history")).toBeNull();
+  });
+
+  it("folds finished ones into a closed History, grouped by preset, with no buttons", async () => {
+    serve({
+      suggestions: [
+        suggestion({ id: "live" }),
+        suggestion({
+          id: "old",
+          status: "applied",
+          can_apply: false,
+          can_undo: false,
+          done_at: "2026-12-21T10:00:00Z",
+          history_text: "Builder: Opus 5.5 to Sonnet 5.5",
+        }),
+        suggestion({
+          id: "gone",
+          preset_title: "Solo",
+          status: "dismissed",
+          can_apply: false,
+          done_at: "2026-12-07T10:00:00Z",
+        }),
+      ],
+    });
+    mount(stateOf({ insights: ON }));
+    await screen.findByTestId("ae-preset-suggestion-live");
+    expect(screen.queryByTestId("ae-preset-suggestion-old")).toBeNull();
+    const toggle = screen.getByRole("button", { name: /History\s*2 earlier changes/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("ae-preset-history-old")).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const old = screen.getByTestId("ae-preset-history-old");
+    expect(old).toHaveTextContent("Builder: Opus 5.5 to Sonnet 5.5");
+    expect(old).toHaveTextContent("Applied");
+    expect(screen.getByTestId("ae-preset-history-gone")).toHaveTextContent("Dismissed");
+    expect(screen.getByRole("list", { name: "Deep debug history" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Solo history" })).toBeInTheDocument();
+    // Only the live one keeps buttons.
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Apply" })).toHaveLength(1);
+  });
+});
