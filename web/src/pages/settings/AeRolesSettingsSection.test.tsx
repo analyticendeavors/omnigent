@@ -9,7 +9,12 @@ import type { AeRolePreset, AeRolesState } from "@/lib/aeRoles";
 import { AE_SETTING_HINTS, type AeSettingHintId } from "@/lib/aeSettingHints";
 import type * as AeTablerIconModule from "@/lib/aeTablerIcon";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), showToast: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  showToast: vi.fn(),
+  /** Host models added for one test, such as a newer Sonnet that brings the Update chips. */
+  extraModels: [] as { id: string; model: string; displayName: string }[],
+}));
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
 vi.mock("@/components/ui/toast", () => ({ showToast: mocks.showToast }));
 vi.mock("@/hooks/useIsAdmin", () => ({ useIsAdmin: () => false }));
@@ -34,6 +39,7 @@ vi.mock("@/hooks/useHosts", () => ({
       { id: "claude-fable-5-1[1m]", model: "claude-fable-5-1", displayName: "Fable" },
       { id: "opus", model: "claude-opus-5-5", displayName: "Opus" },
       { id: "haiku", model: "claude-haiku-5-5", displayName: "Haiku" },
+      ...mocks.extraModels,
     ],
     isError: false,
     isFetching: false,
@@ -163,6 +169,7 @@ function editor() {
 beforeEach(() => {
   mocks.fetch.mockReset();
   mocks.showToast.mockReset();
+  mocks.extraModels = [];
 });
 
 afterEach(cleanup);
@@ -663,5 +670,106 @@ describe("AeRolesSettingsSection", () => {
       reviewers: [fixed(SONNET, "medium"), fixed(OPUS, "high")],
     });
     expect(JSON.stringify(body.presets)).not.toContain("persona");
+  });
+
+  describe("model Update saves at once", () => {
+    const SONNET_NEW = "claude-sonnet-5-6";
+    beforeEach(() => {
+      mocks.extraModels = [{ id: "sonnet-5-6", model: SONNET_NEW, displayName: "Sonnet 5.6" }];
+    });
+
+    it("saves the preset on Update, says so, and saves again on Undo", async () => {
+      serve(stateOf({ revision: 4 }));
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      fireEvent.click(editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(puts()[0].presets[1].roles.builder).toEqual(fixed(SONNET_NEW, "medium"));
+      expect(puts()[0].presets[1].roles.planner).toEqual(BALANCED.roles.planner);
+      await waitFor(() =>
+        expect(mocks.showToast).toHaveBeenCalledWith("Builder now on Sonnet 5.6."),
+      );
+      // Nothing is left to save: the Save button stays off.
+      expect(editor().getByRole("button", { name: "Save" })).toBeDisabled();
+      fireEvent.click(await screen.findByRole("button", { name: "Undo the update of Builder" }));
+      await waitFor(() => expect(puts()).toHaveLength(2));
+      expect(puts()[1].presets[1].roles.builder).toEqual(fixed(SONNET, "medium"));
+      expect(puts()[1].revision).toBe(5);
+    });
+
+    it("keeps other unsaved edits as a draft and saves only the update", async () => {
+      serve(stateOf({ revision: 4 }));
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      const helperEffort = editor().getByRole("radiogroup", { name: "Helper effort" });
+      fireEvent.click(within(helperEffort).getByRole("radio", { name: "Medium" }));
+      fireEvent.click(editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      // Saved: the update only. The Helper edit is still unsaved, and the screen shows both.
+      expect(puts()[0].presets[1].roles.helper).toEqual(BALANCED.roles.helper);
+      expect(puts()[0].presets[1].roles.builder).toEqual(fixed(SONNET_NEW, "medium"));
+      await waitFor(() => expect(editor().getByRole("button", { name: "Save" })).toBeEnabled());
+      expect(
+        within(editor().getByRole("radiogroup", { name: "Helper effort" })).getByRole("radio", {
+          name: "Medium",
+        }),
+      ).toHaveAttribute("aria-checked", "true");
+      expect(modelTrigger("Builder")).toHaveTextContent("Sonnet 5.6");
+      fireEvent.click(editor().getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(puts()).toHaveLength(2));
+      expect(puts()[1].presets[1].roles).toEqual({
+        ...BALANCED.roles,
+        builder: fixed(SONNET_NEW, "medium"),
+        helper: fixed(HAIKU, "medium"),
+      });
+    });
+
+    it("ignores a second click while the save runs, so a double click cannot undo", async () => {
+      let release: () => void = () => {};
+      serve(stateOf({ revision: 4 }));
+      const answer = mocks.fetch.getMockImplementation()!;
+      mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === "PUT")
+          await new Promise<void>((done) => {
+            release = done;
+          });
+        return answer(url, init);
+      });
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      const chip = editor().getByTestId("ae-model-chip-builder");
+      fireEvent.click(within(chip).getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      await waitFor(() =>
+        expect(
+          editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }),
+        ).toBeDisabled(),
+      );
+      fireEvent.click(editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      release();
+      const undo = await screen.findByRole("button", { name: "Undo the update of Builder" });
+      expect(puts()).toHaveLength(1);
+      expect(undo).toBeEnabled();
+    });
+
+    it("keeps the Undo chip after switching to another preset and back", async () => {
+      serve(stateOf({ revision: 4 }));
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      fireEvent.click(editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      await screen.findByRole("button", { name: "Undo the update of Builder" });
+      const open = (title: string) => {
+        if (!screen.queryByTestId("ae-roles-list"))
+          fireEvent.click(screen.getByRole("button", { name: "All presets" }));
+        const list = within(screen.getByTestId("ae-roles-list"));
+        fireEvent.click(list.getByRole("button", { name: new RegExp(`^${title}`) }));
+      };
+      open("Save tokens");
+      await screen.findByRole("heading", { name: "Save tokens" });
+      open("Balanced");
+      await screen.findByRole("heading", { name: "Balanced" });
+      expect(
+        screen.getByRole("button", { name: "Undo the update of Builder" }),
+      ).toBeInTheDocument();
+    });
   });
 });

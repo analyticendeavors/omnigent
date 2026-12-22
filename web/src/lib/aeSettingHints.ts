@@ -142,12 +142,12 @@ export const AE_SETTING_HINTS = {
   },
   "nudge.update": {
     label: "Update to a newer model",
-    hint: "Switches this row to the newer model in the same family and keeps its effort. Undo puts it back. Nothing changes until you click.",
+    hint: "Switches this row to the newer model in the same family, keeps its effort and saves at once. Undo puts it back and saves.",
     source: "tooltip",
   },
   "nudge.update_all": {
     label: "Update all",
-    hint: "Switches every listed row to its newer model, each keeping its effort. Undo all puts them back. Nothing is saved until you press Save.",
+    hint: "Switches every listed row to its newer model, each keeping its effort, and saves at once. Undo all puts them back.",
     source: "tooltip",
   },
   "roles.apply_start_on": {

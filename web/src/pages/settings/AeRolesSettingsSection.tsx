@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { showToast } from "@/components/ui/toast";
 import { useAeRoles, useAeRolesSave } from "@/hooks/useAeRoles";
 import { useAeRoleModels } from "@/hooks/useAeRoleModels";
+import type { AeSaveRows } from "@/hooks/useAeModelUpdates";
 import {
   AE_PRESET_LIMIT,
   type AeRolePreset,
@@ -158,6 +159,29 @@ export function AeRolesSettingsSection() {
     }
   };
 
+  // A model Update or its Undo saves at once (2026-12-22, vote roles-update-save-r1): the change
+  // goes into the saved preset, and into any unsaved draft so the screen keeps showing it; a
+  // draft that then matches what was saved is dropped. Other draft edits stay unsaved.
+  const saveRows: AeSaveRows = async (change, message) => {
+    const target = open;
+    const roles = change(target.roles);
+    if (roles === target.roles) return false;
+    const ok = await commit(aeReplacePreset(state, { ...target, roles }), message);
+    if (ok) {
+      setDrafts((all) => {
+        const current = all[target.id];
+        if (!current) return all;
+        const next = { ...current, roles: change(current.roles) };
+        if (aeSameRoles(next, { roles, rules: target.rules })) {
+          const { [target.id]: _dropped, ...rest } = all;
+          return rest;
+        }
+        return { ...all, [target.id]: next };
+      });
+    }
+    return ok;
+  };
+
   const submitForm = async (details: AePresetDetails) => {
     const meta = {
       title: details.title,
@@ -269,6 +293,7 @@ export function AeRolesSettingsSection() {
           onChange={(next) => setDrafts((d) => ({ ...d, [open.id]: next }))}
           onRevert={() => dropDraft(open.id)}
           onSave={() => void saveDraft()}
+          onSaveRows={saveRows}
           onMakeDefault={() =>
             void commit({ ...state, default_preset: open.id }, `${open.title} is now your default.`)
           }

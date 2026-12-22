@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import type { AeSettingHintId } from "@/lib/aeSettingHints";
 import type { AeRoleModelChoice } from "@/hooks/useAeRoleModels";
 import { useAeCodexCatalog } from "@/hooks/useAeCodexCatalog";
-import { useAeModelUpdates } from "@/hooks/useAeModelUpdates";
+import { type AeSaveRows, useAeModelUpdates } from "@/hooks/useAeModelUpdates";
 import { useAeReviewerAgents } from "@/hooks/useAeReviewerAgents";
 import {
   AE_AUTO_RAISES_MAX,
@@ -181,6 +181,7 @@ export function AeRolesEditor({
   onChange,
   onRevert,
   onSave,
+  onSaveRows,
   onMakeDefault,
   onEdit,
   onDuplicate,
@@ -201,6 +202,8 @@ export function AeRolesEditor({
   onChange: (draft: AeRoleDraft) => void;
   onRevert: () => void;
   onSave: () => void;
+  /** Saves a model Update or its Undo at once, to the saved preset and any draft. */
+  onSaveRows: AeSaveRows;
   onMakeDefault: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
@@ -210,13 +213,12 @@ export function AeRolesEditor({
     onChange({ ...draft, roles: { ...draft.roles, [role]: setting } });
   const setRules = (rules: Partial<AeRoleRules>) =>
     onChange({ ...draft, rules: { ...draft.rules, ...rules } });
-  // The update nudge: a chip per row on an older model, never applied without a click.
+  // The update nudge: a chip per row on an older model, never applied without a click; a click
+  // saves at once.
   const agents = useAeReviewerAgents(undefined, aeRoleAgents(draft.roles));
   const codex = useAeCodexCatalog(agents);
   const claudeIds = useMemo(() => models.map((m) => m.value), [models]);
-  const updates = useAeModelUpdates(preset.id, draft.roles, claudeIds, codex.rows, (roles) =>
-    onChange({ ...draft, roles }),
-  );
+  const updates = useAeModelUpdates(preset.id, draft.roles, claudeIds, codex.rows, onSaveRows);
   return (
     <div data-testid="ae-roles-editor" className="flex flex-col">
       <div className="flex flex-wrap items-start justify-between gap-3 pb-3">

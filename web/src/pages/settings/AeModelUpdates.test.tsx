@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AE_SETTING_HINTS, AE_HINT_MAX, type AeSettingHintId } from "@/lib/aeSettingHints";
@@ -95,6 +95,9 @@ const PRESET: AeRolePreset = {
 };
 
 let latest: AeRoleDraft;
+/** The toast line of each save the chips asked for, and whether the next save succeeds. */
+const saves: string[] = [];
+const save = { ok: true };
 function Editor({ roles = ROLES }: { roles?: AeRoleTable }) {
   const [draft, setDraft] = useState<AeRoleDraft>({ roles, rules: PRESET.rules });
   latest = draft;
@@ -113,6 +116,12 @@ function Editor({ roles = ROLES }: { roles?: AeRoleTable }) {
       onChange={setDraft}
       onRevert={() => {}}
       onSave={() => {}}
+      onSaveRows={async (change, message) => {
+        saves.push(message);
+        if (!save.ok) return false;
+        setDraft((d) => ({ ...d, roles: change(d.roles) }));
+        return true;
+      }}
       onMakeDefault={() => {}}
       onEdit={() => {}}
       onDuplicate={() => {}}
@@ -122,6 +131,8 @@ function Editor({ roles = ROLES }: { roles?: AeRoleTable }) {
 }
 
 beforeEach(() => {
+  saves.length = 0;
+  save.ok = true;
   catalog.rows = [
     codexModel("GPT-6-Astra"),
     codexModel("GPT-6-Sol"),
@@ -130,6 +141,13 @@ beforeEach(() => {
   ];
 });
 afterEach(cleanup);
+
+/** Clicks an Update or Undo control and waits for its save to settle. */
+const press = async (el: HTMLElement) => {
+  await act(async () => {
+    fireEvent.click(el);
+  });
+};
 
 /** The model picker's trigger for a role row. */
 const modelTrigger = (role: string) =>
@@ -170,9 +188,9 @@ describe("the update nudge in the preset editor", () => {
     expect(latest.roles).toEqual(ROLES);
   });
 
-  it("updates the model only, keeps the effort, and offers Undo in place of the chip", () => {
+  it("updates the model only, keeps the effort, and offers Undo in place of the chip", async () => {
     render(<Editor />);
-    fireEvent.click(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
+    await press(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
     expect(latest.roles.planner).toEqual({
       mode: "fixed",
       model: "claude-opus-5-6",
@@ -182,20 +200,20 @@ describe("the update nudge in the preset editor", () => {
     expect(done).toHaveTextContent("Was Opus 5.5");
     expect(screen.queryByTestId("ae-model-chip-planner")).not.toBeInTheDocument();
     expect(screen.getByTestId("ae-model-update-banner")).toHaveTextContent("2 newer models");
-    fireEvent.click(within(done).getByRole("button", { name: "Undo the update of Planner" }));
+    await press(within(done).getByRole("button", { name: "Undo the update of Planner" }));
     expect(latest.roles).toEqual(ROLES);
     expect(screen.getByTestId("ae-model-chip-planner")).toBeInTheDocument();
   });
 
-  it("moves a Codex reviewer, keeping an effort the new model offers", () => {
+  it("moves a Codex reviewer, keeping an effort the new model offers", async () => {
     render(<Editor />);
-    fireEvent.click(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
+    await press(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
     expect(latest.roles.reviewer).toMatchObject({
       reviewers: [expect.anything(), { model: "gpt-6-sol", effort: "max" }],
     });
   });
 
-  it("says so in the chip when the new model lacks the effort and falls back to its default", () => {
+  it("says so in the chip when the new model lacks the effort and falls back to its default", async () => {
     catalog.rows = [
       codexModel("GPT-6-Sol", levels("low", "medium", "high")),
       codexModel("GPT-5.6-Sol"),
@@ -203,7 +221,7 @@ describe("the update nudge in the preset editor", () => {
     render(<Editor />);
     const chip = screen.getByTestId("ae-model-chip-reviewer:1");
     expect(chip).toHaveTextContent("GPT-6-Sol, effort Medium");
-    fireEvent.click(within(chip).getByRole("button", { name: /Update Reviewer 2/ }));
+    await press(within(chip).getByRole("button", { name: /Update Reviewer 2/ }));
     expect(latest.roles.reviewer).toMatchObject({
       reviewers: [expect.anything(), { model: "gpt-6-sol", effort: "medium" }],
     });
@@ -212,28 +230,28 @@ describe("the update nudge in the preset editor", () => {
     );
   });
 
-  it("lists what Update all will change, applies every update, and one Undo all reverts the batch", () => {
+  it("lists what Update all will change, applies every update, and one Undo all reverts the batch", async () => {
     render(<Editor />);
     const all = screen.getByTestId("ae-model-update-all");
     expect(all).toHaveAccessibleName(
       "Update all: Opus 5.5 to Opus 5.6, GPT-5.6-Sol to GPT-6-Sol, Sonnet 5.5 to Sonnet 5.6",
     );
-    fireEvent.click(all);
+    await press(all);
     expect(latest.roles.planner).toMatchObject({ model: "claude-opus-5-6", effort: "high" });
     expect(latest.roles.builder).toMatchObject({ model: "claude-sonnet-5-6" });
     expect(screen.queryByTestId("ae-model-update-all")).not.toBeInTheDocument();
     expect(screen.getByTestId("ae-model-update-batch")).toHaveTextContent(
       "Updated 3 models: Opus 5.5 to Opus 5.6, GPT-5.6-Sol to GPT-6-Sol, Sonnet 5.5 to Sonnet 5.6",
     );
-    fireEvent.click(screen.getByTestId("ae-model-undo-all"));
+    await press(screen.getByTestId("ae-model-undo-all"));
     expect(latest.roles).toEqual(ROLES);
     expect(screen.getByTestId("ae-model-update-all")).toBeInTheDocument();
   });
 
-  it("drops a row from the batch when its own Undo is used", () => {
+  it("drops a row from the batch when its own Undo is used", async () => {
     render(<Editor />);
-    fireEvent.click(screen.getByTestId("ae-model-update-all"));
-    fireEvent.click(screen.getByRole("button", { name: "Undo the update of Builder" }));
+    await press(screen.getByTestId("ae-model-update-all"));
+    await press(screen.getByRole("button", { name: "Undo the update of Builder" }));
     expect(latest.roles.builder).toEqual(ROLES.builder);
     expect(screen.getByTestId("ae-model-update-batch")).toHaveTextContent("Updated 2 models");
   });
@@ -276,9 +294,9 @@ describe("the update nudge in the preset editor", () => {
     expect(screen.getByTestId("ae-role-row-builder")).toHaveTextContent("The agent's own model");
   });
 
-  it("drops the Updated note when the row is changed by hand afterwards", () => {
+  it("drops the Updated note when the row is changed by hand afterwards", async () => {
     render(<Editor />);
-    fireEvent.click(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
+    await press(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
     fireEvent.click(modelTrigger("Planner"));
     fireEvent.click(screen.getAllByRole("treeitem", { name: /^Older models, collapsed/ })[0]);
     fireEvent.click(screen.getByRole("treeitem", { name: /haiku/i }));
@@ -297,12 +315,12 @@ describe("the update nudge in the preset editor", () => {
     }
   });
 
-  it("undoes the model only: an effort changed after Update stays", () => {
+  it("undoes the model only: an effort changed after Update stays", async () => {
     render(<Editor />);
-    fireEvent.click(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
+    await press(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
     const planner = screen.getByRole("radiogroup", { name: "Planner effort" });
     fireEvent.click(within(planner).getByRole("radio", { name: "Low" }));
-    fireEvent.click(screen.getByRole("button", { name: "Undo the update of Planner" }));
+    await press(screen.getByRole("button", { name: "Undo the update of Planner" }));
     expect(latest.roles.planner).toEqual({
       mode: "fixed",
       model: "claude-opus-5-5",
@@ -310,23 +328,23 @@ describe("the update nudge in the preset editor", () => {
     });
   });
 
-  it("undoes the effort too when Update left it as it is", () => {
+  it("undoes the effort too when Update left it as it is", async () => {
     render(<Editor />);
-    fireEvent.click(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
-    fireEvent.click(screen.getByRole("button", { name: "Undo the update of Reviewer 2" }));
+    await press(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
+    await press(screen.getByRole("button", { name: "Undo the update of Reviewer 2" }));
     expect(latest.roles.reviewer).toMatchObject({
       reviewers: [expect.anything(), { model: "gpt-5.6-sol", effort: "max" }],
     });
   });
 
-  it("restores the old effort when the new model had moved it to its default", () => {
+  it("restores the old effort when the new model had moved it to its default", async () => {
     catalog.rows = [
       codexModel("GPT-6-Sol", levels("low", "medium", "high")),
       codexModel("GPT-5.6-Sol"),
     ];
     render(<Editor />);
-    fireEvent.click(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
-    fireEvent.click(screen.getByRole("button", { name: "Undo the update of Reviewer 2" }));
+    await press(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
+    await press(screen.getByRole("button", { name: "Undo the update of Reviewer 2" }));
     expect(latest.roles.reviewer).toMatchObject({
       reviewers: [expect.anything(), { model: "gpt-5.6-sol", effort: "max" }],
     });
@@ -345,9 +363,9 @@ describe("the update nudge in the preset editor", () => {
       },
     } as AeRoleTable;
 
-    it("moves an Undo with its slot when an earlier reviewer is removed", () => {
+    it("moves an Undo with its slot when an earlier reviewer is removed", async () => {
       render(<Editor roles={THREE} />);
-      fireEvent.click(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
+      await press(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
       fireEvent.click(screen.getByRole("button", { name: "Remove Reviewer 1" }));
       expect(screen.getByTestId("ae-model-updated-reviewer:0")).toHaveTextContent(
         "Was GPT-5.6-Sol",
@@ -356,9 +374,9 @@ describe("the update nudge in the preset editor", () => {
       expect(screen.getByTestId("ae-model-chip-reviewer:1")).toBeInTheDocument();
     });
 
-    it("drops the Undo when the updated reviewer is removed, and gives none to the next one", () => {
+    it("drops the Undo when the updated reviewer is removed, and gives none to the next one", async () => {
       render(<Editor roles={THREE} />);
-      fireEvent.click(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
+      await press(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
       fireEvent.click(screen.getByRole("button", { name: "Remove Reviewer 2" }));
       expect(screen.queryByText(/^Was /)).not.toBeInTheDocument();
       // The slot that moved up into place 2 is Sonnet 5.5 and still offers its own Update.
@@ -367,17 +385,38 @@ describe("the update nudge in the preset editor", () => {
     });
   });
 
-  it("moves focus to the Undo button and announces the change politely", () => {
+  it("saves each Update and Undo at once, with a line saying what changed", async () => {
     render(<Editor />);
-    fireEvent.click(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
+    await press(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
+    await press(screen.getByRole("button", { name: "Undo the update of Planner" }));
+    await press(screen.getByTestId("ae-model-update-all"));
+    expect(saves).toEqual([
+      "Planner now on Opus 5.6.",
+      "Planner back on Opus 5.5.",
+      "3 models updated and saved.",
+    ]);
+  });
+
+  it("keeps the chip and changes nothing when the save is refused", async () => {
+    save.ok = false;
+    render(<Editor />);
+    await press(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
+    expect(latest.roles).toEqual(ROLES);
+    expect(screen.getByRole("button", { name: "Update Planner to Opus 5.6" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo the update of Planner" })).toBeNull();
+  });
+
+  it("moves focus to the Undo button and announces the change politely", async () => {
+    render(<Editor />);
+    await press(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
     expect(screen.getByRole("button", { name: "Undo the update of Planner" })).toHaveFocus();
     const live = screen.getByRole("status");
     expect(live).toHaveAttribute("aria-live", "polite");
-    expect(live).toHaveTextContent("Planner updated to Opus 5.6");
-    fireEvent.click(screen.getByTestId("ae-model-update-all"));
-    expect(screen.getByRole("status")).toHaveTextContent("2 models updated");
-    fireEvent.click(screen.getByTestId("ae-model-undo-all"));
-    expect(screen.getByRole("status")).toHaveTextContent("2 models restored");
+    expect(live).toHaveTextContent("Planner updated to Opus 5.6 and saved");
+    await press(screen.getByTestId("ae-model-update-all"));
+    expect(screen.getByRole("status")).toHaveTextContent("2 models updated and saved");
+    await press(screen.getByTestId("ae-model-undo-all"));
+    expect(screen.getByRole("status")).toHaveTextContent("2 models restored and saved");
   });
 
   it("gives Update and Undo a wider tap area than the chip", () => {
@@ -414,7 +453,7 @@ describe("the update nudge in the preset editor", () => {
     ).toBeInTheDocument();
   });
 
-  it("stores ultra for a Codex reviewer that moves to a model offering it", () => {
+  it("stores ultra for a Codex reviewer that moves to a model offering it", async () => {
     catalog.rows = [
       codexModel("GPT-6-Sol", levels("low", "medium", "high", "xhigh", "max", "ultra")),
       codexModel("GPT-5.6-Sol"),
@@ -441,7 +480,7 @@ describe("the update nudge in the preset editor", () => {
         }
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Update Reviewer to GPT-6-Sol" }));
+    await press(screen.getByRole("button", { name: "Update Reviewer to GPT-6-Sol" }));
     expect(latest.roles.reviewer).toMatchObject({
       reviewers: [{ model: "gpt-6-sol", effort: "ultra" }],
     });
