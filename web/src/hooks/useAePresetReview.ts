@@ -51,6 +51,12 @@ export interface AePresetSuggestion {
   /** The field it changes no longer holds its "from" value; the server sets can_apply false. */
   stale?: boolean;
   stale_message?: string | null;
+  /** When Undo ends for an applied one (24 hours after Apply); null otherwise. */
+  undo_until?: string | null;
+  /** When it was applied, or last changed. */
+  done_at?: string | null;
+  /** The short line History shows ("Reviewer 2: Sonnet 5.5 to Sonnet 5.6"). */
+  history_text?: string;
 }
 
 export type AePresetReviewAction = "run" | "apply" | "undo" | "dismiss" | "apply-all";

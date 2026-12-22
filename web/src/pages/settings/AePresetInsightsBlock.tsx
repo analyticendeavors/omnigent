@@ -17,6 +17,8 @@ import {
   aeApplyAllSummary,
   aeApplyAllTarget,
 } from "@/lib/aePresetApplyAll";
+import { aeIsPresetHistory, aePresetHistoryGroups, aeUndoUntilText } from "@/lib/aePresetHistory";
+import { AePresetHistory } from "./AePresetHistory";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { showToast } from "@/components/ui/toast";
@@ -56,9 +58,10 @@ export function aeInsightsDay(iso: string | null | undefined): string {
 
 const LIVE = new Set(["open", "applying", "applied", "undoing", "undone"]);
 
-/** The suggestions this block lists: the user's own that are live (open, applied, undone or mid-change). */
+/** The suggestions this block lists: the user's own that are live (open, applied, undone or
+ * mid-change). An applied one whose Undo has ended goes to History instead. */
 export function aeOwnSuggestions(all: AePresetSuggestion[] | undefined): AePresetSuggestion[] {
-  return (all ?? []).filter((s) => s.kind === "own" && LIVE.has(s.status));
+  return (all ?? []).filter((s) => s.kind === "own" && LIVE.has(s.status) && !aeIsPresetHistory(s));
 }
 
 function Row({
@@ -132,6 +135,9 @@ function SuggestionRow({
               <div key={line}>{line}</div>
             ))}
           </div>
+        ) : null}
+        {suggestion.can_undo && aeUndoUntilText(suggestion.undo_until) ? (
+          <div className="mt-1 text-xs text-warning">{aeUndoUntilText(suggestion.undo_until)}</div>
         ) : null}
         {failure || (!skipped && suggestion.stale && suggestion.stale_message) ? (
           <div role="alert" className="mt-1 text-xs text-destructive">
@@ -493,6 +499,7 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
               onAct={(action) => void act(s.id, action)}
             />
           ))}
+          <AePresetHistory groups={aePresetHistoryGroups(suggestionsQuery.data)} />
         </>
       )}
     </div>
