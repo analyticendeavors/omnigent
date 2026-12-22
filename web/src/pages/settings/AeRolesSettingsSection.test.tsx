@@ -845,6 +845,43 @@ describe("AeRolesSettingsSection", () => {
       expect(screen.queryByRole("button", { name: "Undo the update of Builder" })).toBeNull();
     });
 
+    it("drops an older Undo when a single Update returns the row to what is saved", async () => {
+      const onNew = {
+        ...BALANCED,
+        roles: { ...BALANCED.roles, builder: fixed(SONNET_NEW, "medium") },
+      };
+      serve(stateOf({ revision: 4, presets: [SAVE_TOKENS, onNew, YOLO] }));
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      const pickOlder = () => {
+        fireEvent.click(modelTrigger("Builder"));
+        const tree = within(screen.getByRole("tree"));
+        const older = tree.queryAllByRole("treeitem", { name: /^Older models, collapsed/ });
+        if (older[0]) fireEvent.click(older[0]);
+        fireEvent.click(tree.getByRole("treeitem", { name: /^Sonnet( 5\.5)?$/ }));
+      };
+      const effort = (name: string) =>
+        fireEvent.click(
+          within(editor().getByRole("radiogroup", { name: "Builder effort" })).getByRole("radio", {
+            name,
+          }),
+        );
+      pickOlder();
+      effort("High");
+      fireEvent.click(editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      await screen.findByRole("button", { name: "Undo the update of Builder" });
+      pickOlder();
+      effort("Medium");
+      fireEvent.click(editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      await waitFor(() =>
+        expect(mocks.showToast).toHaveBeenCalledWith(
+          "Builder now on Sonnet 5.6. That is what is saved.",
+        ),
+      );
+      expect(puts()).toHaveLength(0);
+      expect(screen.queryByRole("button", { name: "Undo the update of Builder" })).toBeNull();
+    });
+
     it("changes only the draft when Update all meets one row with unsaved edits", async () => {
       serve(stateOf({ revision: 4 }));
       renderSection();

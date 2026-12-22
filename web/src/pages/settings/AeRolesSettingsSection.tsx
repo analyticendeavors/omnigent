@@ -202,7 +202,8 @@ export function AeRolesSettingsSection() {
         return rest;
       });
       showToast(`${message} That is what is saved.`);
-      return false;
+      // Every row is already saved: no Undo, and any older Undo for these rows goes too.
+      return { how: "saved", already: changes.map((c) => c.key) };
     }
     if (!changes.every((c) => same(c.key, c.from))) {
       setDrafts((all) => {
