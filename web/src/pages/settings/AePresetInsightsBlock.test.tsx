@@ -636,6 +636,34 @@ describe("Apply all", () => {
 });
 
 describe("Undo window and History", () => {
+  it("a late Undo keeps the row and its message, even once the server ends Undo", async () => {
+    const message = "Undo ends 24 hours after Apply. Change the preset on the Roles page instead.";
+    const row = suggestion({
+      status: "applied",
+      can_apply: false,
+      can_undo: true,
+      undo_until: "2099-01-02T16:10:00Z",
+    });
+    serve({
+      suggestions: [row],
+      post: {
+        "/v1/ae/preset-suggestions/sg_1/undo": json(
+          { error: { code: "undo_expired", message } },
+          409,
+        ),
+      },
+    });
+    mount(stateOf({ insights: ON }));
+    await screen.findByTestId("ae-preset-suggestion-sg_1");
+    // The next read says Undo is over.
+    Object.assign(row, { can_undo: false, undo_until: "2026-01-01T00:00:00Z" });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
+    expect(screen.getByTestId("ae-preset-suggestion-sg_1")).toBeInTheDocument();
+    expect(screen.queryByTestId("ae-preset-history")).toBeNull();
+  });
+
   it("an applied one inside the window says until when Undo lasts", async () => {
     serve({
       suggestions: [
