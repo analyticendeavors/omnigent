@@ -32,7 +32,7 @@ export function AePresetHistory({ groups }: { groups: AePresetHistoryGroup[] }) 
       {open && (
         <div id={listId} className="border-t border-border pb-2">
           {groups.map((g) => (
-            <div key={g.preset} className="border-t border-border/60 first:border-t-0">
+            <div key={g.key} className="border-t border-border/60 first:border-t-0">
               <div className="px-4 pt-2 pb-0.5 text-xs font-semibold">
                 {g.preset}
                 <span className="ml-1.5 font-normal text-muted-foreground">

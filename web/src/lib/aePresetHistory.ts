@@ -2,7 +2,9 @@
 // preset-history-r1). An applied suggestion keeps its full row and Undo for 24 hours
 // (the server sets `undo_until` and `can_undo`, and refuses a late Undo); after that
 // it, and any dismissed one, folds into a History section at the bottom of the card,
-// grouped by preset, newest first. This file only sorts and words; the server decides.
+// grouped by preset, newest first. This file only sorts and words; the server decides
+// (its `can_undo`, never the browser clock), and the card reads the list again when the
+// nearest `undo_until` passes.
 
 import type { AePresetSuggestion } from "@/hooks/useAePresetReview";
 
@@ -16,20 +18,35 @@ export interface AePresetHistoryLine {
 }
 
 export interface AePresetHistoryGroup {
+  /** The preset id, or the title when the server sent no id. */
+  key: string;
   preset: string;
   lines: AePresetHistoryLine[];
 }
 
 const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : Number.NaN);
 
-/** True for the user's own suggestion that belongs in History rather than the main list. */
-export function aeIsPresetHistory(s: AePresetSuggestion, now: number = Date.now()): boolean {
-  if (s.kind !== "own") return false;
-  if (s.status === "dismissed") return true;
-  if (s.status !== "applied") return false;
-  // The server ends Undo; a card left open past `undo_until` folds the row without a refetch.
-  const until = at(s.undo_until);
-  return !s.can_undo || (!Number.isNaN(until) && until <= now);
+/** True for the user's own suggestion that belongs in History rather than the main list:
+ * dismissed, or applied with Undo over. Ids in `keep` (a row mid-action or showing an
+ * error) stay in the main list so its message is seen. */
+export function aeIsPresetHistory(s: AePresetSuggestion, keep?: ReadonlySet<string>): boolean {
+  if (s.kind !== "own" || keep?.has(s.id)) return false;
+  return s.status === "dismissed" || (s.status === "applied" && !s.can_undo);
+}
+
+/** Milliseconds until the nearest future `undo_until` among rows that still offer Undo,
+ * plus a second, capped for setTimeout; null when none is waiting. */
+export function aeNextUndoEnd(
+  all: AePresetSuggestion[] | undefined,
+  now: number = Date.now(),
+): number | null {
+  let next = Number.POSITIVE_INFINITY;
+  for (const s of all ?? []) {
+    const until = at(s.undo_until);
+    if (s.can_undo && !Number.isNaN(until) && until > now) next = Math.min(next, until);
+  }
+  if (!Number.isFinite(next)) return null;
+  return Math.min(next - now + 1000, 2_147_483_647);
 }
 
 /** "Dec 21", or "" for a missing or unreadable time. */
@@ -39,30 +56,32 @@ function day(iso: string | null | undefined): string {
   return new Date(when).toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-/** History grouped by preset: the group with the newest change first, each newest first. */
+/** History grouped by preset id (two presets may share a title, and a renamed one keeps
+ * one group), titled by its newest suggestion: the group with the newest change first,
+ * each newest first. */
 export function aePresetHistoryGroups(
   all: AePresetSuggestion[] | undefined,
-  now: number = Date.now(),
+  keep?: ReadonlySet<string>,
 ): AePresetHistoryGroup[] {
-  const items = (all ?? []).filter((s) => aeIsPresetHistory(s, now));
+  const items = (all ?? []).filter((s) => aeIsPresetHistory(s, keep));
   const time = (s: AePresetSuggestion) => {
     const t = at(s.done_at ?? s.created_at);
     return Number.isNaN(t) ? 0 : t;
   };
   items.sort((a, b) => time(b) - time(a));
-  const groups = new Map<string, AePresetHistoryLine[]>();
+  const groups = new Map<string, AePresetHistoryGroup>();
   for (const s of items) {
-    const preset = s.preset_title || "Other";
-    const lines = groups.get(preset) ?? [];
-    lines.push({
+    const key = s.preset_id ?? `title:${s.preset_title ?? ""}`;
+    const group = groups.get(key) ?? { key, preset: s.preset_title || "Other", lines: [] };
+    group.lines.push({
       id: s.id,
       day: day(s.done_at ?? s.created_at),
       text: s.history_text || s.title,
       result: s.status === "dismissed" ? "Dismissed" : "Applied",
     });
-    groups.set(preset, lines);
+    groups.set(key, group);
   }
-  return [...groups].map(([preset, lines]) => ({ preset, lines }));
+  return [...groups.values()];
 }
 
 /** "Undo until Dec 23, 4:10 PM", or "" when the server sent no end. */
