@@ -57,6 +57,7 @@ import {
 import { aeAnswerItem, aeExplainItem, aeRestoreCard } from "@/lib/aeWaitingInbox";
 import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
 import { useChatStore } from "@/store/chatStore";
+import { AeLinkedText } from "@/components/aeProgress/AeLinkedText";
 import { AeMultiChoice } from "@/components/aeProgress/AeMultiChoice";
 import { useNavigate } from "@/lib/routing";
 import { useAeOpenPage } from "@/components/aeProgress/useAeOpenPage";
@@ -585,7 +586,7 @@ export function QuestionCard({
         className="mt-1.5 mb-0.5 text-sm leading-[1.35] font-semibold wrap-anywhere text-foreground dark:text-[#f1f1f3]"
         data-testid="ae-q-text"
       >
-        {words.question}
+        <AeLinkedText text={words.question} />
       </p>
       {!gone && !done && <ReplacedLine item={item} />}
       {failed && !done && (
@@ -599,7 +600,7 @@ export function QuestionCard({
       )}
       {words.detail && (
         <p className="mb-2 text-[13px] wrap-anywhere text-muted-foreground dark:text-[#b3b8c1]">
-          {words.detail}
+          <AeLinkedText text={words.detail} />
         </p>
       )}
       {stripPictures.length > 0 && (
@@ -967,7 +968,7 @@ export function AlsoWaitingRow({
               </span>
             )}
             <span className="line-clamp-2 wrap-anywhere" title={item.text}>
-              {item.text}
+              <AeLinkedText text={item.text} />
             </span>
           </div>
         </div>
@@ -1068,7 +1069,7 @@ function MoreBlock({
       {paragraphs.map((paragraph, index) => (
         // oxlint-disable-next-line no-array-index-key -- stored words, never reordered
         <p key={index} className="mb-1 whitespace-pre-line wrap-anywhere">
-          {paragraph}
+          <AeLinkedText text={paragraph} />
         </p>
       ))}
       <p className="mb-0">

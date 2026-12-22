@@ -49,6 +49,7 @@ import {
 } from "@/lib/aeWaitingInbox";
 import { copyText } from "@/lib/clipboard";
 import { Link, useNavigate } from "@/lib/routing";
+import { AeLinkedText } from "@/components/aeProgress/AeLinkedText";
 import { useAeOpenPage } from "@/components/aeProgress/useAeOpenPage";
 import { useAeRabbitPress } from "@/components/AeRabbitCard";
 import { cn } from "@/lib/utils";
@@ -569,7 +570,7 @@ export function AeWaitingRow({
             className="m-0 min-w-0 flex-[1_1_calc(100%-60px)] text-sm leading-[1.35] font-semibold wrap-anywhere text-foreground @min-[600px]/row:flex-[1_1_160px] dark:text-[#f1f1f3]"
             data-testid="ae-row-text"
           >
-            {item.text}
+            <AeLinkedText text={item.text} />
           </p>
           <div className="flex flex-[1_1_100%] flex-wrap items-center gap-1.5 @min-[600px]/row:ml-auto @min-[600px]/row:flex-[0_0_auto]">
             {buttons}
@@ -606,7 +607,7 @@ export function AeWaitingRow({
           )}
           data-testid="ae-row-text"
         >
-          {item.text}
+          <AeLinkedText text={item.text} />
           {pr && (
             <span
               className="ml-1.5 text-[11.5px] font-normal whitespace-nowrap text-muted-foreground"
