@@ -59,6 +59,7 @@ export function AeLookApprove({
   stalled = false,
   filedSha = null,
   liveHead = null,
+  onAnswered,
 }: {
   cardId: string;
   binding: AeLookBinding;
@@ -75,6 +76,8 @@ export function AeLookApprove({
   filedSha?: string | null;
   /** The head GitHub has now, as the server last read it. */
   liveHead?: string | null;
+  /** The server took an Approve or a yes given here. */
+  onAnswered?: () => void;
 }) {
   // The card follows the live head: a press acts on it, and the card says what moved.
   const binding = liveHead ? { ...bound, sha: liveHead } : bound;
@@ -130,6 +133,7 @@ export function AeLookApprove({
     run(async () => {
       await approveAeLook(cardId, binding.sha);
       setDone(true);
+      onAnswered?.();
     });
   };
   const merge = () => {
@@ -137,6 +141,7 @@ export function AeLookApprove({
     run(async () => {
       const yes = await sayAeMergeYes(binding, binding.sha, sessionId, true);
       setLocalYes({ at: yes.at, look: yes.coversLook });
+      onAnswered?.();
       try {
         aeMarkMerging(
           client,

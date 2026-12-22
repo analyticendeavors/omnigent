@@ -632,6 +632,7 @@ export function QuestionCard({
           answered={done}
           ownPress={item.own_press ?? null}
           stalled={item.merge_stalled === true}
+          onAnswered={onAnswered}
           {...aeLookHeads(item)}
         />
       )}

@@ -294,6 +294,7 @@ import {
   AE_ROW_AWAITING_RUNNING_RESERVE,
   AE_ROW_AWAITING_RUNNING_RESERVE_SHARED,
   AE_ROW_AWAITING_RUNNING_SHARED_RIGHT,
+  AE_ROW_AWAITING_COUNTED_RESERVE,
   AE_ROW_AWAITING_COUNTED_SHIFT,
   AE_ROW_AWAITING_SPINNER_RIGHT,
   AE_ROW_AWAITING_RESERVE,
@@ -5488,11 +5489,17 @@ function ConversationRowImpl({
       {/* Row 1: the session name. Working, needs-approval, unseen, and draft
           markers render in the shared trailing indicator slot below. A resting
           chat's moon greys the row (omnigent-ae). */}
-      <div className="flex w-full items-center has-[[data-ae-resting]]:text-muted-foreground">
+      <div
+        className={cn(
+          "flex w-full items-center has-[[data-ae-resting]]:text-muted-foreground",
+          !selectionMode && counted && !leadSlots.slots && AE_ROW_AWAITING_COUNTED_RESERVE,
+        )}
+      >
         <AeTree.AeFamilyTreeIndent conversationId={conversation.id} selectionMode={selectionMode} />
         <AeConversationStatusIcon conversation={conversation} className="mr-1.5" />
         <AeFamilyDot conversationId={conversation.id} />
         <AeTree.AeFamilyRoleBadge conversationId={conversation.id} />
+        <AeTree.AeNestedFamilyFold conversationId={conversation.id} />
         <span
           className={cn(
             "relative min-w-0 truncate",

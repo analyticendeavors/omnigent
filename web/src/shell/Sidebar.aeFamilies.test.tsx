@@ -63,6 +63,7 @@ import { SidebarDataProvider } from "@/hooks/useSidebarData";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { resetAeFamilyClosedCache } from "@/lib/aeFamilyClosed";
 import { resetAeFamilyFoldsCache } from "@/lib/aeFamilyTree";
+import { AE_ROW_AWAITING_COUNTED_RESERVE } from "@/lib/aeLeadRowSlots";
 import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { conversation, conversationPage } from "@/test/sidebarMockHelpers";
 import { Sidebar } from "./Sidebar";
@@ -566,14 +567,28 @@ describe("Grouping > Family", () => {
       show({ pending_elicitations_count: 1, status: "running" });
       const item = within(rowItem("Handoff"));
       expect(item.getByTestId("session-state-badge").textContent).toContain("1");
-      expect(chip().className).toContain("mr-4");
+      const line = chip().parentElement!;
+      expect(line.className).toContain(AE_ROW_AWAITING_COUNTED_RESERVE);
       expect(chip().getAttribute("aria-label")).toBe(
         "Show 1 helper, one waits on you, one is running",
       );
       expect(item.getByTestId("ae-nested-fold-running")).toBeTruthy();
       fireEvent.click(chip());
       expect(item.queryByTestId("session-state-badge")).toBeNull();
-      expect(chip().className).not.toContain("mr-4");
+      expect(chip().parentElement!.className).not.toContain(AE_ROW_AWAITING_COUNTED_RESERVE);
+    });
+
+    it("sits between the role letter and the title, and leaves a lead's chevron after its title", () => {
+      show({}, { labels: { "ae.role": "lead" } });
+      const follows = (a: Element, b: Element) =>
+        Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const item = within(rowItem("Handoff"));
+      expect(chip().previousElementSibling).toBe(item.getByTestId("ae-family-role"));
+      expect(chip().nextElementSibling).toBe(item.getByText("Handoff"));
+      const top = within(rowItem("Role routing build"));
+      expect(follows(top.getByText("Role routing build"), top.getByTestId("ae-family-fold"))).toBe(
+        true,
+      );
     });
 
     it("keeps a waiting helper in view once its handoff chat is closed", () => {

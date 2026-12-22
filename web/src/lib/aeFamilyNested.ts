@@ -1,5 +1,5 @@
 // A handoff chat drawn under the chat that opened it shows on one level (omnigent-ae,
-// 2026-12-21): its open helpers fold behind a "+N" chip after its title. Folded is the
+// 2026-12-21): its open helpers fold behind a "+N" chip before its title. Folded is the
 // default, so the stored fold set (`aeFamilyTree.ts`) holds a `nested:` key only for a
 // handoff chat that is shown. Pure: the tree draws from it (`aeFamilyTree`), the hook that
 // reads the stored set is in `aeFamilySidebarFolds.ts`, the chip in `shell/AeNestedFoldChip.tsx`.

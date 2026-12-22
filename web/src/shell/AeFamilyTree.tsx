@@ -270,7 +270,16 @@ function FoldChevron({
 
 const USAGE_MS = 60_000;
 
-/** A listed lead's fold chevron, or a nested handoff chat's "+N" chip; nothing for any other child. */
+/** A nested handoff chat's "+N" chip, before its title; nothing for any other row. */
+export function AeNestedFamilyFold({ conversationId }: { conversationId: string }) {
+  const { tree } = useContext(AeFamilyContext);
+  const inFamilies = useContext(InFamilies);
+  if (!inFamilies || tree?.leads.has(conversationId)) return null;
+  const nested = tree?.nestedFolds.get(conversationId);
+  return nested ? <AeNestedFoldChip id={conversationId} fold={nested} /> : null;
+}
+
+/** A listed lead's fold chevron; nothing for a child. */
 export function AeFamilyFold({
   conversationId,
   slotTop,
@@ -282,8 +291,6 @@ export function AeFamilyFold({
   const { tree } = useContext(AeFamilyContext);
   const inFamilies = useContext(InFamilies);
   const lead = inFamilies ? tree?.leads.get(conversationId) : undefined;
-  const nested = inFamilies && !lead ? tree?.nestedFolds.get(conversationId) : undefined;
-  if (nested) return <AeNestedFoldChip id={conversationId} fold={nested} />;
   if (!lead || lead.standIn) return null;
   return <FoldChevron lead={lead} slotTop={slotTop} />;
 }

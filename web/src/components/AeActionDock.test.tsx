@@ -2421,6 +2421,51 @@ describe("the dock with this chat's open questions", () => {
       expect(answered).toBe(true);
     });
 
+    it.each([
+      ["Approve", "ae-q-look-approve", "/cards/card_look/approve-look"],
+      ["the merge yes", "ae-q-look-merge", "/v1/ae/prs/acme/widgets/42/yes"],
+    ])(
+      "closes the tray when the band's last card is a look card and %s is pressed",
+      async (_name, button, route) => {
+        const sha = "0123456789abcdef0123456789abcdef01234567";
+        const look = {
+          ...HANDED,
+          id: "card_look",
+          kind: "look",
+          choices: [],
+          pictures: [{ path: "/shots/menu.png", session_id: "h1" }],
+          merge_pr: { repo: "acme/widgets", number: 42, sha, title: "Fix the widget menu" },
+        } as AeWaitingItem;
+        const view = renderHanded(AE_PROGRESS_SAMPLE, [look], { h1: 1 });
+        const routes = vi.mocked(authenticatedFetch).getMockImplementation()!;
+        let pressed = false;
+        vi.mocked(authenticatedFetch).mockImplementation((input, init) => {
+          const path = String(input);
+          if (path.endsWith(route) && init?.method === "POST") {
+            pressed = true;
+            return json({ sha, at: 1_765_500_000, covers_look: true });
+          }
+          if (path.startsWith("/v1/ae/git-mode?"))
+            return json({ mode: "ask", ask_reason: "mode", owner_yes: false, head: sha });
+          return routes(input, init);
+        });
+        await screen.findByTestId("ae-progress-handed-off");
+        pressQuietly(screen.getByTestId("ae-progress-track"));
+        fireEvent.click(await within(screen.getByTestId("ae-handed-off")).findByTestId(button));
+        await waitFor(() => expect(pressed).toBe(true));
+        await act(async () => {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 0);
+          });
+        });
+        // The sidebar's reread, which finds the card settled.
+        act(() => {
+          view.qc.setQueryData(AE_WAITING_QUERY_KEY, list({}));
+        });
+        await waitFor(() => expect(screen.queryByTestId("ae-dock-tray")).toBeNull());
+      },
+    );
+
     it("keeps the tray open under a typed reply when the card is answered elsewhere", async () => {
       const view = renderHanded(null, [HANDED], { h1: 1 });
       pressQuietly(await screen.findByTestId("ae-progress-track"));
