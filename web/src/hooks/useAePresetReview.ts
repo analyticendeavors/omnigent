@@ -30,6 +30,7 @@ export interface AePresetSuggestion {
   id: string;
   review_id: string;
   kind: "own" | "starter" | "no_change";
+  preset_id?: string;
   preset_title?: string | null;
   title: string;
   why: string;

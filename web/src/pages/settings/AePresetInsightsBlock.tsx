@@ -17,7 +17,12 @@ import {
   aeApplyAllSummary,
   aeApplyAllTarget,
 } from "@/lib/aePresetApplyAll";
-import { aeIsPresetHistory, aePresetHistoryGroups, aeUndoUntilText } from "@/lib/aePresetHistory";
+import {
+  aeIsPresetHistory,
+  aeNextUndoEnd,
+  aePresetHistoryGroups,
+  aeUndoUntilText,
+} from "@/lib/aePresetHistory";
 import { AePresetHistory } from "./AePresetHistory";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -60,8 +65,13 @@ const LIVE = new Set(["open", "applying", "applied", "undoing", "undone"]);
 
 /** The suggestions this block lists: the user's own that are live (open, applied, undone or
  * mid-change). An applied one whose Undo has ended goes to History instead. */
-export function aeOwnSuggestions(all: AePresetSuggestion[] | undefined): AePresetSuggestion[] {
-  return (all ?? []).filter((s) => s.kind === "own" && LIVE.has(s.status) && !aeIsPresetHistory(s));
+export function aeOwnSuggestions(
+  all: AePresetSuggestion[] | undefined,
+  keep?: ReadonlySet<string>,
+): AePresetSuggestion[] {
+  return (all ?? []).filter(
+    (s) => s.kind === "own" && LIVE.has(s.status) && !aeIsPresetHistory(s, keep),
+  );
 }
 
 function Row({
@@ -279,7 +289,19 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [watchFrom, lastReviewAt, queryClient]);
-  const mine = aeOwnSuggestions(suggestionsQuery.data);
+  // A row mid-action or showing an error stays in the list even once its Undo has ended.
+  const keep = new Set([...busyIds, ...Object.keys(failures)]);
+  const mine = aeOwnSuggestions(suggestionsQuery.data, keep);
+  // Read the list again when the nearest Undo ends, so its row folds into History.
+  const undoEnd = aeNextUndoEnd(suggestionsQuery.data);
+  useEffect(() => {
+    if (undoEnd === null) return;
+    const timer = setTimeout(
+      () => void queryClient.invalidateQueries({ queryKey: AE_PRESET_SUGGESTIONS_QUERY_KEY }),
+      undoEnd,
+    );
+    return () => clearTimeout(timer);
+  }, [undoEnd, queryClient]);
   const target = aeApplyAllTarget(suggestionsQuery.data);
   const applyAll = async () => {
     if (!target.reviewId) return;
@@ -499,7 +521,7 @@ export function AePresetInsightsBlock({ state }: { state: AeRolesState }) {
               onAct={(action) => void act(s.id, action)}
             />
           ))}
-          <AePresetHistory groups={aePresetHistoryGroups(suggestionsQuery.data)} />
+          <AePresetHistory groups={aePresetHistoryGroups(suggestionsQuery.data, keep)} />
         </>
       )}
     </div>
