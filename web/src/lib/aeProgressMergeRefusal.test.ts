@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aeMergeRefusalText } from "./aeProgressMergeRefusal";
-import type { AePrCard } from "./aePrs";
+import { type AePrCard, AePrError } from "./aePrs";
 
 const card = (over: object = {}) =>
   ({
@@ -11,6 +11,8 @@ const card = (over: object = {}) =>
     mergeable: { state: "clean", detail: "" },
     ...over,
   }) as AePrCard;
+
+const refused = (code: string, message: string) => new AePrError(409, { error: { code, message } });
 
 describe("aeMergeRefusalText", () => {
   it.each([
@@ -41,13 +43,29 @@ describe("aeMergeRefusalText", () => {
     ],
     ["Already merged.", { state: "merged" }, "#42 is already merged, so this press did nothing."],
   ])("says why and what to do next: %s", (why, over, text) => {
-    expect(aeMergeRefusalText({ message: why, code: "merge_blocked" }, card(over))).toBe(text);
+    expect(aeMergeRefusalText(refused("merge_blocked", why), 42, card(over))).toBe(text);
   });
 
   it("adds no second step to a moved head's sentence", () => {
     const message = "New commits arrived since the card was read; look again, then merge.";
-    expect(aeMergeRefusalText({ message, code: "merge_head_moved" }, card())).toBe(
+    expect(aeMergeRefusalText(refused("merge_head_moved", message), 42, card())).toBe(
       `#42 was not merged. ${message}`,
+    );
+  });
+
+  it("says what to do when the refusal carries no card", () => {
+    const error = refused("merge_refused", "GitHub did not merge: base branch was modified.");
+    expect(aeMergeRefusalText(error, 42, null)).toBe(
+      "#42 was not merged. GitHub did not merge: base branch was modified. Look at the pull request, then press Merge again.",
+    );
+  });
+
+  it.each([
+    ["a lost answer", new TypeError("Failed to fetch"), "Failed to fetch."],
+    ["a server failure", new AePrError(502, null), "Request failed (502)."],
+  ])("does not claim the merge failed on %s", (_name, error, why) => {
+    expect(aeMergeRefusalText(error, 42, null)).toBe(
+      `Your Merge of #42 got no clear answer: ${why} Check the pull request, then press Merge again if it is still open.`,
     );
   });
 });

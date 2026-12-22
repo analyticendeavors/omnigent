@@ -599,12 +599,17 @@ describe("AePrCards", () => {
           )
         : json(card(10, { merge: { ...card(10).merge, methods: ["squash"] } })),
     );
+    const toast = vi.fn();
+    window.addEventListener("omnigent:toast", toast);
     renderCards([{ url: url(10) }]);
     fireEvent.click(await screen.findByRole("button", { name: "Merge" }));
     fireEvent.click(screen.getByRole("button", { name: "Squash into main" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Not merged: CI is still running: 5 of 6 checks passed, 1 to go.",
     );
+    window.removeEventListener("omnigent:toast", toast);
+    // The panel keeps the reason on screen, so nothing says it twice.
+    expect(toast).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect((screen.getByRole("button", { name: "Merge" }) as HTMLButtonElement).disabled).toBe(
       true,

@@ -75,12 +75,19 @@ export async function approveAeLook(cardId: string, sha: string): Promise<void> 
 export const AE_LOOK_SETTLED_TEXT =
   "This card was already answered or closed, so nothing was sent and it leaves your list.";
 
-/** Why the server would refuse a yes on this pull request, or null when it can take one (or is not read). */
+/** On a card still open while the look is already recorded: a press closes it. */
+export const AE_LOOK_APPROVED_TITLE = "Your approval is recorded. Press to close this card.";
+
+/**
+ * Why the server would refuse a yes on this pull request, or null when it can take one (or is
+ * not read). `approved` is what the button beside it reads.
+ */
 export function aeLookBlocked(
   card: Partial<Pick<AePrCard, "state" | "draft">> | undefined,
+  approved = false,
 ): string | null {
   if (card?.state === "merged")
-    return "This pull request is already merged, so it needs no yes. Press Approve only to close this card.";
+    return `This pull request is already merged, so it needs no yes. Press ${approved ? "Approved" : AE_LOOK_APPROVE_ONLY} to close this card.`;
   if (card?.state === "closed")
     return "This pull request is closed, so it cannot take your yes. Reopen it on GitHub, then press again.";
   if (card?.draft === true)

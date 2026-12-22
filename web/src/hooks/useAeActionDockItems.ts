@@ -4,7 +4,6 @@
 
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AE_PR_POLL_MS } from "@/components/AePrCards";
 import { useAeCompactSuggestion } from "@/hooks/useAeCompactSuggestion";
 import { useAeLimitGate } from "@/hooks/useAeLimitGate";
 import { fetchPullRequestInfo } from "@/hooks/usePullRequests";
@@ -31,7 +30,7 @@ import {
   aeDockTrackedPrs,
 } from "@/lib/aeActionDock";
 import { type AePrDeploy, aePrDeployQuery } from "@/lib/aePrDeploy";
-import { type AePrCard, fetchAePrCard } from "@/lib/aePrs";
+import { AE_PR_POLL_MS, type AePrCard, fetchAePrCard } from "@/lib/aePrs";
 import { aeFamilyPrompts } from "@/lib/aeFamilyPrompts";
 import { aeSplitReading } from "@/lib/aeReadFirst";
 import { useChatStore } from "@/store/chatStore";

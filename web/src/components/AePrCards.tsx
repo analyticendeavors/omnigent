@@ -65,7 +65,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import remarkBreaks from "remark-breaks";
 import { defaultRemarkPlugins } from "streamdown";
 import { MessageResponse } from "@/components/ai-elements/message";
@@ -98,6 +98,7 @@ import {
   aeMergeLabel,
   aeReadyDetail,
   aeReadyToMerge,
+  AE_PR_POLL_MS,
   type AeMergeMethod,
   type AeMergeResult,
   type AePrCard,
@@ -126,9 +127,6 @@ const AE_PR_BODY_REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remar
 // Chat-sized headings crowd a card, so a PR body's headings stay near body size.
 const AE_PR_BODY_CLASS =
   "[&_:is(h1,h2,h3,h4)]:mt-3 [&_:is(h1,h2,h3,h4)]:mb-1 [&_:is(h1,h2)]:text-base [&_:is(h3,h4)]:text-sm";
-
-/** How often an open card re-reads (the server caches GitHub for a minute). */
-export const AE_PR_POLL_MS = 30_000;
 
 /** Each tone has its own icon shape, so color is never the only signal. */
 type Tone = "ok" | "wait" | "warn" | "muted" | "err";
@@ -382,8 +380,8 @@ export function ConfirmMerge({
   sessionId?: string;
   onCancel: () => void;
   onMerged: (result: AeMergeResult) => void;
-  /** A refusal whose fresh card may take this confirm, and its reason, off the screen. */
-  onRefused?: (error: AePrError) => void;
+  /** Every refusal; `shown` is false once this confirm, which would say why, is gone. */
+  onRefused?: (error: Error, shown: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const methods = card.merge.methods;
@@ -393,6 +391,13 @@ export function ConfirmMerge({
       ? recommended
       : (card.merge.default_method ?? methods[0]),
   );
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const merge = useMutation({
     // Kept for the page's life: the chat's fold leaves a card merged here unfolded.
     mutationKey: ["ae-pr-merge", card.repo, card.number],
@@ -403,9 +408,9 @@ export function ConfirmMerge({
       void queryClient.invalidateQueries({ queryKey: ["ae-pr", card.repo, card.number] });
     },
     onError: (error) => {
+      onRefused?.(error, shown.current);
       // A refused merge (gate shut, head moved) carries the fresh card.
       if (error instanceof AePrError && error.card) {
-        onRefused?.(error);
         queryClient.setQueryData(["ae-pr", card.repo, card.number], error.card);
       }
     },

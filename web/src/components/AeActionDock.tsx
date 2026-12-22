@@ -719,7 +719,7 @@ function DockConfirm({
         sessionId={sessionId}
         onCancel={onDone}
         onMerged={onDone}
-        onRefused={(error) => aeShowMergeRefused(error)}
+        onRefused={(error, shown) => aeShowMergeRefused(error, shown, item.number)}
       />
     </div>
   );

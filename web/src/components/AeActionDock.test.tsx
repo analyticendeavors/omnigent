@@ -37,6 +37,7 @@ import { resetAeCompactPlans, startAeCompactPlan } from "@/lib/aeCompactPlan";
 import { aeRevealDock } from "@/lib/aeDockReveal";
 import { AE_ACCOUNT_FOLLOW_UP_DELAYS_MS } from "@/lib/aeClaudeAccount";
 import { AeActionDock } from "./AeActionDock";
+import { AeLookApprove } from "./aeProgress/AeLookApprove";
 import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
 import { AE_WAITING_QUERY_KEY, type AeWaitingItem, type AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_PROGRESS_PLAN_SAMPLE, AE_PROGRESS_SAMPLE } from "./aeProgress/aeProgressSample";
@@ -478,6 +479,94 @@ describe("AeActionDock", () => {
       expect(seen).toEqual([`#180 was not merged. ${message} Press Merge again when they finish.`]);
     } finally {
       window.removeEventListener("omnigent:toast", listen);
+    }
+  });
+
+  it.each([
+    [
+      "that carries a card still ready",
+      { code: "merge_head_moved", message: "New commits arrived; look again, then merge." },
+      true,
+      "#180 was not merged. New commits arrived; look again, then merge.",
+    ],
+    [
+      "without a card",
+      { code: "merge_refused", message: "GitHub did not merge: try later." },
+      false,
+      "#180 was not merged. GitHub did not merge: try later. Look at the pull request, then press Merge again.",
+    ],
+  ])(
+    "says a refusal %s in a toast once the confirm was closed",
+    async (_name, error, ready, sentence) => {
+      serve({ 180: card(180) });
+      renderDock([`Opened ${url(180)}`]);
+      fireEvent.click(await screen.findByTestId("ae-dock-merge"));
+      let answer: (r: Response) => void = () => {};
+      vi.mocked(authenticatedFetch).mockImplementation(
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const seen: unknown[] = [];
+      const listen = (event: Event) => seen.push((event as CustomEvent).detail.content);
+      window.addEventListener("omnigent:toast", listen);
+      try {
+        const confirm = within(screen.getByTestId("ae-dock-confirm"));
+        await act(async () => {
+          fireEvent.click(confirm.getByRole("button", { name: /into main/ }));
+        });
+        fireEvent.keyDown(screen.getByTestId("ae-dock-confirm"), { key: "Escape" });
+        await waitFor(() => expect(screen.queryByTestId("ae-dock-confirm")).toBeNull());
+        const fresh = ready ? { card: card(180, { head_sha: "f".repeat(40) }) } : {};
+        answer(await json({ error: { ...error, ...fresh } }, 409));
+        await waitFor(() => expect(seen).toEqual([sentence]));
+      } finally {
+        window.removeEventListener("omnigent:toast", listen);
+      }
+    },
+  );
+
+  it.each([
+    ["a look card that offers no yes watches nothing, so the dock polls on", false, 95_000],
+    ["a look card that offers the yes polls the pull request itself", true, 95_000],
+    ["a look card that offers the yes keeps the pace of an Update branch", true, 9_000],
+  ])("%s", async (_name, offers, span) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      serve({ 180: card(180) });
+      const rest = vi.mocked(authenticatedFetch).getMockImplementation()!;
+      vi.mocked(authenticatedFetch).mockImplementation((input, init) =>
+        String(input).startsWith("/v1/ae/git-mode")
+          ? json({ mode: "ask", ask_reason: "mode", owner_yes: false, head: SHA })
+          : rest(input, init),
+      );
+      const { qc } = renderDock([`Opened ${url(180)}`]);
+      await screen.findByTestId("ae-dock-merge");
+      if (span < 30_000)
+        qc.setQueryData(["ae-pr-branch-update", REPO, 180], { sha: SHA, started: Date.now() });
+      render(
+        <QueryClientProvider client={qc}>
+          <AeLookApprove
+            cardId="card1"
+            binding={{ repo: REPO, number: 180, sha: SHA, title: null }}
+            sessionId="s1"
+            pictures={offers}
+          />
+        </QueryClientProvider>,
+      );
+      if (offers) await screen.findByTestId("ae-q-look-merge");
+      else await screen.findByTestId("ae-q-look-approve");
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      const reads = () =>
+        vi
+          .mocked(authenticatedFetch)
+          .mock.calls.filter(([path]) => /\/prs\/.+\/180(\?|$)/.test(String(path))).length;
+      const before = reads();
+      await act(() => vi.advanceTimersByTimeAsync(span));
+      expect(reads() - before).toBeGreaterThanOrEqual(3);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

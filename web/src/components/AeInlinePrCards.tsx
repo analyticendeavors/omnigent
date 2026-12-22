@@ -9,10 +9,10 @@
 
 import { useMutationState, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { AE_PR_POLL_MS, AePrCardView } from "@/components/AePrCards";
+import { AePrCardView } from "@/components/AePrCards";
 import { type AeFoldedPr, AeMergedPrFold } from "@/components/AeMergedPrFold";
 import { fetchPullRequestInfo } from "@/hooks/usePullRequests";
-import { type AePrCard, aePrUrlsIn, fetchAePrCard, parseAePrUrl } from "@/lib/aePrs";
+import { AE_PR_POLL_MS, type AePrCard, aePrUrlsIn, fetchAePrCard, parseAePrUrl } from "@/lib/aePrs";
 import { useParams } from "@/lib/routing";
 
 function Cards({ urls, sessionId }: { urls: string[]; sessionId?: string }) {

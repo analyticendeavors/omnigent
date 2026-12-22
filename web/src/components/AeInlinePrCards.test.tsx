@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 
 import { authenticatedFetch } from "@/lib/identity";
-import { type AePrCard, aePrUrlsIn } from "@/lib/aePrs";
-import { AE_PR_POLL_MS, ConfirmMerge } from "./AePrCards";
+import { AE_PR_POLL_MS, type AePrCard, aePrUrlsIn } from "@/lib/aePrs";
+import { ConfirmMerge } from "./AePrCards";
 import { AeInlinePrCards } from "./AeInlinePrCards";
 
 const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";

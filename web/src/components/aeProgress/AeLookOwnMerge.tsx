@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GitMergeIcon } from "lucide-react";
-import { AE_PR_POLL_MS, ConfirmMerge } from "@/components/AePrCards";
+import { ConfirmMerge } from "@/components/AePrCards";
 import { AE_BTN, AE_BTN_MAIN } from "@/lib/aeButtonLook";
 import {
   AE_LOOK_OWN_MERGE_MOVED,
@@ -11,7 +11,7 @@ import {
   type AeLookBinding,
 } from "@/lib/aeLookApprove";
 import { aeShowMergeRefused } from "@/lib/aeProgressMergeRefusal";
-import { fetchAePrCard } from "@/lib/aePrs";
+import { AE_PR_POLL_MS, fetchAePrCard } from "@/lib/aePrs";
 import { aeDropSettled } from "@/lib/aeServerQueue";
 import type { AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
@@ -74,9 +74,11 @@ export function AeLookOwnMerge({
           updateWaiting={false}
           sessionId={sessionId ?? undefined}
           onCancel={() => setConfirming(false)}
-          onRefused={(error) =>
+          onRefused={(error, shown) =>
             aeShowMergeRefused(
               error,
+              shown,
+              binding.number,
               (fresh) =>
                 fresh.state === "open" &&
                 fresh.merge.allowed &&

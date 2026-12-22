@@ -120,6 +120,9 @@ export class AePrError extends Error {
   }
 }
 
+/** How often an open card re-reads (the server caches GitHub for a minute). */
+export const AE_PR_POLL_MS = 30_000;
+
 /** The server has no GitHub token: the cards say so once and stay out of the way. */
 export const AE_PR_NOT_CONFIGURED = "github_not_configured";
 
