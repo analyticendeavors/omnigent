@@ -224,8 +224,13 @@ export function useAeModelUpdates(
     );
     if (!result) return;
     const kept = entries.filter((e) => !result.already.includes(e.key));
-    setMine(id, (mine) => ({ ...mine, ...Object.fromEntries(kept.map((e) => [e.key, e])) }));
-    setFocusKey(entries[0].key);
+    // An already-saved row also loses any older record, which would otherwise come back to life.
+    setMine(id, (mine) => ({
+      ...Object.fromEntries(Object.entries(mine).filter(([k]) => !result.already.includes(k))),
+      ...Object.fromEntries(kept.map((e) => [e.key, e])),
+    }));
+    // Focus a row that shows an Undo; an already-saved row shows no chip to focus.
+    setFocusKey(kept[0]?.key ?? null);
     const how = result.how === "saved" ? "and saved" : "but not saved yet";
     setAnnouncement(
       entries.length === 1

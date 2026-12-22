@@ -20,7 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { showToast } from "@/components/ui/toast";
 import { useAeRoles, useAeRolesSave } from "@/hooks/useAeRoles";
 import { useAeRoleModels } from "@/hooks/useAeRoleModels";
-import type { AeSaveRows } from "@/hooks/useAeModelUpdates";
+import type { AeRowChange, AeSaveRows } from "@/hooks/useAeModelUpdates";
 import { aeRowAt, aeWithRow } from "@/lib/aeModelUpdates";
 import { aeReviewerList } from "@/lib/aeReviewers";
 import {
@@ -214,7 +214,10 @@ export function AeRolesSettingsSection() {
           ? `${message} Not saved yet, because that row also has unsaved edits; press Save to keep it.`
           : `${message} Not saved yet, because some of those rows also have unsaved edits; press Save to keep them.`,
       );
-      return { how: "draft", already: changes.filter((c) => same(c.key, c.to)).map((c) => c.key) };
+      // Compared without the reviewer-list gate: a false match only drops an Undo, the safe way.
+      const isSaved = (c: AeRowChange) =>
+        JSON.stringify(aeRowAt(target.roles, c.key)) === JSON.stringify(c.to);
+      return { how: "draft", already: changes.filter(isSaved).map((c) => c.key) };
     }
     const roles = onto(target.roles);
     const ok = await commit(aeReplacePreset(state, { ...target, roles }), message);
