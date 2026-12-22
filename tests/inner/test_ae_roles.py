@@ -1358,3 +1358,32 @@ def test_only_a_git_mode_line_the_hook_strips_reaches_the_notice() -> None:
 def test_a_broken_progress_module_never_blocks_the_notice(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "ae_omni_policies", None)
     assert ae_roles._progress_unplaced(owner_store(), "conv") == 0
+
+
+def test_current_ids_prefer_the_package_newest_served_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A row on the newest served model reads as its tier alias (2026-12-22)."""
+    module = ae_roles._role_prefs()
+    assert module is not None
+    monkeypatch.setattr(
+        module,
+        "current_ids",
+        lambda: {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "other": "x"},
+        raising=False,
+    )
+    assert ae_roles._current_ids() == {
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-sonnet-5-6",
+    }
+    assert ae_roles._named("claude-opus-5-6", ae_roles._current_ids()) == "opus"
+    assert ae_roles._named("claude-opus-5-5", ae_roles._current_ids()) == "claude-opus-5-5"
+
+
+def test_current_ids_fall_back_to_the_constants(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = ae_roles._role_prefs()
+    assert module is not None
+
+    def broken() -> dict[str, str]:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(module, "current_ids", broken, raising=False)
+    assert ae_roles._current_ids()["opus"] == module.OPUS

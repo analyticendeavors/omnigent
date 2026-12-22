@@ -389,10 +389,25 @@ def _lead_session(conv: Conversation) -> dict[str, object]:
 
 
 def _current_ids() -> dict[str, str]:
-    """The current catalog id per tier alias, from the omnigent-ae package (else none)."""
+    """The current catalog id per tier alias, from the omnigent-ae package (else none).
+
+    The package's ``current_ids()`` comes first (2026-12-22): it gives each tier's newest
+    served model, so a row moved to Opus 5.6 by Update reads as ``opus`` rather than its full
+    id. Its constants (``OPUS`` and the rest) are the fallback.
+    """
     module = _role_prefs()
     if module is None:
         return {}
+    getter = getattr(module, "current_ids", None)
+    if callable(getter):
+        try:
+            found = getter()
+        except Exception:  # noqa: BLE001 (the constants below still answer)
+            found = None
+        if isinstance(found, dict):
+            served = {a: v for a, v in found.items() if a in _ALIASES and isinstance(v, str)}
+            if served:
+                return served
     current = {alias: getattr(module, alias.upper(), None) for alias in _ALIASES}
     return {alias: value for alias, value in current.items() if isinstance(value, str)}
 
