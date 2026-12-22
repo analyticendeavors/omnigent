@@ -724,6 +724,45 @@ describe("AeRolesSettingsSection", () => {
       });
     });
 
+    it("changes only the draft, and says so, when the row has unsaved edits of its own", async () => {
+      serve(stateOf({ revision: 4 }));
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      const builderEffort = editor().getByRole("radiogroup", { name: "Builder effort" });
+      fireEvent.click(within(builderEffort).getByRole("radio", { name: "High" }));
+      fireEvent.click(editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      await waitFor(() =>
+        expect(mocks.showToast).toHaveBeenCalledWith(
+          "Builder now on Sonnet 5.6. Not saved yet, because that row also has unsaved edits; press Save to keep it.",
+        ),
+      );
+      expect(puts()).toHaveLength(0);
+      expect(modelTrigger("Builder")).toHaveTextContent("Sonnet 5.6");
+      expect(editor().getByRole("button", { name: "Save" })).toBeEnabled();
+      fireEvent.click(editor().getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(puts()[0].presets[1].roles.builder).toEqual(fixed(SONNET_NEW, "high"));
+    });
+
+    it("puts back only the draft when the saved row has since changed", async () => {
+      serve(stateOf({ revision: 4 }));
+      renderSection();
+      await screen.findByRole("heading", { name: "Balanced" });
+      fireEvent.click(editor().getByRole("button", { name: "Update Builder to Sonnet 5.6" }));
+      const undo = await screen.findByRole("button", { name: "Undo the update of Builder" });
+      await waitFor(() => expect(undo).toBeEnabled());
+      const builderEffort = editor().getByRole("radiogroup", { name: "Builder effort" });
+      fireEvent.click(within(builderEffort).getByRole("radio", { name: "High" }));
+      fireEvent.click(screen.getByRole("button", { name: "Undo the update of Builder" }));
+      await waitFor(() =>
+        expect(mocks.showToast).toHaveBeenCalledWith(
+          "Builder back on Sonnet 5.5. Not saved yet, because that row also has unsaved edits; press Save to keep it.",
+        ),
+      );
+      expect(puts()).toHaveLength(1);
+      expect(modelTrigger("Builder")).toHaveTextContent("Sonnet 5.5");
+    });
+
     it("ignores a second click while the save runs, so a double click cannot undo", async () => {
       let release: () => void = () => {};
       serve(stateOf({ revision: 4 }));

@@ -22,7 +22,6 @@ import {
   aeModelUpdates,
   aeRowAt,
   aeUpdateRowName,
-  aeWithRow,
 } from "@/lib/aeModelUpdates";
 import type { AeAgentEffort } from "@/lib/aeRoleBase";
 import { aeReviewerList } from "@/lib/aeReviewers";
@@ -45,11 +44,23 @@ export interface AeUpdated {
   batch: boolean;
 }
 
-/** Applies a change to the saved preset (and any draft); resolves true once it is saved. */
+/** One row a click changes: the row as the screen shows it, and the row it becomes. */
+export interface AeRowChange {
+  key: string;
+  from: AeRowValue;
+  to: AeRowValue;
+}
+
+/** Saves the changes with a toast line. "saved" once the saved preset has them; "draft" when a
+ * row on screen differs from the saved one (an unsaved edit of its own), so only the draft took
+ * them; false when nothing changed. */
 export type AeSaveRows = (
-  change: (roles: AeRoleTable) => AeRoleTable,
+  changes: AeRowChange[],
   message: string,
-) => Promise<boolean>;
+) => Promise<"saved" | "draft" | false>;
+
+/** A row's content, to match a slot across the draft and the saved table. */
+const rowText = (row: unknown) => JSON.stringify(row);
 
 export interface AeModelUpdatesState {
   /** Rows with a newer model, not yet updated. */
@@ -99,25 +110,45 @@ export function useAeModelUpdates(
   claude: readonly string[],
   codex: readonly NativeModelOption[],
   onSave: AeSaveRows,
+  /** The presets that exist; records of any other (a deleted preset) are dropped, so a new
+   * preset that reuses a deleted one's id starts with no Undo. Left out, records are kept. */
+  presetIds?: readonly string[],
 ): AeModelUpdatesState {
   const [record, setRecord] = useState<Record_>({ presetId, roles, done: {} });
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  // Follow the slots when one is removed: same object, new place; a removed slot's record goes.
+  // Follow the slots when the reviewer list grows or shrinks (a removal, or Discard bringing a
+  // removed one back): same object, or failing that the same content, in its new place. A
+  // record whose slot is gone is dropped.
   if (record.presetId !== presetId || record.roles !== roles) {
     let mine = record.done[presetId] ?? {};
     const was = aeReviewerList(record.roles.reviewer);
     const now = aeReviewerList(roles.reviewer);
-    if (record.presetId === presetId && now.length < was.length) {
+    if (record.presetId === presetId && now.length !== was.length) {
+      const taken = new Set<number>();
+      const find = (row: unknown) => {
+        const free = (i: number) => !taken.has(i);
+        let at = now.findIndex((r, i) => free(i) && r === row);
+        if (at < 0) at = now.findIndex((r, i) => free(i) && rowText(r) === rowText(row));
+        if (at >= 0) taken.add(at);
+        return at;
+      };
       mine = Object.fromEntries(
         Object.entries(mine).flatMap(([key, entry]) => {
           if (!key.startsWith("reviewer:")) return [[key, entry]];
-          const at = now.indexOf(was[Number(key.slice(9))]);
+          const at = find(was[Number(key.slice(9))]);
           return at < 0 ? [] : [[`reviewer:${at}`, { ...entry, key: `reviewer:${at}` }]];
         }),
       );
     }
-    setRecord({ presetId, roles, done: { ...record.done, [presetId]: mine } });
+    const all = Object.entries({ ...record.done, [presetId]: mine });
+    setRecord({
+      presetId,
+      roles,
+      done: Object.fromEntries(
+        presetIds ? all.filter(([id]) => id === presetId || presetIds.includes(id)) : all,
+      ),
+    });
   }
   const done = useMemo(() => record.done[presetId] ?? {}, [record, presetId]);
   const pending = useMemo(() => aeModelUpdates(roles, { claude, codex }), [roles, claude, codex]);
@@ -142,11 +173,14 @@ export function useAeModelUpdates(
   const apply = async (updates: AeModelUpdate[], batch: boolean) => {
     let next = roles;
     const entries: AeUpdated[] = [];
+    const changes: AeRowChange[] = [];
     for (const update of updates) {
       const before = aeRowAt(next, update.key);
       const after = aeApplyUpdate(next, update);
-      if (!before || after === next) continue;
+      const row = aeRowAt(after, update.key);
+      if (!before || !row || after === next) continue;
       next = after;
+      changes.push({ key: update.key, from: before, to: row });
       entries.push({
         key: update.key,
         before,
@@ -161,44 +195,51 @@ export function useAeModelUpdates(
     }
     if (entries.length === 0) return;
     const id = presetId;
-    const saved = await onSave(
-      (table) => updates.reduce((t, update) => aeApplyUpdate(t, update), table),
+    const result = await onSave(
+      changes,
       entries.length === 1
         ? `${entries[0].name} now on ${entries[0].toLabel}.`
-        : `${entries.length} models updated and saved.`,
+        : `${entries.length} models updated.`,
     );
-    if (!saved) return;
+    if (!result) return;
     setMine(id, (mine) => ({ ...mine, ...Object.fromEntries(entries.map((e) => [e.key, e])) }));
     setFocusKey(entries[0].key);
+    const how = result === "saved" ? "and saved" : "but not saved yet";
     setAnnouncement(
       entries.length === 1
-        ? `${entries[0].name} updated to ${entries[0].toLabel} and saved`
-        : `${entries.length} models updated and saved`,
+        ? `${entries[0].name} updated to ${entries[0].toLabel} ${how}`
+        : `${entries.length} models updated ${how}`,
     );
   };
-  const revert = async (entries: AeUpdated[]) => {
+  const revert = async (all: AeUpdated[]) => {
+    // Only rows Undo actually changes: a row moved off the new model by hand is left alone.
+    const changes: AeRowChange[] = [];
+    const entries = all.filter((entry) => {
+      const current = aeRowAt(roles, entry.key);
+      const back = current && undone(current, entry);
+      if (!current || !back || back === current) return false;
+      changes.push({ key: entry.key, from: current, to: back });
+      return true;
+    });
     if (entries.length === 0) return;
     const id = presetId;
-    const saved = await onSave(
-      (table) =>
-        entries.reduce((t, entry) => {
-          const current = aeRowAt(t, entry.key);
-          return current ? aeWithRow(t, entry.key, undone(current, entry)) : t;
-        }, table),
+    const result = await onSave(
+      changes,
       entries.length === 1
         ? `${entries[0].name} back on ${entries[0].fromLabel}.`
-        : `${entries.length} models put back and saved.`,
+        : `${entries.length} models put back.`,
     );
-    if (!saved) return;
+    if (!result) return;
     const gone = entries.map((e) => e.key);
     setMine(id, (mine) =>
       Object.fromEntries(Object.entries(mine).filter(([k]) => !gone.includes(k))),
     );
     setFocusKey(entries[0].key);
+    const how = result === "saved" ? "and saved" : "but not saved yet";
     setAnnouncement(
       entries.length === 1
-        ? `${entries[0].name} restored to ${entries[0].fromLabel} and saved`
-        : `${entries.length} models restored and saved`,
+        ? `${entries[0].name} restored to ${entries[0].fromLabel} ${how}`
+        : `${entries.length} models restored ${how}`,
     );
   };
   return {

@@ -48,7 +48,11 @@ export function AeUpdateChip({
           type="button"
           disabled={disabled}
           aria-label={`Undo the update of ${done.name}`}
-          onClick={() => state.undo(rowKey)}
+          // Update saves fast enough that a double click's second click can land on this Undo,
+          // which takes Update's place; a click that is part of a multi-click is ignored.
+          onClick={(event) => {
+            if (event.detail <= 1) state.undo(rowKey);
+          }}
           className={ACTION}
         >
           Undo
@@ -147,7 +151,9 @@ export function AeUpdateBanner({
             type="button"
             data-testid="ae-model-undo-all"
             disabled={disabled}
-            onClick={state.undoAll}
+            onClick={(event) => {
+              if (event.detail <= 1) state.undoAll();
+            }}
             className={ACTION}
           >
             Undo all

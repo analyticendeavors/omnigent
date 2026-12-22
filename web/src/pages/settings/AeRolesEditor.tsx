@@ -182,6 +182,7 @@ export function AeRolesEditor({
   onRevert,
   onSave,
   onSaveRows,
+  presetIds,
   onMakeDefault,
   onEdit,
   onDuplicate,
@@ -204,6 +205,8 @@ export function AeRolesEditor({
   onSave: () => void;
   /** Saves a model Update or its Undo at once, to the saved preset and any draft. */
   onSaveRows: AeSaveRows;
+  /** Every preset's id, so Undo records of a deleted preset are dropped. */
+  presetIds?: readonly string[];
   onMakeDefault: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
@@ -218,7 +221,14 @@ export function AeRolesEditor({
   const agents = useAeReviewerAgents(undefined, aeRoleAgents(draft.roles));
   const codex = useAeCodexCatalog(agents);
   const claudeIds = useMemo(() => models.map((m) => m.value), [models]);
-  const updates = useAeModelUpdates(preset.id, draft.roles, claudeIds, codex.rows, onSaveRows);
+  const updates = useAeModelUpdates(
+    preset.id,
+    draft.roles,
+    claudeIds,
+    codex.rows,
+    onSaveRows,
+    presetIds,
+  );
   return (
     <div data-testid="ae-roles-editor" className="flex flex-col">
       <div className="flex flex-wrap items-start justify-between gap-3 pb-3">

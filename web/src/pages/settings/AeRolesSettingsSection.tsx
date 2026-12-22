@@ -21,6 +21,8 @@ import { showToast } from "@/components/ui/toast";
 import { useAeRoles, useAeRolesSave } from "@/hooks/useAeRoles";
 import { useAeRoleModels } from "@/hooks/useAeRoleModels";
 import type { AeSaveRows } from "@/hooks/useAeModelUpdates";
+import { aeRowAt, aeWithRow } from "@/lib/aeModelUpdates";
+import { aeReviewerList } from "@/lib/aeReviewers";
 import {
   AE_PRESET_LIMIT,
   type AeRolePreset,
@@ -36,6 +38,7 @@ import {
   aeRestoreStarters,
   aeSameRoles,
   aeSetPinned,
+  type AeRoleTable,
 } from "@/lib/aeRoles";
 import { aeAllPersonas, aeRetirePersona } from "@/lib/aePersonas";
 import { AePersonasSection } from "./AePersonasSection";
@@ -159,27 +162,59 @@ export function AeRolesSettingsSection() {
     }
   };
 
-  // A model Update or its Undo saves at once (2026-12-22, vote roles-update-save-r1): the change
-  // goes into the saved preset, and into any unsaved draft so the screen keeps showing it; a
-  // draft that then matches what was saved is dropped. Other draft edits stay unsaved.
-  const saveRows: AeSaveRows = async (change, message) => {
+  // A model Update or its Undo saves at once (2026-12-22, vote roles-update-save-r1). Each change
+  // carries the row as the screen showed it. When every such row is also what is saved, the change
+  // goes into the saved preset and into any unsaved draft, and a draft that then matches what was
+  // saved is dropped; other draft edits stay unsaved. When a row on screen has an unsaved edit of
+  // its own (another model, effort or reviewer list), saving would either miss it or carry that
+  // edit along, so the change goes into the draft only and the toast says it is not saved yet.
+  const saveRows: AeSaveRows = async (changes, message) => {
     const target = open;
-    const roles = change(target.roles);
-    if (roles === target.roles) return false;
-    const ok = await commit(aeReplacePreset(state, { ...target, roles }), message);
-    if (ok) {
+    if (changes.length === 0) return false;
+    const onto = (roles: AeRoleTable) =>
+      changes.reduce((t, c) => {
+        const row = aeRowAt(t, c.key);
+        return row && JSON.stringify(row) === JSON.stringify(c.from)
+          ? aeWithRow(t, c.key, c.to)
+          : t;
+      }, roles);
+    const shown = drafts[target.id]?.roles ?? target.roles;
+    const sameList =
+      aeReviewerList(shown.reviewer).length === aeReviewerList(target.roles.reviewer).length;
+    const savable = changes.every((c) => {
+      const row = aeRowAt(target.roles, c.key);
+      return (
+        (sameList || !c.key.startsWith("reviewer:")) &&
+        row !== null &&
+        JSON.stringify(row) === JSON.stringify(c.from)
+      );
+    });
+    if (!savable) {
       setDrafts((all) => {
-        const current = all[target.id];
-        if (!current) return all;
-        const next = { ...current, roles: change(current.roles) };
-        if (aeSameRoles(next, { roles, rules: target.rules })) {
-          const { [target.id]: _dropped, ...rest } = all;
-          return rest;
-        }
-        return { ...all, [target.id]: next };
+        const current = all[target.id] ?? { roles: target.roles, rules: target.rules };
+        return { ...all, [target.id]: { ...current, roles: onto(current.roles) } };
       });
+      showToast(
+        changes.length === 1
+          ? `${message} Not saved yet, because that row also has unsaved edits; press Save to keep it.`
+          : `${message} Not saved yet, because those rows also have unsaved edits; press Save to keep them.`,
+      );
+      return "draft";
     }
-    return ok;
+    const roles = onto(target.roles);
+    const ok = await commit(aeReplacePreset(state, { ...target, roles }), message);
+    if (!ok) return false;
+    setDrafts((all) => {
+      const current = all[target.id];
+      if (!current) return all;
+      const next = { ...current, roles: onto(current.roles) };
+      if (aeSameRoles(next, { roles, rules: target.rules })) {
+        const { [target.id]: _dropped, ...rest } = all;
+        return rest;
+      }
+      return { ...all, [target.id]: next };
+    });
+    return "saved";
   };
 
   const submitForm = async (details: AePresetDetails) => {
@@ -294,6 +329,7 @@ export function AeRolesSettingsSection() {
           onRevert={() => dropDraft(open.id)}
           onSave={() => void saveDraft()}
           onSaveRows={saveRows}
+          presetIds={presets.map((p) => p.id)}
           onMakeDefault={() =>
             void commit({ ...state, default_preset: open.id }, `${open.title} is now your default.`)
           }

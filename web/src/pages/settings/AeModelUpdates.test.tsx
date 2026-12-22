@@ -5,6 +5,7 @@ import { AE_SETTING_HINTS, AE_HINT_MAX, type AeSettingHintId } from "@/lib/aeSet
 import type { AeRolePreset, AeRoleTable } from "@/lib/aeRoles";
 import type { AeTeamOption } from "@/lib/aeTeamOptions";
 import type * as AeTablerIconModule from "@/lib/aeTablerIcon";
+import { aeWithRow } from "@/lib/aeModelUpdates";
 import { AeRolesEditor, type AeRoleDraft } from "./AeRolesEditor";
 
 const catalog = vi.hoisted(() => ({ rows: [] as unknown[] }));
@@ -95,12 +96,15 @@ const PRESET: AeRolePreset = {
 };
 
 let latest: AeRoleDraft;
+/** Sets the editor's draft from a test, as Discard does. */
+let setLatest: (draft: AeRoleDraft) => void = () => {};
 /** The toast line of each save the chips asked for, and whether the next save succeeds. */
 const saves: string[] = [];
 const save = { ok: true };
 function Editor({ roles = ROLES }: { roles?: AeRoleTable }) {
   const [draft, setDraft] = useState<AeRoleDraft>({ roles, rules: PRESET.rules });
   latest = draft;
+  setLatest = setDraft;
   return (
     <AeRolesEditor
       preset={PRESET}
@@ -116,11 +120,14 @@ function Editor({ roles = ROLES }: { roles?: AeRoleTable }) {
       onChange={setDraft}
       onRevert={() => {}}
       onSave={() => {}}
-      onSaveRows={async (change, message) => {
+      onSaveRows={async (changes, message) => {
         saves.push(message);
         if (!save.ok) return false;
-        setDraft((d) => ({ ...d, roles: change(d.roles) }));
-        return true;
+        setDraft((d) => ({
+          ...d,
+          roles: changes.reduce((t, c) => aeWithRow(t, c.key, c.to), d.roles),
+        }));
+        return "saved";
       }}
       onMakeDefault={() => {}}
       onEdit={() => {}}
@@ -374,6 +381,19 @@ describe("the update nudge in the preset editor", () => {
       expect(screen.getByTestId("ae-model-chip-reviewer:1")).toBeInTheDocument();
     });
 
+    it("keeps the Undo on its reviewer when a removal is discarded", async () => {
+      render(<Editor roles={THREE} />);
+      await press(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
+      const updated = latest;
+      fireEvent.click(screen.getByRole("button", { name: "Remove Reviewer 1" }));
+      // Discard puts the saved list back: copies of the same rows, so they match by content.
+      act(() => setLatest(JSON.parse(JSON.stringify(updated)) as AeRoleDraft));
+      expect(screen.getByTestId("ae-model-updated-reviewer:1")).toHaveTextContent(
+        "Was GPT-5.6-Sol",
+      );
+      expect(screen.queryByTestId("ae-model-updated-reviewer:0")).not.toBeInTheDocument();
+    });
+
     it("drops the Undo when the updated reviewer is removed, and gives none to the next one", async () => {
       render(<Editor roles={THREE} />);
       await press(screen.getByRole("button", { name: "Update Reviewer 2 to GPT-6-Sol" }));
@@ -393,8 +413,19 @@ describe("the update nudge in the preset editor", () => {
     expect(saves).toEqual([
       "Planner now on Opus 5.6.",
       "Planner back on Opus 5.5.",
-      "3 models updated and saved.",
+      "3 models updated.",
     ]);
+  });
+
+  it("ignores the second click of a double click that lands on the new Undo", async () => {
+    render(<Editor />);
+    await press(screen.getByRole("button", { name: "Update Planner to Opus 5.6" }));
+    const undo = screen.getByRole("button", { name: "Undo the update of Planner" });
+    await act(async () => {
+      fireEvent.click(undo, { detail: 2 });
+    });
+    expect(latest.roles.planner).toMatchObject({ model: "claude-opus-5-6" });
+    expect(saves).toEqual(["Planner now on Opus 5.6."]);
   });
 
   it("keeps the chip and changes nothing when the save is refused", async () => {
