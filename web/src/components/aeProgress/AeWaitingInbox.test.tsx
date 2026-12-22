@@ -169,6 +169,14 @@ afterEach(() => {
 });
 
 describe("the inbox", () => {
+  it("draws a web link in a card's words as a named link", () => {
+    const run = "https://github.com/acme/widgets/actions/workflows/release.yml";
+    renderInbox([item({ text: `Start ${run} now?` })]);
+    const link = screen.getByRole("link", { name: "widgets - release.yml" });
+    expect(link).toHaveAttribute("href", run);
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
   it("groups by chat, stopped chats first with a red mark, under one count", () => {
     renderInbox([RUN, STEP, VOTE, item({})]);
     expect(screen.getByRole("heading")).toHaveTextContent("Your move · 4 across 2 chats");

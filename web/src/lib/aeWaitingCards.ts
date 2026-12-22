@@ -446,8 +446,10 @@ export function aeStepMessageUrl(
  * split is after the first "?" that more words follow; otherwise it is all question.
  */
 export function aeQuestionParts(text: string): { question: string; detail: string } {
-  const at = text.indexOf("? ");
-  if (at < 0) return { question: text, detail: "" };
+  // A "? " inside a `[words](url)` link is the link's, not the end of the question.
+  const end = [...text.matchAll(/\[[^[\]\n]+\]\(\S+\)|\? /g)].find((m) => m[0] === "? ");
+  if (!end) return { question: text, detail: "" };
+  const at = end.index;
   const detail = text.slice(at + 2).trim();
   return detail ? { question: text.slice(0, at + 1), detail } : { question: text, detail: "" };
 }
