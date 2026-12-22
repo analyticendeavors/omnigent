@@ -58,6 +58,7 @@ import { AeFamilyContext } from "@/lib/aeFamilyView";
 import { cn } from "@/lib/utils";
 import { SessionStateBadge } from "@/components/SessionStateBadge";
 import { AeFamilyDotButton } from "@/shell/AeFamilyDot";
+import { AeNestedFoldChip } from "@/shell/AeNestedFoldChip";
 import { useAeStandInArchive } from "@/shell/AeFamilyArchive";
 import { SIDEBAR_ROW } from "@/shell/sidebarStyles";
 
@@ -269,7 +270,7 @@ function FoldChevron({
 
 const USAGE_MS = 60_000;
 
-/** A listed lead's fold chevron; nothing for a child, its role badge sits before the title. */
+/** A listed lead's fold chevron, or a nested handoff chat's "+N" chip; nothing for any other child. */
 export function AeFamilyFold({
   conversationId,
   slotTop,
@@ -281,6 +282,8 @@ export function AeFamilyFold({
   const { tree } = useContext(AeFamilyContext);
   const inFamilies = useContext(InFamilies);
   const lead = inFamilies ? tree?.leads.get(conversationId) : undefined;
+  const nested = inFamilies && !lead ? tree?.nestedFolds.get(conversationId) : undefined;
+  if (nested) return <AeNestedFoldChip id={conversationId} fold={nested} />;
   if (!lead || lead.standIn) return null;
   return <FoldChevron lead={lead} slotTop={slotTop} />;
 }
@@ -300,13 +303,15 @@ export function useAeLeadSlots(conversationId: string): {
   return { slots, foldedRunning: slots && !!lead?.folded && !!lead?.running };
 }
 
-/** A folded lead's hidden pop-ups and cards, for its rolled-up marker; null when open. */
+/** A folded lead's (or nested handoff chat's) hidden pop-ups and cards, for its rolled-up marker; null when open. */
 export function useAeFamilyWaiting(
   conversationId: string,
 ): { count: number; cards: number } | null {
   const { tree } = useContext(AeFamilyContext);
   const inFamilies = useContext(InFamilies);
   const lead = inFamilies ? tree?.leads.get(conversationId) : undefined;
+  const nested = inFamilies && !lead ? tree?.nestedFolds.get(conversationId) : undefined;
+  if (nested?.folded) return nested.waiting;
   return lead?.folded && !lead.standIn ? lead.waiting : null;
 }
 

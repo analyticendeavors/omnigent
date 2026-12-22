@@ -429,6 +429,25 @@ describe("useAeStableTree", () => {
     expect(result.current).not.toBe(first);
   });
 
+  it("changes the stable tree when only a nested handoff chat's fold changes", () => {
+    // Its helper is closed to the tree's rows either way: only the fold itself differs.
+    const withFold = (folded: boolean, running = false) => ({
+      ...treeFor(1),
+      nestedFolds: new Map([["h", { count: 1, folded, waiting: { count: 0, cards: 0 }, running }]]),
+    });
+    const { result, rerender } = renderHook(({ tree }) => useAeStableTree(tree), {
+      initialProps: { tree: withFold(true) },
+    });
+    const first = result.current;
+    rerender({ tree: withFold(true) });
+    expect(result.current).toBe(first);
+    rerender({ tree: withFold(true, true) });
+    expect(result.current).not.toBe(first);
+    const second = result.current;
+    rerender({ tree: withFold(false) });
+    expect(result.current).not.toBe(second);
+  });
+
   it("changes the stable tree when only a nested count changes", () => {
     const withNested = (count: number, open: number) => ({
       ...treeFor(1),

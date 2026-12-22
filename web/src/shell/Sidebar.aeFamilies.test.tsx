@@ -519,6 +519,63 @@ describe("Grouping > Family", () => {
     expect(rowNames()).toHaveLength(6);
   });
 
+  describe("a nested handoff chat with an open helper", () => {
+    const lead = sid("Role routing build");
+    const show = (helper: Partial<Conversation> = {}) => {
+      const rows = [
+        ...ROWS,
+        row("Handoff", 45, { "ae.orch": "1", "ae.opened_by": lead }),
+        { ...row("Handoff helper", 44, { "ae.orch": sid("Handoff") }), ...helper },
+      ];
+      useConvMock.mockImplementation(() => conversationPage(rows));
+      setView({ grouping: "family" });
+      return renderSidebar();
+    };
+    const chip = () => within(rowItem("Handoff")).getByTestId("ae-nested-fold");
+
+    it("folds the helper behind a chip that shows and hides it without opening the chat", () => {
+      show();
+      expect(rowItem("Handoff helper")).toBeNull();
+      expect(chip().textContent).toBe("+1");
+      expect(chip().title).toBe("1 helper, click to show");
+      expect(chip().getAttribute("aria-label")).toBe("Show 1 helper");
+      // The click never reaches the row's link: its default action is stopped.
+      expect(fireEvent.click(chip())).toBe(false);
+      expect(rowItem("Handoff helper")).toBeTruthy();
+      expect(chip().textContent).toBe("-1");
+      expect(chip().title).toBe("1 helper, click to hide");
+      expect(rowItem("Handoff").querySelector('a[aria-current="page"]')).toBeNull();
+      fireEvent.click(chip());
+      expect(rowItem("Handoff helper")).toBeNull();
+    });
+
+    it("remembers a shown helper across a remount", () => {
+      const view = show();
+      fireEvent.click(chip());
+      expect(JSON.parse(localStorage.getItem("omnigent:ae-family-folds")!)).toEqual([
+        `nested:${sid("Handoff")}`,
+      ]);
+      view.unmount();
+      resetAeFamilyFoldsCache();
+      renderSidebar();
+      expect(rowItem("Handoff helper")).toBeTruthy();
+    });
+
+    it("lights the handoff row's marker for a hidden helper that waits, with room for its count", () => {
+      show({ pending_elicitations_count: 1, status: "running" });
+      const item = within(rowItem("Handoff"));
+      expect(item.getByTestId("session-state-badge").textContent).toContain("1");
+      expect(chip().className).toContain("mr-4");
+      expect(chip().getAttribute("aria-label")).toBe(
+        "Show 1 helper, one waits on you, one is running",
+      );
+      expect(item.getByTestId("ae-nested-fold-running")).toBeTruthy();
+      fireEvent.click(chip());
+      expect(item.queryByTestId("session-state-badge")).toBeNull();
+      expect(chip().className).not.toContain("mr-4");
+    });
+  });
+
   describe("closed rows", () => {
     const lead = sid("Role routing build");
     const ref = (name: string, updated: number) =>

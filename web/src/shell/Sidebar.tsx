@@ -270,10 +270,9 @@ import {
   aeFamilyTree,
   aePinnedTree,
   aeWithFamiliesSection,
-  useAeEffectiveFolds,
-  useAeFamilyFolds,
   useAeStableTree,
 } from "@/lib/aeFamilyTree";
+import { useAeSidebarFolds } from "@/lib/aeFamilySidebarFolds";
 import { AE_TIME_COLUMN } from "@/lib/aeFamilyBadge";
 import {
   AE_LEAD_ACTION_BUTTON,
@@ -295,6 +294,7 @@ import {
   AE_ROW_AWAITING_RUNNING_RESERVE,
   AE_ROW_AWAITING_RUNNING_RESERVE_SHARED,
   AE_ROW_AWAITING_RUNNING_SHARED_RIGHT,
+  AE_ROW_AWAITING_COUNTED_SHIFT,
   AE_ROW_AWAITING_SPINNER_RIGHT,
   AE_ROW_AWAITING_RESERVE,
   AE_ROW_AWAITING_RESERVE_SHARED,
@@ -1969,11 +1969,7 @@ function ConversationList({
   // chat snaps back to its real position once you've left.
   const { conversationId: activeId } = useParams<{ conversationId: string }>();
   // The open session's family unfolds while it is one of its hidden sessions.
-  const familyFolds = useAeEffectiveFolds(
-    useAeFamilyFolds(),
-    activeId ?? null,
-    activeId ? (display.byRow.get(activeId)?.family.root ?? null) : null,
-  );
+  const familyFolds = useAeSidebarFolds(display, activeId ?? null);
   const familyClosed = useAeFamilyClosed(families, view.grouping === "family", searchQuery);
   // The one poller of the waiting list; every other reader follows it.
   const openCards = useAeOpenCardCounts({ poll: true });
@@ -5728,7 +5724,12 @@ function ConversationRowImpl({
       {!selectionMode && awaitingRunning && !leadSlots.slots && (
         <span
           data-testid="ae-awaiting-spinner"
-          className={cn(SESSION_STATE_SLOT_CLASS, overlayTop, AE_ROW_AWAITING_SPINNER_RIGHT)}
+          className={cn(
+            SESSION_STATE_SLOT_CLASS,
+            overlayTop,
+            AE_ROW_AWAITING_SPINNER_RIGHT,
+            counted && AE_ROW_AWAITING_COUNTED_SHIFT,
+          )}
         >
           {/* 14px beside the marker, the needs-levels mockup's spinner. */}
           <RunningDot className="size-3.5" />
@@ -5779,6 +5780,7 @@ function ConversationRowImpl({
                 : showUpdated
                   ? AE_ROW_TIME_SHARED_RIGHT
                   : "right-1",
+            counted && !leadSlots.slots && AE_ROW_AWAITING_COUNTED_SHIFT,
           )}
           style={
             leadSlots.slots

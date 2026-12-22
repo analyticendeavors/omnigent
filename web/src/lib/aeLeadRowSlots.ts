@@ -193,6 +193,10 @@ export const AE_ROW_AWAITING_SPINNER_RIGHT = "right-[30px]";
 export const AE_ROW_AWAITING_RUNNING_RESERVE = "pr-[50px]";
 export const AE_ROW_AWAITING_RUNNING_RESERVE_SHARED = "pr-[78px]";
 export const AE_ROW_AWAITING_RUNNING_SHARED_RIGHT = "right-[46px]";
+// A nested handoff chat's bubble carries a count, 16px left of it (AE_AWAITING_COUNT_W): the
+// spinner and the shared icon move that far left (30 + 16 = 46 for the spinner). The title's
+// room comes from the row's "+N" chip, which keeps the same 16px (shell/AeNestedFoldChip.tsx).
+export const AE_ROW_AWAITING_COUNTED_SHIFT = "-translate-x-4";
 
 // A row outside a family puts its time right-2, right-aligned in the 34px column; the
 // title ends 8px before the text's rendered width (the --ae-time-w style the row

@@ -23,6 +23,7 @@ import {
   aeIsClosedMember,
   aeNewestFirst,
 } from "@/lib/aeFamilyClosed";
+import { type AeNestedFold, aeNestedFolds, aeNestedSignature } from "@/lib/aeFamilyNested";
 import { aeStatusOf } from "@/lib/aeLabels";
 
 export const AE_FAMILIES_SECTION = "Families";
@@ -103,6 +104,8 @@ export interface AeFamilyTree {
    * `own` count a top-level lead has. Only the hover card reads it; no row draws from it.
    */
   nested: ReadonlyMap<string, AeTreeLead["own"]>;
+  /** A handoff chat drawn under a member that has open helpers, by its id: its "+N" chip. */
+  nestedFolds: ReadonlyMap<string, AeNestedFold>;
   familyCount: number;
 }
 
@@ -194,6 +197,7 @@ export function aeFamilyTree(
   const leads = new Map<string, AeTreeLead>();
   const closedEntries = new Map<string, AeClosedEntry>();
   const standIns = new Set<string>();
+  const nestedFolds = new Map<string, AeNestedFold>();
   const familyRows: Conversation[] = [];
   for (const [root, members] of ranked) {
     const family = families.byRoot.get(root)!;
@@ -216,11 +220,18 @@ export function aeFamilyTree(
     // A handoff chat with no other link goes under the listed chat that opened it.
     const memberById = new Map(members.map((c) => [c.id, c] as const));
     const childrenOf = new Map<string, Conversation[]>();
-    for (const c of openOthers) {
+    // A search shows every match, so it folds no handoff chat's helpers away.
+    const nestedIn = searching
+      ? null
+      : aeNestedFolds(members, families, folded, (away) => waitingOf(away, openCards));
+    for (const [id, fold] of nestedIn?.folds ?? []) nestedFolds.set(id, fold);
+    const drawn = openOthers.filter((c) => !nestedIn?.hidden.has(c.id));
+    for (const c of drawn) {
       const fork = c.labels?.[AE_FORK_SOURCE_KEY]?.trim();
       const parent =
         fork && ids.has(fork) ? fork : (aeOrchParent(c.labels) ?? aeOpenerOf(c, memberById));
-      const key = parent && parent !== c.id && ids.has(parent) ? parent : root;
+      const listedParent = parent && parent !== c.id && ids.has(parent) ? parent : root;
+      const key = nestedIn?.hidden.get(listedParent) ?? listedParent;
       const list = childrenOf.get(key);
       if (list) list.push(c);
       else childrenOf.set(key, [c]);
@@ -236,7 +247,7 @@ export function aeFamilyTree(
       }
     };
     walk(root, 1);
-    for (const c of openOthers) {
+    for (const c of drawn) {
       if (seen.has(c.id)) continue;
       seen.add(c.id);
       flat.push({ c, depth: 1 });
@@ -367,6 +378,7 @@ export function aeFamilyTree(
       leads,
       standIns,
       nested,
+      nestedFolds,
       familyCount: ranked.length,
     },
   };
@@ -503,6 +515,7 @@ function treeSignature(tree: AeFamilyTree): string {
     );
   }
   for (const [id, own] of tree.nested) parts.push(`N${id}:${own.count}:${own.open}`);
+  parts.push(`F${aeNestedSignature(tree.nestedFolds)}`);
   parts.push([...tree.standIns].join(","));
   return parts.join("\n");
 }
