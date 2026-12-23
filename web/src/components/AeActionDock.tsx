@@ -960,8 +960,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   });
   // A chat paused on a pop-up gets the track and tray with no cards: its band and paused pill.
   // So does a press held through GitHub's limit: its Take it back must stay in reach.
-  const keptPresses = aeKeptRows(waiting, sessionId, family).length;
-  const pane = hasCards || rowsOnYou > 0 || popups.length > 0 || showHanded || keptPresses > 0;
+  // In the master chat the Your move pill opens the same list, while it has other rows.
+  const keptPresses = aeKeptRows(waiting, sessionId, family, isMaster).length;
+  const keptPane = keptPresses > 0 && !(isMaster && inbox.length > 0);
+  const pane = hasCards || rowsOnYou > 0 || popups.length > 0 || showHanded || keptPane;
   // The server's one count for this chat and its family: every surface shows the same number.
   // Its pop-ups show as paused, the rest as on you: two parts of that one count.
   const { paused, onYou } = aeOnYouParts(

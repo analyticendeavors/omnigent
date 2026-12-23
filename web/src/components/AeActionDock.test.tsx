@@ -40,7 +40,11 @@ import { AeActionDock } from "./AeActionDock";
 import { AeLookApprove } from "./aeProgress/AeLookApprove";
 import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
 import { AE_WAITING_QUERY_KEY, type AeWaitingItem, type AeWaitingList } from "@/lib/aeWaitingCards";
-import { AE_PROGRESS_PLAN_SAMPLE, AE_PROGRESS_SAMPLE } from "./aeProgress/aeProgressSample";
+import {
+  AE_PROGRESS_PLAN_SAMPLE,
+  AE_PROGRESS_SAMPLE,
+  aeKeptItemSample,
+} from "./aeProgress/aeProgressSample";
 import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { ComposerWorkspaceBar } from "./composer/ComposerControls";
 import { ComposerPrLink } from "./composer/ComposerPrLink";
@@ -2977,6 +2981,25 @@ describe("the dock with this chat's open questions", () => {
     expect(within(inbox).queryByTestId("ae-questions")).toBeNull();
     expect(pill).toHaveAttribute("aria-expanded", "true");
   });
+
+  it.each([
+    ["alone", [], "ae-progress-track"],
+    ["beside the pill's rows", [ELSEWHERE], "ae-your-move-pill"],
+  ])(
+    "a press held in another chat is in reach in the master chat, %s",
+    async (_name, rest, opener) => {
+      const view = renderWithQuestions(null, [aeKeptItemSample("s2") as AeWaitingItem, ...rest]);
+      act(() => {
+        view.qc.setQueryData(AE_MASTER_CHAT_QUERY_KEY, {
+          sessionId: "s1",
+          waiting: 1,
+          unseen: false,
+        });
+      });
+      pressQuietly(await screen.findByTestId(opener));
+      expect(await screen.findByTestId("ae-kept-take-back")).toBeEnabled();
+    },
+  );
 
   it("draws nothing when nothing waits anywhere", async () => {
     renderWithQuestions(null, []);
