@@ -3759,6 +3759,10 @@ class HostProcess:
                 exclude=cast("str | None", params.get("exclude")),
                 limit=_coerce_int(params.get("limit", 500)),
             )
+        if op == "github_info" and params.get("tracked_only"):
+            from omnigent.runner.ae_tracked_prs import tracked_prs
+
+            return tracked_prs("", session_id=session_id)
         if op == "github_info":
             return r.github_info(session_id, cast("str | None", params.get("pr_url")))
         if op == "github_changes":

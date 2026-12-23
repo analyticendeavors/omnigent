@@ -16727,6 +16727,17 @@
               ],
               "title": "Pr Url"
             }
+          },
+          {
+            "description": "Return only the tracked list (`prs`) from the session's registry, with no `gh` or `git` call. An older runner or host ignores it and returns the full payload.",
+            "in": "query",
+            "name": "tracked_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Tracked Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

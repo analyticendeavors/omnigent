@@ -1304,10 +1304,11 @@ def register_resource_routes(
         return root
 
     async def _github_call(session_id: str, operation: str, **kwargs: Any) -> JSONResponse:
-        from omnigent.runner import pr_resource
+        from omnigent.runner import ae_tracked_prs, pr_resource
 
         root = await _github_workspace_root(session_id)
-        function = getattr(pr_resource, operation)
+        module = ae_tracked_prs if operation == "tracked_prs" else pr_resource
+        function = getattr(module, operation)
         try:
             result = await asyncio.to_thread(function, root, session_id=session_id, **kwargs)
         except ValueError as exc:
@@ -1315,7 +1316,11 @@ def register_resource_routes(
         return JSONResponse(status_code=200, content=result)
 
     @app.get("/v1/sessions/{session_id}/resources/github")
-    async def read_github_info(session_id: str, pr_url: str | None = None) -> JSONResponse:
+    async def read_github_info(
+        session_id: str, pr_url: str | None = None, tracked_only: bool = False
+    ) -> JSONResponse:
+        if tracked_only:
+            return await _github_call(session_id, "tracked_prs")
         return await _github_call(session_id, "pr_info", pr_url=pr_url)
 
     @app.get("/v1/sessions/{session_id}/resources/github/changes")

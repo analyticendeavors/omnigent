@@ -3050,6 +3050,18 @@ async def test_github_info_proxies_to_runner(client: httpx.AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+async def test_github_info_hands_tracked_only_to_the_runner(client: httpx.AsyncClient) -> None:
+    """The flag travels as a query; without it the runner is asked as before."""
+    fake_runner = _FakeRunnerClient(payload={"object": "session.github.info", "prs": []})
+    set_runner_router(_FakeRunnerRouter(fake_runner))  # type: ignore[arg-type]
+    path = "/v1/sessions/79b22ebd2309e48fdeb450c65611d51b/resources/github"
+
+    assert (await client.get(path, params={"tracked_only": "1"})).status_code == 200
+    assert (await client.get(path)).status_code == 200
+
+    assert fake_runner.get_params == [{"tracked_only": "true"}, None]
+
+
 async def test_github_changes_proxies_to_runner(client: httpx.AsyncClient) -> None:
     """GET /resources/github/changes proxies the PR file list to the runner."""
     fake_runner = _FakeRunnerClient(payload={"object": "list", "data": [], "has_more": False})
@@ -9304,6 +9316,25 @@ async def test_selected_pr_reaches_offline_host(
     assert captured["op"] == op
     assert captured["session_id"] == _OFFLINE_SESSION
     assert captured["params"]["pr_url"] == url
+
+
+async def test_tracked_only_reaches_offline_host(
+    offline_env_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from omnigent.server.routes import _host_filesystem
+
+    asked: list[Any] = []
+
+    async def read(**kwargs: Any) -> dict[str, Any]:
+        asked.append((kwargs["op"], kwargs["params"]))
+        return {"object": "session.github.info", "prs": []}
+
+    monkeypatch.setattr(_host_filesystem, "read_workspace_from_host", read)
+    path = f"/v1/sessions/{_OFFLINE_SESSION}/resources/github"
+    assert (await offline_env_client.get(path, params={"tracked_only": "1"})).status_code == 200
+    assert (await offline_env_client.get(path)).status_code == 200
+    assert asked == [("github_info", {"tracked_only": "true"}), ("github_info", {})]
 
 
 async def test_pr_attachment_uses_bound_session_when_runner_offline(

@@ -2970,6 +2970,7 @@ def register_resources_routes(
         request: Request,
         session_id: str,
         pr_url: str | None = None,
+        tracked_only: bool = False,
     ) -> dict[str, Any]:
         """
         Return GitHub context (repo, branch, base ref, PR) for a session.
@@ -2980,15 +2981,21 @@ def register_resources_routes(
 
         :param request: The incoming FastAPI request (for auth).
         :param session_id: Session/conversation identifier.
+        :param tracked_only: Return only the tracked list (``prs``) from the
+            session's registry, with no ``gh`` or ``git`` call. An older runner
+            or host ignores it and returns the full payload.
         :returns: The ``session.github.info`` object.
         """
         conv = await _validate_session(session_id, request, LEVEL_READ)
+        params = {"pr_url": pr_url} if pr_url else {}
+        if tracked_only:
+            params["tracked_only"] = "true"
         return await _fs_get_with_host_fallback(
             session_id,
             conv,
             op="github_info",
-            host_params={"pr_url": pr_url} if pr_url else {},
-            runner_params={"pr_url": pr_url} if pr_url else None,
+            host_params=params,
+            runner_params=params or None,
             runner_path=f"/v1/sessions/{session_id}/resources/github",
         )
 
