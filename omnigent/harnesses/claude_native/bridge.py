@@ -2621,6 +2621,8 @@ def build_hook_settings(
         # replayed into the Python hook, which owns the direct-server
         # path and the phase-aware fail-closed contract — exactly the
         # pre-curl behavior.
+        from omnigent.native.native_policy_hook import CLAUDE_CURL_LIMIT_S, CLAUDE_HOOK_TIMEOUT_S
+
         relay_env_quoted = shlex.quote(str(bridge_dir / _TOOL_RELAY_ENV_FILE))
         evaluate_policy_python = _python_hook_command(
             [
@@ -2634,9 +2636,9 @@ def build_hook_settings(
             ]
         )
         evaluate_policy_command = (
-            "p=$(cat); "
+            "p=$(cat); export OMNIGENT_HOOK_STARTED=$(date +%s); "
             f"if [ -r {relay_env_quoted} ]; then . {relay_env_quoted}; "
-            "out=$(printf '%s' \"$p\" | curl -sf --max-time 86400 "
+            f"out=$(printf '%s' \"$p\" | curl -sf --max-time {CLAUDE_CURL_LIMIT_S} "
             '-H "Authorization: Bearer $OMNIGENT_RELAY_TOKEN" '
             "-H 'Content-Type: application/json' --data-binary @- "
             '"$OMNIGENT_RELAY_URL/hook/claude/evaluate-policy" 2>/dev/null) '
@@ -2646,9 +2648,9 @@ def build_hook_settings(
         evaluate_policy_hook: _JsonObject = {
             "type": "command",
             "command": evaluate_policy_command,
-            # As long as the curl above. A hook killed at Claude's shorter default gives
-            # no verdict, so a call still waiting for approval would run ungated.
-            "timeout": 86400,
+            # A hook killed at Claude's shorter default gives no verdict, so a call
+            # still waiting for approval would run ungated.
+            "timeout": CLAUDE_HOOK_TIMEOUT_S,
         }
 
         # AskUserQuestion needs no PreToolUse forwarder: Claude Code raises its
@@ -6944,6 +6946,7 @@ def _tool_relay_handler_factory(
                 _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S,
                 _EVALUATE_POLICY_RETRY_MAX_BACKOFF_S,
                 _HELD_POLL_SEVER_ERRORS,
+                CLAUDE_RELAY_LIMIT_S,
                 evaluation_response_to_hook_output,
                 fail_ask_hook_output,
                 hook_payload_to_evaluation_request,
@@ -6977,12 +6980,11 @@ def _tool_relay_handler_factory(
             last_error: str | None = None
             attempts = 0
             non_connect_failures = 0
-            is_prompt = hook_event == "UserPromptSubmit"
             budget_s = _EVALUATE_POLICY_RETRY_BUDGET_S
-            if is_prompt:
+            if hook_event == "UserPromptSubmit":
                 budget_s = min(budget_s, _CLAUDE_PROMPT_RETRY_BUDGET_S)
             deadline = time.monotonic() + budget_s
-            give_up = time.monotonic() + 86400.0  # the hook's own timeout
+            give_up = time.monotonic() + CLAUDE_RELAY_LIMIT_S
             backoff_s = _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
             retry_delay = 0.4
             while non_connect_failures < 3:
@@ -6995,9 +6997,12 @@ def _tool_relay_handler_factory(
                     policy_client.post(url, json=request_body), loop
                 )
                 try:
-                    resp = future.result(timeout=86400.0)
+                    resp = future.result(timeout=max(0.0, give_up - attempt_started))
                 except Exception as exc:  # noqa: BLE001 — shaped fail-closed below
                     last_error = str(exc).strip() or type(exc).__name__
+                    if time.monotonic() >= give_up:
+                        future.cancel()
+                        break
                     severed = isinstance(exc, _HELD_POLL_SEVER_ERRORS)
                     if not severed and not isinstance(
                         exc, (httpx.ConnectError, httpx.ConnectTimeout)
@@ -7023,7 +7028,7 @@ def _tool_relay_handler_factory(
                         continue
                 # A long-parked approval that gets cut starts a fresh budget.
                 held_s = time.monotonic() - attempt_started
-                if severed and not is_prompt and held_s >= _EVALUATE_POLICY_HELD_POLL_FLOOR_S:
+                if held_s >= _EVALUATE_POLICY_HELD_POLL_FLOOR_S:
                     deadline = min(time.monotonic() + budget_s, give_up)
                     backoff_s = _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
                 # Restarts and resolver failures outlast three quick attempts.

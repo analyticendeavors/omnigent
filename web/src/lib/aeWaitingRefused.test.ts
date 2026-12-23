@@ -48,7 +48,7 @@ describe("an act that comes too late", () => {
   });
 
   it("gives a typed answer back to the box instead of offering to send it too", async () => {
-    const back = vi.fn();
+    const back = vi.fn(() => true);
     aeAnswerItem(card, "$10", back);
     await vi.waitFor(() => expect(back).toHaveBeenCalledTimes(1));
     expect(lastToast()[1].action).toBeUndefined();

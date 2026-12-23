@@ -1196,7 +1196,7 @@ def test_documented_tool_response_takes_precedence() -> None:
     assert result["event"]["data"]["result"] == "actual result"
 
 
-@pytest.mark.parametrize("max_budget_s,waited", [(None, 115.0), (30.0, 25.0)])
+@pytest.mark.parametrize("max_budget_s,waited", [(None, 115.0), (20.0, 15.0)])
 def test_post_evaluate_with_retry_budget_covers_a_restart_and_retries_torn_connections(
     monkeypatch: pytest.MonkeyPatch,
     max_budget_s: float | None,
@@ -1232,3 +1232,45 @@ def test_post_evaluate_with_retry_budget_covers_a_restart_and_retries_torn_conne
     assert error is not None and "retry budget exhausted" in error
     assert clock["t"] == waited
     assert len({body["_omnigent_elicitation_id"] for body in bodies}) == 1
+
+
+def test_post_evaluate_with_retry_total_cap_ends_reparked_polls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Polls held and cut again and again still end inside the caller's total."""
+    clock = {"t": 0.0}
+    monkeypatch.setattr(native_policy_hook.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(native_policy_hook.time, "sleep", lambda s: clock.update(t=clock["t"] + s))
+    waits: list[float] = []
+
+    class _Client:
+        def __init__(self, *, headers: dict[str, str], timeout: httpx.Timeout) -> None:
+            del headers
+            assert timeout.read is not None
+            self._read = timeout.read
+
+        def __enter__(self) -> _Client:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            del args
+
+        def post(self, url: str, *, json: dict[str, object]) -> httpx.Response:
+            del json
+            waits.append(self._read)
+            held = min(400.0, self._read)
+            clock["t"] += held
+            request = httpx.Request("POST", url)
+            if held < 400.0:
+                raise httpx.ReadTimeout("timed out", request=request)
+            raise httpx.ReadError("cut", request=request)
+
+    monkeypatch.setattr(native_policy_hook.httpx, "Client", _Client)
+
+    resp, error = post_evaluate_with_retry(
+        "https://ap/x", {}, {"event": {}}, 86400.0, "hook", max_total_s=1000.0
+    )
+
+    assert resp is None and error
+    assert clock["t"] <= 1000.0
+    assert len(waits) == 3

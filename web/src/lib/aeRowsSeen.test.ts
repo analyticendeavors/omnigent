@@ -101,7 +101,16 @@ describe("a chat list read overtaken by a live update", () => {
       rows.note([row("working")]);
       rows.forget(["c1"]);
     });
-    expect(shown(key)).toEqual(["blocked"]);
+    expect(shown(key)).toEqual([]);
+    const pins = ["pinned-conversations"];
+    await read(pins, { conversations: [row("blocked")], filterHonored: true }, () =>
+      rows.forget(["c1"]),
+    );
+    expect(qc.getQueryData(pins)).toEqual({ conversations: [], filterHonored: true });
+    // It is back when a later read lists it, as an unarchived or shared chat is.
+    clock += 10;
+    await read(key, pages(row("review")), () => {});
+    expect(shown(key)).toEqual(["review"]);
   });
 
   it("asks for no read of its own", async () => {

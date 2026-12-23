@@ -7,6 +7,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_PROGRESS_QUERY_ROOT, AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { aeWaitsOnOwner } from "@/lib/aeWaitsOnOwner";
 import { aeActsInFlight, aeHeldActs } from "@/lib/aeWaitingMemo";
 import { authenticatedFetch } from "@/lib/identity";
 
@@ -75,15 +76,17 @@ export function aeMoveToQueued(
     );
     return { ...list, queued };
   }
+  // The server counts only what waits on the owner; anything else was never in the counts.
+  const counted = aeWaitsOnOwner(item) ? 1 : 0;
   const sid = item.session_id ?? "";
   const bySession = { ...list.counts_by_session };
-  if (sid && bySession[sid]) bySession[sid] = Math.max(0, bySession[sid] - 1);
+  if (sid && bySession[sid]) bySession[sid] = Math.max(0, bySession[sid] - counted);
   // The server counts a family under its root chat, as the item names it.
   const root = item.family_root ?? sid;
   const byFamily = { ...list.counts_by_family };
-  if (root && byFamily[root]) byFamily[root] = Math.max(0, byFamily[root] - 1);
+  if (root && byFamily[root]) byFamily[root] = Math.max(0, byFamily[root] - counted);
   const counts: Record<string, number> = { ...list.counts };
-  if (counts[item.kind]) counts[item.kind] = Math.max(0, counts[item.kind] - 1);
+  if (counts[item.kind]) counts[item.kind] = Math.max(0, counts[item.kind] - counted);
   return {
     ...list,
     items: list.items.filter((one) => one.id !== itemId),
@@ -101,7 +104,7 @@ export function aeMoveToQueued(
     counts,
     counts_by_session: bySession,
     counts_by_family: byFamily,
-    total: Math.max(0, list.total - 1),
+    total: Math.max(0, list.total - counted),
   };
 }
 
@@ -185,14 +188,15 @@ export function aeTakeBackQueued(
   if (!known || known.queue_id || list.items.some((one) => one.id === item.id)) return list;
   // A step rebuilt from the record was never on the list: it only leaves the queued part.
   if (!listed) return { ...list, queued: list.queued.filter((one) => one.id !== item.id) };
+  const counted = aeWaitsOnOwner(item) ? 1 : 0;
   const sid = item.session_id ?? "";
   const bySession = { ...list.counts_by_session };
-  if (sid) bySession[sid] = (bySession[sid] ?? 0) + 1;
+  if (sid) bySession[sid] = (bySession[sid] ?? 0) + counted;
   const root = item.family_root ?? sid;
   const byFamily = { ...list.counts_by_family };
-  if (root) byFamily[root] = (byFamily[root] ?? 0) + 1;
+  if (root) byFamily[root] = (byFamily[root] ?? 0) + counted;
   const counts: Record<string, number> = { ...list.counts };
-  counts[item.kind] = (counts[item.kind] ?? 0) + 1;
+  counts[item.kind] = (counts[item.kind] ?? 0) + counted;
   return {
     ...list,
     items: [...list.items, item],
@@ -200,7 +204,7 @@ export function aeTakeBackQueued(
     counts,
     counts_by_session: bySession,
     counts_by_family: byFamily,
-    total: list.total + 1,
+    total: list.total + counted,
   };
 }
 

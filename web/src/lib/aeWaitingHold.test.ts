@@ -79,6 +79,17 @@ describe("a list read from before the answer", () => {
     expect(list.counts_by_session.c1).toBe(0);
   });
 
+  it("takes no one else's place in the count when the card was not counted any more", async () => {
+    const sibling = { ...card, id: "card_2" };
+    const early = fetchAeWaiting();
+    clock += 10;
+    await answer();
+    release[0]({ ...open(), items: [{ ...card, answered_pending: true }, sibling] });
+    const list = await early;
+    expect(list.items.map((i) => i.id)).toEqual(["card_2"]);
+    expect([list.total, list.counts_by_session.c1, list.counts.decide]).toEqual([1, 1, 1]);
+  });
+
   it("believes a read that began after the server took it", async () => {
     clock += 10;
     await answer();

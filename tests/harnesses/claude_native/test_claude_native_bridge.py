@@ -79,7 +79,8 @@ from omnigent.inner.datamodel import (
     CredentialSourceSpec,
     OSEnvSandboxSpec,
 )
-from omnigent.native import native_cost_popup
+from omnigent.native import native_cost_popup, native_policy_hook
+from omnigent.spec.types import DEFAULT_ASK_TIMEOUT
 from omnigent.util.reasoning_effort import CLAUDE_EFFORTS
 
 
@@ -4100,7 +4101,7 @@ def test_augment_claude_args_registers_user_prompt_submit_policy_hook(
     assert any("evaluate-policy" not in command for command in commands), (
         "The transcript forwarder's UserPromptSubmit hook must not be replaced."
     )
-    # Every gate waits as long as its curl: a hook Claude kills first gives no verdict.
+    # A hook Claude kills gives no verdict, so its timeout outlasts every wait inside it.
     gates = [
         hook
         for event in ("PreToolUse", "PostToolUse", "UserPromptSubmit")
@@ -4109,7 +4110,17 @@ def test_augment_claude_args_registers_user_prompt_submit_policy_hook(
         if "evaluate-policy" in hook["command"]
     ]
     assert len(gates) == 3
-    assert all(hook["timeout"] == 86400 for hook in gates)
+    assert all(hook["timeout"] == native_policy_hook.CLAUDE_HOOK_TIMEOUT_S for hook in gates)
+    curl_limit = native_policy_hook.CLAUDE_CURL_LIMIT_S
+    assert all(f"--max-time {curl_limit} " in hook["command"] for hook in gates)
+    limits = [
+        DEFAULT_ASK_TIMEOUT,
+        native_policy_hook.CLAUDE_RELAY_LIMIT_S,
+        curl_limit,
+        native_policy_hook.CLAUDE_FALLBACK_LIMIT_S,
+        native_policy_hook.CLAUDE_HOOK_TIMEOUT_S,
+    ]
+    assert limits == sorted(set(limits))
 
 
 def test_augment_claude_args_omits_user_prompt_submit_policy_hook_without_server(
@@ -12258,8 +12269,8 @@ async def test_hook_evaluate_endpoint_exhausts_connect_retry_budget(
             assert json.loads(body)["hookSpecificOutput"]["permissionDecision"] == "ask"
         else:
             assert body == "", "PostToolUse must still fail open"
-        # A prompt stops at 30 s, ahead of Claude's own hook timeout.
-        tens = 1 if hook_event == "UserPromptSubmit" else 10
+        # A prompt stops early, ahead of Claude's default hook timeout.
+        tens = 0 if hook_event == "UserPromptSubmit" else 10
         sleeps = [call.args[0] for call in _policy_retry_clock.sleep.call_args_list]
         assert sleeps == [1, 2, 4, 8, *[10] * tens]
         assert client.calls == len(sleeps) + 1
@@ -12355,14 +12366,43 @@ async def test_hook_evaluate_endpoint_fails_closed_when_restart_outlasts_budget(
             assert _policy_retry_clock.monotonic.return_value == 115
         else:
             assert output["decision"] == "block"
-            assert _policy_retry_clock.monotonic.return_value == 25
+            assert _policy_retry_clock.monotonic.return_value == 15
     finally:
         relay.close()
 
 
 @pytest.mark.asyncio
-async def test_hook_evaluate_endpoint_held_poll_sever_restarts_the_budget(
+async def test_hook_evaluate_endpoint_gives_up_before_its_hook_is_killed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _policy_retry_clock: Mock
+) -> None:
+    """Approvals cut and re-attached past the limit end in an ask, not in silence."""
+
+    class _CutEveryHalfDay(_ScriptedPolicyClient):
+        async def post(self, url: str, json: dict[str, object] | None = None) -> SimpleNamespace:
+            _policy_retry_clock.monotonic.return_value += 43_000.0
+            return await super().post(url, json)
+
+    client = _CutEveryHalfDay(504)
+    relay, bridge_dir = _hook_relay(tmp_path, monkeypatch, client)
+    try:
+        output = json.loads(
+            await asyncio.to_thread(
+                _relay_request_raw,
+                bridge_dir,
+                "/hook/claude/evaluate-policy",
+                _PRE_TOOL_USE_PAYLOAD,
+            )
+        )
+        assert output["hookSpecificOutput"]["permissionDecision"] == "ask"
+        assert client.calls == 3
+    finally:
+        relay.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload_name", ["tool", "prompt"])
+async def test_hook_evaluate_endpoint_held_poll_sever_restarts_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _policy_retry_clock: Mock, payload_name: str
 ) -> None:
     """An approval parked past the budget and then cut is re-attached."""
 
@@ -12379,7 +12419,7 @@ async def test_hook_evaluate_endpoint_held_poll_sever_restarts_the_budget(
             _relay_request_raw,
             bridge_dir,
             "/hook/claude/evaluate-policy",
-            _PRE_TOOL_USE_PAYLOAD,
+            _PRE_TOOL_USE_PAYLOAD if payload_name == "tool" else _USER_PROMPT_SUBMIT_PAYLOAD,
         )
         assert body == ""
         assert client.calls == 2

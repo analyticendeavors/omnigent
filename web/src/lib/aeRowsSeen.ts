@@ -13,6 +13,7 @@ import {
   nullsToUndefined,
   PINNED_LABEL_KEY,
   PROJECT_FOLDER_FILTERS,
+  removeIdsFromPages,
 } from "@/lib/sessionListCache";
 
 /** Longer than any list read takes: an older row can no longer correct one. */
@@ -36,6 +37,8 @@ export function aeRowsSeen(
   { activeId, deleting, archiving, now = Date.now }: Hooks,
 ) {
   const seen = new Map<string, { item: SessionListWireItem; at: number }>();
+  /** Chats the live stream said are gone, and when. */
+  const gone = new Map<string, number>();
   const started = new Map<string, number>();
 
   const since = (startedMs: number) => {
@@ -49,11 +52,13 @@ export function aeRowsSeen(
 
   const landed = (key: readonly unknown[], startedMs: number) => {
     const rows = since(startedMs);
-    if (rows.size === 0) return;
+    const left = new Set([...gone].flatMap(([id, at]) => (at < startedMs ? [] : [id])));
+    if (rows.size === 0 && left.size === 0) return;
     if (key[0] === "pinned-conversations") {
       queryClient.setQueryData<{ conversations: Conversation[] }>(key, (old) => {
-        if (!old?.conversations.some((row) => rows.has(row.id))) return old;
+        if (!old?.conversations.some((row) => rows.has(row.id) || left.has(row.id))) return old;
         const conversations = old.conversations
+          .filter((row) => !left.has(row.id))
           .map((row) => {
             const item = rows.get(row.id);
             if (!item) return row;
@@ -72,7 +77,8 @@ export function aeRowsSeen(
     const filters =
       key[0] === "conversations" ? filtersFromConversationQueryKey(key) : PROJECT_FOLDER_FILTERS;
     const data = queryClient.getQueryData<ConversationsInfiniteData>(key);
-    const next = mergeItemsIntoPages(data, rows, filters, activeId()).data;
+    const kept = left.size > 0 ? removeIdsFromPages(data, left).data : data;
+    const next = mergeItemsIntoPages(kept, rows, filters, activeId()).data;
     if (next !== data) queryClient.setQueryData(key, next);
   };
 
@@ -81,11 +87,19 @@ export function aeRowsSeen(
     note(items: readonly SessionListWireItem[]): void {
       const at = now();
       for (const [id, one] of seen) if (at - one.at > KEEP_MS) seen.delete(id);
-      for (const item of items) seen.set(item.id, { item: nullsToUndefined(item), at });
+      for (const item of items) {
+        seen.set(item.id, { item: nullsToUndefined(item), at });
+        gone.delete(item.id);
+      }
     },
     /** Chats the live stream says are gone. */
     forget(ids: readonly string[]): void {
-      for (const id of ids) seen.delete(id);
+      const at = now();
+      for (const [id, was] of gone) if (at - was > KEEP_MS) gone.delete(id);
+      for (const id of ids) {
+        seen.delete(id);
+        gone.set(id, at);
+      }
     },
     /** Every query cache event: keeps when each list read began, and corrects it as it lands. */
     onCacheEvent(event: QueryCacheNotifyEvent): void {

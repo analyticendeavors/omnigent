@@ -76,6 +76,14 @@ describe("aeHandedOffItems", () => {
     expect(handed.count).toBe(6);
   });
 
+  it("lists an answered card and counts it nowhere", () => {
+    const card = { ...item("card_a", "decide", "handoff"), answered_pending: true };
+    const handed = aeHandedOffItems([card], "me", opened);
+    expect(handed.cards).toHaveLength(1);
+    expect(handed.count).toBe(0);
+    expect(aeHandedOffLabel(0)).toBe("Handed off");
+  });
+
   it("leaves out this chat's own questions and those of a handoff chat's helper", () => {
     const items = [item("card_own", "decide", "me"), item("card_helper", "decide", "helper")];
     expect(aeHandedOffItems(items, "me", opened).count).toBe(0);

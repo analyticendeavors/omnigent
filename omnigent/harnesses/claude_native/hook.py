@@ -981,6 +981,15 @@ def _main_permission_request(argv: list[str]) -> int:
     return 0
 
 
+def _policy_time_left_s() -> float:
+    """How long the policy fallback may take, less what the relay call before it used."""
+    from omnigent.native.native_policy_hook import CLAUDE_FALLBACK_LIMIT_S
+
+    started = _env_float("OMNIGENT_HOOK_STARTED", 0.0)
+    used = max(0.0, time.time() - started) if started > 0 else 0.0
+    return max(1.0, CLAUDE_FALLBACK_LIMIT_S - used)
+
+
 def _main_evaluate_policy(argv: list[str]) -> int:
     """
     Evaluate a Claude Code ``PreToolUse`` / ``PostToolUse`` /
@@ -1114,6 +1123,7 @@ def _main_evaluate_policy(argv: list[str]) -> int:
         "evaluate-policy hook",
         reauth=reauth,
         max_budget_s=_CLAUDE_PROMPT_RETRY_BUDGET_S if hook_event == "UserPromptSubmit" else None,
+        max_total_s=_policy_time_left_s(),
     )
     if resp is None:
         return _fail_closed(api_error or (reauth.failure_reason if reauth else None))
@@ -1125,6 +1135,10 @@ def _main_evaluate_policy(argv: list[str]) -> int:
         eval_response = resp.json()
     except json.JSONDecodeError:
         print("omnigent evaluate-policy hook: malformed Omnigent response", file=sys.stderr)
+        return _fail_closed()
+
+    if not isinstance(eval_response, dict) or not eval_response.get("result"):
+        print("omnigent evaluate-policy hook: no verdict in the response", file=sys.stderr)
         return _fail_closed()
 
     hook_output = evaluation_response_to_hook_output(

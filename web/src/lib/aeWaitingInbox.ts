@@ -263,8 +263,9 @@ export const AE_FILES_ONLY_ANSWER = "see the attached file(s)";
 /**
  * A refused act: the item is open again, and the toast says why. One already answered or closed
  * has left the list instead; `resend` then offers the owner's answer as a plain chat message.
+ * `lost` offers the same for words that no box holds any more.
  */
-function refused(error: unknown, resend?: () => void) {
+function refused(error: unknown, resend?: () => void, lost?: () => void) {
   if (error instanceof AeActRefused && error.settled) {
     if (!resend) {
       showToast("That was already answered or closed. Nothing was sent.");
@@ -277,9 +278,16 @@ function refused(error: unknown, resend?: () => void) {
     });
     return;
   }
-  showToast(
-    `Could not record it: ${error instanceof Error ? error.message : "try again"}. It is open again.`,
-  );
+  const why = `Could not record it: ${error instanceof Error ? error.message : "try again"}. It is open again.`;
+  if (!lost) {
+    showToast(why);
+    return;
+  }
+  toast(why, {
+    duration: 15_000,
+    closeButton: true,
+    action: { label: "Send it as a message", onClick: lost },
+  });
 }
 
 /**
@@ -292,7 +300,7 @@ export function aeAnswerItem(
   item: AeWaitingItem,
   text: string,
   // A refused answer: what to do besides the toast (the composer takes its words back).
-  onRefused?: () => void,
+  onRefused?: () => boolean,
   files?: File[],
 ): void {
   const sessionId = item.session_id;
@@ -314,8 +322,9 @@ export function aeAnswerItem(
     const said = aeAnswerLine(item, words);
     aeQueueAct(item, { kind: "answer", answer: words }, said).catch((error) => {
       // The composer puts its own words back in the box, so it needs no second way to send them.
-      refused(error, onRefused ? undefined : () => aeDeliver(sessionId, said));
-      onRefused?.();
+      const back = onRefused?.() ?? false;
+      const resend = () => aeDeliver(sessionId, said);
+      refused(error, back ? undefined : resend, onRefused && !back ? resend : undefined);
     });
     return;
   }

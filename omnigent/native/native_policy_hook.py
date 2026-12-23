@@ -21,6 +21,7 @@ model sees it).
 from __future__ import annotations
 
 import json
+import math
 import os
 import secrets
 import shlex
@@ -39,8 +40,15 @@ from omnigent.util.http_retry import bounded_retry_after_seconds
 _EVALUATE_POLICY_RETRY_BUDGET_S = 120.0
 # Claude Code's default kills a UserPromptSubmit hook at 30 s and lets the prompt
 # through. A chat started before the hook had its own timeout still has that
-# default, so a prompt gate makes its last try (and then blocks) before it.
-_CLAUDE_PROMPT_RETRY_BUDGET_S = 30.0
+# default, so a prompt gate makes its last try, with time to answer, before it.
+_CLAUDE_PROMPT_RETRY_BUDGET_S = 20.0
+# A Claude policy hook killed at its timeout gives no verdict, and the call runs.
+# So each wait ends before the one around it: the server's own day-long deny, the
+# relay, curl, the Python fallback, then the hook.
+CLAUDE_RELAY_LIMIT_S = 87_000
+CLAUDE_CURL_LIMIT_S = 88_000
+CLAUDE_FALLBACK_LIMIT_S = 89_000
+CLAUDE_HOOK_TIMEOUT_S = 90_000
 _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S = 1.0
 _EVALUATE_POLICY_RETRY_MAX_BACKOFF_S = 10.0
 _EVALUATE_POLICY_MAX_RETRY_AFTER_S = 10.0
@@ -653,6 +661,7 @@ def post_evaluate_with_retry(
     hook_label: str,
     reauth: Callable[[], dict[str, str] | None] | None = None,
     max_budget_s: float | None = None,
+    max_total_s: float | None = None,
 ) -> tuple[httpx.Response, None] | tuple[None, str]:
     """
     POST to the Omnigent policy evaluate endpoint, retrying on transient errors.
@@ -708,6 +717,8 @@ def post_evaluate_with_retry(
         token lifetime survives every lapse.
     :param max_budget_s: Cap on the retry budget, for a harness whose own
         hook timeout is shorter than the shared budget.
+    :param max_total_s: Cap on the whole call, held polls and re-parks
+        included, for a harness that lets a call through when it kills the hook.
     :returns: ``(response, error)`` — on success, ``(response, None)``; on
         failure, ``(None, short_error_string)`` describing the last error so
         callers can surface it in the deny/block reason shown to the user.
@@ -721,15 +732,21 @@ def post_evaluate_with_retry(
     budget_s = _EVALUATE_POLICY_RETRY_BUDGET_S
     if max_budget_s is not None:
         budget_s = min(budget_s, max_budget_s)
-    deadline = time.monotonic() + budget_s
+    give_up = math.inf if max_total_s is None else time.monotonic() + max_total_s
+    deadline = min(time.monotonic() + budget_s, give_up)
     backoff_s = _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
-    timeout = httpx.Timeout(read_timeout, connect=_EVALUATE_POLICY_CONNECT_TIMEOUT_S)
     reauthed = False
     last_error: str = "unknown error"
     while True:
         retry_delay_s = backoff_s
         attempt_started = time.monotonic()
         held_poll_severed = False
+        if attempt_started >= give_up:
+            return None, f"no verdict in time (last error: {last_error})"
+        timeout = httpx.Timeout(
+            min(read_timeout, give_up - attempt_started),
+            connect=_EVALUATE_POLICY_CONNECT_TIMEOUT_S,
+        )
         try:
             with httpx.Client(headers=headers, timeout=timeout) as client:
                 resp = client.post(url, json=request_body)
@@ -845,7 +862,7 @@ def post_evaluate_with_retry(
             # The re-park mechanism working as intended, not a transient fault:
             # the budget and backoff are for fast failures, and the accepted
             # poll re-arms the one-shot re-mint for the next token lapse.
-            deadline = time.monotonic() + budget_s
+            deadline = min(time.monotonic() + budget_s, give_up)
             backoff_s = _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
             reauthed = False
             time.sleep(backoff_s)

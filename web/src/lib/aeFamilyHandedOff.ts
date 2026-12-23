@@ -37,6 +37,7 @@ export interface AeHandedOff {
   cards: AeWaitingItem[];
   /** Pop-ups: what one would run shows only in its own chat, so each is a way there. */
   prompts: AeWaitingItem[];
+  /** The questions still open: a card whose answer its chat already holds is listed, not counted. */
   count: number;
 }
 
@@ -49,7 +50,8 @@ export function aeHandedOffItems(
   const theirs = (items ?? []).filter((item) => item.session_id && opened.has(item.session_id));
   const cards = aeChatQuestions(theirs, sessionId, opened);
   const prompts = theirs.filter((item) => item.kind === "prompt");
-  return { cards, prompts, count: cards.length + prompts.length };
+  const open = cards.filter((card) => !card.answered_pending);
+  return { cards, prompts, count: open.length + prompts.length };
 }
 
 /**
@@ -65,8 +67,9 @@ export function aeHandedOffQueued(
   return aeHandedOffItems(answers, sessionId, opened).cards;
 }
 
-/** The band's heading: "Handed off · 1 question". */
+/** The band's heading: "Handed off · 1 question", or its name alone with every one answered. */
 export function aeHandedOffLabel(count: number): string {
+  if (count === 0) return "Handed off";
   return `Handed off · ${count} ${count === 1 ? "question" : "questions"}`;
 }
 

@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: fetchMock }));
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: toastMock }));
 
 import { useAeComposerAnswer } from "@/lib/aeComposerAnswer";
 import { AE_COMPOSER_INSERT_EVENT } from "@/lib/aeComposerInsert";
@@ -45,6 +47,7 @@ function hook(items: AeWaitingItem[], sessionId = "s1") {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  toastMock.mockReset();
   fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ queue_id: "q1" }) });
   useChatStore.setState({ queuedMessages: [] });
 });
@@ -93,6 +96,39 @@ describe("G7: a refused answer from the composer", () => {
     try {
       expect(hook([look()])("build as drawn ")).toBe(true);
       await vi.waitFor(() => expect(inserted).toEqual(["build as drawn "]));
+    } finally {
+      window.removeEventListener(AE_COMPOSER_INSERT_EVENT, onInsert);
+    }
+  });
+
+  it("never puts them in another chat's message box", async () => {
+    let refuse = (_: unknown) => {};
+    fetchMock.mockReturnValue(
+      new Promise((done) => {
+        refuse = done;
+      }),
+    );
+    const onInsert = vi.fn();
+    window.addEventListener(AE_COMPOSER_INSERT_EVENT, onInsert);
+    try {
+      hook([look()]);
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      );
+      const view = renderHook(({ chat }) => useAeComposerAnswer(chat), {
+        wrapper,
+        initialProps: { chat: "s1" },
+      });
+      expect(view.result.current("build as drawn")).toBe(true);
+      view.rerender({ chat: "s2" });
+      refuse({ ok: false, status: 500, json: async () => ({}) });
+      await vi.waitFor(() => expect(toastMock).toHaveBeenCalled());
+      expect(onInsert).not.toHaveBeenCalled();
+      const [, options] = toastMock.mock.calls[0] as [string, { action: { onClick: () => void } }];
+      options.action.onClick();
+      const [line] = useChatStore.getState().queuedMessages;
+      expect(line.conversationId).toBe("s1");
+      expect(line.text).toContain("Build as drawn");
     } finally {
       window.removeEventListener(AE_COMPOSER_INSERT_EVENT, onInsert);
     }

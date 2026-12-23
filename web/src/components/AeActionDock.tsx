@@ -948,7 +948,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const opened = useAeOpenedChatIds(isMaster ? null : sessionId, waiting);
   const handed = aeHandedOffItems(waiting, sessionId, opened);
   const handedHold = useAeCardHold(sessionId && aeHandedOffHoldKey(sessionId));
-  const showHanded = handed.count > 0 || handedHold !== null;
+  const showHanded = handed.cards.length + handed.prompts.length > 0 || handedHold !== null;
   const inbox = aeInboxItems(waiting, progress, sessionId, family, waitingList?.queued);
   const hasCards = progress !== null || questions.length > 0 || hold !== null;
   // This chat's own and its family's rows make a pane too, and count (aeOwnRowsOnYou: with a plan

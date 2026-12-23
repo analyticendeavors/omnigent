@@ -7,9 +7,11 @@ import { useEffect, useState } from "react";
 import { QuestionCard } from "@/components/aeProgress/AeQuestionCards";
 import { AE_BTN, AE_BTN_OTHER, AE_NEUTRAL_CARD } from "@/lib/aeButtonLook";
 import { type AeHandedOff, aeHandedOffHoldKey, aeHandedOffLabel } from "@/lib/aeFamilyHandedOff";
+import { aeReadingNote } from "@/lib/aeReadingAnswer";
 import { type AeWaitingItem, aeSetCardHold } from "@/lib/aeWaitingCards";
 import { useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
+import { useChatStore } from "@/store/chatStore";
 
 /** A reply being written, with the card it is for: kept if the card is answered elsewhere. */
 interface Draft {
@@ -39,7 +41,9 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
   const live = new Set(handed.cards.map((card) => card.id));
   const gone = Object.values(drafts).flatMap(({ item }) => (live.has(item.id) ? [] : [item]));
   const cards = [...handed.cards, ...gone].sort((a, b) => b.asked_at - a.asked_at);
-  const count = cards.length + handed.prompts.length;
+  const queued = useChatStore((st) => st.queuedMessages);
+  const answered = (item: AeWaitingItem) => live.has(item.id) && aeReadingNote(item, queued);
+  const count = cards.filter((item) => !answered(item)).length + handed.prompts.length;
 
   // The dock keeps the tray open while a reply is typed, and drops the hold with the band.
   const held = cards.find((card) => drafts[card.id]) ?? null;
@@ -60,7 +64,7 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
       return others;
     });
 
-  if (count === 0) return null;
+  if (cards.length + handed.prompts.length === 0) return null;
   return (
     <section
       aria-label="Questions from chats this chat opened"
