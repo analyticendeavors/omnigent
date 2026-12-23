@@ -8,6 +8,7 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 
 import { authenticatedFetch } from "@/lib/identity";
 import { AE_MASTER_CHAT_QUERY_KEY } from "@/lib/aeMasterChat";
+import { aeResetSeenYes } from "@/lib/aeMergeForMe";
 import { AE_WAITING_QUERY_KEY, type AeWaitingItem } from "@/lib/aeWaitingCards";
 import { AeActionDock } from "@/components/AeActionDock";
 import { useChatStore } from "@/store/chatStore";
@@ -19,6 +20,7 @@ import {
   AE_PROGRESS_LONG_ASK_SAMPLE,
   AE_PROGRESS_MERGE_ON_YOU_SAMPLE,
   AE_PROGRESS_MERGING_NOW_MS,
+  AE_PROGRESS_GETTING_READY_SAMPLE,
   AE_PROGRESS_MERGING_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
@@ -30,6 +32,8 @@ import {
   AE_PROGRESS_SEEN_SAMPLE,
   AE_PROGRESS_UNKNOWN_SAMPLE,
   AE_PROGRESS_WAIT_AHEAD_SAMPLE,
+  aeGettingReadyItemSample,
+  aeKeptItemSample,
   aeMergingItemSample,
 } from "./aeProgressSample";
 
@@ -1189,6 +1193,167 @@ describe("AeProgressTrack paused pill", () => {
     );
     expect(screen.queryByTestId("ae-progress-joined")).toBeNull();
     expect(screen.getByTestId("ae-progress-paused").className).not.toContain("@max-[215px]:hidden");
+  });
+});
+
+describe("a merge wait whose checks have not all passed", () => {
+  const SID = "conv_progress_track";
+  const ref = "example/policies#625";
+  const quiet = (pr: object = {}) => aeGettingReadyItemSample(SID, { ...pr }) as AeWaitingItem;
+  beforeEach(() => {
+    aeResetSeenYes();
+    vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_MERGING_NOW_MS);
+  });
+
+  it("is one quiet line, in no count and not in Your move", async () => {
+    setup(AE_PROGRESS_GETTING_READY_SAMPLE, null, [quiet()]);
+    const sheet = await openSheet();
+    expect(sheet).toHaveTextContent("3 left");
+    expect(sheet).not.toHaveTextContent(/on you|merging when green|Machine work/);
+    const row = within(sheet).getByTestId("ae-getting-ready-row");
+    expect(row).toHaveTextContent(
+      /^policies#625 is getting readychecks 6 of 8, review recordedMerge when green$/,
+    );
+    expect(within(row).getByRole("link")).toHaveAttribute("title", ref);
+    const press = within(row).getByRole("button", {
+      name: `Merge when green: ${ref} at commit e7d2667`,
+    });
+    expect(press).toHaveClass("text-link", "max-md:min-h-11", "focus-visible:ring-2");
+    expect(screen.queryByText(/Your move/)).toBeNull();
+    expect(screen.queryByTestId("ae-merge-for-me-button")).toBeNull();
+    expect(screen.queryByTestId("ae-progress-on-you")).toBeNull();
+  });
+
+  it("is never named as what the track waits on", async () => {
+    const held = {
+      ...AE_PROGRESS_GETTING_READY_SAMPLE,
+      finish_basis: "lower_bound",
+      behind_you: 1,
+    };
+    setup(held, null, [quiet()]);
+    await waitFor(async () => expect(await track()).toHaveTextContent("3 left"));
+    expect(await track()).not.toHaveTextContent("after your");
+  });
+
+  it("says a draft is still one in place of the press", async () => {
+    setup(AE_PROGRESS_GETTING_READY_SAMPLE, null, [quiet({ draft: true, checks_passed: 8 })]);
+    await openSheet();
+    const row = screen.getByTestId("ae-getting-ready-row");
+    expect(row).toHaveTextContent("checks 8 of 8, review recordedstill a draft");
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  /** Opens the sheet and presses twice, answered by `answer`; the list then holds `after`. */
+  async function pressed(answer: () => Response, after: AeWaitingItem) {
+    const posts: unknown[] = [];
+    setup(AE_PROGRESS_GETTING_READY_SAMPLE, null, [quiet()]);
+    await openSheet();
+    fetched.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.method === "POST" && url.endsWith("/yes")) {
+        posts.push([url, JSON.parse(String(init.body))]);
+        return answer();
+      }
+      if (url.endsWith("/progress/seen")) return new Response("{}", { status: 404 });
+      if (url.includes("/progress")) {
+        const on = after.merging ? AE_PROGRESS_MERGING_SAMPLE : AE_PROGRESS_GETTING_READY_SAMPLE;
+        return Response.json(on);
+      }
+      if (url.includes("/cards/waiting"))
+        return Response.json({ items: [after], counts: {}, total: 0, degraded: [] });
+      return new Response("{}", { status: 404 });
+    });
+    fireEvent.click(screen.getByTestId("ae-merge-when-green"));
+    fireEvent.click(screen.getByTestId("ae-merge-when-green"));
+    return posts;
+  }
+
+  it("Merge when green sends Merge for me's own press, then reads merges on its own", async () => {
+    const merging = aeMergingItemSample(SID) as AeWaitingItem;
+    const sha = (merging.pr as { head: string }).head;
+    const posts = await pressed(
+      () => Response.json({ yes: true, sha, at: AE_PROGRESS_MERGING_NOW_MS / 1000 }),
+      merging,
+    );
+    const row = await screen.findByTestId("ae-merging-row");
+    expect(within(row).getByRole("button", { name: /^Take it back/ })).toBeInTheDocument();
+    expect(screen.queryByTestId("ae-getting-ready-row")).toBeNull();
+    expect(posts).toEqual([
+      ["/v1/ae/prs/example/policies/625/yes", { sha, session_id: SID, covers_look: false }],
+    ]);
+  });
+
+  it("shows a refusal under the line, and Take it back only when the yes is unsure", async () => {
+    await pressed(
+      () => Response.json({ error: { code: "github_unavailable" } }, { status: 502 }),
+      quiet(),
+    );
+    const row = screen.getByTestId("ae-getting-ready-row");
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      "GitHub did not answer, so your yes was not saved. Press again in a few minutes.",
+    );
+    expect(within(row).queryByRole("button", { name: /^Take it back/ })).toBeNull();
+    cleanup();
+    await pressed(() => new Response("{}", { status: 504 }), quiet());
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not confirm the yes.");
+    expect(screen.getByRole("button", { name: /^Take it back/ })).toBeEnabled();
+  });
+});
+
+describe("a press held while GitHub is over its limit", () => {
+  const SID = "conv_progress_track";
+  const kept = (pr: object = {}) => aeKeptItemSample(SID, { ...pr }) as AeWaitingItem;
+  const clock = () => vi.spyOn(Date, "now").mockReturnValue(AE_PROGRESS_MERGING_NOW_MS);
+  beforeEach(() => {
+    aeResetSeenYes();
+    clock();
+  });
+
+  it("is a box of its own that says until when, and on no one", async () => {
+    setup(AE_PROGRESS_MERGING_SAMPLE, null, [kept()]);
+    const sheet = await openSheet();
+    const box = within(sheet).getByTestId("ae-kept-presses");
+    expect(box).toHaveTextContent(/^Merging on its own · 1Merge policy PR 625/);
+    expect(box).toHaveTextContent("checks 4 of 4");
+    expect(within(box).getByRole("status")).toHaveTextContent(
+      /^Your press is kept, .+GitHub is over its limit until .+\. Then it merges, if commit e7d2667 has not changed\.$/,
+    );
+    expect(sheet).toHaveTextContent("when GitHub answers again");
+    expect(sheet).not.toHaveTextContent("on you");
+    expect(screen.queryByTestId("ae-merging-row")).toBeNull();
+    expect(screen.queryByTestId("ae-merge-for-me-button")).toBeNull();
+  });
+
+  it("is the usual row once the yes is in, and a quiet line with the reason once it ended", async () => {
+    setup(AE_PROGRESS_MERGING_SAMPLE, null, [aeMergingItemSample(SID) as AeWaitingItem]);
+    await openSheet();
+    expect(screen.queryByTestId("ae-kept-presses")).toBeNull();
+    expect(screen.getByTestId("ae-merging-row")).toBeInTheDocument();
+    cleanup();
+    clock();
+    setup(AE_PROGRESS_GETTING_READY_SAMPLE, null, [
+      aeGettingReadyItemSample(SID, { kept: null, kept_ended: "changed" }) as AeWaitingItem,
+    ]);
+    await openSheet();
+    expect(screen.getByTestId("ae-getting-ready-row")).toHaveTextContent(
+      "The pull request changed while GitHub was over its limit, so your press was cancelled.",
+    );
+    expect(screen.getByTestId("ae-merge-when-green")).toBeEnabled();
+  });
+
+  it("Take it back sends the same DELETE and says a failure under the button", async () => {
+    setup(AE_PROGRESS_MERGING_SAMPLE, null, [kept()]);
+    await openSheet();
+    const calls: unknown[] = [];
+    const rest = fetched.getMockImplementation()!;
+    fetched.mockImplementation(async (input, init) => {
+      if (init?.method !== "DELETE") return rest(input, init);
+      calls.push(String(input));
+      return Response.json({ error: { message: "The store is down." } }, { status: 503 });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Take it back: your kept press/ }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(calls).toEqual(["/v1/ae/prs/example/policies/625/yes"]);
   });
 });
 

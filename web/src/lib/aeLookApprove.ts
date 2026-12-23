@@ -5,7 +5,7 @@
 import { authenticatedFetch } from "@/lib/identity";
 import { aeGitModeErrorText } from "@/lib/aeGitMode";
 import { aeRefusalCopy, aeThrowIfHeadMoved } from "@/lib/aeLookHead";
-import type { AeOwnerYes } from "@/lib/aeMergeForMe";
+import { type AeSaidYes, aeSaidFacts } from "@/lib/aeMergeForMe";
 import type { AePrCard } from "@/lib/aePrs";
 import { AeActRefused } from "@/lib/aeServerQueue";
 
@@ -155,7 +155,7 @@ export function aeLookGate(raw: unknown): AeLookGate | null {
 export const aeLookPrUrl = (b: AeLookBinding) => `https://github.com/${b.repo}/pull/${b.number}`;
 
 /** The merging row's facts for a card whose yes just went in, until the server's own are read. */
-export const aeLookPrFacts = (b: AeLookBinding, yes: AeOwnerYes) => ({
+export const aeLookPrFacts = (b: AeLookBinding, yes: AeSaidYes) => ({
   url: aeLookPrUrl(b),
   repo: b.repo,
   number: b.number,
@@ -163,8 +163,8 @@ export const aeLookPrFacts = (b: AeLookBinding, yes: AeOwnerYes) => ({
   head: b.sha.toLowerCase(),
   state: "open",
   draft: false,
-  yes: { at: yes.at, head: yes.head, covers_look: yes.coversLook },
-  look_approved: true,
+  ...aeSaidFacts(yes),
+  look_approved: yes.keptUntil === undefined,
 });
 
 /** Why the card asks for the owner's own Merge: a file the merge gate always sends to them. */

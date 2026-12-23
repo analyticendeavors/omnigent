@@ -106,6 +106,7 @@ import {
   useAeWaitingList,
   useAeWaitingShown,
 } from "@/lib/aeWaitingCards";
+import { aeWaitsOnOwner } from "@/lib/aeWaitsOnOwner";
 import { aeActInFlight } from "@/lib/aeServerQueue";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
 import {
@@ -969,9 +970,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     popups.length,
   );
   // The first thing on the owner, named on the track when no finish can be told. A merge with
-  // the owner's yes in is not on them: it merges on its own. Nor is a conflict whose fix is sent.
+  // the owner's yes in is not on them: it merges on its own. Nor is one that is not ready yet, or
+  // a conflict whose fix is sent.
   const firstOwn = aeWaitingOrder(waiting ?? []).find(
-    (i) => !i.merging && !i.fixing && aeWaitingIsOwn(i, sessionId, family),
+    (i) => aeWaitsOnOwner(i) && aeWaitingIsOwn(i, sessionId, family),
   );
   // The owner's acts the server holds for this chat and its helpers until they are free, and
   // apart from them the answers to the band's cards; one line shows both.

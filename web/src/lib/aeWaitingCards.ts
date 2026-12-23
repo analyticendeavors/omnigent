@@ -20,6 +20,7 @@ import {
 } from "@/lib/aeProgress";
 import { authenticatedFetch } from "@/lib/identity";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { aeWaitsOnOwner } from "@/lib/aeWaitsOnOwner";
 import { aeWithoutRunning } from "@/lib/aeStoppedDismiss";
 import { aeStoppedPrune } from "@/lib/aeStoppedSent";
 
@@ -105,8 +106,15 @@ export interface AeWaitingItem {
    * or on the owner. A look card then carries `pr` too, for the timeline's merging row.
    */
   merging?: boolean;
+  /**
+   * A merge wait whose checks have not all passed (or a draft), 2026-12-22: listed for the
+   * timeline's quiet line, never counted or on the owner until it is ready or stalls.
+   */
+  getting_ready?: boolean;
   /** A look card whose yes is in, but nothing has run for a while: the gate stopped. */
   merge_stalled?: boolean;
+  /** Why a look card's press, held through GitHub's limit, came back without a yes. */
+  kept_ended?: string | null;
   /** A look card's changed file that only the owner's own Merge gets past the gate. */
   own_press?: string | null;
   /** The chat this item's family hangs from (its lead, or itself). */
@@ -370,7 +378,7 @@ export function aeCountsBySession(
   if (list.counts_by_session) return list.counts_by_session;
   const out: Record<string, number> = {};
   for (const item of list.items ?? []) {
-    if (item.session_id && !item.merging && !item.fixing)
+    if (item.session_id && aeWaitsOnOwner(item))
       out[item.session_id] = (out[item.session_id] ?? 0) + 1;
   }
   return out;

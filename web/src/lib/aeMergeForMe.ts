@@ -17,6 +17,18 @@ export interface AeOwnerYes {
   coversLook: boolean;
 }
 
+/** A press the server holds while GitHub's hourly limit is spent (2026-12-22): not a yes yet. */
+export interface AeKeptPress {
+  /** Epoch seconds of the press. */
+  at: number;
+  head: string;
+  /** Epoch seconds GitHub's limit resets. */
+  until: number;
+}
+
+/** What a press stored: the yes, or with `keptUntil` only a press held until then. */
+export type AeSaidYes = AeOwnerYes & { keptUntil?: number };
+
 /** A merge wait's pull request, read by the server; a fact it has not read yet is null. */
 export interface AeMergePr {
   url: string;
@@ -32,8 +44,14 @@ export interface AeMergePr {
   checksTotal: number | null;
   reviewRecorded: boolean | null;
   yes: AeOwnerYes | null;
+  /** The press held for this head, else null. */
+  kept: AeKeptPress | null;
+  /** Why the last held press ended without a yes, else null. */
+  keptEnded: AeKeptEnded | null;
   lookApproved: boolean | null;
 }
+
+export type AeKeptEnded = "changed" | "unconfirmed";
 
 export const AE_MERGE_FOR_ME_LABEL = "Merge for me";
 export const AE_MERGE_FOR_ME_HELP =
@@ -53,6 +71,19 @@ export const AE_MERGE_FOR_ME_COOL_MS = 4000;
 export const AE_MERGE_FOR_ME_CHECKING = "Checking the pull request...";
 /** A press whose answer never arrived: the yes may be stored, and DELETE is safe to repeat. */
 export const AE_MERGE_FOR_ME_UNSURE = "We could not confirm the yes. Take it back to be sure.";
+/** A press GitHub did not answer: the server says so before it writes, so no yes is stored. */
+export const AE_MERGE_FOR_ME_NO_GITHUB =
+  "GitHub did not answer, so your yes was not saved. Press again in a few minutes.";
+/** The code of that answer, a 502. */
+const AE_GITHUB_UNAVAILABLE = "github_unavailable";
+/** The quiet line of a merge that is not ready (2026-12-22): its press, or why there is none. */
+export const AE_MERGE_WHEN_GREEN_LABEL = "Merge when green";
+export const AE_MERGE_STILL_DRAFT = "still a draft";
+/** Why a press held through GitHub's limit came back to the owner without a yes. */
+export const AE_KEPT_ENDED_TEXT: Record<AeKeptEnded, string> = {
+  changed: "The pull request changed while GitHub was over its limit, so your press was cancelled.",
+  unconfirmed: "GitHub did not confirm your kept press, so your yes was not saved. Press again.",
+};
 /** A press waits this long for the server before its outcome counts as unknown. */
 export const AE_MERGE_FOR_ME_TIMEOUT_MS = 20_000;
 /** The Git mode menu's list of yeses this chat can take back, whatever its waiting list shows. */
@@ -76,6 +107,19 @@ function yesOf(raw: unknown): AeOwnerYes | null {
   return { at, head, coversLook: covers_look === true };
 }
 
+function keptOf(raw: unknown): AeKeptPress | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { at, head, until } = raw as Record<string, unknown>;
+  if (typeof at !== "number" || !Number.isFinite(at)) return null;
+  if (typeof until !== "number" || !Number.isFinite(until)) return null;
+  if (typeof head !== "string" || !SHA.test(head)) return null;
+  return { at, head, until };
+}
+
+/** The server's reason for a held press that ended, else null. */
+export const aeKeptEnded = (raw: unknown): AeKeptEnded | null =>
+  raw === "changed" || raw === "unconfirmed" ? raw : null;
+
 /** The item's `pr`, or null when it carries none (or a malformed one): then no button shows. */
 export function aeMergePr(raw: unknown): AeMergePr | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -96,6 +140,8 @@ export function aeMergePr(raw: unknown): AeMergePr | null {
     checksTotal: count(body.checks_total),
     reviewRecorded: flag(body.review_recorded),
     yes: yesOf(body.yes),
+    kept: keptOf(body.kept),
+    keptEnded: aeKeptEnded(body.kept_ended),
     lookApproved: flag(body.look_approved),
   };
 }
@@ -186,6 +232,12 @@ export function aeMergeForMeBlocked(pr: AeMergePr): string | null {
   return null;
 }
 
+/** The item's `pr` fields for what a press just stored, as the server lists them. */
+export const aeSaidFacts = (said: AeSaidYes) =>
+  said.keptUntil === undefined
+    ? { yes: { at: said.at, head: said.head, covers_look: said.coversLook }, kept: null }
+    : { yes: null, kept: { at: said.at, head: said.head, until: said.keptUntil } };
+
 /** The green box's two lines once the yes is in. */
 export function aeArmedText(pr: AeMergePr, clock: string): { title: string; body: string } {
   const sha = pr.head ? aeShortSha(pr.head) : "";
@@ -194,6 +246,23 @@ export function aeArmedText(pr: AeMergePr, clock: string): { title: string; body
   return {
     title: `Your yes is in, ${clock}`,
     body: `This chat merges #${pr.number} at commit ${sha} once ${all} pass. A new push cancels it.`,
+  };
+}
+
+/** The green box's two lines for a press held through GitHub's limit. */
+export function aeKeptText(
+  kept: AeKeptPress,
+  clock: (epochS: number) => string,
+  nowMs: number,
+  green = true,
+): { title: string; body: string } {
+  const wait =
+    kept.until * 1000 > nowMs
+      ? `GitHub is over its limit until ${clock(kept.until)}. Then it merges`
+      : "Checking with GitHub now. It merges";
+  return {
+    title: `Your press is kept, ${clock(kept.at)}`,
+    body: `${wait}${green ? "" : " once its checks pass"}, if commit ${aeShortSha(kept.head)} has not changed.`,
   };
 }
 
@@ -209,16 +278,25 @@ export function aeMergingText(
   return { title: `#${pr.number} merges on its own`, detail: parts.join(" · ") };
 }
 
+/** The quiet line's words: "acme/site#3325" cut to "site#3325", and "checks 6 of 8, review recorded". */
+export function aeGettingReadyText(pr: AeMergePr): { name: string; detail: string } {
+  const { checks, review } = aeMergeFacts(pr);
+  return { name: `${pr.repo.split("/")[1]}#${pr.number}`, detail: `${checks}, ${review}` };
+}
+
 /** The machine finish's right side while merges wait only on checks: "when 4 checks pass". */
-export function aeMergingWhen(prs: readonly Pick<AeMergePr, "checksTotal">[]): string {
+export function aeMergingWhen(
+  prs: readonly (Pick<AeMergePr, "checksTotal"> & Partial<Pick<AeMergePr, "kept">>)[],
+): string {
+  if (prs.some((pr) => pr.kept)) return "when GitHub answers again";
   const total = prs.length === 1 ? prs[0].checksTotal : null;
   if (!total) return "when checks pass";
   return `when ${total} ${total === 1 ? "check passes" : "checks pass"}`;
 }
 
 /** The button's accessible name: what exactly the press says yes to. */
-export const aeMergeForMeAria = (pr: AeMergePr) =>
-  `${AE_MERGE_FOR_ME_LABEL}: ${aeMergeRef(pr)} at commit ${pr.head ? aeShortSha(pr.head) : "unknown"}`;
+export const aeMergeForMeAria = (pr: AeMergePr, label = AE_MERGE_FOR_ME_LABEL) =>
+  `${label}: ${aeMergeRef(pr)} at commit ${pr.head ? aeShortSha(pr.head) : "unknown"}`;
 
 /** The pull request a yes is about: `owner/repo` and its number. */
 export type AeYesTarget = Pick<AeMergePr, "repo" | "number">;
@@ -265,8 +343,14 @@ async function send(
   } finally {
     if (timer) clearTimeout(timer);
   }
-  // Only a refusal (4xx) says nothing was stored; a 5xx may come after the store wrote.
-  if (!res.ok && what === "say" && res.status >= 500) throw lost();
+  // A refusal (4xx), or a GitHub read that failed before the write, says nothing was stored; any
+  // other 5xx may come after the store wrote.
+  if (!res.ok && what === "say" && res.status >= 500) {
+    const body = (await res.json().catch(() => null)) as { error?: { code?: unknown } } | null;
+    if (res.status === 502 && body?.error?.code === AE_GITHUB_UNAVAILABLE)
+      throw new AeMergeYesError(AE_MERGE_FOR_ME_NO_GITHUB);
+    throw lost();
+  }
   if (!res.ok) {
     const copy = aeRefusalCopy(res);
     const text = await aeGitModeErrorText(res, "change");
@@ -281,7 +365,8 @@ async function send(
 }
 
 /**
- * `POST .../yes` for exactly the head the card shows; resolves to the yes the server stored.
+ * `POST .../yes` for exactly the head the card shows; resolves to the yes the server stored, or
+ * to the press it holds (`keptUntil`) while GitHub's hourly limit is spent.
  * Throws the server's sentence, or an unsure error when the answer was lost.
  */
 export async function sayAeMergeYes(
@@ -289,7 +374,7 @@ export async function sayAeMergeYes(
   sha: string,
   sessionId: string,
   coversLook = false,
-): Promise<AeOwnerYes> {
+): Promise<AeSaidYes> {
   const res = await send(
     pr,
     "say",
@@ -307,14 +392,15 @@ export async function sayAeMergeYes(
     // An ok with no readable body still stored the yes; fall back to the press itself.
   }
   const row = (body ?? {}) as Record<string, unknown>;
-  return (
-    yesOf({ at: row.at, head: row.sha, covers_look: row.covers_look }) ?? {
-      at: Date.now() / 1000,
-      head: sha,
-      // Only the server's answer says the look was written too.
-      coversLook: false,
-    }
-  );
+  const said = yesOf({ at: row.at, head: row.sha, covers_look: row.covers_look }) ?? {
+    at: Date.now() / 1000,
+    head: sha,
+    // Only the server's answer says the look was written too.
+    coversLook: false,
+  };
+  if (row.kept !== true) return said;
+  const until = typeof row.until === "number" && Number.isFinite(row.until) ? row.until : said.at;
+  return { ...said, keptUntil: until };
 }
 
 /** `DELETE .../yes`: safe to repeat; works while GitHub is down. Throws the server's sentence. */

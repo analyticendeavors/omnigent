@@ -12,6 +12,9 @@ import {
   AeMergeYesError,
   type AeMergePr,
   type AeOwnerYes,
+  type AeSaidYes,
+  AE_KEPT_ENDED_TEXT,
+  type AeKeptEnded,
   aeArmedText,
   aeMayHaveYes,
   aeMergeFacts,
@@ -22,6 +25,7 @@ import {
   aeMergingText,
   aeNoteUnsureYes,
   aeNoteYes,
+  aeSaidFacts,
   sayAeMergeYes,
   takeBackAeMergeYes,
 } from "@/lib/aeMergeForMe";
@@ -36,6 +40,7 @@ import {
 } from "@/lib/aeLookApprove";
 import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { aeWaitsOnOwner } from "@/lib/aeWaitsOnOwner";
 import { cn } from "@/lib/utils";
 
 const OTHER_BTN = cn(AE_BTN, AE_BTN_OTHER);
@@ -88,10 +93,12 @@ export function useAeMergeYesCall(pr: AeMergePr, sessionId: string | null) {
   const inFlight = useRef(false);
   const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
   // Note the yes shown, so a later push in this tab still says it no longer applies.
-  const yesHead = pr.yes?.head ?? null;
+  const yesHead = (pr.yes ?? pr.kept)?.head ?? null;
+  const unsaved = pr.keptEnded === "unconfirmed";
   useEffect(() => {
     if (yesHead) aeNoteYes(pr.url, yesHead);
-  }, [pr.url, yesHead]);
+    else if (unsaved) aeNoteYes(pr.url, null);
+  }, [pr.url, yesHead, unsaved]);
   const run = (work: () => Promise<void>) => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -136,7 +143,7 @@ export function useAeMergeYesCall(pr: AeMergePr, sessionId: string | null) {
 export function aeMarkMerging(
   client: ReturnType<typeof useQueryClient>,
   pr: Pick<AeMergePr, "url" | "repo" | "number">,
-  yes: AeOwnerYes,
+  yes: AeSaidYes,
   sessionId: string | null,
 ) {
   const looks = new Set<string>();
@@ -155,10 +162,10 @@ export function aeMarkMerging(
       return {
         ...item,
         merging: true,
-        pr: { ...raw, yes: { at: yes.at, head: yes.head, covers_look: yes.coversLook } },
+        pr: { ...raw, ...aeSaidFacts(yes), kept_ended: null },
       };
     });
-    const counted = items.filter((item) => !item.merging && !item.fixing);
+    const counted = items.filter(aeWaitsOnOwner);
     const by = (key: "session_id" | "family_root") => {
       const out: Record<string, number> = {};
       for (const item of counted) {
@@ -204,11 +211,15 @@ function aeWithoutYes(item: AeWaitingItem, url: string): AeWaitingItem {
   const pr = item.pr as Record<string, unknown> | null | undefined;
   if (!pr || pr.url !== url) return item;
   const { merging: _merging, ...rest } = item;
-  return { ...rest, pr: { ...pr, yes: null } };
+  return { ...rest, pr: { ...pr, yes: null, kept: null } };
 }
 
 /** A failed or unsure call on the yes, under its button. */
-function AeMergeYesFailure({ failure }: { failure: { text: string; unsure: boolean } | null }) {
+export function AeMergeYesFailure({
+  failure,
+}: {
+  failure: { text: string; unsure: boolean } | null;
+}) {
   if (!failure) return null;
   return (
     <p
@@ -223,6 +234,19 @@ function AeMergeYesFailure({ failure }: { failure: { text: string; unsure: boole
       data-unsure={failure.unsure || undefined}
     >
       {failure.text}
+    </p>
+  );
+}
+
+/** Why a press held through GitHub's limit came back, until the next press. */
+export function AeKeptEndedNote({ why }: { why: AeKeptEnded | null }) {
+  if (!why) return null;
+  return (
+    <p
+      className="mt-1.5 mb-0 text-[12.5px] font-semibold text-amber-700 dark:text-[#e8a23a]"
+      data-testid="ae-merge-kept-ended"
+    >
+      {AE_KEPT_ENDED_TEXT[why]}
     </p>
   );
 }
@@ -270,24 +294,10 @@ export function AeMergingRow({
 }
 
 /**
- * A merge wait's actions: Merge for me beside Done and Paste results, or, once the yes is in,
- * the green box with Take it back. The press sends exactly the head the facts line shows.
+ * The press of Merge for me, and of the quiet line's Merge when green: it says yes to exactly the
+ * head shown, and holds off for a few seconds once that head moves.
  */
-export function AeMergeForMe({
-  pr,
-  sessionId,
-  nowMs,
-  onDone,
-  onPaste,
-  jump,
-}: {
-  pr: AeMergePr;
-  sessionId: string | null;
-  nowMs: number;
-  onDone: () => void;
-  onPaste: () => void;
-  jump: ReactNode;
-}) {
+export function useAeMergePress(pr: AeMergePr, sessionId: string | null) {
   const client = useQueryClient();
   const { busy, failure, run, takeBack: takeBackYes } = useAeMergeYesCall(pr, sessionId);
   const [cooling, setCooling] = useState(false);
@@ -314,7 +324,8 @@ export function AeMergeForMe({
     run(async () => {
       const yes = await sayAeMergeYes(pr, shownHead, sessionId);
       aeNoteYes(pr.url, yes.head);
-      setPosted({ yes, atMs: Date.now() });
+      // A held press is not a yes, so the card never says one is in.
+      if (yes.keptUntil === undefined) setPosted({ yes, atMs: Date.now() });
       try {
         aeMarkMerging(client, pr, yes, sessionId);
       } catch {
@@ -323,6 +334,29 @@ export function AeMergeForMe({
     });
   };
   const takeBack = () => takeBackYes(() => setPosted(null));
+  return { busy, failure, state, local, cooling, press, takeBack };
+}
+
+/**
+ * A merge wait's actions: Merge for me beside Done and Paste results, or, once the yes is in,
+ * the green box with Take it back. The press sends exactly the head the facts line shows.
+ */
+export function AeMergeForMe({
+  pr,
+  sessionId,
+  nowMs,
+  onDone,
+  onPaste,
+  jump,
+}: {
+  pr: AeMergePr;
+  sessionId: string | null;
+  nowMs: number;
+  onDone: () => void;
+  onPaste: () => void;
+  jump: ReactNode;
+}) {
+  const { busy, failure, state, local, cooling, press, takeBack } = useAeMergePress(pr, sessionId);
 
   const blocked = aeMergeForMeBlocked(pr) ?? (sessionId ? null : "This step names no chat.");
   const shownYes = pr.yes ?? local;
@@ -404,6 +438,7 @@ export function AeMergeForMe({
         <span className="flex-1" />
         {jump}
       </div>
+      {!armed && state !== "moved" && <AeKeptEndedNote why={pr.keptEnded} />}
       {!armed && state !== "checking" && (
         <p className="mt-1.5 mb-0 text-[12.5px] text-muted-foreground" data-testid="ae-merge-help">
           {blocked ?? AE_MERGE_FOR_ME_HELP}

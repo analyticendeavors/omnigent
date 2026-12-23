@@ -54,9 +54,12 @@ import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
 import { useAeMasterChatIdIfCached } from "@/lib/aeMasterCard";
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
+import { AeGettingReadyRow } from "./AeGettingReadyRow";
+import { AeKeptPresses } from "./AeKeptPresses";
 import { AeProgressBar, AeProgressMark } from "./AeProgressMarks";
 import {
   type AeMergingRow as AeMergingFacts,
+  aeGettingReadyRows,
   aeInboxItems,
   aeMergingRows,
 } from "@/lib/aeWaitingInbox";
@@ -455,9 +458,11 @@ function MachineFinish({
           )
         )}
       </div>
-      {merging.map(({ item, pr }) => (
-        <AeMergingRow key={item.id} pr={pr} sessionId={sessionId} nowMs={nowMs} />
-      ))}
+      {merging
+        .filter(({ pr }) => pr.yes || !pr.kept)
+        .map(({ item, pr }) => (
+          <AeMergingRow key={item.id} pr={pr} sessionId={sessionId} nowMs={nowMs} />
+        ))}
       {fixing.map((item) => (
         <AeFixingRow key={item.id} item={item} nowMs={nowMs} />
       ))}
@@ -757,6 +762,7 @@ export function AeProgressSheet({
   const folds = view !== null && (list || Boolean(handedOff));
   const folded = folds && !unfolded;
   const fixing = aeFixingRows(waiting, sessionId, family, isMaster);
+  const gettingReady = aeGettingReadyRows(waiting, sessionId);
   const timeline = view && (
     <>
       {view.plan && <SinceBand seen={seen} nowMs={nowMs} />}
@@ -787,6 +793,18 @@ export function AeProgressSheet({
         </>
       )}
       {!view.plan && inboxBox}
+      <AeKeptPresses
+        merges={aeMergingRows(waiting, sessionId)}
+        sessionId={sessionId ?? null}
+        nowMs={nowMs}
+      />
+      {gettingReady.length > 0 && (
+        <ul aria-label="Merges getting ready" className="mt-1">
+          {gettingReady.map(({ item, pr }) => (
+            <AeGettingReadyRow key={item.id} pr={pr} sessionId={sessionId ?? null} />
+          ))}
+        </ul>
+      )}
       <Asks view={view} nowMs={nowMs} />
       <Unplaced messages={view.unplaced} />
     </>

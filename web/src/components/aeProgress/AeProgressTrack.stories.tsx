@@ -13,9 +13,11 @@ import { useChatStore } from "@/store/chatStore";
 import { AeProgressTrack } from "./AeProgressTrack";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
+  AE_PROGRESS_GETTING_READY_SAMPLE,
   AE_PROGRESS_LEFT_SAMPLE,
   AE_PROGRESS_LONG_ASK_SAMPLE,
   AE_PROGRESS_MERGING_NOW_MS,
+  AE_PROGRESS_MERGE_ON_YOU_SAMPLE,
   AE_PROGRESS_MERGING_SAMPLE,
   AE_PROGRESS_NEEDS_YOU_SAMPLE,
   AE_PROGRESS_NO_RECORD_SAMPLE,
@@ -29,6 +31,8 @@ import {
   AE_PROGRESS_SEEN_SAMPLE,
   AE_PROGRESS_UNKNOWN_SAMPLE,
   AE_PROGRESS_WAIT_AHEAD_SAMPLE,
+  aeGettingReadyItemSample,
+  aeKeptItemSample,
   aeMergingItemSample,
 } from "./aeProgressSample";
 
@@ -278,5 +282,52 @@ export const MergingOpen: Story = {
     prs: [],
     waiting: [aeMergingItemSample(SESSION) as AeWaitingItem],
     open: "timeline",
+  },
+};
+
+const pull = (repo: string, number: number, more: object = {}) =>
+  aeGettingReadyItemSample(SESSION, {
+    url: `https://github.com/${repo}/pull/${number}`,
+    repo,
+    number,
+    ...more,
+  }) as AeWaitingItem;
+
+/** A merge whose checks have not all passed: one quiet line, on no one (2026-12-22). */
+export const GettingReady: Story = {
+  args: {
+    ...MergingOpen.args,
+    answer: AE_PROGRESS_GETTING_READY_SAMPLE,
+    waiting: [pull("acme/site", 3325)],
+  },
+};
+/** A press made while GitHub was over its hourly limit: held, on no one, and it can be taken back. */
+export const KeptPress: Story = {
+  args: { ...MergingOpen.args, waiting: [aeKeptItemSample(SESSION) as AeWaitingItem] },
+};
+/** A held press that came back: the quiet line says why. */
+export const KeptPressEnded: Story = {
+  args: {
+    ...GettingReady.args,
+    waiting: [pull("acme/site", 3325, { kept_ended: "changed" })],
+  },
+};
+export const GettingReadyNone: Story = { args: { ...GettingReady.args, waiting: [] } };
+/** Two of them: a long repository name, and a draft with its checks done. */
+export const GettingReadyTwo: Story = {
+  args: {
+    ...GettingReady.args,
+    waiting: [
+      pull("acme/customer-portal-shared-component-library", 1204),
+      pull("acme/site", 3326, { draft: true, checks_passed: 8 }),
+    ],
+  },
+};
+/** Beside a merge that is ready: the amber card and its count are as they were. */
+export const GettingReadyWithOneOnYou: Story = {
+  args: {
+    ...GettingReady.args,
+    answer: AE_PROGRESS_MERGE_ON_YOU_SAMPLE,
+    waiting: [aeMergingItemSample(SESSION, false) as AeWaitingItem, pull("acme/site", 3325)],
   },
 };

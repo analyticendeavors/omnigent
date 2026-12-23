@@ -16,6 +16,7 @@ import {
   aeWaitingIsCard,
   aeWaitingIsOwn,
 } from "@/lib/aeWaitingCards";
+import { aeWaitsOnOwner } from "@/lib/aeWaitsOnOwner";
 import type { AeQueuedAction } from "@/lib/aeQueuedActions";
 import {
   type AeDismissReason,
@@ -57,7 +58,7 @@ export function aeStepAsItem(
 /**
  * What the inbox lists: every waiting item but this chat's and its family's question cards
  * (drawn in full above), this chat's merges (the dock has its own line for them) and its steps
- * that wait on a merge, any chat's merge wait whose yes is in (it merges on its own), plus this chat's steps on the user that the list has not read yet and
+ * that wait on a merge, any chat's merge wait whose yes is in (it merges on its own) or that is not ready yet, plus this chat's steps on the user that the list has not read yet and
  * the owner has not acted on (`queued`, the list's queued part). A step that names a question card
  * is never one of them: it shows as its card, and leaves with it.
  */
@@ -76,8 +77,7 @@ export function aeInboxItems(
     (item) =>
       !own.has(item.id) &&
       !merging.has(item.id) &&
-      !item.merging &&
-      !item.fixing &&
+      aeWaitsOnOwner(item) &&
       !(sessionId && item.session_id === sessionId && item.id.startsWith("merge:")) &&
       // This chat's own pop-up already shows as its card in the chat and the paused band.
       !(sessionId && item.session_id === sessionId && item.kind === "prompt") &&
@@ -106,10 +106,26 @@ export function aeMergingRows(
   items: readonly AeWaitingItem[] | undefined,
   sessionId: string | null | undefined,
 ): AeMergingRow[] {
+  return aeMergeRows(items, sessionId, (item) => item.merging === true);
+}
+
+/** This chat's merges whose checks have not all passed: the timeline's quiet lines. */
+export function aeGettingReadyRows(
+  items: readonly AeWaitingItem[] | undefined,
+  sessionId: string | null | undefined,
+): AeMergingRow[] {
+  return aeMergeRows(items, sessionId, (item) => item.getting_ready === true && !item.merging);
+}
+
+function aeMergeRows(
+  items: readonly AeWaitingItem[] | undefined,
+  sessionId: string | null | undefined,
+  wanted: (item: AeWaitingItem) => boolean,
+): AeMergingRow[] {
   if (!items || !sessionId) return [];
   const seen = new Set<string>();
   return items.flatMap((item) => {
-    const pr = item.merging && item.session_id === sessionId ? aeMergePr(item.pr) : null;
+    const pr = wanted(item) && item.session_id === sessionId ? aeMergePr(item.pr) : null;
     if (!pr || seen.has(pr.url)) return [];
     seen.add(pr.url);
     return [{ item, pr }];

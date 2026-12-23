@@ -20,8 +20,13 @@ import {
   fetchAeLookGate,
   type AeLookBinding,
 } from "@/lib/aeLookApprove";
-import { AE_MERGE_FOR_ME_TAKE_BACK, sayAeMergeYes, takeBackAeMergeYes } from "@/lib/aeMergeForMe";
-import { aeMarkMerging } from "@/components/aeProgress/AeMergeForMe";
+import {
+  AE_MERGE_FOR_ME_TAKE_BACK,
+  type AeKeptEnded,
+  sayAeMergeYes,
+  takeBackAeMergeYes,
+} from "@/lib/aeMergeForMe";
+import { AeKeptEndedNote, aeMarkMerging } from "@/components/aeProgress/AeMergeForMe";
 import { AeLookOwnMerge } from "@/components/aeProgress/AeLookOwnMerge";
 import { aeProgressQueryKey } from "@/hooks/useAeProgress";
 import { aeClock } from "@/lib/aeProgress";
@@ -71,6 +76,7 @@ export function AeLookApprove({
   answered = false,
   ownPress = null,
   stalled = false,
+  keptEnded = null,
   filedSha = null,
   liveHead = null,
   onAnswered,
@@ -86,6 +92,8 @@ export function AeLookApprove({
   ownPress?: string | null;
   /** The yes is in, but nothing runs any more: the gate stopped. */
   stalled?: boolean;
+  /** Why a press held through GitHub's limit came back without a yes. */
+  keptEnded?: AeKeptEnded | null;
   /** The head the card's pictures were filed at, when the card moved since. */
   filedSha?: string | null;
   /** The head GitHub has now, as the server last read it. */
@@ -160,6 +168,8 @@ export function AeLookApprove({
           // Only the early guess is lost: the refetch after this call takes the card away.
         }
       };
+      // A press held through GitHub's limit is no yes, and approves no look, until GitHub answers.
+      if (yes.keptUntil !== undefined) return { changed: {}, onTaken };
       return { changed: { yes: { at: yes.at, look: yes.coversLook } }, onTaken };
     });
   };
@@ -362,6 +372,7 @@ export function AeLookApprove({
           {aeLookMovedText(pictured, binding.sha)}
         </p>
       )}
+      {!answered && !done && yes === null && !press.act && <AeKeptEndedNote why={keptEnded} />}
       {press.act && (
         <p
           role="status"

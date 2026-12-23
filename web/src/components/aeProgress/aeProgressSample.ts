@@ -616,6 +616,33 @@ export const AE_PROGRESS_MERGE_ON_YOU_SAMPLE = {
   })),
 };
 
+/** The same chat before any yes, its checks still running (2026-12-22): the merge is on no one. */
+export const AE_PROGRESS_GETTING_READY_SAMPLE = {
+  ...AE_PROGRESS_MERGING_SAMPLE,
+  counts: { ...AE_PROGRESS_MERGING_SAMPLE.counts, waiting: 3, merging: 0 },
+  asks: AE_PROGRESS_MERGING_SAMPLE.asks.map((ask) => ({
+    ...ask,
+    checkpoints: ask.checkpoints.map((one) =>
+      one.id === "m" ? { ...one, merging: undefined, getting_ready: true } : one,
+    ),
+  })),
+};
+
+/** The waiting list's item for a merge that is not ready, in chat `sessionId`. */
+export function aeGettingReadyItemSample(sessionId: string, pr: Record<string, unknown> = {}) {
+  const item = aeMergingItemSample(sessionId, false);
+  const facts = { ...item.pr, checks_passed: 6, checks_total: 8, review_recorded: true, ...pr };
+  return { ...item, id: `prstep:${sessionId}:${facts.number}`, getting_ready: true, pr: facts };
+}
+
+/** The same merge with the owner's press held through GitHub's hourly limit (2026-12-22). */
+export function aeKeptItemSample(sessionId: string, pr: Record<string, unknown> = {}) {
+  const item = aeMergingItemSample(sessionId);
+  const kept = { at: dec14(10, 14), head: MERGE_HEAD, until: dec14(10, 51) };
+  const facts = { checks_passed: 4, review_recorded: true, yes: null, kept };
+  return { ...item, pr: { ...item.pr, ...facts, ...pr } };
+}
+
 /** The waiting list's item for that merge wait, in chat `sessionId`; `yes` false once it is gone. */
 export function aeMergingItemSample(sessionId: string, yes = true) {
   return {

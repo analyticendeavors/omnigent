@@ -32,8 +32,11 @@ import {
   AE_MERGE_FOR_ME_CHECKING,
   AE_MERGE_FOR_ME_HELP,
   AE_MERGE_FOR_ME_MOVED,
+  AE_MERGE_FOR_ME_NO_GITHUB,
   AE_MERGE_FOR_ME_UNSURE,
+  AE_KEPT_ENDED_TEXT,
   aeArmedText,
+  aeKeptText,
   aeMergeFacts,
   aeMergeForMeState,
   aeMergePr,
@@ -279,6 +282,29 @@ describe("Merge for me on the waiting list", () => {
     expect(screen.getByTestId("ae-merge-take-back")).toBeInTheDocument();
   });
 
+  it("says nothing was saved when GitHub did not answer, and only then", async () => {
+    const answer = (status: number) =>
+      fetchMock.mockResolvedValue(
+        json(status, { error: { code: "github_unavailable", message: "Could not read it" } }),
+      );
+    answer(502);
+    renderStep(PR);
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    const error = await screen.findByTestId("ae-merge-error");
+    expect(error).toHaveTextContent(AE_MERGE_FOR_ME_NO_GITHUB);
+    expect(error).toHaveClass("text-red-600");
+    expect(error).not.toHaveAttribute("data-unsure");
+    expect(screen.queryByTestId("ae-merge-take-back")).toBeNull();
+    // The same code on another 5xx is not that answer.
+    answer(503);
+    await waitFor(() => expect(screen.getByTestId("ae-merge-for-me-button")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    await waitFor(() =>
+      expect(screen.getByTestId("ae-merge-error")).toHaveTextContent(AE_MERGE_FOR_ME_UNSURE),
+    );
+    expect(screen.getByTestId("ae-merge-take-back")).toBeInTheDocument();
+  });
+
   it("keeps Take it back after a new commit, and while the head is not read says it is checking", () => {
     aeNoteYes(PR.url, HEAD);
     renderStep({ ...PR, head: NEW_HEAD });
@@ -309,6 +335,65 @@ describe("Merge for me on the waiting list", () => {
     renderStep(null);
     expect(screen.queryByTestId("ae-merge-for-me")).toBeNull();
     expect(screen.getByTestId("ae-row-done")).toBeInTheDocument();
+  });
+});
+
+describe("a press the server holds through GitHub's limit", () => {
+  const KEPT = { at: 100, head: HEAD, until: 1000 };
+
+  it("reads the held press and its end, and refuses anything malformed", () => {
+    expect(aeMergePr({ ...PR, kept: KEPT })?.kept).toEqual(KEPT);
+    for (const kept of [null, {}, { ...KEPT, head: "4f2a9c1" }, { ...KEPT, until: "soon" }])
+      expect(aeMergePr({ ...PR, kept })?.kept).toBeNull();
+    expect(aeMergePr({ ...PR, kept_ended: "changed" })?.keptEnded).toBe("changed");
+    expect(aeMergePr({ ...PR, kept_ended: "other" })?.keptEnded).toBeNull();
+  });
+
+  it("says until when, then that it is checking, and names checks still to pass", () => {
+    const clock = (at: number) => `t${at}`;
+    expect(aeKeptText(KEPT, clock, 500_000)).toEqual({
+      title: "Your press is kept, t100",
+      body: "GitHub is over its limit until t1000. Then it merges, if commit 4f2a9c1 has not changed.",
+    });
+    expect(aeKeptText(KEPT, clock, 1_000_000, false).body).toBe(
+      "Checking with GitHub now. It merges once its checks pass, if commit 4f2a9c1 has not changed.",
+    );
+  });
+
+  it("never says a yes is in, and marks the item held at once", async () => {
+    fetchMock.mockResolvedValue(json(200, { yes: false, kept: true, ...KEPT, sha: HEAD }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(AE_WAITING_QUERY_KEY, {
+      items: [step(PR)],
+      counts: { task: 1 },
+      total: 1,
+      degraded: [],
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <AeWaitingInbox items={[step(PR)]} sessionId="conv_x" nowMs={0} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    await waitFor(() =>
+      expect(client.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)).toMatchObject({
+        total: 0,
+        items: [{ merging: true, pr: { yes: null, kept: KEPT } }],
+      }),
+    );
+    expect(screen.queryByTestId("ae-merge-armed")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says on the card why it came back, and offers no Take it back for a yes that never was", () => {
+    aeNoteYes(PR.url, HEAD);
+    const { update } = renderStep({ ...PR, kept_ended: "unconfirmed" });
+    update({ ...PR, kept_ended: "unconfirmed" });
+    expect(screen.queryByTestId("ae-merge-take-back")).toBeNull();
+    expect(screen.getByTestId("ae-merge-kept-ended")).toHaveTextContent(
+      AE_KEPT_ENDED_TEXT.unconfirmed,
+    );
+    expect(screen.getByTestId("ae-merge-for-me-button")).toBeEnabled();
   });
 });
 

@@ -41,7 +41,7 @@ describe("the waiting list rereads for a chat with only an uncounted item", () =
   afterEach(() => void vi.useRealTimers());
 
   it("refetches once when a chat whose only item is a sent fix or a merge changes", async () => {
-    for (const mark of [{ fixing: true }, { merging: true }]) {
+    for (const mark of [{ fixing: true }, { merging: true }, { getting_ready: true }]) {
       const qc = new QueryClient();
       const only = { id: "conflict:o/r#5", kind: "conflict", session_id: "s1", ...mark };
       qc.setQueryData(

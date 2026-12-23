@@ -6,6 +6,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
+import { aeWaitsOnOwner } from "@/lib/aeWaitsOnOwner";
 
 /** How long a click's mark waits for the server to show it. */
 export const AE_FIX_HOLD_MS = 30_000;
@@ -35,7 +36,7 @@ function marked(item: AeWaitingItem, mark: FixMark): AeWaitingItem {
 
 /** The list with its counts folded again the way the server folds them. */
 export function aeRecountWaiting(list: AeWaitingList, items: AeWaitingItem[]): AeWaitingList {
-  const counted = items.filter((item) => !item.merging && !item.fixing);
+  const counted = items.filter(aeWaitsOnOwner);
   const by = (key: "session_id" | "family_root") => {
     const out: Record<string, number> = {};
     for (const item of counted) {

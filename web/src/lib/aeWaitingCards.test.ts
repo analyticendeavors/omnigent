@@ -36,7 +36,7 @@ const item = (over: Partial<AeWaitingItem>): AeWaitingItem => ({
 
 import { AE_PROGRESS_PLAN_SAMPLE } from "@/components/aeProgress/aeProgressSample";
 import { aeProgressSteps, parseAeProgress } from "@/lib/aeProgress";
-import { aeInboxItems, aeMergingRows } from "@/lib/aeWaitingInbox";
+import { aeGettingReadyRows, aeInboxItems, aeMergingRows } from "@/lib/aeWaitingInbox";
 
 beforeEach(() => fetchMock.mockReset());
 
@@ -322,5 +322,33 @@ describe("a merge wait that merges on its own", () => {
     expect(aeInboxItems([look], null, "s1")).toEqual([]);
     expect(aeCountsBySession({ items: [look, stopped] })).toEqual({ s1: 1 });
     expect(aeMergingRows([look, merging], "s1").map((row) => row.item.id)).toEqual(["c1"]);
+  });
+});
+
+describe("a merge that is not ready yet (2026-12-22)", () => {
+  const pr = { url: "https://github.com/acme/site/pull/5", repo: "acme/site", number: 5 };
+  const quiet = item({ id: "prstep:s1:m", kind: "task", pr, getting_ready: true });
+  const other = item({
+    id: "prstep:s2:m",
+    kind: "task",
+    pr,
+    getting_ready: true,
+    session_id: "s2",
+  });
+  const plain = item({ id: "prstep:s1:n", kind: "task", pr });
+
+  it("is in no list of moves and no count", () => {
+    expect(aeInboxItems([quiet, other, plain], null, "s1").map((i) => i.id)).toEqual([
+      "prstep:s1:n",
+    ]);
+    expect(aeCountsBySession({ items: [quiet, other, plain] })).toEqual({ s1: 1 });
+  });
+
+  it("is a quiet line in its own chat only, and not once the yes is in", () => {
+    expect(aeGettingReadyRows([quiet, other, plain], "s1").map((r) => r.item.id)).toEqual([
+      "prstep:s1:m",
+    ]);
+    expect(aeGettingReadyRows([{ ...quiet, merging: true }], "s1")).toEqual([]);
+    expect(aeMergingRows([quiet], "s1")).toEqual([]);
   });
 });
