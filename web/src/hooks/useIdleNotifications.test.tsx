@@ -5,7 +5,7 @@ import {
 } from "@/hooks/useConversations";
 
 vi.mock("@/hooks/useSidebarData", () => ({ useLoadedConversations: () => useTestConversations() }));
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook as renderHookBare, act } from "@testing-library/react";
 import type { ReactNode } from "react";
 
@@ -207,6 +207,8 @@ describe("useIdleNotifications look cards", () => {
     renderHook(() => useIdleNotifications());
     expect(showMock).not.toHaveBeenCalled();
     list(look());
+    // Stuck, it can go quiet and come back: still one notification.
+    list(look({ getting_ready: true }));
     list(look({ asked_at: 2 }));
     expect(showMock).toHaveBeenCalledOnce();
     expect(showMock.mock.calls[0][0]).toMatchObject({
@@ -214,6 +216,37 @@ describe("useIdleNotifications look cards", () => {
       body: "Look at the pills",
       navigatePath: "/c/a?message=m1",
     });
+  });
+
+  it("reads the list on a hidden page only while such a card waits", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const read = vi.spyOn(client, "invalidateQueries");
+    const reads = (ms: number) => {
+      read.mockClear();
+      act(() => void vi.advanceTimersByTime(ms));
+      return read.mock.calls.length;
+    };
+    try {
+      setConversations([conv("a", "idle")]);
+      list(look({ getting_ready: true }));
+      renderHook(() => useIdleNotifications());
+      focusManager.setFocused(true);
+      expect(reads(120_000)).toBe(0); // the sidebar's own poll does it
+      focusManager.setFocused(false);
+      expect(reads(120_000)).toBe(2);
+      list(look());
+      expect(reads(120_000)).toBe(0);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+
+  it("leaves a card to the turn's own notification while its chat works", () => {
+    setConversations([conv("a", "running")]);
+    list(look({ getting_ready: true }));
+    renderHook(() => useIdleNotifications());
+    list(look());
+    expect(showMock).not.toHaveBeenCalled();
   });
 
   it("stays quiet for one ready from the start, one answered, and the chat in view", () => {

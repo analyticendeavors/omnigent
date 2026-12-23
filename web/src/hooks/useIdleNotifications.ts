@@ -36,10 +36,11 @@ import { useLoadedConversations } from "@/hooks/useSidebarData";
 // manages permission, so that gate doesn't apply.
 
 import { useEffect, useRef } from "react";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { focusManager, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { cachedApprovalSummaryText } from "@/lib/aeApprovalToast";
 import { useAeBadgeCount } from "@/lib/aeBadgeScope";
 import { aeNotifyText, aeWaitingCardFor, useAeWaitingShown } from "@/lib/aeWaitingCards";
+import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { aeWaitsOnOwner } from "@/lib/aeWaitsOnOwner";
 import { useNavigate } from "@/lib/routing";
 import type { Conversation } from "@/hooks/useConversations";
@@ -77,6 +78,8 @@ const ELICITATION_BODY = "Agent is asking for your input.";
 const IDLE_SETTLE_MS = 10_000;
 // A card asked this long before the chat started running still counts as this run's.
 const CARD_CLOCK_SLACK_MS = 30_000;
+// How often a hidden page reads the waiting list while a look card is getting ready.
+const HIDDEN_LIST_READ_MS = 60_000;
 
 /**
  * Attach a one-shot listener that requests notification permission on the
@@ -294,6 +297,20 @@ export function useIdleNotifications(activeConversationId?: string): void {
   // request turned ready with no turn of the chat), so this is its first notification.
   const waitingItems = useAeWaitingShown();
   const unreadyLooks = useRef<ReadonlySet<string>>(new Set());
+  const saidReady = useRef(new Set<string>()); // once a card: a stuck one can come and go
+  const anyUnready = waitingItems?.some((item) => item.kind === "look" && item.getting_ready);
+  // The list is not polled while the page is hidden, which is when this notification matters.
+  useEffect(() => {
+    if (!anyUnready) return;
+    const timer = setInterval(() => {
+      if (focusManager.isFocused()) return;
+      void queryClient.invalidateQueries(
+        { queryKey: AE_WAITING_QUERY_KEY },
+        { cancelRefetch: false },
+      );
+    }, HIDDEN_LIST_READ_MS);
+    return () => clearInterval(timer);
+  }, [anyUnready, queryClient]);
   useEffect(() => {
     if (waitingItems === undefined) return;
     const was = unreadyLooks.current;
@@ -301,9 +318,12 @@ export function useIdleNotifications(activeConversationId?: string): void {
     unreadyLooks.current = new Set(looks.filter((i) => i.getting_ready).map((i) => i.id));
     if (!isNativeShell() && getNotificationPermission() !== "granted") return;
     for (const item of looks) {
-      if (!was.has(item.id) || !aeWaitsOnOwner(item)) continue;
+      if (!was.has(item.id) || !aeWaitsOnOwner(item) || saidReady.current.has(item.id)) continue;
       const chat = latestConversations.current?.find((one) => one.id === item.session_id);
-      if (!chat || (windowFocusedRef.current && chat.id === activeIdRef.current)) continue;
+      // A chat at work says so itself when its turn ends.
+      if (!chat || chat.status === "running") continue;
+      if (windowFocusedRef.current && chat.id === activeIdRef.current) continue;
+      saidReady.current.add(item.id);
       notify(chat, aeNotifyText(item.text), navigateRef.current, item.url);
     }
   }, [waitingItems]);

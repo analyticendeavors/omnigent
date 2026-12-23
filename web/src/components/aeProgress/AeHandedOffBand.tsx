@@ -3,7 +3,7 @@
 // its chat, where the card says what it would run.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QuestionCard } from "@/components/aeProgress/AeQuestionCards";
 import { AE_BTN, AE_BTN_OTHER, AE_NEUTRAL_CARD } from "@/lib/aeButtonLook";
 import { type AeHandedOff, aeHandedOffHoldKey, aeHandedOffLabel } from "@/lib/aeFamilyHandedOff";
@@ -38,9 +38,11 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  // A look card that stops being ready under a typed reply left the band, but is not answered.
+  // A look card that stops being ready under a typed reply left the band, but is not answered. It
+  // stays while the band does, so emptying the reply to rewrite it does not take it away.
+  const typed = useRef(new Set<string>());
   const unready = (useAeWaitingShown() ?? []).filter(
-    (item) => item.getting_ready && item.id in drafts,
+    (item) => item.getting_ready && typed.current.has(item.id),
   );
   const live = new Set([...handed.cards, ...unready].map((card) => card.id));
   const gone = Object.values(drafts).flatMap(({ item }) => (live.has(item.id) ? [] : [item]));
@@ -50,7 +52,7 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
   const count = cards.filter((item) => !answered(item)).length + handed.prompts.length;
 
   // The dock keeps the tray open while a reply is typed, and drops the hold with the band.
-  const held = cards.find((card) => drafts[card.id]) ?? null;
+  const held = cards.find((card) => drafts[card.id] || card.getting_ready) ?? null;
   useEffect(() => {
     aeSetCardHold(queryClient, aeHandedOffHoldKey(sessionId), held ? { item: held } : null);
   }, [queryClient, sessionId, held]);
@@ -59,7 +61,8 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
     [queryClient, sessionId],
   );
 
-  const edit = (item: AeWaitingItem, change: Partial<Omit<Draft, "item">>) =>
+  const edit = (item: AeWaitingItem, change: Partial<Omit<Draft, "item">>) => {
+    if (change.text || change.files?.length) typed.current.add(item.id);
     setDrafts((was) => {
       const draft = { ...(was[item.id] ?? { text: "", files: [] }), ...change, item };
       if (draft.text || draft.files.length > 0) return { ...was, [item.id]: draft };
@@ -67,6 +70,7 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
       const { [item.id]: _dropped, ...others } = was;
       return others;
     });
+  };
 
   if (cards.length + handed.prompts.length === 0) return null;
   return (

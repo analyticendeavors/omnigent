@@ -135,6 +135,8 @@ describe("AeHandedOffBand", () => {
     poll(handedOf([]));
     expect(cardOf("card_look").getByRole("textbox")).toHaveValue("Bigger");
     expect(cardOf("card_look").queryByTestId("ae-q-dismiss")).toBeNull();
+    fireEvent.change(cardOf("card_look").getByRole("textbox"), { target: { value: "" } });
+    expect(cardOf("card_look").getByRole("textbox")).toHaveValue("");
   });
 
   it("keeps each card's typed reply across polls, and holds it for the dock", () => {
