@@ -61,7 +61,7 @@ export function AeGithubLimitChip() {
           <span>{percent}%</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="max-w-[calc(100vw-1rem)]">
+      <PopoverContent align="end" collisionPadding={8} className="max-w-[calc(100vw-1rem)]">
         <PopoverHeader>
           <PopoverTitle>{title}</PopoverTitle>
           <PopoverDescription>{aeGithubLimitText(state)}</PopoverDescription>
