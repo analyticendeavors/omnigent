@@ -1324,6 +1324,15 @@ describe("a press held while GitHub is over its limit", () => {
     expect(screen.queryByTestId("ae-merge-for-me-button")).toBeNull();
   });
 
+  it("with no timeline, the bar names it and the tray still offers Take it back", async () => {
+    setup(null, null, [kept()]);
+    const bar = await screen.findByTestId("ae-progress-track");
+    expect(bar).toHaveTextContent("1 merge press kept");
+    expect(bar).toHaveAccessibleName("1 merge press kept. Open");
+    fireEvent.click(bar);
+    expect(await screen.findByTestId("ae-kept-take-back")).toBeEnabled();
+  });
+
   it("is the usual row once the yes is in, and a quiet line with the reason once it ended", async () => {
     setup(AE_PROGRESS_MERGING_SAMPLE, null, [aeMergingItemSample(SID) as AeWaitingItem]);
     await openSheet();

@@ -249,6 +249,10 @@ export function aeArmedText(pr: AeMergePr, clock: string): { title: string; body
   };
 }
 
+/** The dock's bar when held presses are all it has: "1 merge press kept". */
+export const aeKeptCountText = (presses: number) =>
+  `${presses} merge ${presses === 1 ? "press" : "presses"} kept`;
+
 /** The green box's two lines for a press held through GitHub's limit. */
 export function aeKeptText(
   kept: AeKeptPress,
@@ -323,7 +327,7 @@ async function send(
   what: "say" | "take",
   init: RequestInit,
   timeoutMs?: number,
-): Promise<Response> {
+): Promise<unknown> {
   const lost = () =>
     what === "say"
       ? new AeMergeYesError(AE_MERGE_FOR_ME_UNSURE, true)
@@ -331,6 +335,7 @@ async function send(
   const abort = timeoutMs ? new AbortController() : null;
   const timer = abort ? setTimeout(() => abort.abort(), timeoutMs) : null;
   let res: Response;
+  let said: unknown = null;
   try {
     // The browser's own session cookie; both routes refuse a bearer token.
     res = await authenticatedFetch(yesPath(pr), {
@@ -338,6 +343,12 @@ async function send(
       credentials: "same-origin",
       ...(abort ? { signal: abort.signal } : {}),
     });
+    // Read before the time runs out: an answer cut short is as unknown as none at all.
+    if (what === "say" && (res.ok || res.status >= 500))
+      said = await res.json().catch((error: unknown) => {
+        if (abort?.signal.aborted || res.ok) throw error;
+        return null;
+      });
   } catch {
     throw lost();
   } finally {
@@ -346,7 +357,7 @@ async function send(
   // A refusal (4xx), or a GitHub read that failed before the write, says nothing was stored; any
   // other 5xx may come after the store wrote.
   if (!res.ok && what === "say" && res.status >= 500) {
-    const body = (await res.json().catch(() => null)) as { error?: { code?: unknown } } | null;
+    const body = said as { error?: { code?: unknown } } | null;
     if (res.status === 502 && body?.error?.code === AE_GITHUB_UNAVAILABLE)
       throw new AeMergeYesError(AE_MERGE_FOR_ME_NO_GITHUB);
     throw lost();
@@ -361,7 +372,7 @@ async function send(
         : text,
     );
   }
-  return res;
+  return said;
 }
 
 /**
@@ -375,29 +386,20 @@ export async function sayAeMergeYes(
   sessionId: string,
   coversLook = false,
 ): Promise<AeSaidYes> {
-  const res = await send(
+  const body = await send(
     pr,
     "say",
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // This page can show a press that is only held (`keptUntil`).
+      headers: { "Content-Type": "application/json", "X-AE-Keep-Press": "1" },
       body: JSON.stringify({ sha, session_id: sessionId, covers_look: coversLook }),
     },
     AE_MERGE_FOR_ME_TIMEOUT_MS,
   );
-  let body: unknown = null;
-  try {
-    body = await res.json();
-  } catch {
-    // An ok with no readable body still stored the yes; fall back to the press itself.
-  }
   const row = (body ?? {}) as Record<string, unknown>;
-  const said = yesOf({ at: row.at, head: row.sha, covers_look: row.covers_look }) ?? {
-    at: Date.now() / 1000,
-    head: sha,
-    // Only the server's answer says the look was written too.
-    coversLook: false,
-  };
+  const said = yesOf({ at: row.at, head: row.sha, covers_look: row.covers_look });
+  if (!said) throw new AeMergeYesError(AE_MERGE_FOR_ME_UNSURE, true);
   if (row.kept !== true) return said;
   const until = typeof row.until === "number" && Number.isFinite(row.until) ? row.until : said.at;
   return { ...said, keptUntil: until };

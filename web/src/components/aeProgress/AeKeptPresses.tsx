@@ -14,14 +14,8 @@ import type { AeMergingRow } from "@/lib/aeWaitingInbox";
 import { cn } from "@/lib/utils";
 import { AeMergeFacts, AeMergeYesFailure, useAeMergeYesCall } from "./AeMergeForMe";
 
-function KeptPress({
-  item,
-  pr,
-  kept,
-  sessionId,
-  nowMs,
-}: AeMergingRow & { kept: AeKeptPress; sessionId: string | null; nowMs: number }) {
-  const { busy, failure, takeBack } = useAeMergeYesCall(pr, sessionId);
+function KeptPress({ item, pr, kept, nowMs }: AeMergingRow & { kept: AeKeptPress; nowMs: number }) {
+  const { busy, failure, takeBack } = useAeMergeYesCall(pr, item.session_id);
   const clock = (at: number) => aeClock(at, undefined, nowMs);
   const text = aeKeptText(kept, clock, nowMs, aeMergeFacts(pr).checksTone !== "wait");
   return (
@@ -55,11 +49,9 @@ function KeptPress({
 /** "Merging on its own", one entry per held press; nothing when none is held. */
 export function AeKeptPresses({
   merges,
-  sessionId,
   nowMs,
 }: {
   merges: readonly AeMergingRow[];
-  sessionId: string | null;
   nowMs: number;
 }) {
   const rows = merges.flatMap(({ item, pr }) =>
@@ -77,7 +69,7 @@ export function AeKeptPresses({
       </p>
       <ul className="m-0 list-none p-0">
         {rows.map((row) => (
-          <KeptPress key={row.item.id} {...row} sessionId={sessionId} nowMs={nowMs} />
+          <KeptPress key={row.item.id} {...row} nowMs={nowMs} />
         ))}
       </ul>
     </section>

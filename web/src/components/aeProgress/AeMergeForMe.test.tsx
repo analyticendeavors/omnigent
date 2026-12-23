@@ -32,6 +32,7 @@ import {
   AE_MERGE_FOR_ME_CHECKING,
   AE_MERGE_FOR_ME_HELP,
   AE_MERGE_FOR_ME_MOVED,
+  AE_MERGE_FOR_ME_TIMEOUT_MS,
   AE_MERGE_FOR_ME_NO_GITHUB,
   AE_MERGE_FOR_ME_UNSURE,
   AE_KEPT_ENDED_TEXT,
@@ -383,6 +384,39 @@ describe("a press the server holds through GitHub's limit", () => {
     );
     expect(screen.queryByTestId("ae-merge-armed")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("tells the server it can show a held press", async () => {
+    renderStep(PR);
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(new Headers(init.headers).get("X-AE-Keep-Press")).toBe("1");
+  });
+
+  it.each([
+    ["cut short", () => new Response('{"yes": false, "kept": tr', { status: 200 })],
+    ["of no known shape", () => json(200, {})],
+  ])("never takes an answer %s for a yes", async (_name, answer) => {
+    fetchMock.mockImplementation(async () => answer());
+    renderStep(PR);
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not confirm the yes.");
+    expect(screen.queryByTestId("ae-merge-armed")).toBeNull();
+  });
+
+  it.each([200, 502])("does not wait for ever on a %s whose body never comes", async (status) => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      const body = new ReadableStream({
+        start: (c) => init.signal?.addEventListener("abort", () => c.error(new Error("aborted"))),
+      });
+      return new Response(body, { status });
+    });
+    renderStep(PR);
+    fireEvent.click(screen.getByTestId("ae-merge-for-me-button"));
+    await act(() => vi.advanceTimersByTimeAsync(AE_MERGE_FOR_ME_TIMEOUT_MS + 100));
+    expect(screen.getByRole("alert")).toHaveTextContent("We could not confirm the yes.");
   });
 
   it("says on the card why it came back, and offers no Take it back for a yes that never was", () => {

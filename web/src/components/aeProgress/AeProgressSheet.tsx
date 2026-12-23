@@ -61,6 +61,7 @@ import {
   type AeMergingRow as AeMergingFacts,
   aeGettingReadyRows,
   aeInboxItems,
+  aeKeptRows,
   aeMergingRows,
 } from "@/lib/aeWaitingInbox";
 import { aeMergingWhen } from "@/lib/aeMergeForMe";
@@ -759,6 +760,9 @@ export function AeProgressSheet({
   const inboxBox = others.length > 0 && (
     <AeWaitingInbox items={others} sessionId={sessionId} nowMs={nowMs} byChat={isMaster} />
   );
+  const keptBox = (
+    <AeKeptPresses merges={aeKeptRows(waiting, sessionId, family, isMaster)} nowMs={nowMs} />
+  );
   const folds = view !== null && (list || Boolean(handedOff));
   const folded = folds && !unfolded;
   const fixing = aeFixingRows(waiting, sessionId, family, isMaster);
@@ -793,11 +797,7 @@ export function AeProgressSheet({
         </>
       )}
       {!view.plan && inboxBox}
-      <AeKeptPresses
-        merges={aeMergingRows(waiting, sessionId)}
-        sessionId={sessionId ?? null}
-        nowMs={nowMs}
-      />
+      {keptBox}
       {gettingReady.length > 0 && (
         <ul aria-label="Merges getting ready" className="mt-1">
           {gettingReady.map(({ item, pr }) => (
@@ -847,6 +847,7 @@ export function AeProgressSheet({
         </h2>
       )}
       {(folded || !view) && inboxBox}
+      {(folded || !view) && keptBox}
       {handedOff}
       {!folded && (folds ? <div id={foldId}>{timeline}</div> : timeline)}
     </div>

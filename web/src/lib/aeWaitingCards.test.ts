@@ -36,7 +36,9 @@ const item = (over: Partial<AeWaitingItem>): AeWaitingItem => ({
 
 import { AE_PROGRESS_PLAN_SAMPLE } from "@/components/aeProgress/aeProgressSample";
 import { aeProgressSteps, parseAeProgress } from "@/lib/aeProgress";
-import { aeGettingReadyRows, aeInboxItems, aeMergingRows } from "@/lib/aeWaitingInbox";
+import { aeGettingReadyRows, aeInboxItems, aeKeptRows, aeMergingRows } from "@/lib/aeWaitingInbox";
+
+const HEAD_A = "a".repeat(40);
 
 beforeEach(() => fetchMock.mockReset());
 
@@ -350,5 +352,23 @@ describe("a merge that is not ready yet (2026-12-22)", () => {
     ]);
     expect(aeGettingReadyRows([{ ...quiet, merging: true }], "s1")).toEqual([]);
     expect(aeMergingRows([quiet], "s1")).toEqual([]);
+  });
+
+  it("a held press shows in its chat, its lead and the master chat, and not once it is a yes", () => {
+    const kept = { at: 1, head: HEAD_A, until: 9 };
+    const held = {
+      ...quiet,
+      merging: true,
+      pr: { ...(quiet.pr as object), kept },
+    } as AeWaitingItem;
+    const ids = (...args: [string, ReadonlySet<string>?, boolean?]) =>
+      aeKeptRows([held, quiet], ...args).map((r) => r.item.id);
+    expect(ids("s1")).toEqual(["prstep:s1:m"]);
+    expect(ids("lead", new Set(["s1"]))).toEqual(["prstep:s1:m"]);
+    expect(ids("master", undefined, true)).toEqual(["prstep:s1:m"]);
+    expect(ids("s2")).toEqual([]);
+    const yes = { at: 1, head: HEAD_A, covers_look: false };
+    const said = { ...held, pr: { ...(held.pr as object), head: HEAD_A, yes } } as AeWaitingItem;
+    expect(aeKeptRows([said], "s1")).toEqual([]);
   });
 });

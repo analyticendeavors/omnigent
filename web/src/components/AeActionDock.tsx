@@ -116,7 +116,7 @@ import {
   useAeOpenedChatIds,
 } from "@/lib/aeFamilyHandedOff";
 import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
-import { aeConflictItemFor, aeInboxItems, aeOwnRowsOnYou } from "@/lib/aeWaitingInbox";
+import { aeConflictItemFor, aeInboxItems, aeOwnRowsOnYou, aeKeptRows } from "@/lib/aeWaitingInbox";
 import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
 import { AeCompactButton } from "@/components/aeRail/AeCompactButton";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
@@ -959,7 +959,9 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
     master: isMaster,
   });
   // A chat paused on a pop-up gets the track and tray with no cards: its band and paused pill.
-  const pane = hasCards || rowsOnYou > 0 || popups.length > 0 || showHanded;
+  // So does a press held through GitHub's limit: its Take it back must stay in reach.
+  const keptPresses = aeKeptRows(waiting, sessionId, family).length;
+  const pane = hasCards || rowsOnYou > 0 || popups.length > 0 || showHanded || keptPresses > 0;
   // The server's one count for this chat and its family: every surface shows the same number.
   // Its pop-ups show as paused, the rest as on you: two parts of that one count.
   const { paused, onYou } = aeOnYouParts(
@@ -1202,6 +1204,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           paused={paused}
           wait={firstWait}
           handed={handed.count}
+          kept={keptPresses}
           open={timelineOpen}
           controls={timelineOpen ? trayId : undefined}
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}
