@@ -41,7 +41,11 @@ export function useAeGithubLimit(): AeGithubLimit | null {
   const { data, isError } = useQuery({
     queryKey: AE_GITHUB_LIMIT_QUERY_KEY,
     queryFn: fetchAeGithubLimit,
-    refetchInterval: POLL_MS,
+    // At the refill the warning is over: ask then, not up to a minute later.
+    refetchInterval: ({ state }) => {
+      const left = state.data ? state.data.resetsAt * 1000 - Date.now() : POLL_MS;
+      return left > 0 ? Math.min(left + 1000, POLL_MS) : POLL_MS;
+    },
     staleTime: POLL_MS / 2,
     retry: false,
   });
