@@ -125,6 +125,25 @@ describe("aeJumpToCard", () => {
     expect(removedReaderListeners()).toBe(4);
   });
 
+  it("waits for a card hidden while its text loads, and pins one that grows in place", () => {
+    const card = fakeCard(300);
+    let height = 200;
+    card.el.getBoundingClientRect = () => ({ top: card.top, height }) as DOMRect;
+    const pin = vi.fn();
+    aeJumpToCard(() => card.el, { pin });
+    height = 0;
+    now = AE_JUMP_QUIET_MS + 100;
+    runFrame();
+    expect(frames.size).toBe(1);
+    height = 600;
+    now += 16;
+    runFrame();
+    expect(pin).toHaveBeenCalledTimes(2);
+    now += AE_JUMP_QUIET_MS;
+    runFrame();
+    expect(frames.size).toBe(0);
+  });
+
   it("does nothing when the card is gone", () => {
     aeJumpToCard(() => null);
     expect(release).not.toHaveBeenCalled();

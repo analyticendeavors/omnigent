@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import type { ClaudeQuestion } from "@/lib/askUserQuestion";
 import { aeSplitDescription, aeSplitReading } from "@/lib/aeReadFirst";
 import { useAeArmed } from "@/hooks/useAeArmed";
+import { useAeStepIntoView } from "@/hooks/useAeStepIntoView";
 import { useAeCardKeyRegistration } from "@/hooks/useAeCardKeys";
 import { clickAeTile } from "@/lib/aeCardKeys";
 import { AeActionTile } from "./AeActionTile";
@@ -120,6 +121,7 @@ export function AskUserQuestionForm({
   // scope per copy, a label here would tick the other copy's input.
   const fieldScope = useId();
   const isArmed = useAeArmed(rootRef);
+  useAeStepIntoView(rootRef, currentIndex);
   const sentRef = useRef(false);
   // True once the latest key action ran `onSubmit` (a pick sets `sentRef`; a multi-select, several-question or Other answer does not).
   const submittedRef = useRef(false);

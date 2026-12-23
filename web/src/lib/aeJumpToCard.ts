@@ -21,16 +21,27 @@ let stopActive: (() => void) | null = null;
 
 /**
  * Bring the element `find` returns into view and hold it there while the rows above it settle.
- * `find` is called again on every frame, since the card can re-render as a new node.
+ * `find` is called again on every frame, since the card can re-render as a new node. `pin` puts it
+ * where it belongs (the middle by default); `release` false leaves the chat's bottom-lock alone.
  */
-export function aeJumpToCard(find: () => Element | null | undefined): void {
+export function aeJumpToCard(
+  find: () => Element | null | undefined,
+  {
+    pin = (el) => el.scrollIntoView(PIN),
+    release = true,
+  }: { pin?: (el: Element) => void; release?: boolean } = {},
+): void {
   stopActive?.();
   const first = find();
   if (!first) return;
-  releaseConversationScrollLock();
-  first.scrollIntoView(PIN);
+  if (release) releaseConversationScrollLock();
+  pin(first);
   const deadline = performance.now() + AE_JUMP_BUDGET_MS;
-  let lastTop = first.getBoundingClientRect().top;
+  const spot = (el: Element) => {
+    const { top, height } = el.getBoundingClientRect();
+    return { top, height };
+  };
+  let last = spot(first);
   let lastMove = performance.now();
   let frame = 0;
   // The reader's own scroll or press ends the hold; a held key's auto-repeat does not.
@@ -51,13 +62,17 @@ export function aeJumpToCard(find: () => Element | null | undefined): void {
     const el = find();
     if (!el || performance.now() >= deadline) return stop();
     const now = performance.now();
-    const top = el.getBoundingClientRect().top;
-    if (Math.abs(top - lastTop) < 1) {
+    const seen = spot(el);
+    // A card that grows without moving can still run past the bottom of the view.
+    const still = Math.abs(seen.top - last.top) < 1 && !(Math.abs(seen.height - last.height) >= 1);
+    if (seen.height === 0) {
+      lastMove = now; // hidden while its text loads: wait for it to be drawn
+    } else if (still) {
       if (now - lastMove >= AE_JUMP_QUIET_MS) return stop();
     } else {
       lastMove = now;
-      el.scrollIntoView(PIN);
-      lastTop = el.getBoundingClientRect().top;
+      pin(el);
+      last = spot(el);
     }
     frame = requestAnimationFrame(tick);
   };
