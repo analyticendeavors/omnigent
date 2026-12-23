@@ -570,9 +570,12 @@ function ReviewDetails({ card }: { card: AePrCard }) {
         <div className="max-h-72 overflow-y-auto" data-testid="ae-pr-body">
           {open && <AePrBody body={card.body} />}
         </div>
-        <p className="text-muted-foreground">
-          {aeCiText(card.ci)} · {AE_REVIEW_TEXT[card.review.state]}
-        </p>
+        {/* The server reads neither for a pull request merged over an hour ago (2026-12-22). */}
+        {!(card.state === "merged" && card.ci.state === "unknown") && (
+          <p className="text-muted-foreground">
+            {aeCiText(card.ci)} · {AE_REVIEW_TEXT[card.review.state]}
+          </p>
+        )}
         {card.state === "open" && card.draft && (
           <>
             <p className="text-muted-foreground">
@@ -786,7 +789,11 @@ export function AePrCardView({
   // Derived while rendering, so the frame that first says "merged" is already
   // open (an effect left one collapsed frame, which flaked CI, 2026-11-09).
   const inlineMerge = variant === "inline" && result?.session?.offer_review ? result : null;
-  const offer = useAeReviewOffer(variant === "inline" ? sessionId : undefined, inlineMerge, tracked);
+  const offer = useAeReviewOffer(
+    variant === "inline" ? sessionId : undefined,
+    inlineMerge,
+    tracked,
+  );
   const offersDone = !!sessionId && !!inlineMerge && offer.kind === "offer";
   const [receiptEl, setReceiptEl] = useState<HTMLElement | null>(null);
   const autoOpen = useAeLowestOpenReceipt(receiptEl, offersDone);
@@ -815,9 +822,7 @@ export function AePrCardView({
   });
   // The dock's deploy query: the receipt says "live" once the release runs the merge.
   const merged = result !== null || query.data?.state === "merged";
-  const deploy = useQuery(
-    aePrDeployQuery(repo, number, variant === "inline" && merged),
-  );
+  const deploy = useQuery(aePrDeployQuery(repo, number, variant === "inline" && merged));
   const update = useAeUpdateBranchMutation(repo, number);
   useEffect(() => {
     if (branchUpdate && query.data?.head_sha && query.data.head_sha !== branchUpdate.sha) {

@@ -770,6 +770,25 @@ describe("in-app review", () => {
     expect(screen.getByRole("button", { name: "Merge" })).toBeEnabled();
   });
 
+  it.each([
+    ["leaves out checks nobody read for an old merged one", "unknown", false],
+    ["keeps the counts of one merged just now", "passing", true],
+  ] as const)("%s", async (_name, state, shown) => {
+    const base = card(5);
+    serve(() =>
+      json({
+        ...base,
+        state: "merged",
+        merged_at: "2026-12-01T00:00:00Z",
+        ci: { ...base.ci, state },
+        review: { ...base.review, state: state === "unknown" ? "unknown" : base.review.state },
+      }),
+    );
+    renderCards([{ url: url(5) }]);
+    const details = await screen.findByTestId("ae-pr-review-details");
+    expect(/checks/i.test(details.textContent ?? "")).toBe(shown);
+  });
+
   it("renders the description as markdown", async () => {
     serve(() =>
       json(card(5, { body: "## Validation\n- **pytest** passed\nsecond line\n\n`dist/` matches" })),
