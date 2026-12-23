@@ -24,6 +24,7 @@ import {
   aeCanClear,
   aeCardClearedLine,
   aeExplainLine,
+  aeNamesItem,
   aeStepClearedLine,
   aeStepDoneLine,
   aeStepIdOf,
@@ -355,8 +356,10 @@ export function aeClearItem(item: AeWaitingItem, reason: AeDismissReason): void 
 }
 
 /**
- * The open card a line typed in the composer answers: its text equals one choice of exactly one
- * open card of this chat (trimmed, any case). Two cards sharing that choice answer nothing.
+ * The open card a line typed in the composer answers, and the answer to record: its text equals
+ * one choice of exactly one open card of this chat (trimmed, any case), or it carries exactly one
+ * open card's marker, as a pasted vote line does. Two cards that fit answer nothing. A card's own
+ * answer line goes as typed: it already names its question.
  */
 export function aeComposerAnswer(
   text: string,
@@ -365,10 +368,14 @@ export function aeComposerAnswer(
 ): { item: AeWaitingItem; choice: string } | null {
   const said = text.trim().toLowerCase();
   if (!said || !items || !sessionId) return null;
+  // A card whose answer the server already has is not answered twice.
+  const open = items.filter(
+    (item) => item.session_id === sessionId && aeWaitingIsCard(item) && !item.answered_pending,
+  );
+  const named = open.filter((item) => aeNamesItem(item, text));
+  if (named.length > 0) return named.length === 1 ? { item: named[0], choice: text.trim() } : null;
   const hits: { item: AeWaitingItem; choice: string }[] = [];
-  for (const item of items) {
-    // A card whose answer the server already has is not answered twice.
-    if (item.session_id !== sessionId || !aeWaitingIsCard(item) || item.answered_pending) continue;
+  for (const item of open) {
     const choice = item.choices.find((c) => c.trim().toLowerCase() === said);
     if (choice !== undefined) hits.push({ item, choice });
   }

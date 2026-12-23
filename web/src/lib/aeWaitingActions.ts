@@ -111,6 +111,7 @@ export interface AeQueuedLike {
 }
 
 /** How the lines that carry a marker but are not an answer start, as the server reads them. */
+const ANSWER_LEAD = "Answer to your question ";
 const EXPLAIN_LEAD = "Explain more about your question ";
 const CLEARED_LEAD = "The user cleared ";
 const NOTE_LEAD = "Still needed? ";
@@ -130,6 +131,15 @@ function carries(item: AeWaitingItem, text: string): boolean {
   return aeMarkersIn(text).some((k) =>
     markers.some((x) => x.type === k.type && x.value === k.value),
   );
+}
+
+/**
+ * Whether *text* is the owner's own words carrying this item's marker, as a pasted vote line is. A
+ * line the cards write (an answer, an explain ask, a clear) already says what it does, so it is not.
+ */
+export function aeNamesItem(item: AeWaitingItem, text: string): boolean {
+  const said = text.trimStart();
+  return !said.startsWith(ANSWER_LEAD) && lineKind(said) === "answer" && carries(item, text);
 }
 
 /** The chat's queued messages that can still go: same chat, not waiting on a Retry. */
@@ -246,7 +256,7 @@ const REASON_WORDS: Record<AeDismissReason, string> = {
  */
 export function aeAnswerLine(item: AeWaitingItem, answer: string): string {
   const gap = answer.includes("\n") ? "\n" : " ";
-  return `Answer to your question ${aeQuoted(item.text)}: ${answer}${gap}[card ${item.id}]`;
+  return `${ANSWER_LEAD}${aeQuoted(item.text)}: ${answer}${gap}[card ${item.id}]`;
 }
 
 /** The Explain more line, which asks the chat to file the question again with more words. */

@@ -65,6 +65,26 @@ describe("composer text as a card's answer", () => {
     expect(aeComposerAnswer("Build as drawn", [item()], null)).toBeNull();
   });
 
+  it("takes a pasted line that carries one open card's marker, notes and all", () => {
+    const vote = item({ id: "card_v", kind: "vote", tag: "nav-r2", choices: [] });
+    const pasted = "Two rows (2B). [vote nav-r2]\n\nKeep the icons small";
+    expect(aeComposerAnswer(` ${pasted}\n`, [item(), vote], "s1")).toEqual({
+      item: vote,
+      choice: pasted,
+    });
+    expect(aeComposerAnswer("Yes. [card card_a]", [item(), vote], "s1")?.item.id).toBe("card_a");
+    // Quoted, another chat's, two at once, or a line the cards wrote: it goes as typed.
+    for (const text of [
+      "> Two rows (2B). [vote nav-r2]",
+      "Two rows. [vote other]",
+      "A. [vote nav-r2]\nB. [card card_a]",
+      'Answer to your question "Look?": yes [card card_a]',
+      'Explain more about your question "Look?": the user asked. [card card_a]',
+    ])
+      expect(aeComposerAnswer(text, [item(), vote], "s1"), text).toBeNull();
+    expect(aeComposerAnswer(pasted, [{ ...vote, session_id: "s2" }], "s1")).toBeNull();
+  });
+
   it("answering records it on the server and shows the card as queued at once", () => {
     fetchMock.mockResolvedValue(respond(200, { queue_id: "q1" }));
     const qc = new QueryClient();

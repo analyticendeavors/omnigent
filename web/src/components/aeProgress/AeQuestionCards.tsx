@@ -2,7 +2,8 @@
 // question as a full card (kind, time, words, choice tiles with their pictures, one reply box,
 // Explain more, Jump), every other item as an "Also waiting" row whose Answer opens it as the
 // full card. An answer is queued in the chat as its line; the server records it
-// when the line sends, and the waiting list then refetches.
+// when the line sends, and the waiting list then refetches. An answered question is one line,
+// counted nowhere, until the list drops it (AeReadingAnswer).
 
 import { useQueryClient } from "@tanstack/react-query";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
@@ -49,11 +50,14 @@ import {
 } from "@/lib/aeButtonLook";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
 import {
+  type AeQueuedLike,
   aeOrdinal,
   aeQueuedExplain,
   aeQueuedPosition,
   aeQueuedRetry,
 } from "@/lib/aeWaitingActions";
+import { AE_READING_ANSWER, aeReadingNote } from "@/lib/aeReadingAnswer";
+import { AeReadingAnswer } from "@/components/aeProgress/AeReadingAnswer";
 import { aeAnswerItem, aeExplainItem, aeRestoreCard } from "@/lib/aeWaitingInbox";
 import { AE_KIND_TONE, AE_KIND_TONE_AMBER } from "@/lib/aeWaitingKindTone";
 import { useChatStore } from "@/store/chatStore";
@@ -124,6 +128,12 @@ function KindTag({ kind }: { kind: string }) {
   );
 }
 
+/** The words an answered card shrinks to; a look card bound to a merge keeps its merge facts. */
+function readingNote(item: AeWaitingItem, queued: readonly AeQueuedLike[]): string | null {
+  if (item.kind === "look" && aeLookBinding(item.merge_pr)) return null;
+  return aeReadingNote(item, queued);
+}
+
 /** A card's choices: its own, or Done for a task that offers none. */
 function choicesOf(item: AeWaitingItem): string[] {
   return item.choices.length === 0 && item.kind === "task" ? [TASK_DONE] : item.choices;
@@ -191,7 +201,11 @@ function Section({
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [selected, setSelected] = useState<string | null>(items[0]?.id ?? null);
+  const queued = useChatStore((st) => st.queuedMessages);
+  useAeActionsInFlight();
+  // Answered questions leave the cards and the count at once, each for its one line.
+  const all = items.filter((item) => readingNote(item, queued) === null);
+  const [selected, setSelected] = useState<string | null>(all[0]?.id ?? null);
   // Typed replies by card id, kept across polls and card switches.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // Files pasted into a card's reply by card id, kept across card switches like the drafts.
@@ -203,14 +217,20 @@ function Section({
   const sectionRef = useRef<HTMLElement>(null);
 
   // Questions, newest first; the steps follow as mini cards and are acted on in place.
-  const all = items;
   const steps = allSteps.filter((step) => !items.some((item) => item.id === step.id));
   const live = all.find((c) => c.id === selected) ?? null;
   const stale = lastShown.current;
   const replyHeld = (id: string) => Boolean(drafts[id]?.trim() || attached[id]?.length);
   const gone = !live && selected !== null && stale?.id === selected && replyHeld(selected);
-  const full = live ?? (gone ? stale : (items[0] ?? null));
+  const full = live ?? (gone ? stale : (all[0] ?? null));
   const rest = all.filter((item) => item.id !== full?.id);
+  const reading = items.flatMap((item) => {
+    const note = item.id === full?.id ? null : readingNote(item, queued);
+    return note ? [{ item, note }] : [];
+  });
+  const readingLines = reading.map(({ item, note }) => (
+    <AeReadingAnswer key={item.id} item={item} note={note} onJump={() => navigate(item.url)} />
+  ));
   const holding = Boolean(full && (gone || replyHeld(full.id)));
   useEffect(() => {
     if (live) lastShown.current = live;
@@ -227,10 +247,11 @@ function Section({
 
   // A pop-up pauses the chat with or without cards: the band shows on its own (review round 1).
   if (!full) {
-    if (popups.length === 0) return null;
+    if (popups.length === 0 && reading.length === 0) return null;
     return (
       <section aria-label="Waiting on you" className="mt-0.5 mb-2.5" data-testid="ae-questions">
         <AePausedBand popups={popups} />
+        {readingLines}
         {steps.length > 0 && (
           <>
             <h3 className={cn(CAPTION, "mt-2 mb-0.5", AMBER_TEXT)}>
@@ -260,7 +281,7 @@ function Section({
     setDraft(id, "");
     setFiles(id, []);
     lastShown.current = null;
-    setSelected(items[0]?.id ?? null);
+    setSelected(all[0]?.id ?? null);
   };
 
   return (
@@ -271,6 +292,7 @@ function Section({
       data-testid="ae-questions"
     >
       <AePausedBand popups={popups} />
+      {readingLines}
       {popups.length > 0 ? (
         // Beside a pop-up, the cards say the chat keeps working past them (vote 3A).
         <h3 className={cn(CAPTION, "mt-2 mb-0.5 flex items-center gap-1.5", AMBER_TEXT)}>
@@ -413,6 +435,8 @@ export function QuestionCard({
       showToast(error instanceof Error ? error.message : "Could not queue the answer; try again.");
     }
   };
+  const note = gone ? null : readingNote(item, queued);
+  if (note) return <AeReadingAnswer item={item} note={note} onJump={onJump} />;
   const busy = gone || done;
   const when = aeWaitingWhen(item.asked_at);
   const words = aeQuestionParts(item.text);
@@ -829,11 +853,11 @@ export function QuestionCard({
         >
           {gone
             ? "Answered elsewhere"
-            : queuedAt
-              ? `Answered, in your queue (${aeOrdinal(queuedAt)})`
-              : retry
-                ? "Not sent, in your queue (Retry)"
-                : "Answered, the chat reads it next"}
+            : retry
+              ? "Not sent, in your queue (Retry)"
+              : queuedAt
+                ? `Answered, in your queue (${aeOrdinal(queuedAt)})`
+                : AE_READING_ANSWER}
         </p>
       )}
       {viewer && (
@@ -925,12 +949,7 @@ export function AlsoWaitingRow({
   const queued = useChatStore((st) => st.queuedMessages);
   useAeActionsInFlight();
   const when = aeWaitingWhen(item.asked_at);
-  const queuedAt = aeQueuedPosition(item, queued);
-  const tick = queuedAt
-    ? `Answered, in your queue (${aeOrdinal(queuedAt)})`
-    : item.answered_pending || aeActionInFlight(item.id)?.kind === "answer"
-      ? "Answered, the chat reads it next"
-      : null;
+  const tick = aeReadingNote(item, queued);
   const doneNow = item.kind === "task" && item.choices.length === 0;
   const openPage = item.kind === "vote" && item.page && item.session_id;
   const action = doneNow ? "Done" : item.kind === "look" && !openPage ? "Open" : "Answer";

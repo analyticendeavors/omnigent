@@ -964,7 +964,7 @@ export function ChatPage() {
       if (!agentId) return;
       // No server session yet (still creating) — nothing to POST to.
       if (isTempConvId(urlConvId)) return;
-      // [ae] Text equal to one open card's choice answers that card.
+      // [ae] Text equal to one open card's choice, or carrying its marker, answers that card.
       if (!replyDraft && aeComposerAnswer(text, files)) return;
       // An unbound coding clone (fork-source label) needs a directory before
       // it can run: open the picker and stash this message to replay after

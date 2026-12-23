@@ -345,7 +345,7 @@ describe("the inbox", () => {
   it("keeps a delivered answer ticked from the server's answered_pending", () => {
     renderInbox([{ ...VOTE, answered_pending: true }]);
     expect(within(row("card_vote")).getByTestId("ae-row-tick")).toHaveTextContent(
-      "Answered, the chat reads it next",
+      "Reading your answer",
     );
   });
 });

@@ -632,8 +632,8 @@ function MarkReadyButton({ item }: { item: AeDockDraft }) {
 }
 
 /**
- * Fix conflicts on a pull request row, once the conflict is on the user: the waiting list names
- * it after the chat had 10 minutes, and only for a branch a chat may push to (no fork, ours).
+ * Fix conflicts on a pull request row, from the moment it conflicts and with its chat busy or
+ * not: the waiting list names it, for a branch a chat may push to (no fork, ours).
  */
 function DockFix({ url, fallback }: { url: string; fallback: ReactElement | null }) {
   const conflict = aeConflictItemFor(useAeWaitingShown(), url);
@@ -975,7 +975,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   );
   // The first thing on the owner, named on the track when no finish can be told. A merge with
   // the owner's yes in is not on them: it merges on its own. Nor is one that is not ready yet, or
-  // a conflict whose fix is sent.
+  // a conflict that is still its chat's to fix.
   const firstOwn = aeWaitingOrder(waiting ?? []).find(
     (i) => aeWaitsOnOwner(i) && aeWaitingIsOwn(i, sessionId, family),
   );

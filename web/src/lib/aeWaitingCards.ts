@@ -6,7 +6,7 @@
 // step, a merge or a stopped chat carries a prefixed id; only the rest are question cards.
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { aeBindWaitingClient, aeHoldLineAnswers } from "@/lib/aeServerQueue";
+import { aeBindWaitingClient, aeHoldActs, aeHoldLineAnswers } from "@/lib/aeServerQueue";
 import { aeHoldFixes, aeListedChats } from "@/lib/aeConflictFix";
 import { AeOpenCounts, aePromptsOf } from "@/lib/aeOpenCounts";
 import { aeResetWaitingMemo, aeWaitingMemo } from "@/lib/aeWaitingMemo";
@@ -66,7 +66,7 @@ export interface AeWaitingItem {
   tag?: string | null;
   /** The user asked the chat to explain this card. */
   explain_asked?: boolean;
-  /** A delivered user message carried this item's marker; the chat has not settled it yet. */
+  /** A delivered user message answered this item; the chat has not settled it yet, so no one's move. */
   answered_pending?: boolean;
   /** The item's chat is stopped. */
   session_stopped?: boolean;
@@ -86,6 +86,8 @@ export interface AeWaitingItem {
   can_fix?: boolean;
   /** A `conflict` item: when Fix conflicts was last sent for this head (epoch seconds). */
   fix_sent_at?: number | null;
+  /** A `conflict` item its chat has first turn at (new, or a busy chat): listed, never counted. */
+  with_chat?: boolean;
   /** A `conflict` item whose fix is sent and still the chat's: listed, never counted. */
   fixing?: boolean;
   /** A fixing conflict: the chat the line went to, its title when the caller may see it. */
@@ -499,17 +501,21 @@ export async function fetchAeWaiting(): Promise<AeWaitingList> {
   const memo = aeWaitingMemo;
   if (memo.tag && memo.list) headers["If-None-Match"] = memo.tag;
   const res = await authenticatedFetch("/v1/ae/cards/waiting", { method: "GET", headers });
-  // Items a line in this tab's queue answers stay queued until it sends (aeHoldLineAnswers).
-  if (res.status === 304 && memo.list) {
-    return aeWithoutRunning(aeHoldFixes(aeHoldLineAnswers(memo.list), startedMs), startedMs);
-  }
+  // What this tab did since the read began is applied to it again: items a waiting line answers
+  // (until it sends), posted acts, sent fixes and chats seen running.
+  const held = (list: AeWaitingList) =>
+    aeWithoutRunning(
+      aeHoldFixes(aeHoldActs(aeHoldLineAnswers(list), startedMs), startedMs),
+      startedMs,
+    );
+  if (res.status === 304 && memo.list) return held(memo.list);
   if (!res.ok) throw new Error(`Could not read what waits on you (${res.status})`);
   const list = aeReadWaitingList((await readJson(res)) as Partial<AeWaitingList> | null);
   memo.tag = res.headers?.get?.("ETag") ?? null;
   memo.list = list;
   // A stopped chat that left the list starts clean when it stops again.
   aeStoppedPrune(list);
-  return aeWithoutRunning(aeHoldFixes(aeHoldLineAnswers(list), startedMs), startedMs);
+  return held(list);
 }
 
 /** Test seam: forget the last tag. */

@@ -19,6 +19,7 @@ import {
 import { showToast } from "@/components/ui/toast";
 import { aeClock } from "@/lib/aeProgress";
 import { aeActionInFlight, useAeActionsInFlight } from "@/lib/aeQueuedActions";
+import { AE_READING_ANSWER } from "@/lib/aeReadingAnswer";
 import {
   AE_DISMISS_REASONS,
   AE_UNDO_MS,
@@ -477,7 +478,7 @@ export function AeWaitingRow({
   const tick = queuedAt
     ? `Answered, in your queue (${aeOrdinal(queuedAt)})`
     : item.answered_pending || sending
-      ? "Answered, the chat reads it next"
+      ? AE_READING_ANSWER
       : null;
   const answer = (text: string) => {
     try {

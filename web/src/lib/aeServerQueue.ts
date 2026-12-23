@@ -7,7 +7,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { AeWaitingItem, AeWaitingList } from "@/lib/aeWaitingCards";
 import { AE_PROGRESS_QUERY_ROOT, AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
-import { aeActsInFlight } from "@/lib/aeWaitingMemo";
+import { aeActsInFlight, aeHeldActs } from "@/lib/aeWaitingMemo";
 import { authenticatedFetch } from "@/lib/identity";
 
 /** What the owner did: answered a card, cleared it, or marked a step done or dropped. */
@@ -227,6 +227,26 @@ function reopened(list: AeWaitingList, queueId: string): AeWaitingList {
   return aeTakeBackQueued({ ...list, queued }, item);
 }
 
+/**
+ * A list whose read began at *startedMs*, with the acts it can be older than applied again: a read
+ * on its way when the owner answers still says the card is open, and it takes seconds on a busy
+ * box. A read begun after the server took the act says it better, so it ends the hold.
+ */
+export function aeHoldActs(list: AeWaitingList, startedMs: number): AeWaitingList {
+  let held = list;
+  for (const [itemId, one] of aeHeldActs) {
+    if (one.endedMs !== null && startedMs > one.endedMs) {
+      aeHeldActs.delete(itemId);
+      continue;
+    }
+    if (!held.items.some((item) => item.id === itemId)) continue;
+    held = one.settled
+      ? aeDropSettled(held, itemId)
+      : aeMoveToQueued(held, itemId, one.line, one.act, one.queueId);
+  }
+  return held;
+}
+
 const inFlight = aeActsInFlight;
 /** The press each in-flight item belongs to; an Undo that beats the post's reply ends it. */
 const presses = new Map<string, symbol>();
@@ -260,6 +280,7 @@ export async function aeQueueAct(
   inFlight.add(item.id);
   const press = Symbol(item.id);
   presses.set(item.id, press);
+  aeHeldActs.set(item.id, { line, act: word, endedMs: null });
   // Not ours any more: taken back, and a new act on the item may be on its way by now.
   const takenBack = () => presses.get(item.id) !== press;
   let listed = true;
@@ -275,6 +296,7 @@ export async function aeQueueAct(
     // A list read can name the act before this answer comes, and its Undo may already be through.
     if (takenBack()) return;
     inFlight.delete(item.id);
+    aeHeldActs.set(item.id, { line, act: word, queueId, endedMs: Date.now() });
     qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) =>
       list ? aeMoveToQueued(list, item.id, line, word, queueId) : list,
     );
@@ -283,6 +305,11 @@ export async function aeQueueAct(
     // Refused: the item is open again here at once, not only after the next read.
     const settled = failure instanceof AeActRefused && failure.settled;
     inFlight.delete(item.id);
+    if (settled) {
+      aeHeldActs.set(item.id, { line, act: word, settled, endedMs: Date.now() });
+    } else {
+      aeHeldActs.delete(item.id);
+    }
     qc?.setQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY, (list) => {
       if (!list) return list;
       return settled ? aeDropSettled(list, item.id) : aeTakeBackQueued(list, item, listed);
@@ -313,6 +340,7 @@ export async function aeUndoQueued(queueId: string): Promise<void> {
     await post(`/v1/ae/queue/${encodeURIComponent(queueId)}/undo`, {});
     const held = client?.getQueryData<AeWaitingList>(AE_WAITING_QUERY_KEY)?.queued ?? [];
     const itemId = held.find((one) => one.queue_id === queueId)?.id;
+    if (itemId) aeHeldActs.delete(itemId);
     if (itemId && inFlight.delete(itemId)) presses.delete(itemId);
     write((list) => reopened(list, queueId));
   } catch (failure) {

@@ -302,8 +302,23 @@ describe("AeQuestionCards", () => {
 
   it("shows a delivered answer from the server's answered_pending", () => {
     renderCards([item({ answered_pending: true })]);
-    expect(screen.getByTestId("ae-q-note").textContent).toBe("Answered, the chat reads it next");
-    expect(screen.getAllByTestId("ae-q-choice")[0]).toBeDisabled();
+    expect(screen.getByTestId("ae-q-note").textContent).toBe("Reading your answer");
+    // One line in place of the card, and nothing said to be waiting.
+    expect(screen.queryByTestId("ae-q-card")).toBeNull();
+    expect(screen.queryByTestId("ae-q-choice")).toBeNull();
+    expect(screen.queryByText(/Waiting on you/)).toBeNull();
+    fireEvent.click(screen.getByTestId("ae-q-reading-jump"));
+    expect(navigateMock).toHaveBeenLastCalledWith(`/c/${SID}?message=resp_1`);
+  });
+
+  it("moves on to the next question while the chat reads an answer", () => {
+    const view = renderCards([item({}), OWNERS]);
+    expect(screen.getByText("Waiting on you · 2")).toBeTruthy();
+    view.rerender([item({ answered_pending: true }), OWNERS]);
+    expect(screen.getByTestId("ae-q-reading").dataset.item).toBe("card_budget");
+    expect(screen.getByTestId("ae-q-card").dataset.item).toBe("card_owners");
+    expect(screen.getByText("Waiting on you · 1")).toBeTruthy();
+    expect(screen.queryByTestId("ae-q-row")).toBeNull();
   });
 
   it("jumps to the card's message, and a row's Jump to its own", () => {
@@ -1150,8 +1165,9 @@ describe("AeQuestionCards round 3", () => {
 
       act(() => useChatStore.setState({ queuedMessages: [] }));
       expect(screen.queryByTestId("ae-q-note")).toBeNull();
-      fireEvent.change(reply, { target: { value: "Keep $5" } });
-      fireEvent.keyDown(reply, { key: "Enter" });
+      const again = screen.getByTestId("ae-q-reply");
+      fireEvent.change(again, { target: { value: "Keep $5" } });
+      fireEvent.keyDown(again, { key: "Enter" });
       await act(async () => {});
       expect(posts()).toEqual([answerPost("Keep $5")]);
     });

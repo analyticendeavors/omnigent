@@ -264,8 +264,8 @@ function Chips({ card }: { card: AePrCard }) {
 }
 
 /**
- * A pull request that conflicts with its base, in red; Fix conflicts once the server lists it as
- * a waiting conflict its chat may be asked to fix (an idle chat, after a grace period).
+ * A pull request that conflicts with its base, in red, with Fix conflicts beside it at once when
+ * the server lists the conflict as one its chat may be asked to fix.
  */
 function ConflictLine({ card }: { card: AePrCard }) {
   const item = aeConflictItemFor(useAeWaitingShown(), card.url);
