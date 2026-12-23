@@ -41,6 +41,7 @@ import {
 import { isModalHostResolved, resolveModalHost } from "@/lib/sessionHost";
 import { type SessionUpdatesFrame, sessionUpdatesSocket } from "@/lib/sessionUpdatesSocket";
 import { isTempConvId } from "@/lib/tempConversationId";
+import { aeRowsSeen } from "@/lib/aeRowsSeen";
 import { aeDropRunning } from "@/lib/aeStoppedDismiss";
 import { aeWaitingRefresher } from "@/lib/aeWaitingCards";
 
@@ -364,6 +365,11 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
     const unsubscribeMutations = queryClient.getMutationCache().subscribe(refreshProjects);
 
     const aeCards = aeWaitingRefresher(queryClient);
+    const aeRows = aeRowsSeen(queryClient, {
+      activeId: () => activeIdRef.current,
+      deleting: isSessionDeleting,
+      archiving: isSessionArchiving,
+    });
     const unsubscribeFrames = sessionUpdatesSocket.subscribe((frame: SessionUpdatesFrame) => {
       switch (frame.type) {
         case "heartbeat":
@@ -382,6 +388,7 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
           return;
         case "removed":
           for (const id of frame.ids) commentsFingerprintsRef.current.delete(id);
+          aeRows.forget(frame.ids);
           queryClient.setQueryData<PinnedConversationsResult>(
             PINNED_CONVERSATIONS_KEY,
             (previous) =>
@@ -399,6 +406,7 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
         case "snapshot":
         case "changed": {
           syncCommentsFingerprints(frame.items);
+          aeRows.note(frame.items);
           // A chat that runs again leaves the list's stopped rows at once.
           aeDropRunning(queryClient, frame.items);
           // A running chat's cards show too, so any changed chat with a card rereads the list.
@@ -462,6 +470,7 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
     pushWatched();
     const cache = queryClient.getQueryCache();
     const unsubscribeCache = cache.subscribe((event) => {
+      aeRows.onCacheEvent(event);
       const key = event.query.queryKey;
       // Recompute the watch-set when either the global list or a project
       // folder's list changes (fetch, pagination, splice) so newly loaded
