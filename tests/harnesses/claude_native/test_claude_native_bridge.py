@@ -4113,6 +4113,7 @@ def test_augment_claude_args_registers_user_prompt_submit_policy_hook(
     assert all(hook["timeout"] == native_policy_hook.CLAUDE_HOOK_TIMEOUT_S for hook in gates)
     curl_limit = native_policy_hook.CLAUDE_CURL_LIMIT_S
     assert all(f"--max-time {curl_limit} " in hook["command"] for hook in gates)
+    assert all(native_policy_hook.CLAUDE_LONG_HOOK_HEADER in hook["command"] for hook in gates)
     limits = [
         DEFAULT_ASK_TIMEOUT,
         native_policy_hook.CLAUDE_RELAY_LIMIT_S,
@@ -12043,7 +12044,9 @@ def _hook_relay(tmp_path, monkeypatch, client):
     return relay, bridge_dir
 
 
-def _relay_request_raw(bridge_dir: Path, path: str, payload: dict[str, object]) -> str:
+def _relay_request_raw(
+    bridge_dir: Path, path: str, payload: dict[str, object], *, long_hook: bool = False
+) -> str:
     """POST to the relay and return the raw response body text."""
     import urllib.request
 
@@ -12054,6 +12057,7 @@ def _relay_request_raw(bridge_dir: Path, path: str, payload: dict[str, object]) 
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {info['token']}",
+            **({native_policy_hook.CLAUDE_LONG_HOOK_HEADER: "1"} if long_hook else {}),
         },
     )
     with urllib.request.urlopen(req, timeout=15) as resp:
@@ -12345,9 +12349,21 @@ async def test_hook_evaluate_endpoint_rides_out_a_server_restart(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("hook_event", ["PreToolUse", "UserPromptSubmit"])
+@pytest.mark.parametrize(
+    ("hook_event", "long_hook", "waited"),
+    [
+        ("PreToolUse", False, 115),
+        ("UserPromptSubmit", True, 115),
+        ("UserPromptSubmit", False, 15),  # Claude's default kills this hook at 30 s
+    ],
+)
 async def test_hook_evaluate_endpoint_fails_closed_when_restart_outlasts_budget(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _policy_retry_clock: Mock, hook_event: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _policy_retry_clock: Mock,
+    hook_event: str,
+    long_hook: bool,
+    waited: int,
 ) -> None:
     """A 502 for the whole budget still ends in ask or block, never allow."""
     client = _ScriptedPolicyClient(502)
@@ -12358,15 +12374,18 @@ async def test_hook_evaluate_endpoint_fails_closed_when_restart_outlasts_budget(
         )
         output = json.loads(
             await asyncio.to_thread(
-                _relay_request_raw, bridge_dir, "/hook/claude/evaluate-policy", payload
+                _relay_request_raw,
+                bridge_dir,
+                "/hook/claude/evaluate-policy",
+                payload,
+                long_hook=long_hook,
             )
         )
         if hook_event == "PreToolUse":
             assert output["hookSpecificOutput"]["permissionDecision"] == "ask"
-            assert _policy_retry_clock.monotonic.return_value == 115
         else:
             assert output["decision"] == "block"
-            assert _policy_retry_clock.monotonic.return_value == 15
+        assert _policy_retry_clock.monotonic.return_value == waited
     finally:
         relay.close()
 
@@ -12400,6 +12419,34 @@ async def test_hook_evaluate_endpoint_gives_up_before_its_hook_is_killed(
 
 
 @pytest.mark.asyncio
+async def test_hook_evaluate_endpoint_blocks_a_cut_prompt_before_a_short_hook_is_killed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _policy_retry_clock: Mock
+) -> None:
+    """A held prompt cut at 15 s is answered before Claude's default 30 s, not retried past it."""
+
+    class _CutAt15(_ScriptedPolicyClient):
+        async def post(self, url: str, json: dict[str, object] | None = None) -> SimpleNamespace:
+            if self.calls == 0:
+                _policy_retry_clock.monotonic.return_value += 15.0
+            return await super().post(url, json)
+
+    relay, bridge_dir = _hook_relay(tmp_path, monkeypatch, _CutAt15(502))
+    try:
+        output = json.loads(
+            await asyncio.to_thread(
+                _relay_request_raw,
+                bridge_dir,
+                "/hook/claude/evaluate-policy",
+                _USER_PROMPT_SUBMIT_PAYLOAD,
+            )
+        )
+        assert output["decision"] == "block"
+        assert _policy_retry_clock.monotonic.return_value < 25
+    finally:
+        relay.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("payload_name", ["tool", "prompt"])
 async def test_hook_evaluate_endpoint_held_poll_sever_restarts_the_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _policy_retry_clock: Mock, payload_name: str
@@ -12420,6 +12467,7 @@ async def test_hook_evaluate_endpoint_held_poll_sever_restarts_the_budget(
             bridge_dir,
             "/hook/claude/evaluate-policy",
             _PRE_TOOL_USE_PAYLOAD if payload_name == "tool" else _USER_PROMPT_SUBMIT_PAYLOAD,
+            long_hook=True,
         )
         assert body == ""
         assert client.calls == 2

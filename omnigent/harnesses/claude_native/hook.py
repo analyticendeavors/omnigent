@@ -1122,7 +1122,12 @@ def _main_evaluate_policy(argv: list[str]) -> int:
         _EVALUATE_POLICY_TIMEOUT_S,
         "evaluate-policy hook",
         reauth=reauth,
-        max_budget_s=_CLAUDE_PROMPT_RETRY_BUDGET_S if hook_event == "UserPromptSubmit" else None,
+        # Only a hook with its own long timeout sets the start time.
+        max_budget_s=(
+            _CLAUDE_PROMPT_RETRY_BUDGET_S
+            if hook_event == "UserPromptSubmit" and not os.environ.get("OMNIGENT_HOOK_STARTED")
+            else None
+        ),
         max_total_s=_policy_time_left_s(),
     )
     if resp is None:

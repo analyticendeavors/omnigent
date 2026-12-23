@@ -40,8 +40,10 @@ from omnigent.util.http_retry import bounded_retry_after_seconds
 _EVALUATE_POLICY_RETRY_BUDGET_S = 120.0
 # Claude Code's default kills a UserPromptSubmit hook at 30 s and lets the prompt
 # through. A chat started before the hook had its own timeout still has that
-# default, so a prompt gate makes its last try, with time to answer, before it.
+# default, so there a prompt gate gives up (and blocks) well before it.
 _CLAUDE_PROMPT_RETRY_BUDGET_S = 20.0
+# Sent by a hook that carries CLAUDE_HOOK_TIMEOUT_S, so its prompts may wait too.
+CLAUDE_LONG_HOOK_HEADER = "X-Omnigent-Long-Hook"
 # A Claude policy hook killed at its timeout gives no verdict, and the call runs.
 # So each wait ends before the one around it: the server's own day-long deny, the
 # relay, curl, the Python fallback, then the hook.

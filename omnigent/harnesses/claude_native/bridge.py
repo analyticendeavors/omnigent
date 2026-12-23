@@ -2621,7 +2621,11 @@ def build_hook_settings(
         # replayed into the Python hook, which owns the direct-server
         # path and the phase-aware fail-closed contract — exactly the
         # pre-curl behavior.
-        from omnigent.native.native_policy_hook import CLAUDE_CURL_LIMIT_S, CLAUDE_HOOK_TIMEOUT_S
+        from omnigent.native.native_policy_hook import (
+            CLAUDE_CURL_LIMIT_S,
+            CLAUDE_HOOK_TIMEOUT_S,
+            CLAUDE_LONG_HOOK_HEADER,
+        )
 
         relay_env_quoted = shlex.quote(str(bridge_dir / _TOOL_RELAY_ENV_FILE))
         evaluate_policy_python = _python_hook_command(
@@ -2640,7 +2644,8 @@ def build_hook_settings(
             f"if [ -r {relay_env_quoted} ]; then . {relay_env_quoted}; "
             f"out=$(printf '%s' \"$p\" | curl -sf --max-time {CLAUDE_CURL_LIMIT_S} "
             '-H "Authorization: Bearer $OMNIGENT_RELAY_TOKEN" '
-            "-H 'Content-Type: application/json' --data-binary @- "
+            f"-H 'Content-Type: application/json' -H '{CLAUDE_LONG_HOOK_HEADER}: 1' "
+            "--data-binary @- "
             '"$OMNIGENT_RELAY_URL/hook/claude/evaluate-policy" 2>/dev/null) '
             "&& { printf '%s' \"$out\"; exit 0; }; fi; "
             f"printf '%s' \"$p\" | {evaluate_policy_python}"
@@ -6946,6 +6951,7 @@ def _tool_relay_handler_factory(
                 _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S,
                 _EVALUATE_POLICY_RETRY_MAX_BACKOFF_S,
                 _HELD_POLL_SEVER_ERRORS,
+                CLAUDE_LONG_HOOK_HEADER,
                 CLAUDE_RELAY_LIMIT_S,
                 evaluation_response_to_hook_output,
                 fail_ask_hook_output,
@@ -6981,7 +6987,11 @@ def _tool_relay_handler_factory(
             attempts = 0
             non_connect_failures = 0
             budget_s = _EVALUATE_POLICY_RETRY_BUDGET_S
-            if hook_event == "UserPromptSubmit":
+            # Without the header, Claude may kill this prompt's hook at 30 s and let it through.
+            short_hook = hook_event == "UserPromptSubmit" and not self.headers.get(
+                CLAUDE_LONG_HOOK_HEADER
+            )
+            if short_hook:
                 budget_s = min(budget_s, _CLAUDE_PROMPT_RETRY_BUDGET_S)
             deadline = time.monotonic() + budget_s
             give_up = time.monotonic() + CLAUDE_RELAY_LIMIT_S
@@ -7028,7 +7038,7 @@ def _tool_relay_handler_factory(
                         continue
                 # A long-parked approval that gets cut starts a fresh budget.
                 held_s = time.monotonic() - attempt_started
-                if held_s >= _EVALUATE_POLICY_HELD_POLL_FLOOR_S:
+                if held_s >= _EVALUATE_POLICY_HELD_POLL_FLOOR_S and not short_hook:
                     deadline = min(time.monotonic() + budget_s, give_up)
                     backoff_s = _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
                 # Restarts and resolver failures outlast three quick attempts.
