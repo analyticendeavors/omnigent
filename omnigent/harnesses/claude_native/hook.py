@@ -1033,6 +1033,7 @@ def _main_evaluate_policy(argv: list[str]) -> int:
         are expressed via the JSON output, not exit codes.
     """
     from omnigent.native.native_policy_hook import (
+        _CLAUDE_PROMPT_RETRY_BUDGET_S,
         evaluation_response_to_hook_output,
         fail_ask_hook_output,
         hook_payload_to_evaluation_request,
@@ -1112,6 +1113,7 @@ def _main_evaluate_policy(argv: list[str]) -> int:
         _EVALUATE_POLICY_TIMEOUT_S,
         "evaluate-policy hook",
         reauth=reauth,
+        max_budget_s=_CLAUDE_PROMPT_RETRY_BUDGET_S if hook_event == "UserPromptSubmit" else None,
     )
     if resp is None:
         return _fail_closed(api_error or (reauth.failure_reason if reauth else None))

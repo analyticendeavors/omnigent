@@ -33,12 +33,14 @@ import httpx
 
 from omnigent.util.http_retry import bounded_retry_after_seconds
 
-# How long to keep retrying transient 429 / 5xx / connect errors on the
-# policy evaluate POST before failing closed. Keeps the pre-execution
-# gate from blocking long on a sick server while still absorbing brief
-# hosted-deployment failures. A gateway-severed held poll resets
-# it — see :func:`post_evaluate_with_retry`.
-_EVALUATE_POLICY_RETRY_BUDGET_S = 30.0
+# Retry budget for transient errors before failing closed. A deploy leaves the
+# server down for up to about 50 s, so the budget has to outlast that.
+# A gateway-severed held poll resets it (see post_evaluate_with_retry).
+_EVALUATE_POLICY_RETRY_BUDGET_S = 120.0
+# Claude Code's default kills a UserPromptSubmit hook at 30 s and lets the prompt
+# through. A chat started before the hook had its own timeout still has that
+# default, so a prompt gate makes its last try (and then blocks) before it.
+_CLAUDE_PROMPT_RETRY_BUDGET_S = 30.0
 _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S = 1.0
 _EVALUATE_POLICY_RETRY_MAX_BACKOFF_S = 10.0
 _EVALUATE_POLICY_MAX_RETRY_AFTER_S = 10.0
@@ -650,12 +652,14 @@ def post_evaluate_with_retry(
     read_timeout: float,
     hook_label: str,
     reauth: Callable[[], dict[str, str] | None] | None = None,
+    max_budget_s: float | None = None,
 ) -> tuple[httpx.Response, None] | tuple[None, str]:
     """
     POST to the Omnigent policy evaluate endpoint, retrying on transient errors.
 
     Retries on explicit 429 and 5xx HTTP responses and connection-level errors
-    (:class:`httpx.ConnectError`, :class:`httpx.ConnectTimeout`) within
+    (:class:`httpx.ConnectError`, :class:`httpx.ConnectTimeout`,
+    :class:`httpx.RemoteProtocolError`, :class:`httpx.ReadError`) within
     :data:`_EVALUATE_POLICY_RETRY_BUDGET_S`. Returns the successful response,
     or ``None`` if the budget is exhausted or a non-retryable error occurs.
     A 429 ``Retry-After`` hint takes precedence over exponential backoff but
@@ -702,6 +706,8 @@ def post_evaluate_with_retry(
         normal failure handling (the caller fails closed). A poll the server
         held past the floor re-arms the one-shot, so a wait longer than the
         token lifetime survives every lapse.
+    :param max_budget_s: Cap on the retry budget, for a harness whose own
+        hook timeout is shorter than the shared budget.
     :returns: ``(response, error)`` — on success, ``(response, None)``; on
         failure, ``(None, short_error_string)`` describing the last error so
         callers can surface it in the deny/block reason shown to the user.
@@ -712,7 +718,10 @@ def post_evaluate_with_retry(
     # server-side by ``_EVALUATE_HOOK_ELICITATION_ID_RE``.
     elicitation_id = f"elicit_evaluate_{secrets.token_hex(16)}"
     request_body = {**eval_request, "_omnigent_elicitation_id": elicitation_id}
-    deadline = time.monotonic() + _EVALUATE_POLICY_RETRY_BUDGET_S
+    budget_s = _EVALUATE_POLICY_RETRY_BUDGET_S
+    if max_budget_s is not None:
+        budget_s = min(budget_s, max_budget_s)
+    deadline = time.monotonic() + budget_s
     backoff_s = _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
     timeout = httpx.Timeout(read_timeout, connect=_EVALUATE_POLICY_CONNECT_TIMEOUT_S)
     reauthed = False
@@ -810,28 +819,33 @@ def post_evaluate_with_retry(
             )
         except httpx.HTTPError as exc:
             last_error = f"request error: {exc}"
-            # A connection the gateway tore down after holding the poll is a
-            # sever: the same id re-parks the elicitation. Anything else
-            # mid-stream (a ReadTimeout means the ask itself timed out) is final.
-            held_poll_severed = (
-                isinstance(exc, _HELD_POLL_SEVER_ERRORS)
-                and time.monotonic() - attempt_started >= _EVALUATE_POLICY_HELD_POLL_FLOOR_S
-            )
-            if not held_poll_severed:
+            # A torn connection (restart or gateway) is retried with the same id.
+            # Anything else mid-stream (a ReadTimeout means the ask itself timed
+            # out) is final.
+            if not isinstance(exc, _HELD_POLL_SEVER_ERRORS):
                 print(
                     f"omnigent {hook_label}: Omnigent request failed: {exc}",
                     file=sys.stderr,
                 )
                 return None, last_error
+            held_poll_severed = (
+                time.monotonic() - attempt_started >= _EVALUATE_POLICY_HELD_POLL_FLOOR_S
+            )
             print(
-                f"omnigent {hook_label}: held poll severed by the gateway; re-parking: {exc}",
+                f"omnigent {hook_label}: "
+                + (
+                    "held poll severed by the gateway; re-parking"
+                    if held_poll_severed
+                    else "connection torn down; retrying"
+                )
+                + f": {exc}",
                 file=sys.stderr,
             )
         if held_poll_severed:
             # The re-park mechanism working as intended, not a transient fault:
             # the budget and backoff are for fast failures, and the accepted
             # poll re-arms the one-shot re-mint for the next token lapse.
-            deadline = time.monotonic() + _EVALUATE_POLICY_RETRY_BUDGET_S
+            deadline = time.monotonic() + budget_s
             backoff_s = _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
             reauthed = False
             time.sleep(backoff_s)

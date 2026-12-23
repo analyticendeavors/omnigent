@@ -4100,6 +4100,16 @@ def test_augment_claude_args_registers_user_prompt_submit_policy_hook(
     assert any("evaluate-policy" not in command for command in commands), (
         "The transcript forwarder's UserPromptSubmit hook must not be replaced."
     )
+    # Every gate waits as long as its curl: a hook Claude kills first gives no verdict.
+    gates = [
+        hook
+        for event in ("PreToolUse", "PostToolUse", "UserPromptSubmit")
+        for entry in settings["hooks"][event]
+        for hook in entry["hooks"]
+        if "evaluate-policy" in hook["command"]
+    ]
+    assert len(gates) == 3
+    assert all(hook["timeout"] == 86400 for hook in gates)
 
 
 def test_augment_claude_args_omits_user_prompt_submit_policy_hook_without_server(
@@ -12248,14 +12258,11 @@ async def test_hook_evaluate_endpoint_exhausts_connect_retry_budget(
             assert json.loads(body)["hookSpecificOutput"]["permissionDecision"] == "ask"
         else:
             assert body == "", "PostToolUse must still fail open"
-        assert client.calls == 6
-        assert [call.args[0] for call in _policy_retry_clock.sleep.call_args_list] == [
-            1,
-            2,
-            4,
-            8,
-            10,
-        ]
+        # A prompt stops at 30 s, ahead of Claude's own hook timeout.
+        tens = 1 if hook_event == "UserPromptSubmit" else 10
+        sleeps = [call.args[0] for call in _policy_retry_clock.sleep.call_args_list]
+        assert sleeps == [1, 2, 4, 8, *[10] * tens]
+        assert client.calls == len(sleeps) + 1
     finally:
         relay.close()
 
@@ -12263,7 +12270,7 @@ async def test_hook_evaluate_endpoint_exhausts_connect_retry_budget(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "failure",
-    [401, 504, httpx.RequestError("no auth token"), httpx.ReadError("torn poll")],
+    [401, 500, httpx.RequestError("no auth token")],
 )
 async def test_hook_evaluate_endpoint_preserves_non_connect_retries(
     tmp_path: Path,
@@ -12271,7 +12278,7 @@ async def test_hook_evaluate_endpoint_preserves_non_connect_retries(
     _policy_retry_clock: Mock,
     failure: int | Exception,
 ) -> None:
-    """HTTP, auth, and held-poll failures retain the existing three attempts."""
+    """Other HTTP and auth failures retain the existing three attempts."""
     client = _ScriptedPolicyClient(failure)
     relay, bridge_dir = _hook_relay(tmp_path, monkeypatch, client)
     try:
@@ -12285,6 +12292,98 @@ async def test_hook_evaluate_endpoint_preserves_non_connect_retries(
         assert output["hookSpecificOutput"]["permissionDecision"] == "ask"
         assert client.calls == 3
         assert [call.args[0] for call in _policy_retry_clock.sleep.call_args_list] == [0.4, 0.4]
+    finally:
+        relay.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [502, 503, 504, httpx.ReadError("torn"), httpx.RemoteProtocolError("torn")],
+)
+@pytest.mark.parametrize(
+    "verdict,expected",
+    [("POLICY_ACTION_ALLOW", None), ("POLICY_ACTION_DENY", "deny")],
+)
+async def test_hook_evaluate_endpoint_rides_out_a_server_restart(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _policy_retry_clock: Mock,
+    failure: int | Exception,
+    verdict: str,
+    expected: str | None,
+) -> None:
+    """A restarting server is waited for, and its verdict still decides."""
+    client = _ScriptedPolicyClient(*[failure] * 5, {"result": verdict})
+    relay, bridge_dir = _hook_relay(tmp_path, monkeypatch, client)
+    try:
+        body = await asyncio.to_thread(
+            _relay_request_raw,
+            bridge_dir,
+            "/hook/claude/evaluate-policy",
+            _PRE_TOOL_USE_PAYLOAD,
+        )
+        if expected is None:
+            assert body == ""
+        else:
+            assert json.loads(body)["hookSpecificOutput"]["permissionDecision"] == expected
+        assert client.calls == 6
+        assert len({sent["_omnigent_elicitation_id"] for sent in client.bodies if sent}) == 1
+    finally:
+        relay.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hook_event", ["PreToolUse", "UserPromptSubmit"])
+async def test_hook_evaluate_endpoint_fails_closed_when_restart_outlasts_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _policy_retry_clock: Mock, hook_event: str
+) -> None:
+    """A 502 for the whole budget still ends in ask or block, never allow."""
+    client = _ScriptedPolicyClient(502)
+    relay, bridge_dir = _hook_relay(tmp_path, monkeypatch, client)
+    try:
+        payload = (
+            _PRE_TOOL_USE_PAYLOAD if hook_event == "PreToolUse" else _USER_PROMPT_SUBMIT_PAYLOAD
+        )
+        output = json.loads(
+            await asyncio.to_thread(
+                _relay_request_raw, bridge_dir, "/hook/claude/evaluate-policy", payload
+            )
+        )
+        if hook_event == "PreToolUse":
+            assert output["hookSpecificOutput"]["permissionDecision"] == "ask"
+            assert _policy_retry_clock.monotonic.return_value == 115
+        else:
+            assert output["decision"] == "block"
+            assert _policy_retry_clock.monotonic.return_value == 25
+    finally:
+        relay.close()
+
+
+@pytest.mark.asyncio
+async def test_hook_evaluate_endpoint_held_poll_sever_restarts_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _policy_retry_clock: Mock
+) -> None:
+    """An approval parked past the budget and then cut is re-attached."""
+
+    class _HeldThenCut(_ScriptedPolicyClient):
+        async def post(self, url: str, json: dict[str, object] | None = None) -> SimpleNamespace:
+            if self.calls == 0:
+                _policy_retry_clock.monotonic.return_value += 300.0
+            return await super().post(url, json)
+
+    client = _HeldThenCut(504, {"result": "POLICY_ACTION_ALLOW"})
+    relay, bridge_dir = _hook_relay(tmp_path, monkeypatch, client)
+    try:
+        body = await asyncio.to_thread(
+            _relay_request_raw,
+            bridge_dir,
+            "/hook/claude/evaluate-policy",
+            _PRE_TOOL_USE_PAYLOAD,
+        )
+        assert body == ""
+        assert client.calls == 2
+        assert len({sent["_omnigent_elicitation_id"] for sent in client.bodies if sent}) == 1
     finally:
         relay.close()
 

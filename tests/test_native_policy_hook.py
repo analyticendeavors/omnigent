@@ -698,8 +698,8 @@ def test_post_evaluate_with_retry_fails_closed_after_repeated_429(
     assert error is not None
     assert "retry budget exhausted" in error
     assert "server returned 429" in error
-    assert sleeps == [1.0, 2.0, 4.0, 8.0, 10.0]
-    assert len(request_bodies) == 6
+    assert sleeps == [1.0, 2.0, 4.0, 8.0, *[10.0] * 10]
+    assert len(request_bodies) == 15
     assert len({body["_omnigent_elicitation_id"] for body in request_bodies}) == 1
 
 
@@ -933,7 +933,7 @@ def test_post_evaluate_with_retry_fast_5xx_still_exhausts_the_budget(
 
     assert resp is None
     assert error is not None and "retry budget exhausted" in error
-    assert 2 <= len(posts) <= 8, "retried within the budget, then gave up"
+    assert 2 <= len(posts) <= 16, "retried within the budget, then gave up"
 
 
 def test_post_evaluate_with_retry_reauths_on_403_invalid_token(
@@ -1194,3 +1194,41 @@ def test_documented_tool_response_takes_precedence() -> None:
     )
     assert result is not None
     assert result["event"]["data"]["result"] == "actual result"
+
+
+@pytest.mark.parametrize("max_budget_s,waited", [(None, 115.0), (30.0, 25.0)])
+def test_post_evaluate_with_retry_budget_covers_a_restart_and_retries_torn_connections(
+    monkeypatch: pytest.MonkeyPatch,
+    max_budget_s: float | None,
+    waited: float,
+) -> None:
+    """A torn connection is retried until the budget, or the caller's cap, is spent."""
+    clock = {"t": 0.0}
+    monkeypatch.setattr(native_policy_hook.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(native_policy_hook.time, "sleep", lambda s: clock.update(t=clock["t"] + s))
+    bodies: list[dict[str, object]] = []
+
+    class _Client:
+        def __init__(self, *, headers: dict[str, str], timeout: object) -> None:
+            del headers, timeout
+
+        def __enter__(self) -> _Client:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            del args
+
+        def post(self, url: str, *, json: dict[str, object]) -> httpx.Response:
+            bodies.append(json)
+            raise httpx.ReadError("torn", request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(native_policy_hook.httpx, "Client", _Client)
+
+    resp, error = post_evaluate_with_retry(
+        "https://ap/x", {}, {"event": {}}, 86400.0, "hook", max_budget_s=max_budget_s
+    )
+
+    assert resp is None
+    assert error is not None and "retry budget exhausted" in error
+    assert clock["t"] == waited
+    assert len({body["_omnigent_elicitation_id"] for body in bodies}) == 1

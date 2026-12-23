@@ -2646,6 +2646,9 @@ def build_hook_settings(
         evaluate_policy_hook: _JsonObject = {
             "type": "command",
             "command": evaluate_policy_command,
+            # As long as the curl above. A hook killed at Claude's shorter default gives
+            # no verdict, so a call still waiting for approval would run ungated.
+            "timeout": 86400,
         }
 
         # AskUserQuestion needs no PreToolUse forwarder: Claude Code raises its
@@ -6935,9 +6938,12 @@ def _tool_relay_handler_factory(
             import httpx
 
             from omnigent.native.native_policy_hook import (
+                _CLAUDE_PROMPT_RETRY_BUDGET_S,
+                _EVALUATE_POLICY_HELD_POLL_FLOOR_S,
                 _EVALUATE_POLICY_RETRY_BUDGET_S,
                 _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S,
                 _EVALUATE_POLICY_RETRY_MAX_BACKOFF_S,
+                _HELD_POLL_SEVER_ERRORS,
                 evaluation_response_to_hook_output,
                 fail_ask_hook_output,
                 hook_payload_to_evaluation_request,
@@ -6971,7 +6977,12 @@ def _tool_relay_handler_factory(
             last_error: str | None = None
             attempts = 0
             non_connect_failures = 0
-            deadline = time.monotonic() + _EVALUATE_POLICY_RETRY_BUDGET_S
+            is_prompt = hook_event == "UserPromptSubmit"
+            budget_s = _EVALUATE_POLICY_RETRY_BUDGET_S
+            if is_prompt:
+                budget_s = min(budget_s, _CLAUDE_PROMPT_RETRY_BUDGET_S)
+            deadline = time.monotonic() + budget_s
+            give_up = time.monotonic() + 86400.0  # the hook's own timeout
             backoff_s = _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
             retry_delay = 0.4
             while non_connect_failures < 3:
@@ -6979,6 +6990,7 @@ def _tool_relay_handler_factory(
                     time.sleep(retry_delay)
                 attempts += 1
                 retry_delay = 0.4
+                attempt_started = time.monotonic()
                 future = asyncio.run_coroutine_threadsafe(
                     policy_client.post(url, json=request_body), loop
                 )
@@ -6986,24 +6998,39 @@ def _tool_relay_handler_factory(
                     resp = future.result(timeout=86400.0)
                 except Exception as exc:  # noqa: BLE001 — shaped fail-closed below
                     last_error = str(exc).strip() or type(exc).__name__
-                    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
-                        # Resolver failures can outlast three quick attempts.
-                        if time.monotonic() + backoff_s >= deadline:
-                            break
-                        retry_delay = backoff_s
-                        backoff_s = min(backoff_s * 2, _EVALUATE_POLICY_RETRY_MAX_BACKOFF_S)
-                    else:
+                    severed = isinstance(exc, _HELD_POLL_SEVER_ERRORS)
+                    if not severed and not isinstance(
+                        exc, (httpx.ConnectError, httpx.ConnectTimeout)
+                    ):
                         non_connect_failures += 1
-                    continue
-                if resp.status_code != HTTPStatus.OK:
+                        continue
+                else:
+                    if resp.status_code == HTTPStatus.OK:
+                        try:
+                            verdict = json.loads(resp.content)
+                        except (ValueError, TypeError):
+                            last_error = "malformed EvaluationResponse body"
+                        break
                     last_error = f"server returned HTTP {resp.status_code}"
-                    non_connect_failures += 1
-                    continue
-                try:
-                    verdict = json.loads(resp.content)
-                except (ValueError, TypeError):
-                    last_error = "malformed EvaluationResponse body"
-                break
+                    # 502/503/504 is what the proxy answers while the server restarts.
+                    severed = resp.status_code in (
+                        HTTPStatus.BAD_GATEWAY,
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        HTTPStatus.GATEWAY_TIMEOUT,
+                    )
+                    if not severed:
+                        non_connect_failures += 1
+                        continue
+                # A long-parked approval that gets cut starts a fresh budget.
+                held_s = time.monotonic() - attempt_started
+                if severed and not is_prompt and held_s >= _EVALUATE_POLICY_HELD_POLL_FLOOR_S:
+                    deadline = min(time.monotonic() + budget_s, give_up)
+                    backoff_s = _EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
+                # Restarts and resolver failures outlast three quick attempts.
+                if time.monotonic() + backoff_s >= deadline:
+                    break
+                retry_delay = backoff_s
+                backoff_s = min(backoff_s * 2, _EVALUATE_POLICY_RETRY_MAX_BACKOFF_S)
             if not isinstance(verdict, dict) or not verdict.get("result"):
                 _logger.warning(
                     "policy_eval_relay_failure: session=%s hook_event=%s "
