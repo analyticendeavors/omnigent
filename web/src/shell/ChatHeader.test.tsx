@@ -144,20 +144,20 @@ afterEach(() => {
 });
 
 describe("ChatHeader — deployed Share presentation", () => {
-  it("matches the compact Vercel action", () => {
+  it("is the pink icon alone, named for a screen reader and on hover", () => {
     renderHeader({ sidebarOpen: true, canShare: true });
 
     const share = screen.getByRole("button", { name: "Share session" });
     expect(share).toHaveClass(
       "h-6",
-      "gap-1",
+      "w-7",
       "rounded-[6px]",
-      "px-2",
-      "text-ui",
+      "p-0",
       "share-button-glassy",
       "md:inline-flex",
     );
-    expect(share).not.toHaveClass("h-8", "rounded-full", "px-6");
+    expect(share).toHaveAttribute("title", "Share");
+    expect(share).toHaveTextContent(/^$/);
     expect(share.querySelector(".lucide-user-plus")).not.toBeNull();
   });
 
@@ -172,14 +172,8 @@ describe("ChatHeader — deployed Share presentation", () => {
     const share = screen.getByRole("button", { name: "Share session" });
     expect(share).toBeDisabled();
     expect(share).toHaveAttribute("title", "Sharing is unavailable");
-    expect(share).toHaveClass(
-      "h-6",
-      "gap-1",
-      "rounded-[6px]",
-      "px-2",
-      "text-ui",
-      "share-button-glassy",
-    );
+    expect(share).toHaveClass("h-6", "w-7", "rounded-[6px]", "p-0", "share-button-glassy");
+    expect(share).toHaveTextContent(/^$/);
     expect(share.querySelector(".lucide-user-plus")).not.toBeNull();
   });
 });
