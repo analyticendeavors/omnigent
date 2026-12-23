@@ -320,8 +320,11 @@ export function useIdleNotifications(activeConversationId?: string): void {
     for (const item of looks) {
       if (!was.has(item.id) || !aeWaitsOnOwner(item) || saidReady.current.has(item.id)) continue;
       const chat = latestConversations.current?.find((one) => one.id === item.session_id);
-      // A chat at work says so itself when its turn ends.
-      if (!chat || chat.status === "running") continue;
+      if (!chat) continue;
+      // The end of the turn that filed a card says so itself; it leaves out an older card.
+      const since = runningSince.current.get(chat.id) ?? Infinity;
+      const filedNow = item.asked_at * 1000 >= since - CARD_CLOCK_SLACK_MS;
+      if (chat.status === "running" && filedNow) continue;
       if (windowFocusedRef.current && chat.id === activeIdRef.current) continue;
       saidReady.current.add(item.id);
       notify(chat, aeNotifyText(item.text), navigateRef.current, item.url);

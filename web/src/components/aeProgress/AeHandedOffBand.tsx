@@ -39,7 +39,8 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
   const queryClient = useQueryClient();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // A look card that stops being ready under a typed reply left the band, but is not answered. It
-  // stays while the band does, so emptying the reply to rewrite it does not take it away.
+  // stays while the band does, so emptying the reply to rewrite it does not take it away. A reply
+  // emptied, sent or dismissed before that holds nothing.
   const typed = useRef(new Set<string>());
   const unready = (useAeWaitingShown() ?? []).filter(
     (item) => item.getting_ready && typed.current.has(item.id),
@@ -62,7 +63,9 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
   );
 
   const edit = (item: AeWaitingItem, change: Partial<Omit<Draft, "item">>) => {
-    if (change.text || change.files?.length) typed.current.add(item.id);
+    const { text, files } = { ...(drafts[item.id] ?? { text: "", files: [] }), ...change };
+    if (text || files.length > 0) typed.current.add(item.id);
+    else if (!item.getting_ready) typed.current.delete(item.id);
     setDrafts((was) => {
       const draft = { ...(was[item.id] ?? { text: "", files: [] }), ...change, item };
       if (draft.text || draft.files.length > 0) return { ...was, [item.id]: draft };
@@ -93,7 +96,10 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
           onReply={(text) => edit(item, { text })}
           attached={drafts[item.id]?.files}
           onAttached={(files) => edit(item, { files })}
-          onAnswered={() => onAnswered?.(item.id)}
+          onAnswered={() => {
+            typed.current.delete(item.id);
+            onAnswered?.(item.id);
+          }}
           onDismiss={() => edit(item, { text: "", files: [] })}
           onJump={() => navigate(item.url)}
         />

@@ -241,12 +241,16 @@ describe("useIdleNotifications look cards", () => {
     }
   });
 
-  it("leaves a card to the turn's own notification while its chat works", () => {
+  it("leaves a card to the end of the turn that filed it, but not an older one", () => {
+    setConversations([conv("a", "idle")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
     setConversations([conv("a", "running")]);
-    list(look({ getting_ready: true }));
-    renderHook(() => useIdleNotifications());
-    list(look());
-    expect(showMock).not.toHaveBeenCalled();
+    rerender();
+    const filed = { id: "c2", text: "Look at the menu", asked_at: Date.now() / 1000 };
+    list(look({ getting_ready: true }), look({ ...filed, getting_ready: true }));
+    list(look(), look(filed));
+    expect(showMock).toHaveBeenCalledOnce();
+    expect(showMock.mock.calls[0][0]).toMatchObject({ body: "Look at the pills" });
   });
 
   it("stays quiet for one ready from the start, one answered, and the chat in view", () => {

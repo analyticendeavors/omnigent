@@ -139,6 +139,21 @@ describe("AeHandedOffBand", () => {
     expect(cardOf("card_look").getByRole("textbox")).toHaveValue("");
   });
 
+  it("holds no unready card whose reply was emptied while it was ready", () => {
+    const look = item({ id: "card_look", kind: "look", choices: [] });
+    const { client, poll } = show(handedOf([look, OLDER]));
+    const field = () => cardOf("card_look").getByRole("textbox");
+    fireEvent.change(field(), { target: { value: "Bigger" } });
+    fireEvent.change(field(), { target: { value: "" } });
+    act(() =>
+      client.setQueryData(AE_WAITING_QUERY_KEY, { items: [{ ...look, getting_ready: true }] }),
+    );
+    poll(handedOf([OLDER]));
+    expect(screen.getAllByTestId("ae-q-card").map((one) => one.dataset.item)).toEqual([
+      "card_door",
+    ]);
+  });
+
   it("keeps each card's typed reply across polls, and holds it for the dock", () => {
     const { client, poll } = show(handedOf([item(), OLDER]));
     const hold = () => aeCardHoldOf(client, aeHandedOffHoldKey("me"))?.item.id ?? null;
