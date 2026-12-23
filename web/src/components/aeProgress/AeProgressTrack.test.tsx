@@ -14,7 +14,7 @@ import { AeActionDock } from "@/components/AeActionDock";
 import { useChatStore } from "@/store/chatStore";
 import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
 import { AeProgressTrack } from "@/components/aeProgress/AeProgressTrack";
-import { aeEarlyReplies } from "@/components/aeProgress/AeQuestionCards";
+import { aeLookReplies } from "@/components/aeProgress/AeQuestionCards";
 import { parseAeProgress } from "@/lib/aeProgress";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
@@ -1301,9 +1301,17 @@ describe("a merge wait whose checks have not all passed", () => {
     expect(screen.getByTestId("ae-questions")).toHaveTextContent("Look at the new pills");
     expect(screen.queryByTestId("ae-getting-ready-row")).toBeNull();
     expect(screen.queryByTestId("ae-q-dismiss")).toBeNull();
+    // Emptied to be written again, it stays too, until the tray closes.
     fireEvent.change(field(), { target: { value: "" } });
-    await waitFor(() => expect(screen.queryByTestId("ae-questions")).toBeNull());
-    expect(aeEarlyReplies.size).toBe(0);
+    expect(field()).toHaveValue("");
+    fireEvent.change(field(), { target: { value: "Rounder pills" } });
+    fireEvent.click(await track());
+    await openSheet();
+    fireEvent.click(screen.getByTestId("ae-getting-ready-see"));
+    // The newest words, in whichever form the card has now.
+    expect(field()).toHaveValue("Rounder pills");
+    fireEvent.change(field(), { target: { value: "" } });
+    expect(aeLookReplies.size).toBe(0);
   });
 
   it("keeps its line in reach in a chat with no plan", async () => {

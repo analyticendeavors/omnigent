@@ -8,7 +8,7 @@ import { QuestionCard } from "@/components/aeProgress/AeQuestionCards";
 import { AE_BTN, AE_BTN_OTHER, AE_NEUTRAL_CARD } from "@/lib/aeButtonLook";
 import { type AeHandedOff, aeHandedOffHoldKey, aeHandedOffLabel } from "@/lib/aeFamilyHandedOff";
 import { aeReadingNote } from "@/lib/aeReadingAnswer";
-import { type AeWaitingItem, aeSetCardHold } from "@/lib/aeWaitingCards";
+import { type AeWaitingItem, aeSetCardHold, useAeWaitingShown } from "@/lib/aeWaitingCards";
 import { useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { useChatStore } from "@/store/chatStore";
@@ -38,9 +38,13 @@ function Band({ sessionId, handed, onAnswered }: BandProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const live = new Set(handed.cards.map((card) => card.id));
+  // A look card that stops being ready under a typed reply left the band, but is not answered.
+  const unready = (useAeWaitingShown() ?? []).filter(
+    (item) => item.getting_ready && item.id in drafts,
+  );
+  const live = new Set([...handed.cards, ...unready].map((card) => card.id));
   const gone = Object.values(drafts).flatMap(({ item }) => (live.has(item.id) ? [] : [item]));
-  const cards = [...handed.cards, ...gone].sort((a, b) => b.asked_at - a.asked_at);
+  const cards = [...handed.cards, ...unready, ...gone].sort((a, b) => b.asked_at - a.asked_at);
   const queued = useChatStore((st) => st.queuedMessages);
   const answered = (item: AeWaitingItem) => live.has(item.id) && aeReadingNote(item, queued);
   const count = cards.filter((item) => !answered(item)).length + handed.prompts.length;

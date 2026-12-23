@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -12,7 +12,7 @@ vi.mock("@/lib/routing", async (original) => ({
 
 import { aeHandedOffHoldKey, type AeHandedOff } from "@/lib/aeFamilyHandedOff";
 import { aeResetActionsInFlight } from "@/lib/aeQueuedActions";
-import { aeCardHoldOf, type AeWaitingItem } from "@/lib/aeWaitingCards";
+import { AE_WAITING_QUERY_KEY, aeCardHoldOf, type AeWaitingItem } from "@/lib/aeWaitingCards";
 import { AeHandedOffBand } from "./AeHandedOffBand";
 
 const item = (over: Partial<AeWaitingItem> = {}): AeWaitingItem => ({
@@ -124,6 +124,17 @@ describe("AeHandedOffBand", () => {
     expect(row.getAllByRole("button")).toHaveLength(1);
     fireEvent.click(row.getByRole("button", { name: /Open chat/ }));
     expect(navigateMock).toHaveBeenCalledWith("/c/h1");
+  });
+
+  it("keeps a look card a push made unready answerable while its reply is typed", () => {
+    const look = item({ id: "card_look", kind: "look", choices: [] });
+    const { client, poll } = show(handedOf([look]));
+    fireEvent.change(cardOf("card_look").getByRole("textbox"), { target: { value: "Bigger" } });
+    const unready = { ...look, getting_ready: true };
+    act(() => client.setQueryData(AE_WAITING_QUERY_KEY, { items: [unready] }));
+    poll(handedOf([]));
+    expect(cardOf("card_look").getByRole("textbox")).toHaveValue("Bigger");
+    expect(cardOf("card_look").queryByTestId("ae-q-dismiss")).toBeNull();
   });
 
   it("keeps each card's typed reply across polls, and holds it for the dock", () => {

@@ -173,6 +173,7 @@ describe("drafts", () => {
     const clash = { ...draft, mergeable: { state: "conflicted", detail: "" } } as const;
     const items = aeDockDrafts([pr(2, draft), pr(3, clash)], true);
     expect(items.map((item) => item.number)).toEqual([3]);
+    expect(items[0]!.working).toBe(true); // no Mark ready beside it
   });
 
   it("ranks after merges and before deploys, with its own badge", () => {

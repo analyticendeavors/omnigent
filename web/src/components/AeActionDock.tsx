@@ -562,7 +562,7 @@ function ItemActions({
       );
     case "draft":
       return aePrConflicts(item.card) ? (
-        <DockFix url={item.url} fallback={<MarkReadyButton item={item} />} />
+        <DockFix url={item.url} fallback={item.working ? null : <MarkReadyButton item={item} />} />
       ) : (
         <MarkReadyButton item={item} />
       );

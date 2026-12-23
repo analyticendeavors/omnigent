@@ -39,7 +39,8 @@ import { useEffect, useRef } from "react";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { cachedApprovalSummaryText } from "@/lib/aeApprovalToast";
 import { useAeBadgeCount } from "@/lib/aeBadgeScope";
-import { aeNotifyText, aeWaitingCardFor } from "@/lib/aeWaitingCards";
+import { aeNotifyText, aeWaitingCardFor, useAeWaitingShown } from "@/lib/aeWaitingCards";
+import { aeWaitsOnOwner } from "@/lib/aeWaitsOnOwner";
 import { useNavigate } from "@/lib/routing";
 import type { Conversation } from "@/hooks/useConversations";
 import {
@@ -288,6 +289,24 @@ export function useIdleNotifications(activeConversationId?: string): void {
     pushBadge(next, convs);
     // pushBadge and the focus state are refs; rerun only when the map changes.
   }, [unseenTick]);
+
+  // AE: a look card that could not be pressed when its chat stopped asks now that it can (its pull
+  // request turned ready with no turn of the chat), so this is its first notification.
+  const waitingItems = useAeWaitingShown();
+  const unreadyLooks = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (waitingItems === undefined) return;
+    const was = unreadyLooks.current;
+    const looks = waitingItems.filter((item) => item.kind === "look");
+    unreadyLooks.current = new Set(looks.filter((i) => i.getting_ready).map((i) => i.id));
+    if (!isNativeShell() && getNotificationPermission() !== "granted") return;
+    for (const item of looks) {
+      if (!was.has(item.id) || !aeWaitsOnOwner(item)) continue;
+      const chat = latestConversations.current?.find((one) => one.id === item.session_id);
+      if (!chat || (windowFocusedRef.current && chat.id === activeIdRef.current)) continue;
+      notify(chat, aeNotifyText(item.text), navigateRef.current, item.url);
+    }
+  }, [waitingItems]);
 
   // A change in the working count (scope, helpers policy or list) resends the badge.
   useEffect(() => {

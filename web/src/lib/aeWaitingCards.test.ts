@@ -354,6 +354,9 @@ describe("a merge that is not ready yet (2026-12-22)", () => {
     expect(aeInboxItems([look], null, "s1")).toEqual([]);
     expect(aeCountsBySession({ items: [look] })).toEqual({});
     expect(aeGettingReadyRows([quiet, look], "s1").map((r) => r.item.id)).toEqual(["c1"]);
+    const second = { ...look, id: "c2" };
+    const rows = aeGettingReadyRows([look, quiet, second], "s1");
+    expect(rows.map((r) => r.item.id)).toEqual(["c1", "c2"]);
   });
 
   it("is a quiet line in its own chat only, and not once the yes is in", () => {

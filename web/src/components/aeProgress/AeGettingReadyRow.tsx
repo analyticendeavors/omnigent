@@ -18,7 +18,7 @@ import {
 } from "@/lib/aeMergeForMe";
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
 import { useNavigate } from "@/lib/routing";
-import { aeEarlyReplies, QuestionCard } from "./AeQuestionCards";
+import { aeKeepLookReply, aeLookReplies, QuestionCard } from "./AeQuestionCards";
 import { AeKeptEndedNote, AeMergeYesFailure, useAeMergePress } from "./AeMergeForMe";
 
 const LINK =
@@ -129,12 +129,7 @@ export function AeGettingReadyRow({
 /** The look card before it can be pressed: grey, since it is not one of the owner's waits yet. */
 function EarlyLook({ item, onDone }: { item: AeWaitingItem; onDone: () => void }) {
   const navigate = useNavigate();
-  const [reply, setReply] = useState(() => aeEarlyReplies.get(item.id)?.text ?? "");
-  const keep = (change: Partial<{ text: string; files: File[] }>) => {
-    const next = { ...(aeEarlyReplies.get(item.id) ?? { text: "", files: [] }), ...change };
-    if (next.text || next.files.length > 0) aeEarlyReplies.set(item.id, next);
-    else aeEarlyReplies.delete(item.id);
-  };
+  const [reply, setReply] = useState(() => aeLookReplies.get(item.id)?.text ?? "");
   return (
     <QuestionCard
       item={item}
@@ -142,12 +137,16 @@ function EarlyLook({ item, onDone }: { item: AeWaitingItem; onDone: () => void }
       reply={reply}
       onReply={(text) => {
         setReply(text);
-        keep({ text });
+        aeKeepLookReply(item.id, { text });
       }}
-      attached={aeEarlyReplies.get(item.id)?.files}
-      onAttached={(files) => keep({ files })}
+      attached={aeLookReplies.get(item.id)?.files}
+      onAttached={(files) => aeKeepLookReply(item.id, { files })}
       onDismiss={onDone}
-      onAnswered={onDone}
+      onAnswered={() => {
+        // The card goes with this, before it can report its files sent.
+        aeLookReplies.delete(item.id);
+        onDone();
+      }}
       onJump={() => navigate(item.url)}
     />
   );

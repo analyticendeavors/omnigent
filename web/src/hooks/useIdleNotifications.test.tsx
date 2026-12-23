@@ -53,7 +53,7 @@ vi.mock("@/lib/aeWaitingCards", async (importOriginal) => ({
 }));
 
 import type { Conversation } from "@/hooks/useConversations";
-import { aeWaitingCardFor } from "@/lib/aeWaitingCards";
+import { AE_WAITING_QUERY_KEY, aeWaitingCardFor } from "@/lib/aeWaitingCards";
 import {
   getNotificationPermission,
   requestNotificationPermission,
@@ -183,6 +183,47 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe("useIdleNotifications look cards", () => {
+  const look = (over: object = {}) => ({
+    id: "c1",
+    kind: "look",
+    text: "Look at the pills",
+    session_id: "a",
+    asked_at: 1,
+    url: "/c/a?message=m1",
+    ...over,
+  });
+  const list = (...items: object[]) =>
+    act(() => {
+      client.setQueryData(AE_WAITING_QUERY_KEY, { items });
+      vi.advanceTimersByTime(1); // the query tells its readers on a timer
+    });
+
+  it("notifies once when a card that could not be pressed turns ready", () => {
+    setConversations([conv("a", "idle")]);
+    list(look({ getting_ready: true }));
+    renderHook(() => useIdleNotifications());
+    expect(showMock).not.toHaveBeenCalled();
+    list(look());
+    list(look({ asked_at: 2 }));
+    expect(showMock).toHaveBeenCalledOnce();
+    expect(showMock.mock.calls[0][0]).toMatchObject({
+      title: "a",
+      body: "Look at the pills",
+      navigatePath: "/c/a?message=m1",
+    });
+  });
+
+  it("stays quiet for one ready from the start, one answered, and the chat in view", () => {
+    setConversations([conv("a", "idle"), conv("b", "idle")]);
+    setWindowFocused(true);
+    list(look({ getting_ready: true }), look({ id: "c2", session_id: "b", getting_ready: true }));
+    renderHook(() => useIdleNotifications("a"));
+    list(look(), look({ id: "c2", session_id: "b", merging: true }), look({ id: "c3" }));
+    expect(showMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("useIdleNotifications turn-end transitions", () => {

@@ -94,6 +94,8 @@ export interface AeDockDraft extends ItemBase {
   repo: string;
   number: number;
   card: AePrCard;
+  /** Its chat is at work, so marking it ready is the chat's, not the user's. */
+  working: boolean;
 }
 
 /** An open pull request that is neither a draft nor ready: checks, conflicts, review, behind. */
@@ -266,7 +268,8 @@ export function aeDockDrafts(prs: readonly AeDockPr[], working = false): AeDockD
     if (pr.card?.state !== "open" || !pr.card.draft) return;
     if (working && !aePrConflicts(pr.card)) return;
     const anchor = aeDockPrAnchor(pr.repo, pr.number);
-    items.push({ kind: "draft", key: `draft:${anchor}`, anchor, order, ...pr, card: pr.card });
+    const key = `draft:${anchor}`;
+    items.push({ kind: "draft", key, anchor, order, ...pr, card: pr.card, working });
   });
   return items;
 }

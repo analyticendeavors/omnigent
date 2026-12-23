@@ -180,18 +180,16 @@ export function AeQuestionCards({
 }
 
 /**
- * Replies begun on a look card opened early from its quiet line (AeGettingReadyRow), by card id:
- * when it turns ready mid-reply, its full card carries on from these.
+ * Replies begun on look cards, by card id. Such a card moves between its full form here and its
+ * quiet line (AeGettingReadyRow) as its pull request turns ready or not; both write a reply here,
+ * and only here, so a move never loses it or brings back older words.
  */
-export const aeEarlyReplies = new Map<string, { text: string; files: File[] }>();
+export const aeLookReplies = new Map<string, { text: string; files: File[] }>();
 
-/** Once the full card has its own copy of a begun reply's part, that part is dropped here. */
-function dropEarly(id: string, part: "text" | "files") {
-  const early = aeEarlyReplies.get(id);
-  if (!early) return;
-  const left = part === "text" ? { ...early, text: "" } : { ...early, files: [] };
-  if (left.text || left.files.length > 0) aeEarlyReplies.set(id, left);
-  else aeEarlyReplies.delete(id);
+export function aeKeepLookReply(id: string, change: Partial<{ text: string; files: File[] }>) {
+  const next = { ...(aeLookReplies.get(id) ?? { text: "", files: [] }), ...change };
+  if (next.text || next.files.length > 0) aeLookReplies.set(id, next);
+  else aeLookReplies.delete(id);
 }
 
 const NO_STEPS: readonly AeWaitingItem[] = [];
@@ -225,6 +223,7 @@ function Section({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // Files pasted into a card's reply by card id, kept across card switches like the drafts.
   const [attached, setAttached] = useState<Record<string, File[]>>({});
+  const [, setLookEdits] = useState(0);
   // The last full card shown live: kept read-only when answered elsewhere under a typed reply.
   const lastShown = useRef<AeWaitingItem | null>(null);
   // The card opened from a row's Answer: its reply field takes the focus.
@@ -235,8 +234,8 @@ function Section({
   const steps = allSteps.filter((step) => !items.some((item) => item.id === step.id));
   const live = all.find((c) => c.id === selected) ?? null;
   const stale = lastShown.current;
-  const replyOf = (id: string) => drafts[id] ?? aeEarlyReplies.get(id)?.text ?? "";
-  const filesOf = (id: string) => attached[id] ?? aeEarlyReplies.get(id)?.files;
+  const replyOf = (id: string) => aeLookReplies.get(id)?.text ?? drafts[id] ?? "";
+  const filesOf = (id: string) => aeLookReplies.get(id)?.files ?? attached[id];
   const replyHeld = (id: string) => Boolean(replyOf(id).trim() || filesOf(id)?.length);
   const gone = !live && selected !== null && stale?.id === selected && replyHeld(selected);
   const full = live ?? (gone ? stale : (all[0] ?? null));
@@ -248,7 +247,9 @@ function Section({
   const readingLines = reading.map(({ item, note }) => (
     <AeReadingAnswer key={item.id} item={item} note={note} onJump={() => navigate(item.url)} />
   ));
-  const holding = Boolean(full && (gone || replyHeld(full.id)));
+  // A card that is no longer ready is here only by its hold, which emptying its reply to rewrite
+  // it must not end.
+  const holding = Boolean(full && (gone || replyHeld(full.id) || full.getting_ready));
   useEffect(() => {
     if (live) lastShown.current = live;
     // Pin the card the section moved to, so the next poll keeps it.
@@ -281,8 +282,14 @@ function Section({
     );
   }
   const count = all.length + steps.length + (gone ? 1 : 0);
+  // A look card's reply lives in aeLookReplies; the redraw comes from its count here.
+  const isLook = (id: string) => full?.id === id && full.kind === "look";
   const setDraft = (id: string, text: string) => {
-    dropEarly(id, "text");
+    if (isLook(id)) {
+      aeKeepLookReply(id, { text });
+      setLookEdits((was) => was + 1);
+      return;
+    }
     setDrafts((was) => {
       if (text) return { ...was, [id]: text };
       const { [id]: _dropped, ...others } = was;
@@ -290,7 +297,12 @@ function Section({
     });
   };
   const setFiles = (id: string, files: File[]) => {
-    dropEarly(id, "files");
+    if (isLook(id)) {
+      if (filesOf(id) === files || (!filesOf(id)?.length && files.length === 0)) return;
+      aeKeepLookReply(id, { files });
+      setLookEdits((was) => was + 1);
+      return;
+    }
     setAttached((was) => {
       if (files.length > 0) return was[id] === files ? was : { ...was, [id]: files };
       if (!(id in was)) return was;
