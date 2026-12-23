@@ -48,6 +48,7 @@ import { MOBILE_GLASS_SURFACE } from "./mobileGlass";
 import { TAB_BADGE_BASE } from "./railTabs";
 import { ViewModeMenuItems, ViewModeToggle } from "./ViewModeToggle";
 import { SidebarOpenButton } from "./SidebarOpenButton";
+import { AeGithubLimitChip } from "@/components/AeGithubLimitChip";
 import { AeSessionChip } from "@/components/AeSessionChip";
 import { AeSessionRailToggle, aeWithSessionRailItem } from "./AeSessionRailToggle";
 
@@ -288,12 +289,11 @@ function PendingHeaderActions({ isMobile }: { isMobile: boolean }) {
         aria-label="Share session"
         title={PENDING_ACTION_TITLE}
         disabled
-        className="share-button-glassy hidden h-6 gap-1 rounded-[6px] px-2 text-ui font-normal text-white md:inline-flex"
+        className="share-button-glassy hidden h-6 w-7 rounded-[6px] p-0 text-white md:inline-flex"
       >
         <span className="flex size-4 shrink-0 items-center justify-center">
           <UserPlusIcon />
         </span>
-        Share
       </Button>
     </>
   );
@@ -611,6 +611,7 @@ export function ChatHeader({
       </div>
 
       <div className="flex items-center gap-2 max-md:gap-0 max-md:empty:hidden">
+        {conversationId && <AeGithubLimitChip />}
         {conversationId && <AeSessionChip conversationId={conversationId} />}
         {/* Other users currently viewing this session (presence).
             Self-contained — reads the chat store directly, renders
@@ -759,12 +760,11 @@ export function ChatHeader({
                   title={shareDisabledReason}
                   // share-button-glassy (index.css) paints the pink gradient,
                   // shadow, and white text in both light and dark mode.
-                  className="share-button-glassy h-6 gap-1 rounded-[6px] px-2 text-ui font-normal text-white"
+                  className="share-button-glassy h-6 w-7 rounded-[6px] p-0 text-white"
                 >
                   <span className="flex size-4 shrink-0 items-center justify-center">
                     <UserPlusIcon />
                   </span>
-                  Share
                 </Button>
               </span>
             </TooltipTrigger>
@@ -774,16 +774,16 @@ export function ChatHeader({
           <Button
             type="button"
             aria-label="Share session"
+            title="Share"
             onClick={onShare}
             componentId="chat.header.share"
             // share-button-glassy (index.css) paints the pink gradient,
             // shadow, and white text in both light and dark mode.
-            className="share-button-glassy hidden h-6 gap-1 rounded-[6px] px-2 text-ui font-normal text-white md:inline-flex"
+            className="share-button-glassy hidden h-6 w-7 rounded-[6px] p-0 text-white md:inline-flex"
           >
             <span className="flex size-4 shrink-0 items-center justify-center">
               <UserPlusIcon />
             </span>
-            Share
           </Button>
         ) : null}
         {conversationId && hasRailContent && (
