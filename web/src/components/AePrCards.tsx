@@ -571,7 +571,11 @@ function ReviewDetails({ card }: { card: AePrCard }) {
           {open && <AePrBody body={card.body} />}
         </div>
         {/* The server reads neither for a pull request merged over an hour ago (2026-12-22). */}
-        {!(card.state === "merged" && card.ci.state === "unknown") && (
+        {!(
+          card.state === "merged" &&
+          card.ci.state === "unknown" &&
+          card.review.state === "unknown"
+        ) && (
           <p className="text-muted-foreground">
             {aeCiText(card.ci)} · {AE_REVIEW_TEXT[card.review.state]}
           </p>

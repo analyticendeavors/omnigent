@@ -773,6 +773,7 @@ describe("in-app review", () => {
   it.each([
     ["leaves out checks nobody read for an old merged one", "unknown", false],
     ["keeps the counts of one merged just now", "passing", true],
+    ["keeps a review that was read when the checks were not", "review", true],
   ] as const)("%s", async (_name, state, shown) => {
     const base = card(5);
     serve(() =>
@@ -780,7 +781,7 @@ describe("in-app review", () => {
         ...base,
         state: "merged",
         merged_at: "2026-12-01T00:00:00Z",
-        ci: { ...base.ci, state },
+        ci: { ...base.ci, state: state === "passing" ? state : "unknown" },
         review: { ...base.review, state: state === "unknown" ? "unknown" : base.review.state },
       }),
     );
