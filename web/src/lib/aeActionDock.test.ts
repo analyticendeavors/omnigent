@@ -169,6 +169,12 @@ describe("drafts", () => {
     expect(aeDraftText(items[0]!)).toBe("draft · 5/5 checks");
   });
 
+  it("leaves the strip while the chat works, but for one with conflicts to fix", () => {
+    const clash = { ...draft, mergeable: { state: "conflicted", detail: "" } } as const;
+    const items = aeDockDrafts([pr(2, draft), pr(3, clash)], true);
+    expect(items.map((item) => item.number)).toEqual([3]);
+  });
+
   it("ranks after merges and before deploys, with its own badge", () => {
     const drafts = aeDockDrafts([pr(182, draft), pr(183, draft)]);
     const arranged = aeDockArrange([...sample(), ...drafts], new Set());

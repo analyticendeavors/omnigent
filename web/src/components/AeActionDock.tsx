@@ -116,7 +116,13 @@ import {
   useAeOpenedChatIds,
 } from "@/lib/aeFamilyHandedOff";
 import { useAeFamilyChildIds } from "@/lib/aeFamilyWaiting";
-import { aeConflictItemFor, aeInboxItems, aeOwnRowsOnYou, aeKeptRows } from "@/lib/aeWaitingInbox";
+import {
+  aeConflictItemFor,
+  aeGettingReadyRows,
+  aeInboxItems,
+  aeKeptRows,
+  aeOwnRowsOnYou,
+} from "@/lib/aeWaitingInbox";
 import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
 import { AeCompactButton } from "@/components/aeRail/AeCompactButton";
 import { AE_ADMIN_CENTER_PATH } from "@/lib/aePrDeploy";
@@ -939,10 +945,10 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   const masterId = useAeMasterChatIdIfCached();
   const isMaster = Boolean(sessionId) && sessionId === masterId;
   const family = useAeFamilyChildIds(isMaster ? null : sessionId, waiting);
-  const questions = aeChatQuestions(waiting, sessionId, family);
   // A card held after the list dropped it (answered elsewhere under a typed reply) keeps the
   // pane, and the tray, open on it until Dismiss.
   const hold = useAeCardHold(sessionId);
+  const questions = aeChatQuestions(waiting, sessionId, family, hold?.item.id);
   // The questions of the handoff chats it opened: a band and a grey pill of their own, never in
   // this chat's counts. The master chat already lists every chat's.
   const opened = useAeOpenedChatIds(isMaster ? null : sessionId, waiting);
@@ -963,7 +969,15 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
   // In the master chat the Your move pill opens the same list, while it has other rows.
   const keptPresses = aeKeptRows(waiting, sessionId, family, isMaster).length;
   const keptPane = keptPresses > 0 && !(isMaster && inbox.length > 0);
-  const pane = hasCards || rowsOnYou > 0 || popups.length > 0 || showHanded || keptPane;
+  // A chat with no plan has no timeline to hold a quiet look card's line, so the bar names it.
+  const readyLater = progress ? 0 : aeGettingReadyRows(waiting, sessionId).length;
+  const pane =
+    hasCards ||
+    rowsOnYou > 0 ||
+    popups.length > 0 ||
+    showHanded ||
+    keptPane ||
+    (readyLater > 0 && !(isMaster && inbox.length > 0));
   // The server's one count for this chat and its family: every surface shows the same number.
   // Its pop-ups show as paused, the rest as on you: two parts of that one count.
   const { paused, onYou } = aeOnYouParts(
@@ -1207,6 +1221,7 @@ function Dock({ sessionId, onSwitchModel }: { sessionId?: string; onSwitchModel?
           wait={firstWait}
           handed={handed.count}
           kept={keptPresses}
+          readyLater={readyLater}
           open={timelineOpen}
           controls={timelineOpen ? trayId : undefined}
           onClick={() => toggle(timelineOpen ? null : "timeline", trackRef.current)}

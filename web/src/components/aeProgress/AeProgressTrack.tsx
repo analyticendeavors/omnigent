@@ -18,7 +18,7 @@ import {
   type AeProgressView,
 } from "@/lib/aeProgress";
 import { aeHandedOffTrackLabel } from "@/lib/aeFamilyHandedOff";
-import { aeKeptCountText } from "@/lib/aeMergeForMe";
+import { aeGettingReadyCountText, aeKeptCountText } from "@/lib/aeMergeForMe";
 import { cn } from "@/lib/utils";
 import { AeHandedOffPill } from "./AeHandedOffPill";
 import { AeProgressBar } from "./AeProgressMarks";
@@ -162,7 +162,7 @@ function TrackRow({
   paused,
   wait,
   handed,
-  kept,
+  quiet,
 }: {
   view: AeProgressView | null;
   nowMs: number;
@@ -170,8 +170,8 @@ function TrackRow({
   paused: number;
   wait?: string | null;
   handed: number;
-  /** Presses held through GitHub's limit, named when nothing else is on the bar. */
-  kept: number;
+  /** What is on no one (held presses, merges getting ready), named when the bar has nothing else. */
+  quiet: string | null;
 }) {
   const beside = paused > 0 && onYou > 0 ? 2 : paused > 0 || onYou > 0 ? 1 : 0;
   const handedPill = <AeHandedOffPill count={handed} beside={beside} record={view !== null} />;
@@ -180,8 +180,8 @@ function TrackRow({
       <span className="flex h-full min-w-0 items-center gap-2 whitespace-nowrap">
         <Pills paused={paused} onYou={onYou} />
         {handedPill}
-        {kept > 0 && beside === 0 && handed === 0 && (
-          <span className="truncate text-muted-foreground">{aeKeptCountText(kept)}</span>
+        {quiet && beside === 0 && handed === 0 && (
+          <span className="truncate text-muted-foreground">{quiet}</span>
         )}
       </span>
     );
@@ -264,16 +264,32 @@ export const AeProgressTrack = forwardRef<
     handed?: number;
     /** The chat's presses held through GitHub's limit (`aeKeptRows`). */
     kept?: number;
+    /** Look cards with nothing to press yet, in a chat with no plan to show their line. */
+    readyLater?: number;
     open: boolean;
     /** The tray's id, while it is open. */
     controls?: string;
     onClick: () => void;
   }
 >(function AeProgressTrack(
-  { view, nowMs, onYou, paused = 0, wait = null, handed = 0, kept = 0, open, controls, onClick },
+  {
+    view,
+    nowMs,
+    onYou,
+    paused = 0,
+    wait = null,
+    handed = 0,
+    kept = 0,
+    readyLater = 0,
+    open,
+    controls,
+    onClick,
+  },
   ref,
 ) {
   const bare = view === null && onYou === 0 && paused === 0;
+  const quiet =
+    kept > 0 ? aeKeptCountText(kept) : readyLater > 0 ? aeGettingReadyCountText(readyLater) : null;
   return (
     // type="button": this sits inside the composer's form. The container
     // queries inside measure this button, so its row is a child.
@@ -282,8 +298,8 @@ export const AeProgressTrack = forwardRef<
       type="button"
       data-testid="ae-progress-track"
       aria-label={
-        bare && handed === 0 && kept > 0
-          ? `${aeKeptCountText(kept)}. ${open ? "Close" : "Open"}`
+        bare && handed === 0 && quiet
+          ? `${quiet}. ${open ? "Close" : "Open"}`
           : aeHandedOffTrackLabel(
               aeTrackLabel(view, undefined, nowMs, open, onYou, paused),
               handed,
@@ -303,7 +319,7 @@ export const AeProgressTrack = forwardRef<
         paused={paused}
         wait={wait}
         handed={handed}
-        kept={kept}
+        quiet={quiet}
       />
     </button>
   );

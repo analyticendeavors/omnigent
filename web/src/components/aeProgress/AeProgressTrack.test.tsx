@@ -14,6 +14,7 @@ import { AeActionDock } from "@/components/AeActionDock";
 import { useChatStore } from "@/store/chatStore";
 import { AeProgressBar, AeProgressMark } from "@/components/aeProgress/AeProgressMarks";
 import { AeProgressTrack } from "@/components/aeProgress/AeProgressTrack";
+import { aeEarlyReplies } from "@/components/aeProgress/AeQuestionCards";
 import { parseAeProgress } from "@/lib/aeProgress";
 import {
   AE_PROGRESS_CHILD_SAMPLE,
@@ -1241,6 +1242,77 @@ describe("a merge wait whose checks have not all passed", () => {
     const row = screen.getByTestId("ae-getting-ready-row");
     expect(row).toHaveTextContent("checks 8 of 8, review recordedstill a draft");
     expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  const look = (over: object = {}, pr: object = {}) =>
+    ({
+      ...quiet(pr),
+      id: "card_look",
+      kind: "look",
+      text: "Look at the new pills",
+      pictures: [],
+      own_press: "justfile",
+      ...over,
+    }) as AeWaitingItem;
+
+  it("is one line for a look card with nothing to press, its card one click away", async () => {
+    setup(AE_PROGRESS_GETTING_READY_SAMPLE, null, [quiet(), look()]);
+    const sheet = await openSheet();
+    expect(sheet).not.toHaveTextContent(/on you|Waiting on you|Look at the new pills/);
+    const row = within(sheet).getByTestId("ae-getting-ready-row");
+    expect(row).toHaveTextContent(
+      /^policies#625 is getting readychecks 6 of 8, review recordedSee the card$/,
+    );
+    const see = within(row).getByRole("button", { name: "See the card" });
+    expect(see).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(see);
+    expect(row).toHaveTextContent("Look at the new pills");
+    fireEvent.click(within(row).getByRole("button", { name: "Close" }));
+    expect(row).not.toHaveTextContent("Look at the new pills");
+  });
+
+  it("says why a green one still cannot merge, and that a draft is one", async () => {
+    const refused = "Behind the base branch.";
+    setup(AE_PROGRESS_GETTING_READY_SAMPLE, null, [look({}, { checks_passed: 8, refused })]);
+    await openSheet();
+    expect(screen.getByTestId("ae-getting-ready-row")).toHaveTextContent(`ready${refused}See`);
+    cleanup();
+    setup(AE_PROGRESS_GETTING_READY_SAMPLE, null, [look({}, { draft: true })]);
+    await openSheet();
+    expect(screen.getByTestId("ae-getting-ready-row")).toHaveTextContent("still a draftSee");
+  });
+
+  it("carries a reply begun early to the full card once it can be pressed", async () => {
+    const { client } = setup(AE_PROGRESS_GETTING_READY_SAMPLE, null, [look()]);
+    await openSheet();
+    fireEvent.click(screen.getByTestId("ae-getting-ready-see"));
+    const field = () => within(screen.getByTestId("ae-progress-sheet")).getByRole("textbox");
+    fireEvent.change(field(), { target: { value: "Bigger pills" } });
+    const list = (item: AeWaitingItem) =>
+      act(() => {
+        const body = { items: [item], counts: {}, total: 1, degraded: [] };
+        client.setQueryData(AE_WAITING_QUERY_KEY, body);
+      });
+    list(look({ getting_ready: undefined, pr: undefined }));
+    expect(await screen.findByTestId("ae-questions")).toHaveTextContent("Look at the new pills");
+    expect(field()).toHaveValue("Bigger pills");
+    // A push while it is typed keeps the card in place, still answerable.
+    list(look());
+    expect(screen.getByTestId("ae-questions")).toHaveTextContent("Look at the new pills");
+    expect(screen.queryByTestId("ae-getting-ready-row")).toBeNull();
+    expect(screen.queryByTestId("ae-q-dismiss")).toBeNull();
+    fireEvent.change(field(), { target: { value: "" } });
+    await waitFor(() => expect(screen.queryByTestId("ae-questions")).toBeNull());
+    expect(aeEarlyReplies.size).toBe(0);
+  });
+
+  it("keeps its line in reach in a chat with no plan", async () => {
+    setup(null, null, [look()]);
+    const bar = await track();
+    expect(bar).toHaveTextContent(/^1 merge getting ready$/);
+    expect(bar).toHaveAccessibleName("1 merge getting ready. Open");
+    fireEvent.click(bar);
+    expect(await screen.findByTestId("ae-getting-ready-row")).toBeInTheDocument();
   });
 
   /** Opens the sheet and presses twice, answered by `answer`; the list then holds `after`. */

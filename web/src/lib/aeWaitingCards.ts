@@ -109,8 +109,9 @@ export interface AeWaitingItem {
    */
   merging?: boolean;
   /**
-   * A merge wait whose checks have not all passed (or a draft), 2026-12-22: listed for the
-   * timeline's quiet line, never counted or on the owner until it is ready or stalls.
+   * A merge wait whose checks have not all passed (or a draft), 2026-12-22, or a look card with
+   * nothing the owner can press yet, which carries `pr` too: listed for the timeline's quiet
+   * line, never counted or on the owner until it is ready or stalls.
    */
   getting_ready?: boolean;
   /** A look card whose yes is in, but nothing has run for a while: the gate stopped. */
@@ -305,13 +306,15 @@ export function aeWaitingForStep(
 
 /**
  * One chat's open question cards and its family chats' (`decide`, `task`, `look`, `vote`,
- * `run`; never a step, a merge, a stopped chat or a look card whose merge is under way), newest
- * first: the newest is the card shown in full.
+ * `run`; never a step, a merge, a stopped chat, or a look card whose merge is under way or that
+ * has nothing to press yet), newest first: the newest is the card shown in full. `typingId`, the
+ * card a reply is being typed for, stays when it stops being pressable (a push while typing).
  */
 export function aeChatQuestions(
   items: readonly AeWaitingItem[] | undefined,
   sessionId: string | null | undefined,
   family?: ReadonlySet<string>,
+  typingId?: string | null,
 ): AeWaitingItem[] {
   if (!items || !sessionId) return [];
   return items
@@ -319,6 +322,7 @@ export function aeChatQuestions(
       (item) =>
         aeWaitingIsOwn(item, sessionId, family) &&
         !item.merging &&
+        (!item.getting_ready || item.id === typingId) &&
         CARD_KINDS.has(item.kind) &&
         aeWaitingIsCard(item),
     )
@@ -736,6 +740,7 @@ export async function aeWaitingCardFor(
       aeWaitingOrder(list.items).find(
         (item) =>
           (aeWaitingIsCard(item) || item.kind === "secret") &&
+          aeWaitsOnOwner(item) &&
           item.session_id === sessionId &&
           item.asked_at * 1000 >= sinceMs,
       ) ?? null

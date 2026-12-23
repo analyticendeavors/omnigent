@@ -766,7 +766,22 @@ export function AeProgressSheet({
   const folds = view !== null && (list || Boolean(handedOff));
   const folded = folds && !unfolded;
   const fixing = aeFixingRows(waiting, sessionId, family, isMaster);
-  const gettingReady = aeGettingReadyRows(waiting, sessionId);
+  // A card a reply is being typed for is still drawn in full, so it has no line as well.
+  const gettingReady = aeGettingReadyRows(waiting, sessionId).filter(
+    ({ item }) => !questions.some((q) => q.id === item.id),
+  );
+  const gettingReadyBox = gettingReady.length > 0 && (
+    <ul aria-label="Merges getting ready" className="mt-1">
+      {gettingReady.map(({ item, pr }) => (
+        <AeGettingReadyRow
+          key={item.id}
+          pr={pr}
+          sessionId={sessionId ?? null}
+          look={item.kind === "look" ? item : null}
+        />
+      ))}
+    </ul>
+  );
   const timeline = view && (
     <>
       {view.plan && <SinceBand seen={seen} nowMs={nowMs} />}
@@ -798,13 +813,7 @@ export function AeProgressSheet({
       )}
       {!view.plan && inboxBox}
       {keptBox}
-      {gettingReady.length > 0 && (
-        <ul aria-label="Merges getting ready" className="mt-1">
-          {gettingReady.map(({ item, pr }) => (
-            <AeGettingReadyRow key={item.id} pr={pr} sessionId={sessionId ?? null} />
-          ))}
-        </ul>
-      )}
+      {gettingReadyBox}
       <Asks view={view} nowMs={nowMs} />
       <Unplaced messages={view.unplaced} />
     </>
@@ -848,6 +857,7 @@ export function AeProgressSheet({
       )}
       {(folded || !view) && inboxBox}
       {(folded || !view) && keptBox}
+      {!view && gettingReadyBox}
       {handedOff}
       {!folded && (folds ? <div id={foldId}>{timeline}</div> : timeline)}
     </div>

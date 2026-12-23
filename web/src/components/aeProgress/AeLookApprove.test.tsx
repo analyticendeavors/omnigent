@@ -673,6 +673,19 @@ describe("AeLookApprove: the owner's own Merge", () => {
     ).toEqual(["card2"]);
   });
 
+  it("reads the pull request again as it comes up, so Merge is never off from an older read", async () => {
+    ownRoutes(prCard());
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+    const running = { allowed: false, reason: "CI is still running." };
+    client.setQueryData(["ae-pr", BOUND.repo, BOUND.number], prCard({ merge: running }));
+    render(
+      <QueryClientProvider client={client}>
+        <AeLookApprove cardId="card1" binding={aeLookBinding(BOUND)!} ownPress="justfile" />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("ae-q-look-own-merge")).toBeEnabled());
+  });
+
   it("says why a merge was refused in a toast when the card went first", async () => {
     const merge = held();
     ownRoutes(prCard());

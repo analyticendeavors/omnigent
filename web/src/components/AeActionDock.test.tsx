@@ -597,6 +597,19 @@ describe("AeActionDock", () => {
     expect(screen.queryByTestId("ae-dock-ready")).toBeNull();
   });
 
+  it("a draft leaves the strip while its chat works, and comes back when it stops", async () => {
+    serve({ 180: card(180, { draft: true, mergeable: { state: "draft", detail: "" } }) });
+    renderDock([`Opened ${url(180)}`]);
+    await screen.findByTestId("ae-dock-ready");
+    // "waiting" is a turn parked on its helpers.
+    for (const sessionStatus of ["running", "waiting"] as const) {
+      act(() => useChatStore.setState({ sessionStatus }));
+      expect(screen.queryByTestId("ae-dock-ready")).toBeNull();
+      act(() => useChatStore.setState({ sessionStatus: "idle" }));
+      expect(screen.getByTestId("ae-dock-ready")).toBeInTheDocument();
+    }
+  });
+
   it("an open pull request still running checks shows its state, then turns into Merge", async () => {
     serve({
       180: card(180, { ci: { state: "pending", passing: 11, failing: 0, pending: 1, total: 12 } }),

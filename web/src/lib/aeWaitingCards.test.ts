@@ -346,6 +346,16 @@ describe("a merge that is not ready yet (2026-12-22)", () => {
     expect(aeCountsBySession({ items: [quiet, other, plain] })).toEqual({ s1: 1 });
   });
 
+  it("takes a look card with nothing to press off the questions, first on its line", () => {
+    const look = item({ id: "c1", kind: "look", pr, getting_ready: true });
+    expect(aeChatQuestions([look], "s1")).toEqual([]);
+    // A reply being typed for it keeps it.
+    expect(aeChatQuestions([look], "s1", undefined, "c1").map((q) => q.id)).toEqual(["c1"]);
+    expect(aeInboxItems([look], null, "s1")).toEqual([]);
+    expect(aeCountsBySession({ items: [look] })).toEqual({});
+    expect(aeGettingReadyRows([quiet, look], "s1").map((r) => r.item.id)).toEqual(["c1"]);
+  });
+
   it("is a quiet line in its own chat only, and not once the yes is in", () => {
     expect(aeGettingReadyRows([quiet, other, plain], "s1").map((r) => r.item.id)).toEqual([
       "prstep:s1:m",

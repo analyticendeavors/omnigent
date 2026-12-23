@@ -179,6 +179,21 @@ export function AeQuestionCards({
   );
 }
 
+/**
+ * Replies begun on a look card opened early from its quiet line (AeGettingReadyRow), by card id:
+ * when it turns ready mid-reply, its full card carries on from these.
+ */
+export const aeEarlyReplies = new Map<string, { text: string; files: File[] }>();
+
+/** Once the full card has its own copy of a begun reply's part, that part is dropped here. */
+function dropEarly(id: string, part: "text" | "files") {
+  const early = aeEarlyReplies.get(id);
+  if (!early) return;
+  const left = part === "text" ? { ...early, text: "" } : { ...early, files: [] };
+  if (left.text || left.files.length > 0) aeEarlyReplies.set(id, left);
+  else aeEarlyReplies.delete(id);
+}
+
 const NO_STEPS: readonly AeWaitingItem[] = [];
 const NO_POPUPS: readonly AeDockQuestion[] = [];
 
@@ -220,7 +235,9 @@ function Section({
   const steps = allSteps.filter((step) => !items.some((item) => item.id === step.id));
   const live = all.find((c) => c.id === selected) ?? null;
   const stale = lastShown.current;
-  const replyHeld = (id: string) => Boolean(drafts[id]?.trim() || attached[id]?.length);
+  const replyOf = (id: string) => drafts[id] ?? aeEarlyReplies.get(id)?.text ?? "";
+  const filesOf = (id: string) => attached[id] ?? aeEarlyReplies.get(id)?.files;
+  const replyHeld = (id: string) => Boolean(replyOf(id).trim() || filesOf(id)?.length);
   const gone = !live && selected !== null && stale?.id === selected && replyHeld(selected);
   const full = live ?? (gone ? stale : (all[0] ?? null));
   const rest = all.filter((item) => item.id !== full?.id);
@@ -264,19 +281,23 @@ function Section({
     );
   }
   const count = all.length + steps.length + (gone ? 1 : 0);
-  const setDraft = (id: string, text: string) =>
+  const setDraft = (id: string, text: string) => {
+    dropEarly(id, "text");
     setDrafts((was) => {
       if (text) return { ...was, [id]: text };
       const { [id]: _dropped, ...others } = was;
       return others;
     });
-  const setFiles = (id: string, files: File[]) =>
+  };
+  const setFiles = (id: string, files: File[]) => {
+    dropEarly(id, "files");
     setAttached((was) => {
       if (files.length > 0) return was[id] === files ? was : { ...was, [id]: files };
       if (!(id in was)) return was;
       const { [id]: _dropped, ...others } = was;
       return others;
     });
+  };
   const dismiss = (id: string) => {
     setDraft(id, "");
     setFiles(id, []);
@@ -307,9 +328,9 @@ function Section({
         item={full}
         gone={gone}
         focus={focusId === full.id}
-        reply={drafts[full.id] ?? ""}
+        reply={replyOf(full.id)}
         onReply={(text) => setDraft(full.id, text)}
-        attached={attached[full.id]}
+        attached={filesOf(full.id)}
         onAttached={(files) => setFiles(full.id, files)}
         onDismiss={() => dismiss(full.id)}
         onJump={() => navigate(full.url)}

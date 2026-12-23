@@ -110,15 +110,19 @@ export function aeMergingRows(
   return aeMergeRows(items, (item) => item.merging === true && item.session_id === sessionId);
 }
 
-/** This chat's merges whose checks have not all passed: the timeline's quiet lines. */
+/**
+ * This chat's merges that are not ready: the timeline's quiet lines. A look card goes before a
+ * merge step on the same pull request, since its line can show the pictures.
+ */
 export function aeGettingReadyRows(
   items: readonly AeWaitingItem[] | undefined,
   sessionId: string | null | undefined,
 ): AeMergingRow[] {
-  return aeMergeRows(
-    items,
+  const quiet = (items ?? []).filter(
     (item) => item.getting_ready === true && !item.merging && item.session_id === sessionId,
   );
+  const looks = quiet.filter((item) => item.kind === "look");
+  return aeMergeRows([...looks, ...quiet.filter((item) => item.kind !== "look")], () => true);
 }
 
 /**

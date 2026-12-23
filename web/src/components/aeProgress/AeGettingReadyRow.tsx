@@ -1,6 +1,8 @@
 // The timeline's quiet line for a merge that is not ready (omnigent-ae, 2026-12-22): its checks
-// have not all passed, or it is a draft, so it is on no one. The owner may still press early.
+// have not all passed, or it is a draft, so it is on no one. The owner may still press early. A look
+// card with nothing to press yet is the same line (2026-12-23), its pictures one click away.
 
+import { useId, useState } from "react";
 import {
   AE_MERGE_FOR_ME_MOVED,
   AE_MERGE_FOR_ME_TAKE_BACK,
@@ -8,11 +10,15 @@ import {
   AE_MERGE_WHEN_GREEN_LABEL,
   type AeMergePr,
   aeGettingReadyText,
+  aeLookEarlyLabel,
   aeMayHaveYes,
   aeMergeForMeAria,
   aeMergeForMeBlocked,
   aeMergeRef,
 } from "@/lib/aeMergeForMe";
+import type { AeWaitingItem } from "@/lib/aeWaitingCards";
+import { useNavigate } from "@/lib/routing";
+import { aeEarlyReplies, QuestionCard } from "./AeQuestionCards";
 import { AeKeptEndedNote, AeMergeYesFailure, useAeMergePress } from "./AeMergeForMe";
 
 const LINK =
@@ -20,10 +26,22 @@ const LINK =
 
 /**
  * "site#3325 is getting ready", its checks and review, and Merge when green: the same press as
- * Merge for me, after which the row reads "merges on its own" with Take it back.
+ * Merge for me, after which the row reads "merges on its own" with Take it back. A look card's
+ * line (`look`) has no such press, which would not count; its link opens the card in place.
  */
-export function AeGettingReadyRow({ pr, sessionId }: { pr: AeMergePr; sessionId: string | null }) {
+export function AeGettingReadyRow({
+  pr,
+  sessionId,
+  look = null,
+}: {
+  pr: AeMergePr;
+  sessionId: string | null;
+  /** The look card that is not ready, when this line stands for one. */
+  look?: AeWaitingItem | null;
+}) {
   const { busy, failure, state, local, cooling, press, takeBack } = useAeMergePress(pr, sessionId);
+  const [shown, setShown] = useState(false);
+  const cardId = useId();
   const text = aeGettingReadyText(pr);
   const off =
     busy || cooling || state === "armed" || !sessionId || aeMergeForMeBlocked(pr) !== null;
@@ -66,7 +84,7 @@ export function AeGettingReadyRow({ pr, sessionId }: { pr: AeMergePr; sessionId:
             <span className="shrink-0 whitespace-nowrap text-muted-foreground">
               {AE_MERGE_STILL_DRAFT}
             </span>
-          ) : (
+          ) : look ? null : (
             <button
               type="button"
               className={LINK}
@@ -78,6 +96,18 @@ export function AeGettingReadyRow({ pr, sessionId }: { pr: AeMergePr; sessionId:
               {AE_MERGE_WHEN_GREEN_LABEL}
             </button>
           )}
+          {look && (
+            <button
+              type="button"
+              className={LINK}
+              aria-expanded={shown}
+              aria-controls={shown ? cardId : undefined}
+              onClick={() => setShown((was) => !was)}
+              data-testid="ae-getting-ready-see"
+            >
+              {aeLookEarlyLabel(shown, look.pictures.length > 0)}
+            </button>
+          )}
         </div>
       </div>
       {state === "moved" && (
@@ -87,6 +117,38 @@ export function AeGettingReadyRow({ pr, sessionId }: { pr: AeMergePr; sessionId:
       )}
       {state === "idle" && <AeKeptEndedNote why={pr.keptEnded} />}
       <AeMergeYesFailure failure={failure} />
+      {look && shown && (
+        <div id={cardId} className="mt-1.5">
+          <EarlyLook item={look} onDone={() => setShown(false)} />
+        </div>
+      )}
     </li>
+  );
+}
+
+/** The look card before it can be pressed: grey, since it is not one of the owner's waits yet. */
+function EarlyLook({ item, onDone }: { item: AeWaitingItem; onDone: () => void }) {
+  const navigate = useNavigate();
+  const [reply, setReply] = useState(() => aeEarlyReplies.get(item.id)?.text ?? "");
+  const keep = (change: Partial<{ text: string; files: File[] }>) => {
+    const next = { ...(aeEarlyReplies.get(item.id) ?? { text: "", files: [] }), ...change };
+    if (next.text || next.files.length > 0) aeEarlyReplies.set(item.id, next);
+    else aeEarlyReplies.delete(item.id);
+  };
+  return (
+    <QuestionCard
+      item={item}
+      neutral
+      reply={reply}
+      onReply={(text) => {
+        setReply(text);
+        keep({ text });
+      }}
+      attached={aeEarlyReplies.get(item.id)?.files}
+      onAttached={(files) => keep({ files })}
+      onDismiss={onDone}
+      onAnswered={onDone}
+      onJump={() => navigate(item.url)}
+    />
   );
 }

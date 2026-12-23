@@ -228,8 +228,8 @@ export function useAeActionDockItems(
   // A deploy this page saw waiting is asked about through its live line, however old the merge.
   const mergedRelease = withCards.filter(
     (pr) =>
-      (aeDockDeployRecent(pr, Date.now(), TRACK_KEEP_MS) ||
-        (pr.card?.state === "merged" && aeDockPrAnchor(pr.repo, pr.number) in track)),
+      aeDockDeployRecent(pr, Date.now(), TRACK_KEEP_MS) ||
+      (pr.card?.state === "merged" && aeDockPrAnchor(pr.repo, pr.number) in track),
   );
   const deployResults = useQueries({
     queries: mergedRelease.map(({ repo, number }) =>
@@ -268,6 +268,13 @@ export function useAeActionDockItems(
 
   const questions = useDockQuestions(sessionId);
   const childPrompts = useDockChildPrompts(sessionId);
+  // "waiting" is a turn parked on its helpers or a background command: still the chat's move.
+  const working = useChatStore(
+    (st) =>
+      Boolean(sessionId) &&
+      st.conversationId === sessionId &&
+      (st.sessionStatus === "running" || st.sessionStatus === "waiting"),
+  );
   const limit = useAeLimitGate(sessionId);
   const compact = useAeCompactSuggestion(sessionId);
   const items = aeDockArrange(
@@ -277,7 +284,7 @@ export function useAeActionDockItems(
       ...(limit.item ? [limit.item] : []),
       ...(compact.item ? [compact.item] : []),
       ...aeDockMerges(withCards),
-      ...aeDockDrafts(withCards),
+      ...aeDockDrafts(withCards, working),
       ...aeDockWaiting(withCards),
       ...aeDockDeploys(withCards, deploys, track, dismissedDeploys, now),
     ],

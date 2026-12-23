@@ -7,7 +7,7 @@ import { aeCompactTokens } from "@/lib/aeCompactSuggestion";
 import { type AeAccountChoice, type AeLimitGate, aeLimitGateShort } from "@/lib/aeLimitGate";
 import type { AePrDeploy } from "@/lib/aePrDeploy";
 import { type AePrReceipt, aePrReceipt } from "@/lib/aePrReceipt";
-import { type AePrCard, aeCiText, aeReadyToMerge, parseAePrUrl } from "@/lib/aePrs";
+import { type AePrCard, aeCiText, aePrConflicts, aeReadyToMerge, parseAePrUrl } from "@/lib/aePrs";
 import { aeSplitReading } from "@/lib/aeReadFirst";
 
 export type AeDockKind =
@@ -255,11 +255,16 @@ export function aeDockMerges(prs: readonly AeDockPr[]): AeDockMerge[] {
   return items;
 }
 
-/** The tracked open draft pull requests, lowest number first. */
-export function aeDockDrafts(prs: readonly AeDockPr[]): AeDockDraft[] {
+/**
+ * The tracked open draft pull requests, lowest number first. While the chat works (`working`),
+ * marking one ready is its own next step, so a draft is not listed; one with conflicts is, for
+ * its Fix conflicts.
+ */
+export function aeDockDrafts(prs: readonly AeDockPr[], working = false): AeDockDraft[] {
   const items: AeDockDraft[] = [];
   prs.forEach((pr, order) => {
     if (pr.card?.state !== "open" || !pr.card.draft) return;
+    if (working && !aePrConflicts(pr.card)) return;
     const anchor = aeDockPrAnchor(pr.repo, pr.number);
     items.push({ kind: "draft", key: `draft:${anchor}`, anchor, order, ...pr, card: pr.card });
   });

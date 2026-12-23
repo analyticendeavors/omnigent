@@ -39,6 +39,8 @@ export function AeLookOwnMerge({
     queryKey: ["ae-pr", binding.repo, binding.number],
     queryFn: () => fetchAePrCard(binding.repo, binding.number),
     refetchInterval: AE_PR_POLL_MS,
+    // The card comes up when the server sees Merge can be pressed; an older read would show it off.
+    refetchOnMount: "always",
     retry: false,
   });
   const card = query.data;

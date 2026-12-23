@@ -49,6 +49,8 @@ export interface AeMergePr {
   /** Why the last held press ended without a yes, else null. */
   keptEnded: AeKeptEnded | null;
   lookApproved: boolean | null;
+  /** Why GitHub would refuse a merge now (behind its base, conflicts), on a look card's facts. */
+  refused: string | null;
 }
 
 export type AeKeptEnded = "changed" | "unconfirmed";
@@ -79,6 +81,9 @@ const AE_GITHUB_UNAVAILABLE = "github_unavailable";
 /** The quiet line of a merge that is not ready (2026-12-22): its press, or why there is none. */
 export const AE_MERGE_WHEN_GREEN_LABEL = "Merge when green";
 export const AE_MERGE_STILL_DRAFT = "still a draft";
+/** A quiet look card's link, by whether the card draws pictures. */
+export const aeLookEarlyLabel = (open: boolean, pictures: boolean) =>
+  open ? "Close" : pictures ? "See the pictures" : "See the card";
 /** Why a press held through GitHub's limit came back to the owner without a yes. */
 export const AE_KEPT_ENDED_TEXT: Record<AeKeptEnded, string> = {
   changed: "The pull request changed while GitHub was over its limit, so your press was cancelled.",
@@ -143,6 +148,7 @@ export function aeMergePr(raw: unknown): AeMergePr | null {
     kept: keptOf(body.kept),
     keptEnded: aeKeptEnded(body.kept_ended),
     lookApproved: flag(body.look_approved),
+    refused: typeof body.refused === "string" && body.refused ? body.refused : null,
   };
 }
 
@@ -282,11 +288,19 @@ export function aeMergingText(
   return { title: `#${pr.number} merges on its own`, detail: parts.join(" · ") };
 }
 
-/** The quiet line's words: "acme/site#3325" cut to "site#3325", and "checks 6 of 8, review recorded". */
+/**
+ * The quiet line's words: "acme/site#3325" cut to "site#3325", and "checks 6 of 8, review
+ * recorded", or once every check passed, why GitHub still would not merge it.
+ */
 export function aeGettingReadyText(pr: AeMergePr): { name: string; detail: string } {
-  const { checks, review } = aeMergeFacts(pr);
-  return { name: `${pr.repo.split("/")[1]}#${pr.number}`, detail: `${checks}, ${review}` };
+  const { checks, checksTone, review } = aeMergeFacts(pr);
+  const why = checksTone === "pass" ? pr.refused : null;
+  return { name: `${pr.repo.split("/")[1]}#${pr.number}`, detail: why ?? `${checks}, ${review}` };
 }
+
+/** The dock's bar in a chat with no plan: "1 merge getting ready". */
+export const aeGettingReadyCountText = (merges: number) =>
+  `${merges} ${merges === 1 ? "merge" : "merges"} getting ready`;
 
 /** The machine finish's right side while merges wait only on checks: "when 4 checks pass". */
 export function aeMergingWhen(
