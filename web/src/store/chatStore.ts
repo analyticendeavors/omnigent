@@ -235,8 +235,11 @@ export interface SendOptions {
    * belongs to their own surface (a toast + resetting the side-chat tab), not the
    * parent transcript/composer. The optimistic bubble is still rolled back and
    * status still settles.
+   *
+   * [ae] `why`: "denied" by a policy, or "unanswered" when the POST ended without a clear no, so
+   * the server may have the message.
    */
-  onError?: (message: string) => void;
+  onError?: (message: string, why?: "denied" | "unanswered") => void;
   /** Called once the server has accepted the message (not when policy denies it). */
   onPosted?: () => void;
   /** [ae] The session limit asked: the server saved the message, so it is not sent yet. */
@@ -2111,7 +2114,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     if (target === undefined || agentId === null) return;
     if (target.command === "compact" && rejectBusyCompact(target.conversationId)) return;
     // Remove BEFORE the POST so a concurrent flush can't also send it.
-    const aeSendEnded = aeQueueSendStarts(target);
+    const aeSendEnded = aeQueueSendStarts(target, s.queuedMessages);
     setActive({ queuedMessages: s.queuedMessages.filter((m) => m.queueId !== queueId) });
     void s.send(target.text, agentId, target.files, queuedSendOptions(target)).finally(aeSendEnded);
   },
@@ -2133,7 +2136,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     const batch = compactIndex < 0 ? own : own.slice(0, compactIndex);
     if (batch.some((m) => (m.agentId ?? s.boundAgentId) === null)) return;
     const batchOrder = new Map(batch.map((m, index) => [m.queueId, index]));
-    const aeSendEnded = new Map(batch.map((m) => [m, aeQueueSendStarts(m)]));
+    const aeSendEnded = new Map(batch.map((m) => [m, aeQueueSendStarts(m, s.queuedMessages)]));
     // Remove BEFORE the POSTs so a concurrent flush can't also send one.
     setActive({
       queuedMessages: s.queuedMessages.filter((m) => !batchOrder.has(m.queueId)),
@@ -2190,7 +2193,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     const head = aeNextToSend(s.queuedMessages, s.conversationId);
     if (head === undefined || head.requiresRetry) return;
     // Remove it BEFORE the POST so a re-entrant flush can't double-send.
-    const aeSendEnded = aeQueueSendStarts(head);
+    const aeSendEnded = aeQueueSendStarts(head, get().queuedMessages);
     setActive({ queuedMessages: s.queuedMessages.filter((m) => m.queueId !== head.queueId) });
     void s
       .send(head.text, head.agentId ?? s.boundAgentId, head.files, queuedSendOptions(head))
@@ -2271,7 +2274,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       // The status read before this send is spent: the next line waits for a fresh idle.
       aeForgetFetchedStatus(conversationId);
       if (head.aeAction) aeActionSending(head.aeAction);
-      const aeSendEnded = aeQueueSendStarts(head);
+      const aeSendEnded = aeQueueSendStarts(head, get().queuedMessages);
       setActive((st) => ({
         queuedMessages: st.queuedMessages.filter((m) => m.queueId !== head.queueId),
       }));
@@ -2336,7 +2339,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
         // Refused by a policy, and nobody is looking at that chat: keep the line, and say so.
         if (posted.denied) {
           requeue({ ...head, requiresRetry: true });
-          showToast(aeDeniedText(head.text));
+          showToast(aeDeniedText(head.text), { duration: 0 });
         }
         if (!head.aeAction) return;
         if (posted.denied || posted.held) aeActionNotSent(head.aeAction);
@@ -2349,8 +2352,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
             Date.now() + BACKGROUND_FLUSH_COOLDOWN_MS,
           );
           // A reload aborts the POST and lands here too, so only a coded refusal is a clear no.
-          const refused = err instanceof ApiError && err.code !== null;
-          requeue(posting && !refused ? { ...head, aeMayHaveArrived: true } : head);
+          requeue(posting && !aeClearNo(err) ? { ...head, aeMayHaveArrived: true } : head);
         })
         .finally(() => {
           backgroundFlushInFlight.delete(conversationId);
@@ -2564,6 +2566,8 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     // `enterSendChain`), so a stalled prior send can't queue this one forever.
     const { waitForPrior, rekey, releaseSend } = enterSendChain(submitConversationId);
 
+    // [ae] True once the POST went out: a failure from then on may still have arrived.
+    let aePosting = false;
     // The session this send actually posts to, once resolved. Read in the
     // catch to decide whether a failure may touch the active session's UI.
     let postedSessionId: string | null = null;
@@ -2596,6 +2600,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       if (compacts) {
         // Compact controls emit turn status edges, but no user
         // message acknowledgement. Keep the send latch without a pending bubble.
+        aePosting = true;
         await postEvent(sessionId, { type: "compact", data: {} });
         queryClient?.invalidateQueries({ queryKey: ["conversations"] });
         return;
@@ -2641,6 +2646,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
         }));
         initialDispatched = true;
       }
+      aePosting = true;
       const postResult = await postEvent(sessionId, {
         type: "message",
         data: {
@@ -2655,7 +2661,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       // bubble. Settle local state from the POST response instead of
       // depending on the live stream being connected.
       if (postResult.denied) {
-        opts?.onError?.("Message was denied by policy.");
+        opts?.onError?.("Message was denied by policy.", "denied");
         // Target the session this send posted to: the user may have navigated
         // away while the POST was open, and settling the VISIBLE conversation
         // would clobber an unrelated chat's composer state.
@@ -2737,7 +2743,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       // block in the parent transcript. The bubble rollback + status settle still
       // run so the parent isn't left mid-send.
       const callerHandlesError = opts?.onError !== undefined;
-      opts?.onError?.(message);
+      opts?.onError?.(message, aePosting && !aeClearNo(err) ? "unanswered" : undefined);
       // Hand the failed message back to the composer so the user can retry it —
       // a failed send has no server-side record, so nothing else would restore
       // it. Keyed by the session it was meant for, so it lands in the right
@@ -3647,6 +3653,9 @@ function rejectBusyCompact(conversationId: string | null): boolean {
   return true;
 }
 
+/** [ae] The server answered with a coded refusal; a reload's abort or a proxy page is no answer. */
+const aeClearNo = (err: unknown): boolean => err instanceof ApiError && err.code !== null;
+
 function queuedSendOptions(
   message: QueuedMessage,
   batchOrder?: ReadonlyMap<string, number>,
@@ -3666,8 +3675,12 @@ function queuedSendOptions(
           onHeld: () => aeActionNotSent(action),
         }
       : {}),
-    onError: (error) => {
+    onError: (error, why) => {
       if (action) aeActionNotSent(action);
+      // The refusal is written in its own chat; say it here when another one is on screen.
+      if (why === "denied" && useChatStore.getState().conversationId !== message.conversationId) {
+        showToast(aeDeniedText(message.text), { duration: 0 });
+      }
       setActive((s) => {
         if (s.queuedMessages.some((m) => m.queueId === message.queueId)) return {};
         // Keep failed sends in batch order, ahead of newly queued messages.
@@ -3681,7 +3694,12 @@ function queuedSendOptions(
         return {
           queuedMessages: [
             ...s.queuedMessages.slice(0, at),
-            { ...message, stableId, requiresRetry: true },
+            {
+              ...message,
+              stableId,
+              requiresRetry: true,
+              ...(why === "unanswered" ? { aeMayHaveArrived: true } : {}),
+            },
             ...s.queuedMessages.slice(at),
           ],
         };

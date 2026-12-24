@@ -3135,7 +3135,7 @@ describe("chatStore — send (first-send ordering)", () => {
 
     const onError = vi.fn();
     await useChatStore.getState().send("blocked by policy", "agent_xyz", undefined, { onError });
-    expect(onError).toHaveBeenCalledWith("Message was denied by policy.");
+    expect(onError).toHaveBeenCalledWith("Message was denied by policy.", "denied");
 
     const state = useChatStore.getState();
     // A denied INPUT policy does not persist the user message, so no
@@ -3147,6 +3147,57 @@ describe("chatStore — send (first-send ordering)", () => {
     // sidebar row running without a server turn to finish it.
     expect(state.status).toBe("idle");
     expect(state.sessionStatus).toBe("idle");
+  });
+
+  it.each([
+    ["a lost answer", () => Promise.reject(new TypeError("Failed to fetch")), true, 0],
+    [
+      "a coded refusal",
+      () =>
+        mockResponse(
+          { error: { code: "runner_unavailable", message: "No runner" } },
+          { ok: false, status: 409 },
+        ),
+      undefined,
+      0,
+    ],
+    [
+      "a denial, another chat on screen",
+      () => {
+        useChatStore.setState({ conversationId: "conv_other" });
+        return mockResponse({ queued: false, denied: true });
+      },
+      undefined,
+      1,
+    ],
+    ["a denial on screen", () => mockResponse({ queued: false, denied: true }), undefined, 0],
+  ])("keeps a line sent with Send now for Retry after %s", async (_name, answer, may, notices) => {
+    seedSession("conv_existing");
+    useChatStore.setState({
+      conversationId: "conv_existing",
+      boundAgentId: "agent_xyz",
+      status: "idle",
+      sessionStatus: "idle",
+      queuedMessages: [{ queueId: "q_1", text: "line", conversationId: "conv_existing" }],
+    });
+    fetchMock.mockImplementation((input, init) =>
+      String(input).endsWith("/v1/sessions/conv_existing/events")
+        ? answer()
+        : defaultFetchHandler(input, init),
+    );
+    const toasts: string[] = [];
+    const listen = (event: Event) => toasts.push(String((event as CustomEvent).detail.content));
+    window.addEventListener("omnigent:toast", listen);
+    useChatStore.getState().steerMessage("q_1");
+    await vi.waitFor(() => expect(aeQueueSending()).toEqual([]));
+    window.removeEventListener("omnigent:toast", listen);
+
+    expect(
+      useChatStore.getState().queuedMessages.map((m) => [m.requiresRetry, m.aeMayHaveArrived]),
+    ).toEqual([[true, may]]);
+    expect(toasts.filter((t) => t.startsWith("Not sent, a policy blocked it"))).toHaveLength(
+      notices,
+    );
   });
 
   it("does not settle a later active chat when an old denied send resolves after navigation", async () => {
@@ -17158,7 +17209,7 @@ describe("chatStore — client-side message queue", () => {
         ).toHaveLength(2);
       });
       expect(useChatStore.getState().queuedMessages).toEqual([
-        ...original.map((message) => ({ ...message, requiresRetry: true })),
+        ...original.map((message) => ({ ...message, requiresRetry: true, aeMayHaveArrived: true })),
         expect.objectContaining({ text: "newer draft" }),
       ]);
       expect(useChatStore.getState().queuedMessages[0]!.files![0]).toBe(file);
@@ -17225,7 +17276,7 @@ describe("chatStore — client-side message queue", () => {
         useChatStore.getState().steerAllQueuedMessages("conv_abc");
         await vi.waitFor(() => expect(posted).toContain("third"));
         expect(useChatStore.getState().queuedMessages).toEqual([
-          { ...failed, requiresRetry: true },
+          { ...failed, requiresRetry: true, ...(phase === "post" ? { aeMayHaveArrived: true } : {}) },
         ]);
         expect(useChatStore.getState().failedSendDraft).toBeNull();
       },
@@ -17254,7 +17305,7 @@ describe("chatStore — client-side message queue", () => {
       failPost!();
       await vi.waitFor(() => expect(useChatStore.getState().queuedMessages).toHaveLength(2));
       expect(useChatStore.getState().queuedMessages).toEqual(
-        original.map((message) => ({ ...message, requiresRetry: true })),
+        original.map((message) => ({ ...message, requiresRetry: true, aeMayHaveArrived: true })),
       );
       expect(useChatStore.getState().conversationId).toBe("conv_other");
       expect(useChatStore.getState().blocks.filter((block) => block.type === "error")).toEqual([]);

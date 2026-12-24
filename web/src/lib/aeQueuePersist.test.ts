@@ -506,10 +506,30 @@ describe("a note being sent", () => {
       ["b", "sid_b", undefined],
     ]);
     expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toContain("1 was being sent as the page reloaded and may have arrived");
-    // A second reload keeps the Retry, and no longer calls it on its way.
-    expect(stored()[0]).toMatchObject({ requiresRetry: true });
-    expect(stored()[0]).not.toHaveProperty("sending");
+    expect(toasts[0]).toContain("1 was being sent and may have arrived");
+    expect(toasts[0]).not.toContain("already waiting");
+    // A second reload says it again, until the Retry got an answer.
+    expect(stored()[0]).toMatchObject({ requiresRetry: true, sending: true });
+  });
+
+  it("keeps the order of a batch when an earlier line failed and a later one is on its way", async () => {
+    const ends: (() => void)[] = [];
+    send.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          ends.push(resolve);
+        }),
+    );
+    await install();
+    setChat({ sessionStatus: "idle", queuedMessages: [line(1), line(2), line(3)] });
+    useChatStore.getState().steerAllQueuedMessages(CONV);
+    useChatStore.setState({ queuedMessages: [{ ...line(1), requiresRetry: true }] });
+    ends[0]!();
+    await tick();
+    expect(stored().map((e) => e.text)).toEqual(["note 1", "note 2", "note 3"]);
+    ends.slice(1).forEach((end) => end());
+    await tick();
+    expect(stored().map((e) => e.text)).toEqual(["note 1"]);
   });
 
   it("stays marked when its send ended without an answer and it waits in the queue", async () => {

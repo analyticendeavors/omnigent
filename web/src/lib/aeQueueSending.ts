@@ -8,11 +8,26 @@
 
 import type { QueuedMessage } from "@/store/chatStore";
 
-const sending = new Set<QueuedMessage>();
+/** Each line on its way, with the ids of the lines that were ahead of it. */
+const sending = new Map<QueuedMessage, ReadonlySet<string>>();
 let onChange: (() => void) | null = null;
 
 /** The queued messages whose send has no answer yet, oldest first. */
-export const aeQueueSending = (): readonly QueuedMessage[] => [...sending];
+export const aeQueueSending = (): readonly QueuedMessage[] => [...sending.keys()];
+
+/** `queue` with the lines on their way back in their places, for the stored copy. */
+export function aeQueueWithSending(
+  queue: readonly QueuedMessage[],
+): { message: QueuedMessage; sending: boolean }[] {
+  const all = queue.map((message) => ({ message, sending: false }));
+  for (const [message, ahead] of sending) {
+    if (all.some((line) => line.message.queueId === message.queueId)) continue;
+    let at = all.length;
+    while (at > 0 && !ahead.has(all[at - 1]!.message.queueId)) at -= 1;
+    all.splice(at, 0, { message, sending: true });
+  }
+  return all;
+}
 
 /** Called after a send ended, so the stored copy drops its line. */
 export function aeOnQueueSendingChange(listener: (() => void) | null): void {
@@ -20,11 +35,15 @@ export function aeOnQueueSendingChange(listener: (() => void) | null): void {
 }
 
 /**
- * List `message` as on its way. Call it before the message leaves the queue, and the result once
- * its send ended and a failed one is back in the queue.
+ * List `message` as on its way. Call it with the queue the message is still in, and the result
+ * once its send ended and a failed one is back in the queue.
  */
-export function aeQueueSendStarts(message: QueuedMessage): () => void {
-  sending.add(message);
+export function aeQueueSendStarts(
+  message: QueuedMessage,
+  queue: readonly QueuedMessage[],
+): () => void {
+  const place = queue.findIndex((m) => m.queueId === message.queueId);
+  sending.set(message, new Set(queue.slice(0, Math.max(place, 0)).map((m) => m.queueId)));
   return () => {
     if (sending.delete(message)) onChange?.();
   };

@@ -28,7 +28,7 @@ import { getCurrentUserId, resolveIdentity } from "@/lib/identity";
 import { randomUUID } from "@/lib/randomUUID";
 import { readComposerDraft } from "@/lib/replyDraft";
 import { type AeQueuedAction, aeReadQueuedAction } from "@/lib/aeQueuedActions";
-import { aeOnQueueSendingChange, aeQueueSending } from "@/lib/aeQueueSending";
+import { aeOnQueueSendingChange, aeQueueWithSending } from "@/lib/aeQueueSending";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { useChatStore, type QueuedMessage } from "@/store/chatStore";
 
@@ -199,21 +199,16 @@ function toStored(message: QueuedMessage, now: number): StoredEntry {
 /** Write the queue (plus notes still waiting or carried) to storage, now. */
 function writeQueue(queue: readonly QueuedMessage[]): void {
   const now = Date.now();
-  const live = queue.filter((m) => !isTempConvId(m.conversationId));
+  const live = aeQueueWithSending(queue).filter((l) => !isTempConvId(l.message.conversationId));
   // A note that left the queue gets a fresh first-seen time if it ever comes back.
-  const liveKeys = new Set(live.map(noteKey));
-  const sending = aeQueueSending().filter(
-    (m) => !isTempConvId(m.conversationId) && !liveKeys.has(noteKey(m)),
-  );
-  for (const m of sending) liveKeys.add(noteKey(m));
+  const liveKeys = new Set(live.map((l) => noteKey(l.message)));
   for (const key of firstSeen.keys()) {
     if (!liveKeys.has(key)) firstSeen.delete(key);
   }
   const candidates: StoredEntry[] = [
     ...pendingEntries,
     ...carriedEntries,
-    ...sending.map((m) => ({ ...toStored(m, now), sending: true })),
-    ...live.map((m) => toStored(m, now)),
+    ...live.map((l) => ({ ...toStored(l.message, now), ...(l.sending ? { sending: true } : {}) })),
   ];
   // Notes already stored always stay; new ones join only while there is room.
   let room = AE_QUEUE_MAX_STORED - candidates.filter((e) => persistedKeys.has(noteKey(e))).length;
@@ -399,6 +394,8 @@ async function restore(): Promise<void> {
     else if (hasFiles) {
       withFiles += 1;
       if (CARD_LINE.test(entry.text)) cardFiles += 1;
+    } else if (entry.sending === true) {
+      // Named by its own reason alone.
     } else if (old) tooOld += 1;
     else if (ownerUnknown) unknownOwner += 1;
     else if (entry.requiresRetry === true) wasRetry += 1;
@@ -412,6 +409,7 @@ async function restore(): Promise<void> {
       ...(entry.replyDraft !== undefined ? { replyDraft: entry.replyDraft } : {}),
       ...(entry.aeAction !== undefined ? { aeAction: entry.aeAction } : {}),
       ...(sendsItself ? {} : { requiresRetry: true }),
+      ...(entry.sending === true ? { aeMayHaveArrived: true } : {}),
     });
   }
 
@@ -456,7 +454,7 @@ async function restore(): Promise<void> {
   const reasons: string[] = [];
   if (wasSending > 0)
     reasons.push(
-      `${plural(wasSending, "was", "were")} being sent as the page reloaded and may have arrived ` +
+      `${plural(wasSending, "was", "were")} being sent and may have arrived ` +
         "(look in the chat first)",
     );
   if (ownership === "no-locks") {
@@ -481,6 +479,8 @@ async function restore(): Promise<void> {
   showToast(
     `${plural(restored.length, "queued note came", "queued notes came")} back after the reload. ` +
       `${plural(heldBack, "waits", "wait")} for Retry: ${reasons.join("; ")}.`,
+    // Retrying one that arrived runs it twice, so that notice stays until it is closed.
+    wasSending > 0 ? { duration: 0 } : undefined,
   );
 }
 
