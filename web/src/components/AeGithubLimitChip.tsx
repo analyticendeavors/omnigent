@@ -14,7 +14,12 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { aeGithubLimitText, aeGithubPercent, useAeGithubLimit } from "@/lib/aeGithubLimit";
+import {
+  aeGithubLimitNumbers,
+  aeGithubLimitText,
+  aeGithubPercent,
+  useAeGithubLimit,
+} from "@/lib/aeGithubLimit";
 import { cn } from "@/lib/utils";
 
 /** GitHub's cat as an outline; lucide dropped its brand icons. */
@@ -66,10 +71,7 @@ export function AeGithubLimitChip() {
           <PopoverTitle>{title}</PopoverTitle>
           <PopoverDescription>{aeGithubLimitText(state)}</PopoverDescription>
         </PopoverHeader>
-        <p className="text-xs text-muted-foreground tabular-nums">
-          {state.used.toLocaleString()} of {state.limit.toLocaleString()} calls used this hour,
-          shared by every chat.
-        </p>
+        <p className="text-xs text-muted-foreground tabular-nums">{aeGithubLimitNumbers(state)}</p>
       </PopoverContent>
     </Popover>
   );
