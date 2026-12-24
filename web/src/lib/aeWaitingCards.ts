@@ -36,6 +36,7 @@ export type AeWaitingKind =
   | "prompt"
   | "stuck"
   | "secret"
+  | "access"
   | "rabbit"
   | "start";
 
@@ -203,6 +204,7 @@ export const AE_WAITING_KIND_LABEL: Record<AeWaitingKind, string> = {
   prompt: "POP-UP",
   stuck: "STUCK",
   secret: "SECRET",
+  access: "ACCESS",
   rabbit: "CHECK",
   start: "START",
   merge: "MERGE",
@@ -219,6 +221,7 @@ const CARD_ORDER: Record<string, number> = { decide: 0, vote: 1, run: 2, task: 3
 // A `conflict:` item is a pull request's state, never a card: nothing answers or clears it.
 // A pop-up (`prompt:`) or a chat whose pop-up is gone (`stuck:`) is answered in its chat, never as a card.
 // A secret request (`secret:`) is answered in the vault card of its chat and nowhere else.
+// An access request (`access:`) the same, in the access card.
 // A rabbit hole check (`rabbit:`) is answered by its own card's buttons, a start card (`start:`) too.
 const PREFIXES = [
   "step:",
@@ -229,6 +232,7 @@ const PREFIXES = [
   "prompt:",
   "stuck:",
   "secret:",
+  "access:",
   "rabbit:",
   "start:",
 ];
@@ -739,7 +743,7 @@ export async function aeWaitingCardFor(
     return (
       aeWaitingOrder(list.items).find(
         (item) =>
-          (aeWaitingIsCard(item) || item.kind === "secret") &&
+          (aeWaitingIsCard(item) || item.kind === "secret" || item.kind === "access") &&
           aeWaitsOnOwner(item) &&
           item.session_id === sessionId &&
           item.asked_at * 1000 >= sinceMs,

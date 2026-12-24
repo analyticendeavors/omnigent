@@ -106,6 +106,17 @@ describe("aeWaitingCards", () => {
     expect((await aeWaitingCardFor(new QueryClient(), "s1"))?.id).toBe("secret:x");
   });
 
+  it("finds a chat's access request for its notification, and never calls it a card", async () => {
+    const access = item({ id: "access:x", kind: "access", session_id: "s1" });
+    expect(aeWaitingIsCard(access)).toBe(false);
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ items: [access], counts: {}, total: 1, degraded: [] }),
+    });
+    expect((await aeWaitingCardFor(new QueryClient(), "s1"))?.id).toBe("access:x");
+  });
+
   it("finds only a card asked since the chat started running (review round 1)", async () => {
     const items = [
       item({ id: "card_old", session_id: "s1", asked_at: 100 }),

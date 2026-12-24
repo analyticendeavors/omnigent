@@ -554,6 +554,24 @@ describe("a secret request in the inbox", () => {
   });
 });
 
+describe("an access request in the inbox", () => {
+  it("only leads to its card: no answer, no x", () => {
+    const access = item({
+      id: "access:r1",
+      kind: "access",
+      text: "Restart example-app",
+      choices: [],
+      session_id: "s1",
+    });
+    renderInbox([access], "elsewhere");
+    const at = within(row("access:r1"));
+    expect(at.getAllByRole("button").map((b) => b.textContent)).toEqual(["Open chat ›"]);
+    expect(at.queryByRole("link")).toBeNull();
+    fireEvent.click(at.getByRole("button"));
+    expect(navigateMock).toHaveBeenCalledWith("/c/s1");
+  });
+});
+
 describe("a rabbit hole check in the inbox", () => {
   const check = () =>
     item({

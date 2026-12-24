@@ -65,6 +65,7 @@ import {
   AE_EXPLAIN,
   AE_EXPLAIN_Q,
 } from "@/lib/aeButtonLook";
+import { aeOpenAccessCard } from "@/lib/aeAccessRequest";
 import { aeOpenSecretCard } from "@/lib/aeSecretRequest";
 import { AeFixConflicts } from "@/components/aeProgress/AeFixConflicts";
 import { AeStoppedRow } from "@/components/aeProgress/AeStoppedRow";
@@ -128,7 +129,8 @@ function KindButtons({
   if (item.kind === "prompt" || item.kind === "stuck" || item.kind === "start") {
     return <PromptActions item={item} here={here} />;
   }
-  if (item.kind === "secret") return <SecretActions item={item} here={here} />;
+  if (item.kind === "secret" || item.kind === "access")
+    return <SecretActions item={item} here={here} />;
   if (item.kind === "rabbit") return <RabbitActions item={item} here={here} />;
   if (item.kind === "conflict") {
     return (
@@ -506,6 +508,7 @@ export function AeWaitingRow({
     !box &&
     (isStep(item) ||
       item.kind === "secret" ||
+      item.kind === "access" ||
       item.kind === "rabbit" ||
       item.kind === "start" ||
       (item.kind === "task" && item.choices.length === 0));
@@ -577,9 +580,10 @@ export function AeWaitingRow({
             {buttons}
             {since}
             {x}
-            {item.url && item.kind !== "secret" && item.kind !== "rabbit" && (
-              <RowJump item={item} />
-            )}
+            {item.url &&
+              item.kind !== "secret" &&
+              item.kind !== "access" &&
+              item.kind !== "rabbit" && <RowJump item={item} />}
           </div>
         </article>
       </li>
@@ -750,7 +754,7 @@ function PromptActions({ item, here }: { item: AeWaitingItem; here: string | nul
   );
 }
 
-/** A key is pasted only in its own card: the row scrolls to it, or opens the chat that holds it. */
+/** A key or an access request is answered only in its own card: the row leads to it. */
 function SecretActions({ item, here }: { item: AeWaitingItem; here: string | null }) {
   const navigate = useNavigate();
   if (!item.session_id) return null;
@@ -760,7 +764,7 @@ function SecretActions({ item, here }: { item: AeWaitingItem; here: string | nul
       type="button"
       className={OTHER_BTN}
       onClick={() => {
-        aeOpenSecretCard(item);
+        (item.kind === "access" ? aeOpenAccessCard : aeOpenSecretCard)(item);
         if (!inThisChat) navigate(`/c/${encodeURIComponent(item.session_id!)}`);
       }}
       data-ae-closes-tray=""

@@ -1,0 +1,338 @@
+/* The access card (omnigent-ae, 2026-12-24): a lime ticket whose stub holds the ring. Its own
+   colours in both themes, so a custom palette cannot take its text under 4.5:1 or its edges under
+   3:1. It lays itself out by its own width: the stub beside the words, or above them from 600 px
+   down. */
+.ae-access-box {
+  --ae-a-ink: #18181b;
+  --ae-a-bg: #fbfef2;
+  --ae-a-line: #769b09;
+  --ae-a-icon: #567306;
+  --ae-a-bad: #b42318;
+  --ae-a-ring: #3f5500;
+  width: 100%;
+  container-type: inline-size;
+}
+.dark .ae-access-box {
+  --ae-a-ink: #f3f5fa;
+  --ae-a-bg: #171c12;
+  --ae-a-line: #a3d414;
+  --ae-a-icon: #c6f135;
+  --ae-a-bad: #ff9d94;
+  --ae-a-ring: #e4ff8a;
+}
+.ae-access {
+  display: flex;
+  overflow: hidden;
+  border: 1.5px solid var(--ae-a-line);
+  border-radius: 12px;
+  background: var(--ae-a-bg);
+  color: var(--ae-a-ink);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.ae-access:focus-visible {
+  outline: 2px solid var(--ae-a-ring);
+  outline-offset: 2px;
+}
+.ae-access svg,
+.ae-access-ended svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ae-access-stub {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 92px;
+  border-right: 2px dashed #171c12;
+  background: #c6f135;
+  color: #141a04;
+}
+.ae-access[data-state="active"] .ae-access-stub {
+  flex-direction: row;
+  width: 148px;
+}
+.ae-access-label {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ae-access-label span {
+  display: block;
+}
+.ae-access[data-state="active"] .ae-access-label {
+  text-align: left;
+}
+.ae-access-ring {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+.ae-access-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ae-access-ring circle {
+  fill: none;
+  stroke-width: 5;
+}
+.ae-access-track {
+  stroke: rgba(20, 26, 4, 0.18);
+}
+.ae-access-arc {
+  stroke: #141a04;
+}
+.ae-access-ring b {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font:
+    700 15px ui-monospace,
+    monospace;
+}
+.ae-access[data-state="running"] .ae-access-ring svg {
+  animation: ae-access-turn 2.4s linear infinite;
+}
+@keyframes ae-access-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ae-access-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+}
+.ae-access-main :is(p, dl, dd) {
+  margin: 0;
+}
+.ae-access h3 {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.ae-access-name {
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+.ae-access-why {
+  font-size: 13px;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+.ae-access-why b {
+  font-weight: 600;
+}
+.ae-access-more {
+  position: relative;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ae-access-more::after {
+  position: absolute;
+  inset: -13px -6px;
+  content: "";
+}
+.ae-access-facts {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  gap: 8px;
+  padding: 4px 0;
+}
+.ae-access-facts > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: rgba(163, 212, 20, 0.13);
+}
+.ae-access-facts svg {
+  color: var(--ae-a-icon);
+}
+.ae-access-facts span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ae-access-facts dt {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+.ae-access-facts dd {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ae-access-note {
+  display: flex;
+  gap: 7px;
+  font-size: 12.5px;
+  opacity: 0.85;
+}
+.ae-access-note svg {
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+}
+.ae-access-error {
+  color: var(--ae-a-bad);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ae-access-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.ae-access-when {
+  flex: 1 1 180px;
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.72;
+}
+.ae-access-buttons {
+  display: flex;
+  gap: 8px;
+}
+.ae-access-buttons button {
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 0 13px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ae-access button:focus-visible {
+  outline: 2px solid var(--ae-a-ring);
+  outline-offset: 2px;
+}
+.ae-access-buttons button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.ae-access-buttons .ae-access-go {
+  background: #c6f135;
+  color: #141a04;
+}
+:root:not(.dark) .ae-access-buttons .ae-access-go {
+  border-color: var(--ae-a-line);
+}
+.ae-access-go:hover:enabled {
+  background: #b5df25;
+}
+.ae-access-buttons .ae-access-no {
+  border-color: #8a9472;
+}
+.ae-access-no:hover:enabled {
+  background: rgba(163, 212, 20, 0.13);
+}
+.ae-access-ended {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.625;
+}
+.ae-access-ended span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ae-access-ended b {
+  color: var(--foreground);
+  font-weight: 600;
+}
+@container (max-width: 600px) {
+  .ae-access {
+    flex-direction: column;
+  }
+  .ae-access-stub,
+  .ae-access[data-state="active"] .ae-access-stub {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    border-right: 0;
+    border-bottom: 2px dashed #171c12;
+    padding: 7px 16px;
+  }
+  .ae-access-label span {
+    display: inline;
+  }
+  .ae-access-ring {
+    width: 46px;
+    height: 46px;
+  }
+  .ae-access-ring b {
+    font-size: 11.5px;
+  }
+  .ae-access-facts {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .ae-access-facts span {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .ae-access-facts dt {
+    flex: none;
+    min-width: 68px;
+  }
+  .ae-access-buttons {
+    width: 100%;
+  }
+  .ae-access-buttons button {
+    flex: 1;
+    height: 44px;
+  }
+  .ae-access-when {
+    order: 2;
+    flex-basis: 100%;
+  }
+}
+/* A touch screen wider than a phone still gets 44 px to tap. */
+@media (pointer: coarse) {
+  .ae-access-buttons button {
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ae-access[data-state="running"] .ae-access-ring svg {
+    animation: none;
+  }
+}
