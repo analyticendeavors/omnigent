@@ -42,10 +42,9 @@ export function aeQueueSendStarts(
   message: QueuedMessage,
   queue: readonly QueuedMessage[],
 ): () => void {
-  const place = queue.findIndex((m) => m.queueId === message.queueId);
-  // A line already on its way left the queue, and still comes first.
-  const ahead = [...sending.keys(), ...queue.slice(0, Math.max(place, 0))];
-  sending.set(message, new Set(ahead.map((m) => m.queueId)));
+  // Lines already on their way left the queue, and still count in their places.
+  const ids = aeQueueWithSending(queue).map((line) => line.message.queueId);
+  sending.set(message, new Set(ids.slice(0, Math.max(ids.indexOf(message.queueId), 0))));
   return () => {
     if (sending.delete(message)) onChange?.();
   };

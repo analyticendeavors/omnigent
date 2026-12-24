@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Identity from "@/lib/identity";
 import { AE_SPLIT_PANE_NAME_PREFIX } from "@/lib/aeSplitLayout";
 import { serializeReplyDraft } from "@/lib/replyDraft";
+import { aeQueueSendStarts } from "@/lib/aeQueueSending";
 import { useChatStore, type QueuedMessage } from "@/store/chatStore";
 import {
   AE_QUEUE_AUTO_SEND_MAX_AGE_MS,
@@ -498,15 +499,33 @@ describe("a note being sent", () => {
     expect(stored()).toEqual([]);
   });
 
-  it("keeps the order of two lines sent one by one, before either is answered", async () => {
+  it.each([
+    [["q_1", "q_2"], "note 3"],
+    [["q_2", "q_1"], "note 3"],
+    [["q_3", "q_1"], "note 2"],
+    [["q_3", "q_2"], "note 1"],
+  ])("keeps the order of lines sent one by one: %s", async (ids, left) => {
     const end = hangingSend();
     await install();
     setChat({ sessionStatus: "idle", queuedMessages: [line(1), line(2), line(3)] });
-    useChatStore.getState().steerMessage("q_1");
-    useChatStore.getState().steerMessage("q_2");
+    for (const id of ids) useChatStore.getState().steerMessage(id);
     expect(stored().map((e) => e.text)).toEqual(["note 1", "note 2", "note 3"]);
     await end();
-    expect(stored().map((e) => e.text)).toEqual(["note 3"]);
+    expect(stored().map((e) => e.text)).toEqual([left]);
+  });
+
+  it("keeps a line ahead of a waiting one while another chat's line is on its way", async () => {
+    const end = hangingSend();
+    await install();
+    const other = { ...line(3), conversationId: "conv_other" };
+    setChat({ sessionStatus: "idle", queuedMessages: [line(1), line(2), other] });
+    const otherEnds = aeQueueSendStarts(other, queue());
+    useChatStore.setState({ queuedMessages: [line(1), line(2)] });
+    useChatStore.getState().maybeFlushQueuedHead();
+    expect(stored().map((e) => e.text)).toEqual(["note 1", "note 2", "note 3"]);
+    await end();
+    otherEnds();
+    expect(stored().map((e) => e.text)).toEqual(["note 2"]);
   });
 
   it("comes back after a reload as a Retry that says it may have arrived", async () => {
