@@ -2322,7 +2322,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
             return {
               queuedMessages: [
                 ...st.queuedMessages.slice(0, at),
-                head,
+                { ...head, aeHoldUntil: undefined },
                 ...st.queuedMessages.slice(at),
               ],
             };

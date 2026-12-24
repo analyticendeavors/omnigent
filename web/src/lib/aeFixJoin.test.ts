@@ -8,7 +8,8 @@ vi.mock("@/lib/identity", async (original) => ({
 }));
 
 import { initChatStore, useChatStore } from "@/store/chatStore";
-import { AE_FIX_JOIN_MS, aeFixWaits, aeJoinFix, aeNextToSend } from "./aeFixJoin";
+import { aeFixConflicts } from "./aeWaitingInbox";
+import { AE_FIX_JOIN_MS, aeFixQueued, aeJoinFix, aeNextToSend } from "./aeFixJoin";
 
 const url = (n: number) => `https://github.com/o/r/pull/${n}`;
 const line = (n: number) =>
@@ -57,8 +58,8 @@ describe("Fix conflicts lines for one chat", () => {
     fix(6);
     await vi.advanceTimersByTimeAsync(AE_FIX_JOIN_MS - 500);
     expect(sent()).toEqual([]);
-    expect(aeFixWaits(queue(), `${url(6)}/`)).toBe(true);
-    expect(aeFixWaits(queue(), url(66))).toBe(false);
+    expect(aeFixQueued(queue(), `${url(6)}/`)).toBe("waits");
+    expect(aeFixQueued(queue(), url(66))).toBeNull();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(sent()).toEqual([both]);
     expect(queue()).toEqual([]);
@@ -85,6 +86,43 @@ describe("Fix conflicts lines for one chat", () => {
     fix(6);
     fix(7, "other");
     expect(queue().map((m) => m.text)).toEqual([own.text, line(5), line(6), line(7)]);
+  });
+
+  it("waits for a press the server is slow to look up, and goes alone when it is refused", async () => {
+    setStatus("idle");
+    const fixes: ((answer: Response) => void)[] = [];
+    fetchMock.mockImplementation((path: string) =>
+      path === "/v1/ae/prs/fix-conflicts"
+        ? new Promise((answer) => void fixes.push(answer))
+        : Promise.resolve(new Response(JSON.stringify({ queued: true }), { status: 202 })),
+    );
+    const answer = (n: number) => new Response(JSON.stringify({ message: line(n) }));
+    const first = aeFixConflicts("far", url(5));
+    const second = aeFixConflicts("far", url(6));
+    const third = aeFixConflicts("far", url(7)).catch(() => "refused");
+    fixes[0]!(answer(5));
+    await first;
+    await vi.advanceTimersByTimeAsync(AE_FIX_JOIN_MS * 2);
+    expect(sent()).toEqual([]);
+    fixes[1]!(answer(6));
+    await second;
+    await vi.advanceTimersByTimeAsync(AE_FIX_JOIN_MS * 2);
+    expect(sent()).toEqual([]);
+    fixes[2]!(new Response("{}", { status: 409 }));
+    expect(await third).toBe("refused");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sent()).toEqual([both]);
+  });
+
+  it("joins nothing to a line that was tried: the server may have it under its id", async () => {
+    setStatus("idle");
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fix(5);
+    const id = queue()[0]!.stableId;
+    await vi.advanceTimersByTimeAsync(AE_FIX_JOIN_MS + 100);
+    fix(6);
+    expect(queue().map((m) => m.text)).toEqual([line(5), line(6)]);
+    expect(queue()[0]!.stableId).toBe(id);
   });
 
   it("lets a message typed meanwhile go first", () => {

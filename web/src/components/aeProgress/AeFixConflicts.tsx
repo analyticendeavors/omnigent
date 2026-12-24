@@ -9,7 +9,7 @@ import { showToast } from "@/components/ui/toast";
 import { AE_BTN, AE_BTN_MAIN } from "@/lib/aeButtonLook";
 import { AE_FIX_HOLD_MS, aeMarkFixing } from "@/lib/aeConflictFix";
 import { aeClock } from "@/lib/aeProgress";
-import { aeFixWaits } from "@/lib/aeFixJoin";
+import { aeFixQueued } from "@/lib/aeFixJoin";
 import { aeFixConflicts } from "@/lib/aeWaitingInbox";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { Link } from "@/lib/routing";
@@ -21,6 +21,14 @@ interface Sent {
   to: string;
   title: string | null;
 }
+
+const QUEUED = {
+  waits: {
+    label: "Sending",
+    title: "Goes once the chat is free; another Fix joins the same message",
+  },
+  retry: { label: "Not sent", title: "Press Retry on its line in that chat" },
+};
 
 export function AeFixConflicts({
   sessionId,
@@ -80,7 +88,7 @@ export function AeFixConflicts({
   };
   // In the chat it went to, its name says nothing.
   const here = useChatStore((s) => s.conversationId !== null && s.conversationId === sent?.to);
-  const waits = useChatStore((s) => aeFixWaits(s.queuedMessages, prUrl));
+  const queued = useChatStore((s) => aeFixQueued(s.queuedMessages, prUrl));
   const chip = cn(
     AE_BTN,
     AE_BTN_MAIN,
@@ -94,11 +102,11 @@ export function AeFixConflicts({
       <span
         className={cn(chip, "cursor-default opacity-60")}
         aria-disabled="true"
-        title={waits ? "Goes once the chat is free; another Fix joins the same message" : undefined}
+        title={queued ? QUEUED[queued].title : undefined}
         data-testid="ae-fix-conflicts"
       >
-        {waits ? (
-          "Sending"
+        {queued ? (
+          QUEUED[queued].label
         ) : sent.title && !here ? (
           <>
             Sent to&nbsp;

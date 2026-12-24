@@ -3,6 +3,7 @@
 // cards show in full above it, so they are left out; this chat's steps the list has not read yet
 // come from its progress record. What the user does to a row is queued as the chat's line.
 
+import { aeFixLookup } from "@/lib/aeFixJoin";
 import type { AeProgressCheckpoint, AeProgressView } from "@/lib/aeProgress";
 import { type AeMergePr, aeMergePr } from "@/lib/aeMergeForMe";
 import {
@@ -423,9 +424,22 @@ export async function aeFixConflicts(
   sessionId: string,
   prUrl: string,
 ): Promise<{ sentAt: number; sessionId: string; title: string | null }> {
-  const data = await postJson("/v1/ae/prs/fix-conflicts", { session_id: sessionId, pr: prUrl });
-  if (typeof data.message !== "string") throw new Error("the server sent no line to send");
-  useChatStore.getState().aeEnqueueFix(sessionId, data.message);
+  const answered = aeFixLookup(sessionId);
+  let data: Awaited<ReturnType<typeof postJson>>;
+  try {
+    data = await postJson("/v1/ae/prs/fix-conflicts", { session_id: sessionId, pr: prUrl });
+    if (typeof data.message !== "string") throw new Error("the server sent no line to send");
+    useChatStore.getState().aeEnqueueFix(sessionId, data.message);
+  } catch (error) {
+    // An earlier press may have waited for this one only.
+    setTimeout(() => {
+      useChatStore.getState().maybeFlushQueuedHead();
+      useChatStore.getState().flushBackgroundQueues();
+    });
+    throw error;
+  } finally {
+    answered();
+  }
   return {
     sentAt: typeof data.sent_at === "number" ? data.sent_at : Date.now() / 1000,
     sessionId: typeof data.session_id === "string" ? data.session_id : sessionId,

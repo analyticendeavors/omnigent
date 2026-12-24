@@ -11,9 +11,13 @@ export const AE_FIX_JOIN_MS = 5_000;
 const TOGETHER = "Do these in one go, then report once.";
 const isFix = (line: string) => /^Fix conflicts: PR #\d+ \(/.test(line);
 
-/** Whether a queued message is fix lines only, so another may join it. */
+/**
+ * Whether a queued message is fix lines only, so another may join it. One without a hold was tried
+ * before (or came back with a reload): the server may have it, and only its own id tells.
+ */
 const takesFix = (m: QueuedMessage) =>
   isFix(m.text) &&
+  m.aeHoldUntil !== undefined &&
   !m.requiresRetry &&
   !m.files?.length &&
   m.text.split("\n").every((line) => isFix(line) || line === TOGETHER);
@@ -39,16 +43,35 @@ export function aeQueueFix(
   return queue.map((m) => (m === waits ? { ...m, text: aeJoinFix(m.text, line), ...fresh } : m));
 }
 
+// Presses the server is still looking up, per chat: a slow answer must not end the wait early.
+const lookups = new Map<string, number>();
+
+/** A press for a chat went to the server; call the result once it answered. */
+export function aeFixLookup(conversationId: string): () => void {
+  lookups.set(conversationId, (lookups.get(conversationId) ?? 0) + 1);
+  return () => void lookups.set(conversationId, (lookups.get(conversationId) ?? 1) - 1);
+}
+
 /** The chat's next message to send: one that still waits for company lets the others by. */
 export const aeNextToSend = (
   queue: readonly QueuedMessage[],
   conversationId: string,
   now = Date.now(),
 ): QueuedMessage | undefined =>
-  queue.find((m) => m.conversationId === conversationId && !(m.aeHoldUntil && m.aeHoldUntil > now));
+  queue.find(
+    (m) =>
+      m.conversationId === conversationId &&
+      !(m.aeHoldUntil && (m.aeHoldUntil > now || lookups.get(conversationId))),
+  );
 
-/** Whether the fix of `prUrl` still waits in this page's queue. */
-export const aeFixWaits = (queue: readonly QueuedMessage[], prUrl: string): boolean => {
+/** The fix of `prUrl` in this page's queue: on its way, or waiting for the user's Retry. */
+export const aeFixQueued = (
+  queue: readonly QueuedMessage[],
+  prUrl: string,
+): "waits" | "retry" | null => {
   const url = prUrl.trim().replace(/\/+$/, "").toLowerCase();
-  return queue.some((m) => isFix(m.text) && m.text.toLowerCase().split(/\s+/).includes(url));
+  const line = queue.findLast(
+    (m) => isFix(m.text) && m.text.toLowerCase().split(/\s+/).includes(url),
+  );
+  return line ? (line.requiresRetry ? "retry" : "waits") : null;
 };
