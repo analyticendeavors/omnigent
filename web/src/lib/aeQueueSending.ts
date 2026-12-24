@@ -43,7 +43,9 @@ export function aeQueueSendStarts(
   queue: readonly QueuedMessage[],
 ): () => void {
   const place = queue.findIndex((m) => m.queueId === message.queueId);
-  sending.set(message, new Set(queue.slice(0, Math.max(place, 0)).map((m) => m.queueId)));
+  // A line already on its way left the queue, and still comes first.
+  const ahead = [...sending.keys(), ...queue.slice(0, Math.max(place, 0))];
+  sending.set(message, new Set(ahead.map((m) => m.queueId)));
   return () => {
     if (sending.delete(message)) onChange?.();
   };

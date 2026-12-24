@@ -462,17 +462,17 @@ describe("restore", () => {
 });
 
 describe("a note being sent", () => {
-  /** A send that hangs until `end` runs. */
+  /** Sends that hang until the returned call ends them all. */
   function hangingSend() {
-    let end = () => {};
+    const ends: (() => void)[] = [];
     send.mockImplementation(
       () =>
         new Promise<void>((resolve) => {
-          end = resolve;
+          ends.push(resolve);
         }),
     );
     return () => {
-      end();
+      ends.forEach((end) => end());
       return tick();
     };
   }
@@ -496,6 +496,17 @@ describe("a note being sent", () => {
     expect(stored()).toMatchObject([{ text: "note 1", stableId: "sid_1", sending: true }]);
     await end();
     expect(stored()).toEqual([]);
+  });
+
+  it("keeps the order of two lines sent one by one, before either is answered", async () => {
+    const end = hangingSend();
+    await install();
+    setChat({ sessionStatus: "idle", queuedMessages: [line(1), line(2), line(3)] });
+    useChatStore.getState().steerMessage("q_1");
+    useChatStore.getState().steerMessage("q_2");
+    expect(stored().map((e) => e.text)).toEqual(["note 1", "note 2", "note 3"]);
+    await end();
+    expect(stored().map((e) => e.text)).toEqual(["note 3"]);
   });
 
   it("comes back after a reload as a Retry that says it may have arrived", async () => {
