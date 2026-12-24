@@ -263,6 +263,7 @@ describe("a long chat name", () => {
     render(withClient(<AeFixConflicts {...props} small />));
     expect(screen.getByRole("link").parentElement).toHaveClass("max-md:sr-only");
     const chip = screen.getByTestId("ae-fix-conflicts");
+    expect(chip).toHaveClass("has-[a:focus-visible]:ring-2");
     // Never narrower than the word "Sent".
     expect(chip).toHaveClass("min-w-12", "md:max-w-56");
     expect(chip).not.toHaveClass("min-w-0");

@@ -110,6 +110,9 @@ export function AeFixConflicts({
           chip,
           "cursor-default gap-0 opacity-60",
           !queued && "relative min-w-0 shrink overflow-hidden",
+          // The link inside is cut, or on a phone not drawn, and its own focus ring with it.
+          named &&
+            "has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-primary-foreground has-[a:focus-visible]:ring-inset",
           // The dock's one-line row: always wide enough for "Sent". On a phone a time without
           // room wraps to a second line, which is hidden.
           !queued &&
