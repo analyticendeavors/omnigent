@@ -1,7 +1,7 @@
 // Fix conflicts (omnigent-ae, 2026-12-10): one tap asks the pull request's chat to merge its base
 // in. The server reads the pull request again and hands back the line; it goes through the
-// chat's queue. While the server lists the fix as the chat's (`fixing`), the chip says where the
-// line went; a fix that did not clear the conflict in 30 minutes asks again.
+// chat's queue, where presses close together become one message. While the server lists the fix as the chat's (`fixing`), the chip says where the
+// line went, unless that is the chat on screen; a fix that did not clear the conflict in 30 minutes asks again.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -9,10 +9,12 @@ import { showToast } from "@/components/ui/toast";
 import { AE_BTN, AE_BTN_MAIN } from "@/lib/aeButtonLook";
 import { AE_FIX_HOLD_MS, aeMarkFixing } from "@/lib/aeConflictFix";
 import { aeClock } from "@/lib/aeProgress";
+import { aeFixWaits } from "@/lib/aeFixJoin";
 import { aeFixConflicts } from "@/lib/aeWaitingInbox";
 import { AE_WAITING_QUERY_KEY } from "@/lib/aeWaitingKey";
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
+import { useChatStore } from "@/store/chatStore";
 
 interface Sent {
   at: number;
@@ -76,6 +78,9 @@ export function AeFixConflicts({
       setBusy(false);
     }
   };
+  // In the chat it went to, its name says nothing.
+  const here = useChatStore((s) => s.conversationId !== null && s.conversationId === sent?.to);
+  const waits = useChatStore((s) => aeFixWaits(s.queuedMessages, prUrl));
   const chip = cn(
     AE_BTN,
     AE_BTN_MAIN,
@@ -89,9 +94,12 @@ export function AeFixConflicts({
       <span
         className={cn(chip, "cursor-default opacity-60")}
         aria-disabled="true"
+        title={waits ? "Goes once the chat is free; another Fix joins the same message" : undefined}
         data-testid="ae-fix-conflicts"
       >
-        {sent.title ? (
+        {waits ? (
+          "Sending"
+        ) : sent.title && !here ? (
           <>
             Sent to&nbsp;
             <Link to={`/c/${sent.to}`} className="underline" data-testid="ae-fix-conflicts-chat">

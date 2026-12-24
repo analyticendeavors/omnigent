@@ -717,10 +717,11 @@ describe("an item under an id of its own", () => {
 });
 
 describe("a chat with no saved message", () => {
-  // The lists are those that upstream's own code gives for this run.
+  // The lists are those that upstream's own code gives for this run, but for a native receipt that
+  // names a later message: it takes that one's bubble, not the oldest.
   it.each([
     [false, [["a", "b", "c"], ["b", "c"], ["c"], [], ["d", "e"], ["e"], []]],
-    [true, [["a", "b", "c"], ["b", "c"], ["c"], ["c"], ["c", "d", "e"], ["d", "e"], ["d", "e"]]],
+    [true, [["a", "b", "c"], ["a", "c"], ["c"], ["c"], ["c", "d", "e"], ["d", "e"], ["d", "e"]]],
   ])("keeps upstream's list (native chat: %s)", async (native, lists) => {
     server.full = false;
     server.write("first", 900);

@@ -25,6 +25,7 @@ import {
   type AeWaitingList,
 } from "@/lib/aeWaitingCards";
 import { aeConflictItemFor } from "@/lib/aeWaitingInbox";
+import { useChatStore } from "@/store/chatStore";
 
 const URL = "https://github.com/o/r/pull/5";
 const NOW = new Date("2026-12-10T12:00:00Z").getTime();
@@ -71,6 +72,39 @@ describe("Fix conflicts once sent", () => {
     expect(screen.getByTestId("ae-fix-conflicts-again")).toHaveTextContent(
       /^Fix sent .* did not clear it$/,
     );
+  });
+});
+
+describe("Fix conflicts in the chat it goes to", () => {
+  const sent = { sessionId: "conv_b", prUrl: URL, nowMs: NOW, sentAt: NOW / 1000, fixing: true };
+  afterEach(() => useChatStore.setState({ conversationId: null, queuedMessages: [] }));
+
+  it("names no chat there, only the time", () => {
+    useChatStore.setState({ conversationId: "conv_b" });
+    const item = { ...CONFLICT, fixing: true, fix_sent_at: NOW / 1000, fix_sent_to: "conv_b" };
+    render(
+      withClient(
+        <>
+          <AeFixConflicts {...sent} sentTo="conv_b" sentToTitle="Builder" />
+          <AeFixingRow item={{ ...item, fix_sent_to_title: "Builder" }} nowMs={NOW} />
+        </>,
+      ),
+    );
+    expect(screen.getByTestId("ae-fix-conflicts")).toHaveTextContent(/^Sent \d/);
+    expect(screen.getByTestId("ae-fixing-row")).toHaveTextContent(
+      /fix sent [^,]*\d [AP]M, working$/,
+    );
+    expect(screen.queryByText("Builder")).toBeNull();
+  });
+
+  it("reads Sending while its line still waits in the queue", () => {
+    const text = `Fix conflicts: PR #5 (o/r) conflicts with main. ${URL} Merge main into its branch.`;
+    const line = { queueId: "q", text, conversationId: "conv_b" };
+    useChatStore.setState({ queuedMessages: [line] });
+    render(withClient(<AeFixConflicts {...sent} sentTo="conv_b" sentToTitle="Builder" />));
+    expect(screen.getByTestId("ae-fix-conflicts")).toHaveTextContent(/^Sending$/);
+    act(() => useChatStore.setState({ queuedMessages: [] }));
+    expect(screen.getByTestId("ae-fix-conflicts")).toHaveTextContent(/^Sent to Builder/);
   });
 });
 

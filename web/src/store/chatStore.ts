@@ -145,6 +145,7 @@ import {
   removeIdsFromPages,
   type ConversationsInfiniteData,
 } from "@/lib/sessionListCache";
+import { AE_FIX_JOIN_MS, aeNextToSend, aeQueueFix } from "@/lib/aeFixJoin";
 import { recordOptimisticTitle } from "@/lib/optimisticTitles";
 import { getSessionDraft, setSessionDraft } from "@/lib/sessionDrafts";
 import { isSideChatCommand, usesNativeSideChatFork } from "@/lib/sideChat";
@@ -632,6 +633,8 @@ export interface QueuedMessage {
   requiresRetry?: boolean;
   /** The server write an inbox line carries, posted only once the line is sent. */
   aeAction?: AeQueuedAction;
+  /** [ae] A fix line waits until then (epoch ms) for another to join it (aeFixJoin.ts). */
+  aeHoldUntil?: number;
 }
 
 /**
@@ -1217,6 +1220,8 @@ export interface ChatActions {
     aeAction?: AeQueuedAction,
     files?: File[],
   ) => void;
+  /** [ae] Queue a Fix conflicts line; it joins one that still waits for that chat. */
+  aeEnqueueFix: (conversationId: string, line: string) => void;
   /** Remove a queued message by id (the strip's per-row delete). */
   dequeueMessage: (queueId: string) => void;
   /**
@@ -2048,6 +2053,18 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     else get().flushBackgroundQueues();
   },
 
+  aeEnqueueFix: (conversationId, line) => {
+    queueSeq += 1;
+    const queueId = `q_${queueSeq}`;
+    setActive((s) => ({
+      queuedMessages: aeQueueFix(s.queuedMessages, conversationId, line, queueId),
+    }));
+    setTimeout(() => {
+      get().maybeFlushQueuedHead();
+      get().flushBackgroundQueues();
+    }, AE_FIX_JOIN_MS + 50);
+  },
+
   dequeueMessage: (queueId) => {
     setActive((s) => ({
       queuedMessages: s.queuedMessages.filter((m) => m.queueId !== queueId),
@@ -2162,7 +2179,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     // the global array head. The queue is one flat array across conversations,
     // so an undrained message from another conversation can sit at index 0; a
     // head-only guard would let it block this conversation's messages forever.
-    const head = s.queuedMessages.find((m) => m.conversationId === s.conversationId);
+    const head = aeNextToSend(s.queuedMessages, s.conversationId);
     if (head === undefined || head.requiresRetry) return;
     // Remove it BEFORE the POST so a re-entrant flush can't double-send.
     setActive({ queuedMessages: s.queuedMessages.filter((m) => m.queueId !== head.queueId) });
@@ -2233,7 +2250,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       if (backgroundFlushInFlight.has(conversationId)) continue;
       const cooldownUntil = backgroundFlushCooldownUntil.get(conversationId);
       if (cooldownUntil !== undefined && cooldownUntil > now) continue;
-      const head = get().queuedMessages.find((m) => m.conversationId === conversationId);
+      const head = aeNextToSend(get().queuedMessages, conversationId);
       if (head === undefined || head.requiresRetry) continue;
       const compactAgentId = head.agentId ?? local?.boundAgentId;
       if (head.command === "compact" && !compactAgentId) continue;
@@ -7957,7 +7974,8 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       //   1. By id — the server tells us which pending-input entry this
       //      message drained (clearedPendingId = the FIFO-oldest entry's
       //      id), so we drop that exact bubble. Covers snapshot-hydrated
-      //      bubbles and optimistic ones whose sender adopted the id.
+      //      bubbles and optimistic ones whose sender adopted the id, or whose
+      //      own stable id it names: two sends can commit in the other order.
       //   2. FIFO head — for an optimistic bubble whose POST hasn't
       //      returned the id to adopt yet (consumed raced ahead), or a
       //      cross-client send. Per-session SSE ordering makes the head
@@ -8002,7 +8020,10 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
           const cleared = event.clearedPendingId;
           const at = cleared
             ? s.pendingUserMessages.findIndex(
-                (p) => p.tempId === cleared || p.pendingId === cleared,
+                (p) =>
+                  p.tempId === cleared ||
+                  p.pendingId === cleared ||
+                  (p.stableId !== undefined && p.stableId === event.clearedStableId),
               )
             : -1;
           if (at >= 0) {
@@ -8031,7 +8052,10 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         const cleared = event.clearedPendingId;
         if (cleared) {
           const idx = s.pendingUserMessages.findIndex(
-            (p) => p.tempId === cleared || p.pendingId === cleared,
+            (p) =>
+              p.tempId === cleared ||
+              p.pendingId === cleared ||
+              (p.stableId !== undefined && p.stableId === event.clearedStableId),
           );
           if (idx >= 0) {
             const matched = s.pendingUserMessages[idx]!;

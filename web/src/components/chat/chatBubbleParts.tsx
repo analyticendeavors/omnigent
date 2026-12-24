@@ -896,6 +896,8 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
                     </pre>
                   ) : (
                     <FilePathAwareMessageResponse
+                      // The renderer keeps a paragraph whose new words have the same length.
+                      key={text}
                       breaks
                       mode="static"
                       remarkRehypeOptions={USER_MESSAGE_REMARK_REHYPE_OPTIONS}

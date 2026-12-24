@@ -425,7 +425,7 @@ export async function aeFixConflicts(
 ): Promise<{ sentAt: number; sessionId: string; title: string | null }> {
   const data = await postJson("/v1/ae/prs/fix-conflicts", { session_id: sessionId, pr: prUrl });
   if (typeof data.message !== "string") throw new Error("the server sent no line to send");
-  aeDeliver(sessionId, data.message);
+  useChatStore.getState().aeEnqueueFix(sessionId, data.message);
   return {
     sentAt: typeof data.sent_at === "number" ? data.sent_at : Date.now() / 1000,
     sessionId: typeof data.session_id === "string" ? data.session_id : sessionId,

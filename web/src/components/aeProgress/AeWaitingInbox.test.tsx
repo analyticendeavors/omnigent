@@ -42,8 +42,10 @@ vi.mock("@/store/chatStore", async () => {
   const useChatStore = create<{
     queuedMessages: Queued[];
     enqueueFor: (conversationId: string, text: string, aeAction?: unknown) => void;
-  }>()((set) => ({
+    aeEnqueueFix: (conversationId: string, text: string) => void;
+  }>()((set, get) => ({
     queuedMessages: [],
+    aeEnqueueFix: (conversationId, text) => get().enqueueFor(conversationId, text),
     enqueueFor: (conversationId, text, aeAction) =>
       set((s) => ({
         queuedMessages: [
