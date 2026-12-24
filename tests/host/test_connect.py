@@ -7322,6 +7322,21 @@ async def test_runner_status_waits_for_pending_launch(
     assert host._runners[runner_id].proc is proc
 
 
+@pytest.mark.timeout(10)
+async def test_runner_status_answers_when_the_launch_ended_a_moment_ago() -> None:
+    """An ended launch stays pending for one loop pass; a query in that gap must not spin."""
+    host = _make_host_process()
+    completion: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    host._track_pending_runner_launch("runner_ended", completion)
+    completion.set_result(None)
+    assert host._pending_runner_launches  # ended, its callback has not run yet
+    result = await host._handle_runner_status(
+        HostRunnerStatusFrame(request_id="status", runner_id="runner_ended")
+    )
+    assert result.status == "unknown"
+    assert not host._pending_runner_launches
+
+
 @pytest.mark.parametrize("outcome", ["refused", "error"])
 async def test_runner_status_settles_after_unsuccessful_launch(
     outcome: str,
