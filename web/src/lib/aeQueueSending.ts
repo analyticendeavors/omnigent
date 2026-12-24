@@ -22,9 +22,11 @@ export function aeQueueWithSending(
   const all = queue.map((message) => ({ message, sending: false }));
   for (const [message, ahead] of sending) {
     if (all.some((line) => line.message.queueId === message.queueId)) continue;
-    let at = all.length;
-    while (at > 0 && !ahead.has(all[at - 1]!.message.queueId)) at -= 1;
-    all.splice(at, 0, { message, sending: true });
+    // In front of the first line of its chat that was not ahead of it, so none of those overtakes it.
+    const next = all.findIndex(
+      ({ message: m }) => m.conversationId === message.conversationId && !ahead.has(m.queueId),
+    );
+    all.splice(next === -1 ? all.length : next, 0, { message, sending: true });
   }
   return all;
 }
