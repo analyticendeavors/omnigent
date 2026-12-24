@@ -97,6 +97,15 @@ describe("Fix conflicts in the chat it goes to", () => {
     expect(screen.queryByText("Builder")).toBeNull();
   });
 
+  it("asks nothing again while its line waits, past the time the server counts it as sent", () => {
+    const text = `Fix conflicts: PR #5 (o/r) conflicts with main. ${URL} Merge main into its branch.`;
+    useChatStore.setState({ queuedMessages: [{ queueId: "q", text, conversationId: "conv_b" }] });
+    render(withClient(<AeFixConflicts {...sent} fixing={false} />));
+    expect(screen.getByTestId("ae-fix-conflicts")).toHaveTextContent(/^Sending$/);
+    act(() => useChatStore.setState({ queuedMessages: [] }));
+    expect(screen.getByTestId("ae-fix-conflicts")).toHaveTextContent(/^Ask again$/);
+  });
+
   it("reads Sending while its line still waits in the queue", () => {
     const text = `Fix conflicts: PR #5 (o/r) conflicts with main. ${URL} Merge main into its branch.`;
     const line = { queueId: "q", text, conversationId: "conv_b" };

@@ -96,8 +96,9 @@ export function AeFixConflicts({
     small && "h-6 px-2 py-0 text-xs max-md:min-h-0",
   );
   const now = Math.max(nowMs, Date.now());
-  if (sent) {
-    const clock = sent.at ? ` ${aeClock(sent.at, undefined, now)}` : "";
+  // A line may wait for a busy chat longer than the server counts the fix as the chat's.
+  if (sent || queued) {
+    const clock = sent?.at ? ` ${aeClock(sent.at, undefined, now)}` : "";
     return (
       <span
         className={cn(chip, "cursor-default opacity-60")}
@@ -107,7 +108,7 @@ export function AeFixConflicts({
       >
         {queued ? (
           QUEUED[queued].label
-        ) : sent.title && !here ? (
+        ) : sent?.title && !here ? (
           <>
             Sent to&nbsp;
             <Link to={`/c/${sent.to}`} className="underline" data-testid="ae-fix-conflicts-chat">

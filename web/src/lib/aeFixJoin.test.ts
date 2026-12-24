@@ -93,7 +93,9 @@ describe("Fix conflicts lines for one chat", () => {
     const fixes: ((answer: Response) => void)[] = [];
     fetchMock.mockImplementation((path: string) =>
       path === "/v1/ae/prs/fix-conflicts"
-        ? new Promise((answer) => void fixes.push(answer))
+        ? new Promise((answer) => {
+            fixes.push(answer);
+          })
         : Promise.resolve(new Response(JSON.stringify({ queued: true }), { status: 202 })),
     );
     const answer = (n: number) => new Response(JSON.stringify({ message: line(n) }));
