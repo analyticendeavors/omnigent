@@ -298,7 +298,11 @@ describe("an ended request", () => {
       { steps: ["stored"], error: "Restart refused." },
       "Done: key stored. Restart refused.",
     ],
-    ["failed", { error: "The key changed." }, "nothing was changed. example-access-token The key"],
+    [
+      "failed",
+      { error: "The key changed." },
+      "nothing was changed. example-access-token. The key changed.",
+    ],
     ["unknown", {}, "Not sure it finished."],
     ["declined", {}, "You said no."],
     ["expired", {}, "closed after a day"],
@@ -308,10 +312,21 @@ describe("an ended request", () => {
     expect(names()).toEqual([]);
   });
 
+  it("does not repeat the server's sentence when the end is not known", async () => {
+    const error = "Not sure what was done (steps confirmed: stored); check before asking again.";
+    const over = { state: "unknown", ended_at: NOW, steps: ["stored"], error };
+    await open(aeAccessSample("store_key", over));
+    const said = screen.getByTestId("ae-access-ended").textContent!.replace(/\s+/g, " ").trim();
+    expect(said).toBe(
+      "Not sure it finished. example-access-token. Done: key stored. " +
+        "Check the app before asking again.",
+    );
+  });
+
   it.each([
     ["declined", "You said no. Change one website setting: bookings a day"],
     ["expired", "The request closed after a day without an answer. Bookings a day"],
-    ["failed", "It did not work, nothing was changed. Bookings a day"],
+    ["failed", "It did not work, nothing was changed. Bookings a day."],
     ["unknown", "Not sure it finished. Bookings a day. Check the app before asking again."],
     ["partial", "Only part of it is done. Bookings a day."],
   ])("names a setting once when %s", async (state, text) => {

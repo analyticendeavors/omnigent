@@ -348,7 +348,7 @@ function endedWords(r: AeAccessRequest): [string, string] {
     case "partial":
       return ["Only part of it is done.", `${subject}. ${stepsText(r.steps)}`];
     case "failed":
-      return ["It did not work, nothing was changed.", subject];
+      return ["It did not work, nothing was changed.", `${subject}.`];
     case "unknown":
       return [
         "Not sure it finished.",
@@ -380,7 +380,8 @@ export function AeAccessEndedRow({ request }: { request: AeAccessRequest }) {
       <AeTablerSvg node={JOB_ICON[request.job]} />
       <span>
         <b>{head}</b> {rest}
-        {request.error && ` ${request.error}`}
+        {/* The words for "unknown" say all of the server's sentence already. */}
+        {request.state !== "unknown" && request.error && ` ${request.error}`}
       </span>
     </div>
   );
