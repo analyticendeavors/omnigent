@@ -146,6 +146,8 @@ import {
   type ConversationsInfiniteData,
 } from "@/lib/sessionListCache";
 import { AE_FIX_JOIN_MS, aeNextToSend, aeQueueFix } from "@/lib/aeFixJoin";
+import { aeDeniedText, aeQueueSendStarts } from "@/lib/aeQueueSending";
+import { showToast } from "@/components/ui/toast";
 import { recordOptimisticTitle } from "@/lib/optimisticTitles";
 import { getSessionDraft, setSessionDraft } from "@/lib/sessionDrafts";
 import { isSideChatCommand, usesNativeSideChatFork } from "@/lib/sideChat";
@@ -635,6 +637,8 @@ export interface QueuedMessage {
   aeAction?: AeQueuedAction;
   /** [ae] A fix line waits until then (epoch ms) for another to join it (aeFixJoin.ts). */
   aeHoldUntil?: number;
+  /** [ae] A send of it ended without an answer: the server may have it (aeQueueSending.ts). */
+  aeMayHaveArrived?: boolean;
 }
 
 /**
@@ -2107,8 +2111,9 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     if (target === undefined || agentId === null) return;
     if (target.command === "compact" && rejectBusyCompact(target.conversationId)) return;
     // Remove BEFORE the POST so a concurrent flush can't also send it.
+    const aeSendEnded = aeQueueSendStarts(target);
     setActive({ queuedMessages: s.queuedMessages.filter((m) => m.queueId !== queueId) });
-    void s.send(target.text, agentId, target.files, queuedSendOptions(target));
+    void s.send(target.text, agentId, target.files, queuedSendOptions(target)).finally(aeSendEnded);
   },
 
   steerAllQueuedMessages: (conversationId) => {
@@ -2128,6 +2133,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     const batch = compactIndex < 0 ? own : own.slice(0, compactIndex);
     if (batch.some((m) => (m.agentId ?? s.boundAgentId) === null)) return;
     const batchOrder = new Map(batch.map((m, index) => [m.queueId, index]));
+    const aeSendEnded = new Map(batch.map((m) => [m, aeQueueSendStarts(m)]));
     // Remove BEFORE the POSTs so a concurrent flush can't also send one.
     setActive({
       queuedMessages: s.queuedMessages.filter((m) => !batchOrder.has(m.queueId)),
@@ -2135,7 +2141,9 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     for (const m of batch) {
       const agentId = m.agentId ?? s.boundAgentId;
       if (agentId === null) continue;
-      void s.send(m.text, agentId, m.files, queuedSendOptions(m, batchOrder));
+      void s
+        .send(m.text, agentId, m.files, queuedSendOptions(m, batchOrder))
+        .finally(aeSendEnded.get(m));
     }
   },
 
@@ -2182,8 +2190,11 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
     const head = aeNextToSend(s.queuedMessages, s.conversationId);
     if (head === undefined || head.requiresRetry) return;
     // Remove it BEFORE the POST so a re-entrant flush can't double-send.
+    const aeSendEnded = aeQueueSendStarts(head);
     setActive({ queuedMessages: s.queuedMessages.filter((m) => m.queueId !== head.queueId) });
-    void s.send(head.text, head.agentId ?? s.boundAgentId, head.files, queuedSendOptions(head));
+    void s
+      .send(head.text, head.agentId ?? s.boundAgentId, head.files, queuedSendOptions(head))
+      .finally(aeSendEnded);
   },
 
   flushBackgroundQueues: () => {
@@ -2260,14 +2271,16 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       // The status read before this send is spent: the next line waits for a fresh idle.
       aeForgetFetchedStatus(conversationId);
       if (head.aeAction) aeActionSending(head.aeAction);
+      const aeSendEnded = aeQueueSendStarts(head);
       setActive((st) => ({
         queuedMessages: st.queuedMessages.filter((m) => m.queueId !== head.queueId),
       }));
       if (head.command === "compact") {
         conversationRegistry.acquire(conversationId);
-        void s
-          .send(head.text, compactAgentId!, head.files, queuedSendOptions(head))
-          .finally(() => backgroundFlushInFlight.delete(conversationId));
+        void s.send(head.text, compactAgentId!, head.files, queuedSendOptions(head)).finally(() => {
+          backgroundFlushInFlight.delete(conversationId);
+          aeSendEnded();
+        });
         continue;
       }
       // Join the SAME send chain the foreground path uses for this
@@ -2291,6 +2304,19 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
       // head (preserving this conversation's FIFO order) and set a cooldown so
       // the next trigger backs off instead of hammering a failing runner.
       let aeFlushAgain = false;
+      let posting = false;
+      const requeue = (line: QueuedMessage) =>
+        setActive((st) => {
+          const idx = st.queuedMessages.findIndex((m) => m.conversationId === conversationId);
+          const at = idx === -1 ? st.queuedMessages.length : idx;
+          return {
+            queuedMessages: [
+              ...st.queuedMessages.slice(0, at),
+              { ...line, aeHoldUntil: undefined },
+              ...st.queuedMessages.slice(at),
+            ],
+          };
+        });
       void (async () => {
         await waitForPrior();
         // Reuse prior successful uploads so cooldown-paced retries do not
@@ -2300,33 +2326,31 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
           ...fileBlocks,
           ...(head.text.trim() ? [{ type: "input_text" as const, text: head.text }] : []),
         ];
+        posting = true;
         const posted = await postEvent(conversationId, {
           type: "message",
           data: { role: "user", content, stable_id: head.stableId },
         });
         // The limit saved it: nothing started, so no status change would flush the next line.
         if (posted.held) aeFlushAgain = true;
+        // Refused by a policy, and nobody is looking at that chat: keep the line, and say so.
+        if (posted.denied) {
+          requeue({ ...head, requiresRetry: true });
+          showToast(aeDeniedText(head.text));
+        }
         if (!head.aeAction) return;
         if (posted.denied || posted.held) aeActionNotSent(head.aeAction);
         else void aeQueuedSent(head.aeAction, queryClient);
       })()
-        .catch(() => {
+        .catch((err: unknown) => {
           if (head.aeAction) aeActionNotSent(head.aeAction);
           backgroundFlushCooldownUntil.set(
             conversationId,
             Date.now() + BACKGROUND_FLUSH_COOLDOWN_MS,
           );
-          setActive((st) => {
-            const idx = st.queuedMessages.findIndex((m) => m.conversationId === conversationId);
-            const at = idx === -1 ? st.queuedMessages.length : idx;
-            return {
-              queuedMessages: [
-                ...st.queuedMessages.slice(0, at),
-                { ...head, aeHoldUntil: undefined },
-                ...st.queuedMessages.slice(at),
-              ],
-            };
-          });
+          // A reload aborts the POST and lands here too, so only a coded refusal is a clear no.
+          const refused = err instanceof ApiError && err.code !== null;
+          requeue(posting && !refused ? { ...head, aeMayHaveArrived: true } : head);
         })
         .finally(() => {
           backgroundFlushInFlight.delete(conversationId);
@@ -2334,6 +2358,7 @@ export const useChatStore = create<ChatState>((_rootSet, get) => ({
           // Hand the chain to the next POST (foreground or background) so it
           // can start its own network work in submission order.
           releaseSend();
+          aeSendEnded();
           if (aeFlushAgain) get().flushBackgroundQueues();
         });
     }

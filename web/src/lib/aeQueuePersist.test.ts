@@ -117,6 +117,11 @@ function seed(entries: unknown[], extra: Record<string, unknown> = {}) {
   sessionStorage.setItem(AE_QUEUE_STORAGE_KEY, JSON.stringify({ v: 1, entries, ...extra }));
 }
 
+const tick = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
 const queue = (): QueuedMessage[] => useChatStore.getState().queuedMessages;
 
 async function install() {
@@ -451,7 +456,88 @@ describe("restore", () => {
       expect.objectContaining({ stableId: "sid_a", pinnedConversationId: CONV }),
     );
     expect(queue()).toEqual([]);
+    await tick();
     expect(sessionStorage.getItem(AE_QUEUE_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe("a note being sent", () => {
+  /** A send that hangs until `end` runs. */
+  function hangingSend() {
+    let end = () => {};
+    send.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          end = resolve;
+        }),
+    );
+    return () => {
+      end();
+      return tick();
+    };
+  }
+  const line = (n: number): QueuedMessage => ({
+    queueId: `q_${n}`,
+    text: `note ${n}`,
+    conversationId: CONV,
+    stableId: `sid_${n}`,
+  });
+
+  it.each([
+    ["the flush", () => useChatStore.getState().maybeFlushQueuedHead()],
+    ["Send now", () => useChatStore.getState().steerMessage("q_1")],
+    ["send all", () => useChatStore.getState().steerAllQueuedMessages(CONV)],
+  ])("stays stored through %s until the send ends", async (_name, go) => {
+    const end = hangingSend();
+    await install();
+    setChat({ sessionStatus: "idle", queuedMessages: [line(1)] });
+    go();
+    expect(queue()).toEqual([]);
+    expect(stored()).toMatchObject([{ text: "note 1", stableId: "sid_1", sending: true }]);
+    await end();
+    expect(stored()).toEqual([]);
+  });
+
+  it("comes back after a reload as a Retry that says it may have arrived", async () => {
+    seed([entry("a", { sending: true }), entry("b")]);
+    await install();
+    expect(queue().map((m) => [m.text, m.stableId, m.requiresRetry])).toEqual([
+      ["a", "sid_a", true],
+      ["b", "sid_b", undefined],
+    ]);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toContain("1 was being sent as the page reloaded and may have arrived");
+    // A second reload keeps the Retry, and no longer calls it on its way.
+    expect(stored()[0]).toMatchObject({ requiresRetry: true });
+    expect(stored()[0]).not.toHaveProperty("sending");
+  });
+
+  it("stays marked when its send ended without an answer and it waits in the queue", async () => {
+    await install();
+    setChat({ queuedMessages: [{ ...line(1), aeMayHaveArrived: true }] });
+    expect(stored()).toMatchObject([{ text: "note 1", sending: true }]);
+  });
+
+  it("is stored once when its failed send puts it back in the queue", async () => {
+    let fail = () => {};
+    send.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          fail = () => {
+            useChatStore.setState({ queuedMessages: [{ ...line(1), requiresRetry: true }] });
+            expect(stored()).toHaveLength(1);
+            resolve();
+          };
+        }),
+    );
+    await install();
+    setChat({ sessionStatus: "idle", queuedMessages: [line(1)] });
+    useChatStore.getState().maybeFlushQueuedHead();
+    fail();
+    await tick();
+    expect(stored()).toHaveLength(1);
+    expect(stored()[0]).toMatchObject({ requiresRetry: true });
+    expect(stored()[0]).not.toHaveProperty("sending");
   });
 });
 

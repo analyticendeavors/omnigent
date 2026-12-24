@@ -15,6 +15,7 @@
 // Session metadata and item pages are shimmed through `seedSession`
 // helpers so tests can model capped snapshots and full transcripts.
 
+import { aeQueueSending } from "@/lib/aeQueueSending";
 import { aeQueueStartOn, aeTakeStartOn } from "@/lib/aeStartOnApply";
 import type * as IdentityModule from "@/lib/identity";
 
@@ -17648,6 +17649,63 @@ describe("chatStore — background cross-session flush", () => {
 
     expect(eventPosts()).toEqual([]);
     expect(useChatStore.getState().queuedMessages.map((m) => m.text)).toEqual(["mine"]);
+  });
+
+  it("keeps a background message a policy refused for Retry, and says so", async () => {
+    seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "idle")]);
+    useChatStore.setState({
+      conversationId: "conv_active",
+      queuedMessages: [
+        { queueId: "q_1", text: "not allowed", conversationId: "conv_bg" },
+        { queueId: "q_2", text: "after", conversationId: "conv_bg" },
+      ],
+    });
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(mockResponse({ queued: false, denied: true })),
+    );
+    const toasts: string[] = [];
+    const listen = (event: Event) => toasts.push(String((event as CustomEvent).detail.content));
+    window.addEventListener("omnigent:toast", listen);
+
+    useChatStore.getState().flushBackgroundQueues();
+    expect(aeQueueSending().map((m) => m.text)).toEqual(["not allowed"]);
+    await tick();
+    useChatStore.getState().flushBackgroundQueues();
+    await tick();
+    window.removeEventListener("omnigent:toast", listen);
+
+    expect(
+      useChatStore.getState().queuedMessages.map((m) => [m.text, m.requiresRetry ?? false]),
+    ).toEqual([
+      ["not allowed", true],
+      ["after", false],
+    ]);
+    expect(eventPosts()).toHaveLength(1);
+    expect(toasts).toEqual([
+      'Not sent, a policy blocked it: "not allowed". It waits in its chat for Retry.',
+    ]);
+    expect(aeQueueSending()).toEqual([]);
+  });
+
+  it.each([
+    ["no answer", () => Promise.reject(new TypeError("Failed to fetch")), true],
+    ["a coded refusal", () =>
+      Promise.resolve(
+        mockResponse(
+          { error: { code: "runner_unavailable", message: "No runner" } },
+          { ok: false, status: 409 },
+        ),
+      ), undefined],
+  ])("remembers whether a failed background send may have arrived: %s", async (_n, post, may) => {
+    seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "idle")]);
+    useChatStore.setState({
+      conversationId: "conv_active",
+      queuedMessages: [{ queueId: "q_1", text: "bg", conversationId: "conv_bg" }],
+    });
+    fetchMock.mockImplementation(post);
+    useChatStore.getState().flushBackgroundQueues();
+    await tick();
+    expect(useChatStore.getState().queuedMessages.map((m) => m.aeMayHaveArrived)).toEqual([may]);
   });
 
   it("leaves a message queued when its background POST fails", async () => {

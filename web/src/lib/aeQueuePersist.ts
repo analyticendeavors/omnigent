@@ -18,6 +18,9 @@
 //
 // Kept out: attachments (File objects cannot be stored; their names come back and the note waits
 // for Retry), notes older than an hour (they wait for Retry), and anything across devices.
+//
+// A note being sent has left the queue but is stored until the server answered (2026-12-23); a
+// reload in between brings it back as a Retry (aeQueueSending.ts).
 
 import { showToast } from "@/components/ui/toast";
 import { isAeSplitPane } from "@/lib/aeSplitLayout";
@@ -25,6 +28,7 @@ import { getCurrentUserId, resolveIdentity } from "@/lib/identity";
 import { randomUUID } from "@/lib/randomUUID";
 import { readComposerDraft } from "@/lib/replyDraft";
 import { type AeQueuedAction, aeReadQueuedAction } from "@/lib/aeQueuedActions";
+import { aeOnQueueSendingChange, aeQueueSending } from "@/lib/aeQueueSending";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { useChatStore, type QueuedMessage } from "@/store/chatStore";
 
@@ -57,6 +61,8 @@ interface StoredEntry {
   command?: "compact";
   replyDraft?: QueuedMessage["replyDraft"];
   requiresRetry?: boolean;
+  /** A send of it had no answer: the server may have it, so a reload never sends it again. */
+  sending?: boolean;
   aeAction?: AeQueuedAction;
   fileNames?: string[];
   /** When this page first saw the note; stamped once per note and never refreshed. */
@@ -133,6 +139,7 @@ function readEntry(raw: unknown): StoredEntry | null {
   const replyDraft = readComposerDraft({ text, replyDraft: raw.replyDraft })?.replyDraft;
   if (replyDraft !== undefined) entry.replyDraft = replyDraft;
   if (raw.requiresRetry === true) entry.requiresRetry = true;
+  if (raw.sending === true) entry.sending = true;
   const aeAction = aeReadQueuedAction(raw.aeAction);
   if (aeAction) entry.aeAction = aeAction;
   if (Array.isArray(raw.fileNames)) {
@@ -180,6 +187,7 @@ function toStored(message: QueuedMessage, now: number): StoredEntry {
   if (message.command !== undefined) entry.command = message.command;
   if (message.replyDraft !== undefined) entry.replyDraft = message.replyDraft;
   if (message.requiresRetry === true) entry.requiresRetry = true;
+  if (message.aeMayHaveArrived === true) entry.sending = true;
   if (message.aeAction !== undefined) entry.aeAction = message.aeAction;
   const names = (message.files ?? []).map((f) => f.name);
   const lost = lostFileNames.get(key);
@@ -194,12 +202,17 @@ function writeQueue(queue: readonly QueuedMessage[]): void {
   const live = queue.filter((m) => !isTempConvId(m.conversationId));
   // A note that left the queue gets a fresh first-seen time if it ever comes back.
   const liveKeys = new Set(live.map(noteKey));
+  const sending = aeQueueSending().filter(
+    (m) => !isTempConvId(m.conversationId) && !liveKeys.has(noteKey(m)),
+  );
+  for (const m of sending) liveKeys.add(noteKey(m));
   for (const key of firstSeen.keys()) {
     if (!liveKeys.has(key)) firstSeen.delete(key);
   }
   const candidates: StoredEntry[] = [
     ...pendingEntries,
     ...carriedEntries,
+    ...sending.map((m) => ({ ...toStored(m, now), sending: true })),
     ...live.map((m) => toStored(m, now)),
   ];
   // Notes already stored always stay; new ones join only while there is room.
@@ -362,6 +375,7 @@ async function restore(): Promise<void> {
   let cardFiles = 0;
   let tooOld = 0;
   let wasRetry = 0;
+  let wasSending = 0;
   let unknownOwner = 0;
   for (const entry of usable) {
     const stableId = entry.stableId ?? randomUUID().replace(/-/g, "");
@@ -374,7 +388,13 @@ async function restore(): Promise<void> {
     const old = now - entry.firstSeenAt >= AE_QUEUE_AUTO_SEND_MAX_AGE_MS;
     const ownerUnknown = entry.userId === null && userId !== null;
     const sendsItself =
-      ownership === "owned" && !hasFiles && !old && !ownerUnknown && entry.requiresRetry !== true;
+      ownership === "owned" &&
+      !hasFiles &&
+      !old &&
+      !ownerUnknown &&
+      entry.requiresRetry !== true &&
+      entry.sending !== true;
+    if (entry.sending === true) wasSending += 1;
     if (sendsItself) auto += 1;
     else if (hasFiles) {
       withFiles += 1;
@@ -434,6 +454,11 @@ async function restore(): Promise<void> {
     return;
   }
   const reasons: string[] = [];
+  if (wasSending > 0)
+    reasons.push(
+      `${plural(wasSending, "was", "were")} being sent as the page reloaded and may have arrived ` +
+        "(look in the chat first)",
+    );
   if (ownership === "no-locks") {
     reasons.push("this browser cannot tell whether another tab already holds them");
   } else {
@@ -485,6 +510,7 @@ export function installAeQueuePersist(): () => void {
     if (state.queuedMessages !== prev.queuedMessages) writeQueue(state.queuedMessages);
   });
   unsubscribe = stop;
+  aeOnQueueSendingChange(() => writeQueue(useChatStore.getState().queuedMessages));
   return () => {
     stop();
     if (unsubscribe === stop) unsubscribe = null;
