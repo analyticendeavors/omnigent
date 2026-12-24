@@ -275,7 +275,7 @@ function ConflictLine({ card }: { card: AePrCard }) {
         Merge conflicts with {card.base_ref}
       </span>
       {item?.can_fix && item.session_id && (
-        <span className="ml-auto">
+        <span className="ml-auto min-w-0">
           <AeFixConflicts
             sessionId={item.session_id}
             prUrl={card.url}

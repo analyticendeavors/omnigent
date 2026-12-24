@@ -235,6 +235,38 @@ describe("Fix conflicts on every surface at once", () => {
   });
 });
 
+describe("a long chat name", () => {
+  const props = {
+    sessionId: "s1",
+    prUrl: URL,
+    sentAt: NOW / 1000,
+    nowMs: NOW,
+    sentTo: "conv_b",
+    sentToTitle: "A chat whose name is much longer than any phone is wide",
+    fixing: true,
+  };
+
+  it("is cut inside its button, with the whole of it in the tooltip", () => {
+    render(withClient(<AeFixConflicts {...props} />));
+    const chip = screen.getByTestId("ae-fix-conflicts");
+    expect(chip).toHaveClass("min-w-0", "shrink");
+    expect(chip).not.toHaveClass("shrink-0");
+    expect(chip.title).toMatch(/^Sent to A chat whose name .* wide /);
+    expect(screen.getByTestId("ae-fix-conflicts-chat")).toHaveClass("truncate", "min-w-0");
+  });
+
+  it("leaves the dock's row on a phone, which has room for the time at most", () => {
+    render(withClient(<AeFixConflicts {...props} small />));
+    expect(screen.getByTestId("ae-fix-conflicts-chat").parentElement).toHaveClass("max-md:hidden");
+    expect(screen.getByTestId("ae-fix-conflicts")).toHaveClass("max-md:shrink", "md:max-w-56");
+  });
+
+  it("never lets a button without a name shrink below its words", () => {
+    render(withClient(<AeFixConflicts {...props} sentToTitle={null} />));
+    expect(screen.getByTestId("ae-fix-conflicts")).toHaveClass("shrink-0");
+  });
+});
+
 describe("the click's own echo", () => {
   /** The fix route answers with a send at `sentAt` seconds. */
   function sends(sentAt: number) {

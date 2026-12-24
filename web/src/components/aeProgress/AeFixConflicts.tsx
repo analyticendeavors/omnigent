@@ -99,25 +99,42 @@ export function AeFixConflicts({
   // A line may wait for a busy chat longer than the server counts the fix as the chat's.
   if (sent || queued) {
     const clock = sent?.at ? ` ${aeClock(sent.at, undefined, now)}` : "";
+    const named = !queued && sent?.title && !here ? sent : null;
     return (
       <span
-        className={cn(chip, "cursor-default opacity-60")}
+        // A chat's name can be longer than the row: the name is cut, never drawn over what is beside it.
+        className={cn(
+          chip,
+          "cursor-default gap-0 opacity-60",
+          named && (small ? "md:max-w-56" : "min-w-0 shrink"),
+          // On a phone's one-line row a time without room wraps to a second line, which is hidden.
+          small &&
+            !queued &&
+            "max-md:shrink max-md:flex-wrap max-md:content-start max-md:overflow-hidden max-md:px-1.5 max-md:leading-[22px]",
+        )}
         aria-disabled="true"
-        title={queued ? QUEUED[queued].title : undefined}
+        title={queued ? QUEUED[queued].title : `Sent${named ? ` to ${named.title}` : ""}${clock}`}
         data-testid="ae-fix-conflicts"
       >
         {queued ? (
           QUEUED[queued].label
-        ) : sent?.title && !here ? (
-          <>
-            Sent to&nbsp;
-            <Link to={`/c/${sent.to}`} className="underline" data-testid="ae-fix-conflicts-chat">
-              {sent.title}
-            </Link>
-            {clock}
-          </>
         ) : (
-          `Sent${clock}`
+          <>
+            <span className="shrink-0">Sent</span>
+            {named && (
+              <span className={cn("flex min-w-0", small && "max-md:hidden")}>
+                <span className="shrink-0 whitespace-pre"> to </span>
+                <Link
+                  to={`/c/${named.to}`}
+                  className="min-w-0 truncate underline"
+                  data-testid="ae-fix-conflicts-chat"
+                >
+                  {named.title}
+                </Link>
+              </span>
+            )}
+            <span className="shrink-0 whitespace-pre">{clock}</span>
+          </>
         )}
       </span>
     );

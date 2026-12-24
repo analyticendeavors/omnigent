@@ -304,7 +304,8 @@ function ItemBody({
       )}
       <span
         className={cn(
-          "min-w-0 text-muted-foreground",
+          // The title gives way first: a button that lost a hair of its width would drop its time.
+          "min-w-0 shrink-[9999999] text-muted-foreground",
           wrap ? "line-clamp-2 wrap-anywhere" : "truncate",
         )}
         title={wrap ? undefined : detail}
