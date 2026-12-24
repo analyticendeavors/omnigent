@@ -252,17 +252,24 @@ describe("a long chat name", () => {
     expect(chip).toHaveClass("min-w-0", "shrink");
     expect(chip).not.toHaveClass("shrink-0");
     expect(chip.title).toMatch(/^Sent to A chat whose name .* wide /);
-    expect(screen.getByTestId("ae-fix-conflicts-chat")).toHaveClass("truncate", "min-w-0");
+    expect(screen.getByTestId("ae-fix-conflicts-chat").parentElement).toHaveClass(
+      "min-w-0",
+      "text-ellipsis",
+      "shrink-[9999999]",
+    );
   });
 
-  it("leaves the dock's row on a phone, which has room for the time at most", () => {
+  it("is only read out in the dock's row on a phone, which has room for the time at most", () => {
     render(withClient(<AeFixConflicts {...props} small />));
-    expect(screen.getByTestId("ae-fix-conflicts-chat").parentElement).toHaveClass("max-md:hidden");
-    expect(screen.getByTestId("ae-fix-conflicts")).toHaveClass("max-md:shrink", "md:max-w-56");
+    expect(screen.getByRole("link").parentElement).toHaveClass("max-md:sr-only");
+    const chip = screen.getByTestId("ae-fix-conflicts");
+    // Never narrower than the word "Sent".
+    expect(chip).toHaveClass("min-w-12", "md:max-w-56");
+    expect(chip).not.toHaveClass("min-w-0");
   });
 
-  it("never lets a button without a name shrink below its words", () => {
-    render(withClient(<AeFixConflicts {...props} sentToTitle={null} />));
+  it("keeps a button that is still to be pressed whole", () => {
+    render(withClient(<AeFixConflicts {...props} fixing={false} sentAt={null} small />));
     expect(screen.getByTestId("ae-fix-conflicts")).toHaveClass("shrink-0");
   });
 });

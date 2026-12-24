@@ -30,6 +30,9 @@ const QUEUED = {
   retry: { label: "Not sent", title: "Press Retry on its line in that chat" },
 };
 
+/** Text that ends in an ellipsis when its place is too narrow, its leading space kept. */
+const CUT = "min-w-0 overflow-hidden text-ellipsis whitespace-pre";
+
 export function AeFixConflicts({
   sessionId,
   prUrl,
@@ -102,15 +105,16 @@ export function AeFixConflicts({
     const named = !queued && sent?.title && !here ? sent : null;
     return (
       <span
-        // A chat's name can be longer than the row: the name is cut, never drawn over what is beside it.
+        // A note longer than its place is cut, the name first, never drawn over what is beside it.
         className={cn(
           chip,
           "cursor-default gap-0 opacity-60",
-          named && (small ? "md:max-w-56" : "min-w-0 shrink"),
-          // On a phone's one-line row a time without room wraps to a second line, which is hidden.
-          small &&
-            !queued &&
-            "max-md:shrink max-md:flex-wrap max-md:content-start max-md:overflow-hidden max-md:px-1.5 max-md:leading-[22px]",
+          !queued && "relative min-w-0 shrink overflow-hidden",
+          // The dock's one-line row: always wide enough for "Sent". On a phone a time without
+          // room wraps to a second line, which is hidden.
+          !queued &&
+            small &&
+            "min-w-12 max-md:flex-wrap max-md:content-start max-md:px-1.5 max-md:leading-[22px] md:max-w-56",
         )}
         aria-disabled="true"
         title={queued ? QUEUED[queued].title : `Sent${named ? ` to ${named.title}` : ""}${clock}`}
@@ -122,18 +126,19 @@ export function AeFixConflicts({
           <>
             <span className="shrink-0">Sent</span>
             {named && (
-              <span className={cn("flex min-w-0", small && "max-md:hidden")}>
-                <span className="shrink-0 whitespace-pre"> to </span>
+              // A phone's one-line row has no room for the name, but still reads it out.
+              <span className={cn(CUT, "shrink-[9999999]", small && "max-md:sr-only")}>
+                {" to "}
                 <Link
                   to={`/c/${named.to}`}
-                  className="min-w-0 truncate underline"
+                  className="underline"
                   data-testid="ae-fix-conflicts-chat"
                 >
                   {named.title}
                 </Link>
               </span>
             )}
-            <span className="shrink-0 whitespace-pre">{clock}</span>
+            <span className={CUT}>{clock}</span>
           </>
         )}
       </span>
