@@ -214,12 +214,13 @@ export function AeAccessCard({
     setBusy(true);
     setFailure(null);
     let failed: unknown = null;
+    let answered: AeAccessRequest | null = null;
     try {
-      await pressAeAccess(r.id, what);
+      answered = await pressAeAccess(r.id, what);
     } catch (caught) {
       failed = caught ?? true;
     }
-    const list = await reloadAeAccessRequests(queryClient, sessionId);
+    const list = await reloadAeAccessRequests(queryClient, sessionId, answered);
     // A row that moved on tells its own story; the sentence is for one that still waits.
     const moved = list !== null && list.find((row) => row.id === r.id)?.state !== r.state;
     if (failed && !moved) {
@@ -354,7 +355,8 @@ function endedWords(r: AeAccessRequest): [string, string] {
         `${subject}. ${stepsText(r.steps)} Check the app before asking again.`,
       ];
     case "declined":
-      return ["You said no.", `${titleOf(r)}: ${subject}`];
+      // The title of a setting with a label ends in that label already.
+      return ["You said no.", r.settingLabel ? titleOf(r) : `${titleOf(r)}: ${subject}`];
     case "expired":
       return ["The request closed after a day without an answer.", subject];
     default: {

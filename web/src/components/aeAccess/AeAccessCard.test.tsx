@@ -18,7 +18,7 @@ import {
 let rows: Record<string, unknown>[];
 let presses: { url: string; init: RequestInit }[];
 let onPress: () => Response | Promise<Response>;
-let onList: (() => Response) | null;
+let onList: (() => Response | Promise<Response>) | null;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW * 1000 });
@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("/access-requests")) {
-      return onList?.() ?? Response.json({ on: true, requests: rows });
+      return (await onList?.()) ?? Response.json({ on: true, requests: rows });
     }
     if (url.includes("/access-requests/")) {
       presses.push({ url, init: init! });
@@ -175,6 +175,61 @@ describe("a press", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("not sure your answer arrived");
   });
 
+  const windowed = (state: string, over = {}) =>
+    aeAccessSample("restart", { state, window: aeAccessSampleWindow(), ...over });
+  const over = { ended_at: NOW };
+  it.each([
+    ["Store it once", aeAccessSample(), { state: "running" }, "Working on it"],
+    ["Store it once", aeAccessSample(), { state: "done", ...over }, "Key stored and reloaded"],
+    ["No", aeAccessSample(), { state: "declined", ...over }, "You said no."],
+    ["Allow restarts", aeAccessSample("restart"), windowed("active"), "Restart access is open"],
+    ["End now", windowed("active"), { state: "ended", ...over }, "Restart access ended."],
+  ])("%s keeps its good answer when the list then fails", async (name, before, after, text) => {
+    onPress = () => {
+      onList = () => new Response("bad gateway", { status: 502 });
+      return Response.json({ ...before, ...after });
+    };
+    const { container } = await open(before);
+    fireEvent.click(button(name));
+    await settle();
+    expect(container).toHaveTextContent(text);
+    expect(names()).toEqual(after.state === "active" ? ["End now"] : []);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(presses).toHaveLength(1);
+  });
+
+  it("shows the good answer while the list is still being read", async () => {
+    onPress = () => {
+      onList = () => new Promise<Response>(() => {});
+      return Response.json(aeAccessSample("store_key", { state: "running" }));
+    };
+    await open();
+    // A read that is on its way during the press must not bring the old state back.
+    onList = () => new Promise<Response>(() => {});
+    await settle(5_100);
+    fireEvent.click(button("Store it once"));
+    await settle();
+    expect(card()).toHaveTextContent("Working on it");
+    expect(names()).toEqual([]);
+  });
+
+  it.each([
+    ["no JSON", () => new Response("<html>")],
+    ["a malformed row", () => Response.json({ state: "running" })],
+    ["another request's row", () => Response.json(aeAccessSample("store_key", { id: "other" }))],
+  ])("goes by the list when the answer is %s", async (_, answer) => {
+    onPress = () => {
+      rows = [aeAccessSample("store_key", { state: "running" })];
+      return answer();
+    };
+    await open();
+    fireEvent.click(button("Store it once"));
+    await settle();
+    expect(card()).toHaveTextContent("Working on it");
+    expect(card().dataset.aeAccess).toBe(ID);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("reads the row again on a 409 and lets the new state speak", async () => {
     onPress = () => {
       rows = [aeAccessSample("store_key", { state: "running" })];
@@ -251,6 +306,27 @@ describe("an ended request", () => {
     await open(aeAccessSample("store_key", { state, ended_at: NOW, ...over }));
     expect(screen.getByTestId("ae-access-ended")).toHaveTextContent(text);
     expect(names()).toEqual([]);
+  });
+
+  it.each([
+    ["declined", "You said no. Change one website setting: bookings a day"],
+    ["expired", "The request closed after a day without an answer. Bookings a day"],
+    ["failed", "It did not work, nothing was changed. Bookings a day"],
+    ["unknown", "Not sure it finished. Bookings a day. Check the app before asking again."],
+    ["partial", "Only part of it is done. Bookings a day."],
+  ])("names a setting once when %s", async (state, text) => {
+    await open(aeAccessSample("set_limit", { state, ended_at: NOW }));
+    const said = screen.getByTestId("ae-access-ended").textContent!.replace(/\s+/g, " ").trim();
+    expect(said).toBe(text);
+  });
+
+  it("names a declined setting that has no label", async () => {
+    await open(
+      aeAccessSample("set_limit", { state: "declined", ended_at: NOW, setting_label: "" }),
+    );
+    expect(screen.getByTestId("ae-access-ended")).toHaveTextContent(
+      /^You said no. Change one website setting: EXAMPLE_LIMIT$/,
+    );
   });
 
   it("leaves the chat after ten minutes", async () => {

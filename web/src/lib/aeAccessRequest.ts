@@ -203,15 +203,25 @@ export function useAeAccessRequests(sessionId: string): readonly AeAccessRequest
   return data ?? NONE;
 }
 
-/** Read a chat's requests now; null when the read failed. */
+/**
+ * Read a chat's requests now; null when the read failed. `answered`, the row a press answered
+ * with, is shown at once and stays when the read fails.
+ */
 export async function reloadAeAccessRequests(
   queryClient: QueryClient,
   sessionId: string,
+  answered: AeAccessRequest | null = null,
 ): Promise<AeAccessRequest[] | null> {
   void queryClient.invalidateQueries({ queryKey: AE_WAITING_QUERY_KEY });
   const queryKey = aeAccessRequestsKey(sessionId);
-  // A read that left before the press would bring the old state back.
+  // A read that left before the press would bring the old state back. Cancelling one also puts
+  // back what it started from, so the answered row goes in after.
   await queryClient.cancelQueries({ queryKey });
+  if (answered) {
+    queryClient.setQueryData<AeAccessRequest[]>(queryKey, (list) =>
+      list?.map((row) => (row.id === answered.id ? answered : row)),
+    );
+  }
   try {
     return await queryClient.fetchQuery({
       queryKey,
@@ -228,8 +238,14 @@ export async function reloadAeAccessRequests(
 
 export type AeAccessPress = "approve" | "decline" | "end";
 
-/** Send one press. Throws an ApiError, or a TypeError when no answer came. */
-export async function pressAeAccess(id: string, press: AeAccessPress): Promise<void> {
+/**
+ * Send one press. Answers the request's new row, or null when a good answer holds no valid row
+ * of this request. Throws an ApiError, or a TypeError when no answer came.
+ */
+export async function pressAeAccess(
+  id: string,
+  press: AeAccessPress,
+): Promise<AeAccessRequest | null> {
   const res = await authenticatedFetch(
     `/v1/ae/access-requests/${encodeURIComponent(id)}/${press}`,
     {
@@ -239,6 +255,8 @@ export async function pressAeAccess(id: string, press: AeAccessPress): Promise<v
     },
   );
   if (!res.ok) throw await apiErrorFromResponse(res);
+  const row = aeAccessRequestOf(await res.json().catch(() => null));
+  return row?.id === id ? row : null;
 }
 
 // ── the way to the card ────────────────────────────────────────────────
