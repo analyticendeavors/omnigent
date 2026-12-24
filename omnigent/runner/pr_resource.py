@@ -216,7 +216,9 @@ def _workspace_info(root: str, resolution: ProviderResolution | None = None) -> 
     if facet is None:
         return unsupported_remote_info(resolution.remote_host or "")
     info = facet.workspace_info(root)
-    if resolution.unclaimed and _cannot_serve(info, facet.capabilities):
+    # A lookup that could not ask GitHub does not show that the host is another forge.
+    unsure = info.get("warnings")
+    if resolution.unclaimed and not unsure and _cannot_serve(info, facet.capabilities):
         return unsupported_remote_info(resolution.remote_host or "")
     return info
 

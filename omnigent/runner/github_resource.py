@@ -67,7 +67,7 @@ from typing import Any
 from urllib.parse import quote
 
 from omnigent import config as _config
-from omnigent.runner import _ae_gh_auth_cache, pr_resource
+from omnigent.runner import _ae_gh_auth_cache, _ae_pr_cache, pr_resource
 from omnigent.runner.git_providers import local_git
 from omnigent.runner.session_prs import PullRequestRef
 from omnigent.runtime.filesystem_registry import _git_timeout_seconds
@@ -193,6 +193,8 @@ def _gh(argv: list[str], *, cwd: str, token: str | None = None) -> tuple[int | N
         env["GH_ENTERPRISE_TOKEN"] = token
         env.pop("GITHUB_TOKEN", None)
         env.pop("GITHUB_ENTERPRISE_TOKEN", None)
+    if held := _ae_pr_cache.blocked(argv):
+        return held
     result = _run(["gh", *argv], cwd=cwd, timeout=timeout, env=env)
     if (
         deadline is not None
@@ -202,6 +204,7 @@ def _gh(argv: list[str], *, cwd: str, token: str | None = None) -> tuple[int | N
     ):
         _pr_title_timed_out.set(True)
     _ae_gh_auth_cache.note_gh_result(result, token=token)
+    _ae_pr_cache.note_result(argv, result)
     return result
 
 
@@ -616,7 +619,8 @@ def _pr_view_json(root: str, fields: str, *, token: str | None = None) -> dict[s
     return _gh_pr_view([str(number), "-R", base_repo], fields, cwd=root, token=token)
 
 
-def _workspace_github_info(root: str) -> dict[str, Any]:
+@_ae_pr_cache.branch
+def _workspace_github_info(root: str, *, token: str | None = None) -> dict[str, Any]:
     """Resolve GitHub context for the workspace: repo, branch, base, and PR.
 
     Git-first: a git checkout is the fundamental requirement, so ``available``
@@ -664,7 +668,7 @@ def _workspace_github_info(root: str) -> dict[str, Any]:
 
     # Run the API-touching calls as the workspace's preferred account (local dev);
     # resolving the token is local (config read + keyring), so it's always cheap.
-    token = _account_token_for(root)
+    token = token or _account_token_for(root)
 
     # Resolve the PR first. A hit tells us the repo (from the PR URL) and that
     # we're authenticated, so we skip the separate `gh repo view` and the account
@@ -736,7 +740,9 @@ def _pr_token(root: str, reference: PullRequestRef) -> str | None:
     return None
 
 
-def _pr_json(root: str, reference: PullRequestRef, fields: str) -> dict[str, Any] | None:
+def _pr_json(
+    root: str, reference: PullRequestRef, fields: str, *, token: str | None = None
+) -> dict[str, Any] | None:
     if reference.host != "github.com":
         _, accounts = _list_accounts(root)
         if reference.host not in {account.get("host") for account in accounts}:
@@ -745,7 +751,7 @@ def _pr_json(root: str, reference: PullRequestRef, fields: str) -> dict[str, Any
         [str(reference.number), "-R", _repo_argument(reference)],
         fields,
         cwd=root,
-        token=_pr_token(root, reference),
+        token=token or _pr_token(root, reference),
     )
 
 
@@ -767,7 +773,10 @@ def _reference_info(root: str, reference: PullRequestRef) -> dict[str, Any]:
     info["selected_account"] = preferred or next(
         (a["login"] for a in info["accounts"] if a.get("active")), None
     )
-    data = _pr_json(root, reference, _PR_VIEW_FIELDS + ",headRefOid,baseRefOid")
+    fields = _PR_VIEW_FIELDS + ",headRefOid,baseRefOid"
+    data = _ae_pr_cache.view(
+        root, reference, info, lambda token: _pr_json(root, reference, fields, token=token)
+    )
     if data is None:
         return info
     author = data.get("author")
@@ -816,7 +825,13 @@ def _pr_title_before(
     token = _pr_title_deadline.set(deadline)
     timeout_token = _pr_title_timed_out.set(False)
     try:
-        data = _pr_json(root, reference, "title")
+        data = _ae_pr_cache.title(
+            root,
+            reference,
+            lambda token: _pr_json(root, reference, "title,state", token=token),
+            timed_out=_pr_title_timed_out.get,
+            deadline=deadline,
+        )
         return _pr_title(data), data is None and _pr_title_timed_out.get()
     finally:
         _pr_title_timed_out.reset(timeout_token)
@@ -828,7 +843,10 @@ def _verify_pr_access(root: str, reference: PullRequestRef) -> None:
 
     :raises ValueError: When ``gh`` cannot read it.
     """
-    if _pr_json(root, reference, "number,url") is None:
+    found = _ae_pr_cache.attach(
+        root, reference, lambda token: _pr_json(root, reference, "number,url", token=token)
+    )
+    if found is None:
         raise ValueError("Cannot access this pull request using gh on the host")
 
 
@@ -908,7 +926,8 @@ def resolve_base_ref(root: str, base: str | None) -> str | None:
     """
     if base:
         return base
-    return _workspace_github_info(root).get("base_ref")
+    # Part of a diff a person opened, so not held back by a rate limit stop.
+    return _workspace_github_info(root, gated=False).get("base_ref")
 
 
 def _git_run(root: str) -> local_git.TextRun:

@@ -319,6 +319,7 @@ def _reset_runner_catalog_cache() -> Generator[None, None, None]:
 def _no_gh_auth_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     """Turn off the host-wide ``gh auth status`` cache, which outlives a test's stubs."""
     monkeypatch.setenv("OMNIGENT_GH_AUTH_CACHE_SECONDS", "0")
+    monkeypatch.setenv("OMNIGENT_GH_PR_CACHE", "0")
 
 
 @pytest.fixture(autouse=True)

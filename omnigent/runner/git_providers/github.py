@@ -35,7 +35,8 @@ def _auth(info: Mapping[str, Any]) -> PullRequestAuth:
     """Build ``auth`` from the legacy top-level fields, which the payload keeps."""
     return {
         # @deprecated, remove in 0.19.0: the top-level ``authenticated`` field.
-        "authenticated": bool(info.get("authenticated")),
+        # Left unset while a rate limit stop holds: not known, so no sign-in advice.
+        "authenticated": bool(info.get("authenticated", info.get("gh_available"))),
         # The panel shows GitHub's own sign-in guidance.
         "hint": None,
         # @deprecated, remove in 0.19.0: the top-level ``gh_available`` field.

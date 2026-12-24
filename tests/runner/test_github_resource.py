@@ -79,6 +79,8 @@ def repo(tmp_path: Path) -> Path:
     _run(["git", "add", "."], tmp_path)
     _run(["git", "commit", "-m", "base"], tmp_path)
     _run(["git", "branch", "-M", "main"], tmp_path)
+    # A workspace with no remote at all asks GitHub nothing.
+    _run(["git", "remote", "add", "elsewhere", "git@github.com:acme/repo.git"], tmp_path)
 
     _run(["git", "checkout", "-b", "feature"], tmp_path)
     (tmp_path / "fileA.py").write_text("A changed")
