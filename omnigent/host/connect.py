@@ -2407,6 +2407,9 @@ class HostProcess:
         while pending := self._pending_runner_launches.get(frame.runner_id):
             # Shield shared completions from a status request's cancellation.
             await asyncio.shield(asyncio.gather(*pending, return_exceptions=True))
+            # Launches that already ended make both calls return without yielding: let
+            # _finished drop them, or this loop would spin and freeze the host.
+            await asyncio.sleep(0)
         handle = self._runners.get(frame.runner_id)
         if handle is None:
             status = "unknown"
