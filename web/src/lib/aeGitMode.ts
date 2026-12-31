@@ -91,7 +91,10 @@ export async function aeGitModeErrorText(res: Response, what: Failing): Promise<
   return `${FAILED[what].fallback} (${res.status}). Reload the page and try again.`;
 }
 
-/** The server answered a write with a refusal, so the stored mode did not change. */
+/**
+ * The server clearly refused a write (4xx), so the stored mode did not change. After a 5xx or a
+ * lost answer the server may have stored it all the same.
+ */
 export class AeGitModeRefused extends Error {}
 
 async function send(sessionId: string, what: Failing, init: RequestInit): Promise<Response> {
@@ -115,13 +118,21 @@ export async function fetchAeGitMode(sessionId: string): Promise<AeGitModeState 
 }
 
 /** `PUT /v1/ae/sessions/{id}/git-mode`. Throws the server's sentence on a refusal. */
-export async function setAeGitMode(sessionId: string, mode: AeGitMode): Promise<AeGitModeState> {
+export async function setAeGitMode(
+  sessionId: string,
+  mode: AeGitMode,
+  signal?: AbortSignal,
+): Promise<AeGitModeState> {
   const res = await send(sessionId, "change", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mode }),
+    signal,
   });
-  if (!res.ok) throw new AeGitModeRefused(await aeGitModeErrorText(res, "change"));
+  if (!res.ok) {
+    const text = await aeGitModeErrorText(res, "change");
+    throw res.status >= 400 && res.status < 500 ? new AeGitModeRefused(text) : new Error(text);
+  }
   const state = aeGitModeOf(await res.json());
   if (!state) throw new Error("The server's Git mode answer was not understood.");
   return state;
@@ -145,11 +156,17 @@ export interface AeGitModeWrite {
 }
 
 /**
- * Keep a write's answer for the chip. A write also marks every other chat's Git mode stale: a
- * helper reads its lead's mode, and its cached answer would otherwise stay old for up to 30
- * seconds.
+ * Keep a write's answer for the chip. Reads of this chat already in flight are dropped first:
+ * one sent before the write could land last and show the old mode. A write also marks every
+ * other chat's Git mode stale: a helper reads its lead's mode, and its cached answer would
+ * otherwise stay old for up to 30 seconds.
  */
-export function aeCacheGitMode(client: QueryClient, sessionId: string, state: AeGitModeState) {
+export async function aeCacheGitMode(
+  client: QueryClient,
+  sessionId: string,
+  state: AeGitModeState,
+) {
+  await client.cancelQueries({ queryKey: aeGitModeQueryKey(sessionId) });
   client.setQueryData(aeGitModeQueryKey(sessionId), state);
   void client.invalidateQueries({
     queryKey: AE_GIT_MODE_QUERY_ROOT,

@@ -3,7 +3,7 @@
 // its lead's mode read only. Without a Git mode the permission chip renders alone.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
@@ -160,6 +160,30 @@ describe("AeComposerModeSplit", () => {
         "main",
       ),
     );
+  });
+
+  it("keeps the new mode when a read from before the write lands last", async () => {
+    renderSplit();
+    await screen.findByTestId("composer-git-mode-chip");
+    let landOldRead: (res: Response) => void = () => {};
+    mocks.fetch.mockImplementation((url: string, init?: RequestInit) =>
+      url === URL && init?.method === "GET"
+        ? new Promise<Response>((resolve) => {
+            landOldRead = resolve;
+          })
+        : Promise.resolve(route(url, init)),
+    );
+    await openMenu(); // opening reads the mode again
+    fireEvent.click(screen.getByTestId("composer-git-mode-option-main"));
+    const mode = () => screen.getByTestId("composer-git-mode-chip").getAttribute("data-git-mode");
+    await waitFor(() => expect(mode()).toBe("main"));
+    await act(async () => {
+      landOldRead(json(200, { mode: "ready", default: false, lead_id: null }));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20); // its body is read, then kept
+      });
+    });
+    expect(mode()).toBe("main");
   });
 
   it("shows the server's refusal sentence when the write fails", async () => {

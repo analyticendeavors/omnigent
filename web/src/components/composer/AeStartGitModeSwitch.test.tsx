@@ -1,10 +1,10 @@
 // The New session strip's Git mode switch: a radiogroup that starts on Ask, moves with the
 // arrow keys, says each mode's full name and hint, and gives up words as the strip narrows.
 
-import { QueryClient } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
@@ -15,8 +15,13 @@ import {
   AE_GIT_MODE_LABELS,
   AE_GIT_MODES,
   type AeGitMode,
+  fetchAeGitMode,
 } from "@/lib/aeGitMode";
-import { AE_START_GIT_MODE_WAIT_MS, aeApplyStartGitMode } from "@/lib/aeStartGitMode";
+import {
+  AE_START_GIT_MODE_WAIT_MS,
+  aeApplyStartGitMode,
+  useAeStartGitMode,
+} from "@/lib/aeStartGitMode";
 import { aeFitStartStrip } from "@/lib/aeStartStripFit";
 import { AeStartGitModeSwitch } from "./AeStartGitModeSwitch";
 
@@ -142,30 +147,139 @@ describe("aeFitStartStrip", () => {
   });
 });
 
+describe("useAeStartGitMode", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+  );
+  const visit = (scope: string) =>
+    renderHook(({ at }) => useAeStartGitMode(at), { wrapper, initialProps: { at: scope } });
+  /** A create that failed on `scope` with Through to main picked, its screen already closed. */
+  function failedCreate(scope: string) {
+    const closing = visit(scope);
+    act(() => closing.result.current.setMode("main"));
+    const { giveBack } = closing.result.current;
+    closing.unmount();
+    giveBack();
+  }
+  const previous = window.location.href;
+  afterEach(() => window.history.replaceState(null, "", previous));
+
+  it("drops the pick for good when the project changes", () => {
+    const { result, rerender } = visit("Alpha");
+    act(() => result.current.setMode("main"));
+    expect(result.current.mode).toBe("main");
+    rerender({ at: "Beta" });
+    expect(result.current.mode).toBe("ask");
+    rerender({ at: "Alpha" });
+    expect(result.current.mode).toBe("ask");
+  });
+
+  it("shows a returned pick on the first visit only", () => {
+    failedCreate("Alpha");
+    const first = visit("Alpha");
+    expect(first.result.current.mode).toBe("main");
+    first.unmount();
+    expect(visit("Alpha").result.current.mode).toBe("ask");
+  });
+
+  it("drops a returned pick that lands on another project's page", () => {
+    failedCreate("Alpha");
+    const { result, rerender } = visit("");
+    expect(result.current.mode).toBe("ask");
+    rerender({ at: "Alpha" });
+    expect(result.current.mode).toBe("ask");
+  });
+
+  it("drops a returned pick when the owner went elsewhere before a screen opened", () => {
+    window.history.replaceState({ key: "sent-back" }, "");
+    failedCreate("Alpha");
+    window.history.replaceState({ key: "a-later-visit" }, "");
+    expect(visit("Alpha").result.current.mode).toBe("ask");
+    window.history.replaceState({ key: "sent-back" }, "");
+    expect(visit("Alpha").result.current.mode).toBe("ask");
+  });
+});
+
 describe("aeApplyStartGitMode", () => {
-  it("hands the chip the server's answer, also one that lands after the wait", async () => {
+  const KEY = aeGitModeQueryKey("conv_new");
+  const state = (mode: AeGitMode) => ({ mode, isDefault: false, leadId: null });
+  const answer = (mode: AeGitMode) =>
+    new Response(JSON.stringify({ mode, default: false, lead_id: null }));
+  let client: QueryClient;
+  let puts: { init: RequestInit; settle: (response: Response) => void }[];
+  let gets: ((response: Response) => void)[];
+  const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+  beforeEach(() => {
     vi.useFakeTimers();
-    try {
-      const client = new QueryClient();
-      let settle!: (response: Response) => void;
-      mocks.fetch.mockReturnValue(
-        new Promise((resolve) => {
-          settle = resolve;
+    client = new QueryClient();
+    puts = [];
+    gets = [];
+    mocks.fetch.mockReset();
+    mocks.fetch.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((settle) => {
+          if (init.method === "PUT") puts.push({ init, settle });
+          else gets.push(settle);
         }),
-      );
-      const applied = aeApplyStartGitMode(client, "conv_new", "main");
-      await vi.advanceTimersByTimeAsync(AE_START_GIT_MODE_WAIT_MS);
-      await applied;
-      expect(client.getQueryData(aeGitModeQueryKey("conv_new"))).toBeUndefined();
-      settle(new Response(JSON.stringify({ mode: "main", default: false, lead_id: null })));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(client.getQueryData(aeGitModeQueryKey("conv_new"))).toEqual({
-        mode: "main",
-        isDefault: false,
-        leadId: null,
-      });
-    } finally {
-      vi.useRealTimers();
-    }
+    );
+  });
+  afterEach(() => {
+    client.clear();
+    vi.useRealTimers();
+  });
+  /** The running chat's chip: its first read goes out at once. */
+  const openChip = () =>
+    new QueryObserver(client, {
+      queryKey: KEY,
+      queryFn: () => fetchAeGitMode("conv_new"),
+      retry: false,
+    }).subscribe(() => {});
+
+  it("keeps an answer inside the wait, whatever an older read says later", async () => {
+    openChip();
+    const applied = aeApplyStartGitMode(client, "conv_new", "main");
+    await tick();
+    expect(gets).toHaveLength(1);
+    puts[0].settle(answer("main"));
+    await applied;
+    expect(client.getQueryData(KEY)).toEqual(state("main"));
+    gets[0](answer("ask"));
+    await tick();
+    expect(client.getQueryData(KEY)).toEqual(state("main"));
+  });
+
+  it("aborts the write at the end of the wait and never keeps its late answer", async () => {
+    const applied = aeApplyStartGitMode(client, "conv_new", "main");
+    await tick(AE_START_GIT_MODE_WAIT_MS - 1);
+    expect(puts[0].init.signal?.aborted).toBe(false);
+    await tick(1);
+    await applied;
+    expect(puts[0].init.signal?.aborted).toBe(true);
+    // The owner has since set the running chat to Ask on its chip.
+    client.setQueryData(KEY, state("ask"));
+    puts[0].settle(answer("main"));
+    await tick();
+    expect(client.getQueryData(KEY)).toEqual(state("ask"));
+    expect(client.getQueryState(KEY)?.isInvalidated).toBe(true);
+  });
+
+  it("reads the server again after the wait, over a read from before the write", async () => {
+    openChip();
+    const applied = aeApplyStartGitMode(client, "conv_new", "main");
+    await tick(AE_START_GIT_MODE_WAIT_MS);
+    await applied;
+    puts[0].settle(answer("main"));
+    await tick();
+    expect(gets).toHaveLength(2);
+    gets[1](answer("ask")); // the server had not stored it yet
+    gets[0](answer("ask"));
+    await tick();
+    expect(client.getQueryData(KEY)).toEqual(state("ask"));
+    await tick(10_000);
+    expect(gets).toHaveLength(3);
+    gets[2](answer("main"));
+    await tick();
+    expect(client.getQueryData(KEY)).toEqual(state("main"));
   });
 });

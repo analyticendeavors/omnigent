@@ -2729,15 +2729,60 @@ describe("the Git mode a new chat starts on", () => {
     expect(radio("Ask me to merge")).toBeChecked();
   });
 
-  it.each(paths)("starts the chat and says Ask after a refusal ($path)", async (row) => {
-    beginLocalConversationMock.mockReturnValue(row.temp);
-    serve(async () => answer({ error: { message: "The store is down." } }, 503));
+  it.each(paths.flatMap((row) => [403, 409].map((status) => ({ ...row, status }))))(
+    "starts the chat and says Ask after a $status ($path)",
+    async (row) => {
+      beginLocalConversationMock.mockReturnValue(row.temp);
+      serve(async () => answer({ error: { message: "Not yours to set." } }, row.status));
+      await start("Through to main");
+      await waitFor(() => expect(row.handOff).toHaveBeenCalledOnce());
+      expect(toasts).toEqual([
+        "The new chat is on Ask me to merge: Through to main was not set. " +
+          "Set the mode on the chat's Git chip.",
+      ]);
+    },
+  );
+
+  it.each([
+    { from: "a 502", response: () => new Response("<h1>Bad gateway</h1>", { status: 502 }) },
+    { from: "a 503", response: () => answer({ error: { message: "Try again." } }, 503) },
+    { from: "an answer that cannot be read", response: () => new Response("<h1>Hi</h1>") },
+  ])("starts the chat without claiming a mode after $from", async ({ response }) => {
+    beginLocalConversationMock.mockReturnValue(TEMP);
+    serve(async () => response());
     await start("Through to main");
-    await waitFor(() => expect(row.handOff).toHaveBeenCalledOnce());
+    await waitFor(() => expect(hydrateLocalConversationMock).toHaveBeenCalledOnce());
     expect(toasts).toEqual([
-      "The new chat is on Ask me to merge: Through to main was not set. " +
-        "Set the mode on the chat's Git chip.",
+      "Through to main may not be set on the new chat: the server did not confirm it. " +
+        "Check the chat's Git chip.",
     ]);
+  });
+
+  it("keeps the saved draft until the mode write settles", async () => {
+    renderLanding();
+    await waitForWorkspaceSeed();
+    typeMessage("inspect the repo");
+    cleanup(); // a detour saves the draft; the next screen restores it
+    let settle!: (response: Response) => void;
+    serve(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    renderLanding();
+    await waitForWorkspaceSeed();
+    fireEvent.click(radio("Through to main"));
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    const saved = () => {
+      renderLanding();
+      return screen.getAllByTestId("new-chat-landing-input").at(-1);
+    };
+    expect(saved()).toHaveValue("inspect the repo");
+    await act(async () => settle(answer({ mode: "main", default: false, lead_id: null })));
+    await waitFor(() => expect(setPendingInitialPromptMock).toHaveBeenCalledOnce());
+    expect(saved()).toHaveValue("");
   });
 
   it("starts the chat without claiming a mode when the connection drops", async () => {

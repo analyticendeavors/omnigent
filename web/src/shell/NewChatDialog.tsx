@@ -5479,8 +5479,8 @@ export function NewChatLandingScreen() {
       const wasViewing = removeLocalConversation(localConv.tempConvId);
       // Gated on `wasViewing` (not `onScreenRef` — the landing already unmounted).
       if (wasViewing && stillOnTempRoute) {
-        startGitMode.giveBack();
         navigate(returnToCanvas ? { pathname: "/", search: `?${searchParams.toString()}` } : "/");
+        startGitMode.giveBack();
       }
     };
     // The draft is spent from the moment it is submitted: it belongs to the
@@ -5950,14 +5950,14 @@ export function NewChatLandingScreen() {
       // Scope the recall entry to the new session id so ArrowUp surfaces it in
       // the freshly-opened chat. Sanitized text so recall reproduces what was sent.
       appendPromptHistoryEntry(initialPrompt, data.id);
+      // The Git mode picked at the press, set before the first message; Ask sends nothing.
+      if (startGitMode.mode !== "ask") await startGitMode.apply(data.id);
       // The session was created — drop any draft a detour back to this
       // screen stashed, so the next visit starts clean.
       if (submittedDraftRevisionRef.current === landingDraftRevision) {
         writeLandingDraft(null);
       }
 
-      // The Git mode picked at the press, set before the first message; Ask sends nothing.
-      if (startGitMode.mode !== "ask") await startGitMode.apply(data.id);
       // A START ON line in this first prompt is applied to the new session by
       // the send, the same path the composer uses.
       aeNoteStartOn(initialPrompt, data.id, pickerModelOptions, { isNewSession: true });
