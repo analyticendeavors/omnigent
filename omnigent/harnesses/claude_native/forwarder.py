@@ -2554,11 +2554,11 @@ def _tool_use_ids_in_transcript(
     :returns: Tool-use ids owned by this transcript.
     """
     key = (str(transcript_path), include_sidechains)
+    with _transcript_scan_lock:
+        cached = _transcript_scan_cache.get(key)
     try:
         with transcript_path.open("rb") as handle:
             stat = os.fstat(handle.fileno())
-            with _transcript_scan_lock:
-                cached = _transcript_scan_cache.get(key)
             offset, known, window = 0, frozenset(), b""
             now = time.monotonic()
             if (
@@ -2582,7 +2582,9 @@ def _tool_use_ids_in_transcript(
                 data = handle.read()
     except OSError:
         with _transcript_scan_lock:
-            _transcript_scan_cache.pop(key, None)
+            # Only drop the entry this call saw: another worker may have published a newer one.
+            if _transcript_scan_cache.get(key) is cached:
+                _transcript_scan_cache.pop(key, None)
         return set()
     full_at = cached[4] if offset else now
     cut = data.rfind(b"\n") + 1
