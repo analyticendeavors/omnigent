@@ -942,3 +942,21 @@ def test_transcript_scan_full_cache_keeps_its_entries(
             }
     cached = {key[0] for key in forwarder._transcript_scan_cache}
     assert cached == {str(paths[0]), str(paths[1])}
+
+
+def test_transcript_scan_full_cache_drops_expired_entries_for_new_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Entries of files nobody polls any more do not block new files for good."""
+    monkeypatch.setattr(forwarder, "_transcript_scan_cache", {})
+    monkeypatch.setattr(forwarder, "_TRANSCRIPT_SCAN_CACHE_LIMIT", 1)
+    old = tmp_path / "old.jsonl"
+    new = tmp_path / "new.jsonl"
+    old.write_text(_spawn_line("a") + "\n", encoding="utf-8")
+    new.write_text(_spawn_line("b") + "\n", encoding="utf-8")
+    forwarder._tool_use_ids_in_transcript(old, include_sidechains=False)
+    forwarder._tool_use_ids_in_transcript(new, include_sidechains=False)
+    assert {key[0] for key in forwarder._transcript_scan_cache} == {str(old)}
+    monkeypatch.setattr(forwarder, "_TRANSCRIPT_FULL_RESCAN_S", 0.0)
+    forwarder._tool_use_ids_in_transcript(new, include_sidechains=False)
+    assert {key[0] for key in forwarder._transcript_scan_cache} == {str(new)}

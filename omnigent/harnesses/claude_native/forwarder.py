@@ -2595,6 +2595,18 @@ def _tool_use_ids_in_transcript(
         # A full cache keeps the files it has and leaves new ones uncached: a poll that walks
         # more files than fit would otherwise evict each entry just before it is needed again,
         # and every file would be read in full on every poll.
+        if (
+            key not in _transcript_scan_cache
+            and len(_transcript_scan_cache) >= _TRANSCRIPT_SCAN_CACHE_LIMIT
+        ):
+            # Entries of files nobody polls any more would fill the cache for good. One past
+            # the rescan interval is due for a full read anyway, so dropping it costs nothing.
+            for stale_key in [
+                k
+                for k, entry in _transcript_scan_cache.items()
+                if now - entry[4] >= _TRANSCRIPT_FULL_RESCAN_S
+            ]:
+                del _transcript_scan_cache[stale_key]
         room = (
             key in _transcript_scan_cache
             or len(_transcript_scan_cache) < _TRANSCRIPT_SCAN_CACHE_LIMIT
