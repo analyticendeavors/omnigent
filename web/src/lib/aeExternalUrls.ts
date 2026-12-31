@@ -306,6 +306,48 @@ export function isAeSharepointFileUrl(url: unknown): url is string {
   }
 }
 
+// Official site links (omnigent-ae patch, 2026-12-31). Two kinds of host are
+// admitted: any name under .gov, whose registration is restricted to
+// governments, and the exact host names the server lists (`lib/aeLinkHosts.ts`,
+// none by default). It is https with a lower-case scheme and host, and no
+// userinfo, port, query, fragment, whitespace or trailing dot. A punycode label
+// (xn--) is refused so a lookalike cannot show in the address bar as Unicode. A
+// path is at most 200 characters of letters, digits and `. _ ~ / -`, so no
+// percent escape, with no `//` and no `.` or `..` segment. The link only opens a
+// page and carries nothing.
+// Each label but the last ends at a dot, so the match stays linear.
+const OFFICIAL_SITE_LINK =
+  /^https:\/\/((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\/[A-Za-z0-9._~/-]{0,199})?$/;
+const OFFICIAL_SITE_HOST_MAX = 253;
+const OFFICIAL_SITE_URL_MAX = "https://".length + OFFICIAL_SITE_HOST_MAX + 200;
+
+/**
+ * True for an https page on a .gov host or on one of `listedHosts` (whole names,
+ * compared exactly), with a plain path of at most 200 characters or none, and
+ * nothing else.
+ */
+export function isAeOfficialSiteUrl(
+  url: unknown,
+  listedHosts: readonly string[] = [],
+): url is string {
+  if (typeof url !== "string" || url.length > OFFICIAL_SITE_URL_MAX) return false;
+  const match = OFFICIAL_SITE_LINK.exec(url);
+  if (!match) return false;
+  const [, host, path = ""] = match;
+  if (host.length > OFFICIAL_SITE_HOST_MAX) return false;
+  if (!host.endsWith(".gov") && !listedHosts.includes(host)) return false;
+  if (host.split(".").some((label) => label.startsWith("xn--"))) return false;
+  if (path.includes("//") || path.split("/").some((s) => s === "." || s === "..")) return false;
+  // The browser must read the string as the same URL, character for character
+  // (a bare host reads back with its slash).
+  try {
+    const href = new URL(url).href;
+    return href === url || (!path && href === `${url}/`);
+  } catch {
+    return false;
+  }
+}
+
 /** The error code `navigation.openExternal` rejects with when no tab opened. */
 export const AE_POPUP_BLOCKED = "PopupBlocked";
 

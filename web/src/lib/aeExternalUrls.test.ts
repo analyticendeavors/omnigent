@@ -5,10 +5,13 @@ import {
   isAeFabricAdminLinkUrl,
   isAeGithubLinkUrl,
   isAeLinkedinShareUrl,
+  isAeOfficialSiteUrl,
   isAeSharepointFileUrl,
   isAeYoutubePostsUrl,
   isAeYoutubeVideoUrl,
 } from "./aeExternalUrls";
+import { AE_LINK_HOSTS_MAX, parseAeLinkHosts } from "./aeLinkHosts";
+import officialSites from "./aeOfficialSiteCases.json";
 
 describe("isAeGithubLinkUrl", () => {
   it.each([
@@ -463,5 +466,50 @@ describe("isAeSharepointFileUrl", () => {
   it("refuses a string the browser reads back differently", () => {
     // The URL parser rewrites a bare "{" to "%7B", so the string fails the round trip.
     expect(isAeSharepointFileUrl("https://contoso.sharepoint.com/sites/t/a{b.mp4")).toBe(false);
+  });
+});
+
+describe("isAeOfficialSiteUrl", () => {
+  // The same list is read by the server's tests, so the two sides cannot drift.
+  it.each(officialSites.cases)("$name", ({ url, opens }) => {
+    expect(isAeOfficialSiteUrl(url, officialSites.listed)).toBe(opens);
+  });
+
+  it.each(officialSites.cases)("$name, with no listed host", ({ url, opens }) => {
+    const host = /^https:\/\/([^/]+)/.exec(url)?.[1] ?? "";
+    expect(isAeOfficialSiteUrl(url)).toBe(opens && host.endsWith(".gov"));
+  });
+
+  it.each([undefined, null, 1, {}, ["https://www.example-agency.gov"]])(
+    "refuses the non-string %j",
+    (url) => {
+      expect(isAeOfficialSiteUrl(url)).toBe(false);
+    },
+  );
+});
+
+describe("parseAeLinkHosts", () => {
+  it("keeps a list of well-formed names", () => {
+    expect(parseAeLinkHosts(officialSites.listed)).toEqual(officialSites.listed);
+  });
+
+  it.each([...officialSites.malformedEntries, 1, null])(
+    "reads a list holding %j as no list",
+    (entry) => {
+      expect(parseAeLinkHosts([...officialSites.listed, entry])).toEqual([]);
+    },
+  );
+
+  it.each([undefined, null, "contoso.example", { 0: "contoso.example" }])(
+    "reads %j as no list",
+    (value) => {
+      expect(parseAeLinkHosts(value)).toEqual([]);
+    },
+  );
+
+  it("refuses a list that is too long", () => {
+    const hosts = Array.from({ length: AE_LINK_HOSTS_MAX + 1 }, (_, i) => `h${i}.example`);
+    expect(parseAeLinkHosts(hosts)).toEqual([]);
+    expect(parseAeLinkHosts(hosts.slice(1))).toHaveLength(AE_LINK_HOSTS_MAX);
   });
 });

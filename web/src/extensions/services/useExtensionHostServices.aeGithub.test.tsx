@@ -3,7 +3,7 @@
 // and still refuses every other URL it did not hand out. P27 (2026-09-27): a
 // tab the browser blocked rejects with PopupBlocked instead of passing as opened.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionCatalogItem } from "../types";
@@ -16,6 +16,8 @@ vi.mock("@/lib/identity", () => ({
 vi.mock("@/lib/host", () => ({ getOmnigentServerIdentity: () => "server-a" }));
 vi.mock("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
 
+import { authenticatedFetch } from "@/lib/identity";
+import { AE_LINK_HOSTS_QUERY_KEY, useAeLinkHosts } from "@/lib/aeLinkHosts";
 import { useExtensionHostServices } from "./useExtensionHostServices";
 
 function extensionWith(permissions: ExtensionCatalogItem["permissions"]): ExtensionCatalogItem {
@@ -297,5 +299,116 @@ describe("navigation.openExternal and the livestream video links", () => {
       code: "PermissionDenied",
     });
     expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe("navigation.openExternal and official site links", () => {
+  let open: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    open = vi.spyOn(window, "open").mockReturnValue({ opener: window } as unknown as Window);
+  });
+
+  afterEach(() => {
+    open.mockRestore();
+    vi.mocked(authenticatedFetch).mockReset();
+    queryClient.clear();
+  });
+
+  const answer = (body: unknown, status = 200) =>
+    vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify(body), { status }));
+
+  // As `ExtensionPageHost` uses them: the list loads beside the host methods.
+  function openSiteLinks() {
+    const { result } = renderHook(
+      () => {
+        useAeLinkHosts();
+        return useExtensionHostServices(extensionWith(["navigation"]));
+      },
+      { wrapper },
+    );
+    return result.current.methods["navigation.openExternal"];
+  }
+
+  async function settled() {
+    const method = openSiteLinks();
+    await waitFor(() =>
+      expect(queryClient.getQueryState(AE_LINK_HOSTS_QUERY_KEY)?.status).not.toBe("pending"),
+    );
+    return method;
+  }
+
+  it("opens a .gov page before the list has loaded and refuses a listed host until then", async () => {
+    vi.mocked(authenticatedFetch).mockReturnValue(new Promise(() => {}));
+    const method = openSiteLinks();
+    await expect(
+      method?.({ url: "https://records.example-state.gov/home/Login" }, signal()),
+    ).resolves.toBeNull();
+    await expect(method?.({ url: "https://contoso.example" }, signal())).rejects.toMatchObject({
+      code: "PermissionDenied",
+    });
+  });
+
+  it("opens a listed host and refuses an unlisted one, without a fetch in the click", async () => {
+    answer({ hosts: ["contoso.example"] });
+    const method = await settled();
+    const reads = vi.mocked(authenticatedFetch).mock.calls.length;
+    await expect(method?.({ url: "https://contoso.example" }, signal())).resolves.toBeNull();
+    expect(open).toHaveBeenCalledWith("https://contoso.example", "_blank");
+    await expect(method?.({ url: "https://unlisted.example" }, signal())).rejects.toMatchObject({
+      code: "PermissionDenied",
+    });
+    expect(authenticatedFetch).toHaveBeenCalledTimes(reads);
+    expect(authenticatedFetch).toHaveBeenCalledWith("/v1/ae/link-hosts", { method: "GET" });
+  });
+
+  it.each([
+    ["a failed read", {}, 500],
+    ["a malformed answer", { hosts: "contoso.example" }, 200],
+    ["an empty answer", null, 200],
+  ])("refuses a listed host after %s", async (_name, body, status) => {
+    answer(body, status);
+    const method = await settled();
+    await expect(method?.({ url: "https://contoso.example" }, signal())).rejects.toMatchObject({
+      code: "PermissionDenied",
+    });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("refuses a listed host once a later read fails", async () => {
+    answer({ hosts: ["contoso.example"] });
+    const method = await settled();
+    answer({}, 500);
+    await queryClient.refetchQueries({ queryKey: AE_LINK_HOSTS_QUERY_KEY });
+    await expect(method?.({ url: "https://contoso.example" }, signal())).rejects.toMatchObject({
+      code: "PermissionDenied",
+    });
+  });
+
+  it("reads again 30 seconds after a failure and 5 minutes after a good read", async () => {
+    vi.useFakeTimers();
+    try {
+      answer({}, 500);
+      const method = openSiteLinks();
+      const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+      const press = () => method?.({ url: "https://contoso.example" }, signal());
+      await advance(100);
+      await expect(press()).rejects.toMatchObject({ code: "PermissionDenied" });
+
+      answer({ hosts: ["contoso.example"] });
+      await advance(30_000);
+      await expect(press()).resolves.toBeNull();
+
+      // The server drops the host: the open page follows at the next read.
+      answer({ hosts: [] });
+      const reads = vi.mocked(authenticatedFetch).mock.calls.length;
+      await advance(4 * 60_000);
+      expect(authenticatedFetch).toHaveBeenCalledTimes(reads);
+      await advance(60_000);
+      expect(authenticatedFetch).toHaveBeenCalledTimes(reads + 1);
+      await expect(press()).rejects.toMatchObject({ code: "PermissionDenied" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -10,10 +10,12 @@ import {
   isAeFabricAdminLinkUrl,
   isAeGithubLinkUrl,
   isAeLinkedinShareUrl,
+  isAeOfficialSiteUrl,
   isAeSharepointFileUrl,
   isAeYoutubePostsUrl,
   isAeYoutubeVideoUrl,
 } from "@/lib/aeExternalUrls";
+import { readAeLinkHosts } from "@/lib/aeLinkHosts";
 import { fetchPullRequestInfo } from "@/hooks/usePullRequests";
 import { useNavigate } from "@/lib/routing";
 import type { ExtensionCatalogItem, ExtensionPullRequest } from "../types";
@@ -137,7 +139,8 @@ export function useExtensionHostServices(extension: ExtensionCatalogItem) {
             !isAeLinkedinShareUrl(url) &&
             !isAeYoutubePostsUrl(url) &&
             !isAeYoutubeVideoUrl(url) &&
-            !isAeSharepointFileUrl(url))
+            !isAeSharepointFileUrl(url) &&
+            !isAeOfficialSiteUrl(url, readAeLinkHosts(queryClient)))
         ) {
           throw new ExtensionHostServiceError(
             "PermissionDenied",

@@ -1,0 +1,287 @@
+{
+  "listed": [
+    "contoso.example",
+    "www.contoso.example",
+    "portal.fabrikam.example"
+  ],
+  "malformedEntries": [
+    "",
+    "*.contoso.example",
+    "*",
+    "Contoso.example",
+    "contoso.example:443",
+    "https://contoso.example",
+    "contoso.example/",
+    "contoso.example.",
+    "xn--abc.example",
+    "-contoso.example",
+    "contoso",
+    "192.0.2.1",
+    "a..example",
+    "portal.a",
+    "con toso.example",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example"
+  ],
+  "cases": [
+    {
+      "name": "a state records sign-in",
+      "url": "https://records.example-state.gov/home/Login",
+      "opens": true
+    },
+    {
+      "name": "a city permits page",
+      "url": "https://permits.example-city.gov/applications",
+      "opens": true
+    },
+    {
+      "name": "a .gov root with its slash",
+      "url": "https://registry.example-state.gov/",
+      "opens": true
+    },
+    {
+      "name": "an agency page",
+      "url": "https://www.example-agency.gov/forms",
+      "opens": true
+    },
+    {
+      "name": "a bare .gov host",
+      "url": "https://www.example-county.gov",
+      "opens": true
+    },
+    {
+      "name": "a listed host with www",
+      "url": "https://www.contoso.example",
+      "opens": true
+    },
+    {
+      "name": "a listed host without www",
+      "url": "https://contoso.example/",
+      "opens": true
+    },
+    {
+      "name": "a listed host with a path",
+      "url": "https://contoso.example/pay",
+      "opens": true
+    },
+    {
+      "name": "a second listed host",
+      "url": "https://portal.fabrikam.example/",
+      "opens": true
+    },
+    {
+      "name": "a path of exactly 200 characters",
+      "url": "https://www.example-agency.gov/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "opens": true
+    },
+    {
+      "name": "http",
+      "url": "http://www.example-agency.gov/forms",
+      "opens": false
+    },
+    {
+      "name": "an upper case scheme",
+      "url": "HTTPS://www.example-agency.gov",
+      "opens": false
+    },
+    {
+      "name": ".gov as a middle label",
+      "url": "https://x.gov.evil.example",
+      "opens": false
+    },
+    {
+      "name": "a name that only ends in gov",
+      "url": "https://evilgov",
+      "opens": false
+    },
+    {
+      "name": "a .gov look-alike",
+      "url": "https://evil-gov.example/",
+      "opens": false
+    },
+    {
+      "name": "bare gov",
+      "url": "https://gov/",
+      "opens": false
+    },
+    {
+      "name": "userinfo",
+      "url": "https://user:@www.example-agency.gov/",
+      "opens": false
+    },
+    {
+      "name": "a port",
+      "url": "https://www.example-agency.gov:8443/",
+      "opens": false
+    },
+    {
+      "name": "the default port",
+      "url": "https://www.example-agency.gov:443/",
+      "opens": false
+    },
+    {
+      "name": "a query",
+      "url": "https://www.example-agency.gov/forms?x=1",
+      "opens": false
+    },
+    {
+      "name": "a bare question mark",
+      "url": "https://www.example-agency.gov/forms?",
+      "opens": false
+    },
+    {
+      "name": "a fragment",
+      "url": "https://www.example-agency.gov/forms#top",
+      "opens": false
+    },
+    {
+      "name": "a bare hash",
+      "url": "https://www.example-agency.gov/forms#",
+      "opens": false
+    },
+    {
+      "name": "a punycode first label",
+      "url": "https://xn--agency-abc.gov/",
+      "opens": false
+    },
+    {
+      "name": "a punycode middle label",
+      "url": "https://www.xn--agency-abc.gov/",
+      "opens": false
+    },
+    {
+      "name": "a trailing dot on the host",
+      "url": "https://www.example-agency.gov./",
+      "opens": false
+    },
+    {
+      "name": "an upper case host",
+      "url": "https://WWW.example-agency.gov/",
+      "opens": false
+    },
+    {
+      "name": "a percent sign",
+      "url": "https://www.example-agency.gov/a%20b",
+      "opens": false
+    },
+    {
+      "name": "a dot segment",
+      "url": "https://www.example-agency.gov/a/./b",
+      "opens": false
+    },
+    {
+      "name": "a dot dot segment",
+      "url": "https://www.example-agency.gov/a/../b",
+      "opens": false
+    },
+    {
+      "name": "a trailing dot dot",
+      "url": "https://www.example-agency.gov/a/..",
+      "opens": false
+    },
+    {
+      "name": "a double slash in the path",
+      "url": "https://www.example-agency.gov/a//b",
+      "opens": false
+    },
+    {
+      "name": "a path of 201 characters",
+      "url": "https://www.example-agency.gov/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "opens": false
+    },
+    {
+      "name": "a backslash",
+      "url": "https://www.example-agency.gov\\payments",
+      "opens": false
+    },
+    {
+      "name": "a trailing newline",
+      "url": "https://www.example-agency.gov/forms\n",
+      "opens": false
+    },
+    {
+      "name": "a leading space",
+      "url": " https://www.example-agency.gov/forms",
+      "opens": false
+    },
+    {
+      "name": "an unlisted subdomain of a listed host",
+      "url": "https://api.contoso.example/",
+      "opens": false
+    },
+    {
+      "name": "a listed host as a prefix of another",
+      "url": "https://contoso.example.evil.example/",
+      "opens": false
+    },
+    {
+      "name": "a javascript URL",
+      "url": "javascript:alert(1)",
+      "opens": false
+    },
+    {
+      "name": "an empty string",
+      "url": "",
+      "opens": false
+    },
+    {
+      "name": "an unlisted host",
+      "url": "https://unlisted.example/",
+      "opens": false
+    },
+    {
+      "name": "http on a listed host",
+      "url": "http://contoso.example/",
+      "opens": false
+    },
+    {
+      "name": "userinfo on a listed host",
+      "url": "https://user@contoso.example/",
+      "opens": false
+    },
+    {
+      "name": "a port on a listed host",
+      "url": "https://contoso.example:8443/",
+      "opens": false
+    },
+    {
+      "name": "a query on a listed host",
+      "url": "https://contoso.example/pay?x=1",
+      "opens": false
+    },
+    {
+      "name": "a fragment on a listed host",
+      "url": "https://contoso.example/pay#top",
+      "opens": false
+    },
+    {
+      "name": "a percent sign on a listed host",
+      "url": "https://contoso.example/a%20b",
+      "opens": false
+    },
+    {
+      "name": "a dot segment on a listed host",
+      "url": "https://contoso.example/a/../b",
+      "opens": false
+    },
+    {
+      "name": "a double slash on a listed host",
+      "url": "https://contoso.example/a//b",
+      "opens": false
+    },
+    {
+      "name": "a trailing dot on a listed host",
+      "url": "https://contoso.example./",
+      "opens": false
+    },
+    {
+      "name": "an upper case listed host",
+      "url": "https://CONTOSO.example/",
+      "opens": false
+    },
+    {
+      "name": "a path of 201 characters on a listed host",
+      "url": "https://contoso.example/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "opens": false
+    }
+  ]
+}
