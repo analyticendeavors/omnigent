@@ -2498,7 +2498,9 @@ async def _forward_one_subagent(
 # grow, so a poll reads just the new bytes instead of the whole file (a long
 # subagent transcript runs to 100 MB and was re-parsed on every poll).
 _TRANSCRIPT_SCAN_CACHE_LIMIT = 512
-_transcript_scan_cache: dict[tuple[str, bool], tuple[int, int, frozenset[str]]] = {}
+_TRANSCRIPT_HEAD_BYTES = 256
+_transcript_scan_cache: dict[tuple[str, bool], tuple[int, int, bytes, frozenset[str]]] = {}
+_transcript_scan_lock = threading.Lock()
 
 
 def _spawn_ids_in_lines(lines: list[bytes], *, include_sidechains: bool) -> set[str]:
@@ -2550,10 +2552,18 @@ def _tool_use_ids_in_transcript(
     key = (str(transcript_path), include_sidechains)
     try:
         with transcript_path.open("rb") as handle:
-            inode = os.fstat(handle.fileno()).st_ino
-            offset, cached_inode, known = _transcript_scan_cache.get(key, (0, inode, frozenset()))
-            if cached_inode != inode or offset > os.fstat(handle.fileno()).st_size:
-                offset, known = 0, frozenset()
+            stat = os.fstat(handle.fileno())
+            head = handle.read(_TRANSCRIPT_HEAD_BYTES)
+            with _transcript_scan_lock:
+                cached = _transcript_scan_cache.get(key)
+            offset, known = 0, frozenset()
+            if (
+                cached is not None
+                and cached[1] == stat.st_ino
+                and cached[0] <= stat.st_size
+                and head.startswith(cached[2])
+            ):
+                offset, known = cached[0], cached[3]
             handle.seek(offset)
             data = handle.read()
     except OSError:
@@ -2562,9 +2572,12 @@ def _tool_use_ids_in_transcript(
     complete, tail = data[:cut], data[cut:]
     found = set(known)
     found |= _spawn_ids_in_lines(complete.split(b"\n"), include_sidechains=include_sidechains)
-    if len(_transcript_scan_cache) >= _TRANSCRIPT_SCAN_CACHE_LIMIT and key not in _transcript_scan_cache:
-        _transcript_scan_cache.pop(next(iter(_transcript_scan_cache)))
-    _transcript_scan_cache[key] = (offset + cut, inode, frozenset(found))
+    with _transcript_scan_lock:
+        # Re-insert so the dict order is least recently used first.
+        _transcript_scan_cache.pop(key, None)
+        _transcript_scan_cache[key] = (offset + cut, stat.st_ino, head, frozenset(found))
+        while len(_transcript_scan_cache) > _TRANSCRIPT_SCAN_CACHE_LIMIT:
+            _transcript_scan_cache.pop(next(iter(_transcript_scan_cache)), None)
     if tail.strip():
         found |= _spawn_ids_in_lines([tail], include_sidechains=include_sidechains)
     return found

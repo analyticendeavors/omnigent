@@ -842,3 +842,18 @@ def test_transcript_scan_reads_only_appended_bytes(tmp_path: Path) -> None:
     # A shrunk file is scanned from the start.
     path.write_text(_spawn_line("z") + "\n", encoding="utf-8")
     assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"z"}
+
+
+def test_transcript_scan_rereads_a_file_rewritten_in_place(tmp_path: Path) -> None:
+    """A same-inode rewrite that regrows past the old offset is scanned afresh."""
+    path = tmp_path / "t.jsonl"
+    path.write_text(_spawn_line("old-one") + "\n", encoding="utf-8")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"old-one"}
+    new = _spawn_line("new-one") + "\n" + _spawn_line("new-two") + "\n"
+    with path.open("r+", encoding="utf-8") as handle:
+        handle.write(new)
+        handle.truncate()
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {
+        "new-one",
+        "new-two",
+    }
