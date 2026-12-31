@@ -2499,7 +2499,11 @@ async def _forward_one_subagent(
 # subagent transcript runs to 100 MB and was re-parsed on every poll).
 _TRANSCRIPT_SCAN_CACHE_LIMIT = 4096
 _TRANSCRIPT_WINDOW_BYTES = 256
-_transcript_scan_cache: dict[tuple[str, bool], tuple[int, int, bytes, frozenset[str]]] = {}
+# Even a file that looks untouched is scanned from the start this often, so an edit the
+# window check cannot see (same inode, same bytes before the saved offset) lives at most
+# this long in the cache.
+_TRANSCRIPT_FULL_RESCAN_S = 600.0
+_transcript_scan_cache: dict[tuple[str, bool], tuple[int, int, bytes, frozenset[str], float]] = {}
 _transcript_scan_lock = threading.Lock()
 
 
@@ -2556,7 +2560,13 @@ def _tool_use_ids_in_transcript(
             with _transcript_scan_lock:
                 cached = _transcript_scan_cache.get(key)
             offset, known, window = 0, frozenset(), b""
-            if cached is not None and cached[1] == stat.st_ino and cached[0] <= stat.st_size:
+            now = time.monotonic()
+            if (
+                cached is not None
+                and cached[1] == stat.st_ino
+                and cached[0] <= stat.st_size
+                and now - cached[4] < _TRANSCRIPT_FULL_RESCAN_S
+            ):
                 # Read the bytes just before the saved offset too: if they differ, the file
                 # was rewritten in place and everything saved from it is stale.
                 back = len(cached[2])
@@ -2574,6 +2584,7 @@ def _tool_use_ids_in_transcript(
         with _transcript_scan_lock:
             _transcript_scan_cache.pop(key, None)
         return set()
+    full_at = cached[4] if offset else now
     cut = data.rfind(b"\n") + 1
     complete, tail = data[:cut], data[cut:]
     found = set(known)
@@ -2581,20 +2592,27 @@ def _tool_use_ids_in_transcript(
         complete.replace(b"\r", b"\n").split(b"\n"), include_sidechains=include_sidechains
     )
     with _transcript_scan_lock:
+        # A full cache keeps the files it has and leaves new ones uncached: a poll that walks
+        # more files than fit would otherwise evict each entry just before it is needed again,
+        # and every file would be read in full on every poll.
+        room = (
+            key in _transcript_scan_cache
+            or len(_transcript_scan_cache) < _TRANSCRIPT_SCAN_CACHE_LIMIT
+        )
         # Another worker may have published a newer state for this file while this one read.
         # Keep theirs; this call still returns its own, complete result.
-        if _transcript_scan_cache.get(key) is cached:
-            _transcript_scan_cache.pop(key, None)
+        if _transcript_scan_cache.get(key) is cached and room:
             _transcript_scan_cache[key] = (
                 offset + cut,
                 stat.st_ino,
                 (window + complete)[-_TRANSCRIPT_WINDOW_BYTES:],
                 frozenset(found),
+                full_at,
             )
-            while len(_transcript_scan_cache) > _TRANSCRIPT_SCAN_CACHE_LIMIT:
-                _transcript_scan_cache.pop(next(iter(_transcript_scan_cache)), None)
     if tail.strip():
-        found |= _spawn_ids_in_lines(tail.replace(b"\r", b"\n").split(b"\n"), include_sidechains=include_sidechains)
+        found |= _spawn_ids_in_lines(
+            tail.replace(b"\r", b"\n").split(b"\n"), include_sidechains=include_sidechains
+        )
     return found
 
 

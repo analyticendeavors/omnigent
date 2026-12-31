@@ -898,3 +898,47 @@ def test_transcript_scan_rereads_a_rewrite_that_keeps_the_first_bytes(tmp_path: 
         "new",
         "more",
     }
+
+
+def test_transcript_scan_rescans_in_full_after_the_rescan_interval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An edit the window check cannot see is picked up once the rescan interval passes."""
+    path = tmp_path / "t.jsonl"
+    old_line = _spawn_line("old") + "\n"
+    path.write_text(old_line + "x" * 300 + "\n" + _spawn_line("tail") + "\n", encoding="utf-8")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"old", "tail"}
+    # Same length, same last 256 bytes before the saved offset, different earlier content.
+    raw = path.read_bytes().replace(b'"old"', b'"new"')
+    path.write_bytes(raw + (_spawn_line("more") + "\n").encode())
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {
+        "old",
+        "tail",
+        "more",
+    }
+    monkeypatch.setattr(forwarder, "_TRANSCRIPT_FULL_RESCAN_S", 0.0)
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {
+        "new",
+        "tail",
+        "more",
+    }
+
+
+def test_transcript_scan_full_cache_keeps_its_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full cache does not evict: files it holds stay incremental, extras are scanned."""
+    monkeypatch.setattr(forwarder, "_transcript_scan_cache", {})
+    monkeypatch.setattr(forwarder, "_TRANSCRIPT_SCAN_CACHE_LIMIT", 2)
+    paths = []
+    for index in range(3):
+        path = tmp_path / f"t{index}.jsonl"
+        path.write_text(_spawn_line(f"id{index}") + "\n", encoding="utf-8")
+        paths.append(path)
+    for _ in range(2):
+        for path in paths:
+            assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {
+                f"id{paths.index(path)}"
+            }
+    cached = {key[0] for key in forwarder._transcript_scan_cache}
+    assert cached == {str(paths[0]), str(paths[1])}
