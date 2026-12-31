@@ -883,3 +883,18 @@ def test_transcript_scan_does_not_reread_the_cached_prefix(tmp_path: Path) -> No
         "a" * 40,
         "c",
     }
+
+
+def test_transcript_scan_rereads_a_rewrite_that_keeps_the_first_bytes(tmp_path: Path) -> None:
+    """A same-inode rewrite that keeps a long opening but changes later bytes is rescanned."""
+    path = tmp_path / "t.jsonl"
+    filler = json.dumps({"type": "user", "message": {"content": "x" * 600}}) + "\n"
+    path.write_text(filler + _spawn_line("old") + "\n", encoding="utf-8")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"old"}
+    with path.open("r+", encoding="utf-8") as handle:
+        handle.write(filler + _spawn_line("new") + "\n" + _spawn_line("more") + "\n")
+        handle.truncate()
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {
+        "new",
+        "more",
+    }
