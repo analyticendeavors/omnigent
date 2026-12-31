@@ -408,6 +408,8 @@ async def _run_fire_for_task(
                 error_code="checkin_skipped",
             )
             return
+        if relayed.prompt is not None:
+            task = replace(task, prompt=relayed.prompt)
         managed = task.execution_target == "managed_sandbox"
         if not managed and task.execution_target != "connected_host":
             _logger.info(

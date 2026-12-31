@@ -7,9 +7,12 @@ from typing import Any
 import pytest
 from fastapi import FastAPI, Request
 
+from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.server.scheduled.checkin_relay import (
     CHECKIN_TEXT,
     build_session_poster,
+    managed_prompt,
+    owned_prompt,
     parse_checkin,
 )
 from omnigent.server.scheduled.fire import build_on_fire
@@ -65,7 +68,7 @@ async def _fire(
     launched: list[Any] = []
 
     async def _launch(c: Any, t: Any) -> None:
-        launched.append(c)
+        launched.append(t.prompt)
 
     deps = _deps(store, conversation_store=convs)
     deps.post_session_message = _poster(posts, fail)
@@ -100,13 +103,14 @@ async def test_focus_note_rides_in_the_posted_text() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("conv", [None, _ArchivedConv(SESSION, "ag_1")])
-async def test_missing_or_archived_session_pauses_the_row_and_starts_nothing(conv: Any) -> None:
+async def test_a_gone_owner_gets_one_new_session_and_a_paused_row(conv: Any) -> None:
     posts: list[Any] = []
-    store, convs, launched = await _fire(PLAIN, conv, posts)
-    assert posts == [] and convs.created == [] and launched == []
+    store, convs, launched = await _fire(FOCUS, conv, posts)
+    assert posts == [] and len(convs.created) == 1
     assert _paused(store)
-    assert [r["status"] for r in store.runs] == ["skipped"]
-    assert store.runs[0]["error_code"] == "checkin_skipped"
+    assert "is deleted or archived" in launched[0] and SESSION in launched[0]
+    assert "Focus: PASS 2026 deck redesign" in launched[0]
+    assert "post_message" not in launched[0]
 
 
 @pytest.mark.asyncio
@@ -169,19 +173,21 @@ async def test_archived_lead_with_a_handoff_posts_to_the_new_lead() -> None:
 
 
 @pytest.mark.asyncio
-async def test_handoff_to_a_gone_lead_pauses_the_row() -> None:
+async def test_handoff_to_a_gone_lead_runs_once_in_a_new_session() -> None:
     old = _ArchivedConv(SESSION, "ag_1", labels={"ae.handoff_to": "gone"})
     store = FakeScheduledTaskStore(rows={"task_1": _task(prompt=PLAIN, user_id="owner")})
     posts: list[Any] = []
     deps = _deps(store, conversation_store=_Chain({SESSION: old}))
     deps.post_session_message = _poster(posts)
+    launched: list[str] = []
 
     async def _launch(c: Any, t: Any) -> None:
-        raise AssertionError("no fresh session")
+        launched.append(t.prompt)
 
     await build_on_fire(deps, launch_dispatch=_launch)(0, "task_1")
     await _drain()
     assert posts == [] and _paused(store)
+    assert len(launched) == 1 and "session gone" in launched[0]
 
 
 @pytest.mark.asyncio
@@ -243,15 +249,22 @@ async def test_a_failing_pause_is_logged_and_the_fire_still_ends_as_a_skip() -> 
     posts: list[Any] = []
     store = FakeScheduledTaskStore(rows={"task_1": _task(prompt=PLAIN, user_id="owner")})
 
-    def broken(*_a: Any, **_k: Any) -> None:
-        raise RuntimeError("db down")
+    update = store.update
 
-    deps = _deps(store, conversation_store=_Conversations(None))
+    def broken(*args: Any, **fields: Any) -> Any:
+        if "state" in fields:
+            raise RuntimeError("db down")
+        return update(*args, **fields)
+
+    convs = _Conversations(None)
+    deps = _deps(store, conversation_store=convs)
     deps.post_session_message = _poster(posts)
     store.update = broken  # type: ignore[method-assign]
     await build_on_fire(deps, launch_dispatch=None)(0, "task_1")  # type: ignore[arg-type]
     await _drain()
-    assert posts == []
+    # No new session either: an unpaused row would open one at every fire.
+    assert posts == [] and convs.created == []
+    assert [r["status"] for r in store.runs] == ["skipped"]
 
 
 def _gated(posts: list[Any], answer: Any) -> Any:
@@ -321,3 +334,67 @@ async def test_poster_wake_fails_open_and_reads_only_a_clean_false() -> None:
         assert await poster.wake("owner", SESSION) is expected
     # A route that is not there (404) posts too.
     assert await build_session_poster(FastAPI(), None).wake("owner", SESSION) is True
+
+
+# What a chat wrote over its own row on 2026-12-31: the posted text, with no hand-off clause.
+HAND_WRITTEN = f"{CHECKIN_TEXT} Focus: Accounting tab. Check the deploy."
+ROW = "AE orchestrator check-in: Accounting"
+
+
+@pytest.mark.asyncio
+async def test_a_check_in_row_with_a_hand_written_prompt_opens_no_session() -> None:
+    store = FakeScheduledTaskStore(
+        rows={"task_1": _task(name=ROW, prompt=HAND_WRITTEN, user_id="owner")}
+    )
+    convs = _Conversations(_FakeConversation(SESSION, "ag_1"))
+    deps = _deps(store, conversation_store=convs)
+    deps.post_session_message = _poster([])
+    await build_on_fire(deps, launch_dispatch=None)(0, "task_1")  # type: ignore[arg-type]
+    await _drain()
+    assert convs.created == [] and _paused(store)
+    assert [r["status"] for r in store.runs] == ["skipped"]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        HAND_WRITTEN,
+        "Scheduled orchestrator check-in. Focus: Accounting tab.\nCheck the deploy.",
+        "Accounting tab. Check the deploy.",
+    ],
+)
+def test_editing_a_check_in_prompt_keeps_its_owner(written: str) -> None:
+    stored = owned_prompt(ROW, written, old_name=ROW, old_prompt=PLAIN)
+    assert stored == managed_prompt(SESSION, "Accounting tab. Check the deploy.")
+    assert parse_checkin(stored) == (
+        SESSION,
+        f"{CHECKIN_TEXT} Focus: Accounting tab. Check the deploy.",
+    )
+
+
+def test_an_edit_may_move_a_check_in_to_another_chat() -> None:
+    moved = managed_prompt(VICTIM, None)
+    assert owned_prompt(ROW, moved, old_name=ROW, old_prompt=PLAIN) == moved
+
+
+@pytest.mark.parametrize(
+    ("prompt", "old_name", "old_prompt"),
+    [
+        (HAND_WRITTEN, None, None),  # created with no owner
+        (HAND_WRITTEN, "nightly", "do the thing"),  # renamed into a check-in
+        (f"note session_id {VICTIM}", ROW, PLAIN),
+        (CRAFTED, ROW, PLAIN),
+    ],
+)
+def test_a_check_in_without_a_trustworthy_owner_is_refused(
+    prompt: str, old_name: str | None, old_prompt: str | None
+) -> None:
+    with pytest.raises(OmnigentError) as refused:
+        owned_prompt(ROW, prompt, old_name=old_name, old_prompt=old_prompt)
+    assert refused.value.code == ErrorCode.INVALID_INPUT
+
+
+def test_other_tasks_and_untouched_prompts_are_left_alone() -> None:
+    assert owned_prompt("Weekly report", HAND_WRITTEN) == HAND_WRITTEN
+    # A row stored ownerless before this rule can still be renamed or paused.
+    assert owned_prompt(ROW, HAND_WRITTEN, old_name=ROW, old_prompt=HAND_WRITTEN) == HAND_WRITTEN

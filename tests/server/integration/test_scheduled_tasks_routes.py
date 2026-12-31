@@ -21,6 +21,7 @@ from omnigent.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME
 from omnigent.runtime.agent_cache import AgentCache
 from omnigent.server.app import create_app
 from omnigent.server.routes import scheduled_tasks as scheduled_tasks_routes
+from omnigent.server.scheduled.checkin_relay import managed_prompt
 from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 from omnigent.stores.artifact_store.local import LocalArtifactStore
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
@@ -2099,3 +2100,33 @@ async def test_an_existing_duplicate_can_change_other_fields(
             f"/v1/scheduled-tasks/{dup.id}", json=body, headers=_headers()
         )
         assert resp.status_code == 200, resp.text
+
+
+async def test_check_in_prompt_edits_keep_the_owning_chat(
+    auth_client: httpx.AsyncClient, db_uri: str
+) -> None:
+    """An edit through the API cannot drop the chat a check-in returns to."""
+    _make_user(db_uri)
+    name = "AE orchestrator check-in: Build"
+    refused = await auth_client.post(
+        "/v1/scheduled-tasks",
+        json=_create_body(name=name, prompt="Check the build."),
+        headers=_headers(),
+    )
+    assert refused.status_code == 400, refused.text
+    assert "schedule_checkin" in refused.text
+
+    created = await auth_client.post(
+        "/v1/scheduled-tasks",
+        json=_create_body(name=name, prompt=managed_prompt("abc123", None)),
+        headers=_headers(),
+    )
+    assert created.status_code == 200, created.text
+    url = f"/v1/scheduled-tasks/{created.json()['id']}"
+
+    patched = await auth_client.patch(url, json={"prompt": "Check the build."}, headers=_headers())
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["prompt"] == managed_prompt("abc123", "Check the build.")
+
+    paused = await auth_client.patch(url, json={"state": "paused"}, headers=_headers())
+    assert paused.json()["prompt"] == managed_prompt("abc123", "Check the build.")
