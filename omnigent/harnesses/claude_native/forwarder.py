@@ -2497,7 +2497,7 @@ async def _forward_one_subagent(
 # read, the file's inode, and the spawn ids found in them. Transcripts only
 # grow, so a poll reads just the new bytes instead of the whole file (a long
 # subagent transcript runs to 100 MB and was re-parsed on every poll).
-_TRANSCRIPT_SCAN_CACHE_LIMIT = 512
+_TRANSCRIPT_SCAN_CACHE_LIMIT = 4096
 _TRANSCRIPT_HEAD_BYTES = 256
 _transcript_scan_cache: dict[tuple[str, bool], tuple[int, int, bytes, frozenset[str]]] = {}
 _transcript_scan_lock = threading.Lock()
@@ -2567,11 +2567,13 @@ def _tool_use_ids_in_transcript(
             handle.seek(offset)
             data = handle.read()
     except OSError:
+        with _transcript_scan_lock:
+            _transcript_scan_cache.pop(key, None)
         return set()
     cut = data.rfind(b"\n") + 1
     complete, tail = data[:cut], data[cut:]
     found = set(known)
-    found |= _spawn_ids_in_lines(complete.split(b"\n"), include_sidechains=include_sidechains)
+    found |= _spawn_ids_in_lines(complete.replace(b"\r", b"\n").split(b"\n"), include_sidechains=include_sidechains)
     with _transcript_scan_lock:
         # Re-insert so the dict order is least recently used first.
         _transcript_scan_cache.pop(key, None)
@@ -2579,7 +2581,7 @@ def _tool_use_ids_in_transcript(
         while len(_transcript_scan_cache) > _TRANSCRIPT_SCAN_CACHE_LIMIT:
             _transcript_scan_cache.pop(next(iter(_transcript_scan_cache)), None)
     if tail.strip():
-        found |= _spawn_ids_in_lines([tail], include_sidechains=include_sidechains)
+        found |= _spawn_ids_in_lines(tail.replace(b"\r", b"\n").split(b"\n"), include_sidechains=include_sidechains)
     return found
 
 

@@ -857,3 +857,29 @@ def test_transcript_scan_rereads_a_file_rewritten_in_place(tmp_path: Path) -> No
         "new-one",
         "new-two",
     }
+
+
+def test_transcript_scan_handles_bare_cr_and_a_deleted_file(tmp_path: Path) -> None:
+    """Bare carriage returns split records as the old scan did; a deleted file forgets its ids."""
+    path = tmp_path / "t.jsonl"
+    path.write_text(_spawn_line("a") + "\r" + _spawn_line("b") + "\n", encoding="utf-8")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"a", "b"}
+    path.unlink()
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == set()
+    path.write_text(_spawn_line("c") + "\n", encoding="utf-8")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"c"}
+
+
+def test_transcript_scan_does_not_reread_the_cached_prefix(tmp_path: Path) -> None:
+    """Bytes past the head that were already read are not parsed again."""
+    path = tmp_path / "t.jsonl"
+    first = _spawn_line("a" * 40) + "\n"
+    path.write_text(first * 8, encoding="utf-8")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"a" * 40}
+    raw = bytearray(path.read_bytes())
+    raw[len(first) * 4 : len(first) * 5] = (_spawn_line("b" * 40) + "\n").encode()
+    path.write_bytes(bytes(raw) + (_spawn_line("c") + "\n").encode())
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {
+        "a" * 40,
+        "c",
+    }
