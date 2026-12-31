@@ -2130,3 +2130,41 @@ async def test_check_in_prompt_edits_keep_the_owning_chat(
 
     paused = await auth_client.patch(url, json={"state": "paused"}, headers=_headers())
     assert paused.json()["prompt"] == managed_prompt("abc123", "Check the build.")
+
+
+async def test_an_ownerless_check_in_can_be_paused_and_a_rename_leaves_the_prompt_alone(
+    auth_client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_user(db_uri)
+    name = "AE orchestrator check-in: Old"
+    created = await auth_client.post(
+        "/v1/scheduled-tasks",
+        json=_create_body(name=name, prompt=managed_prompt("abc123", None)),
+        headers=_headers(),
+    )
+    task_id = created.json()["id"]
+    url = f"/v1/scheduled-tasks/{task_id}"
+    # A row stored ownerless before the guard: only the store can still write one.
+    SqlAlchemyScheduledTaskStore(db_uri).update(task_id, prompt="Check the build.")
+
+    paused = await auth_client.patch(
+        url,
+        json={"state": "paused", "name": name, "prompt": "Check the build."},
+        headers=_headers(),
+    )
+    assert paused.status_code == 200, paused.text
+    assert paused.json()["state"] == "paused"
+
+    written: list[dict[str, object]] = []
+    update = SqlAlchemyScheduledTaskStore.update
+
+    def spy(self: SqlAlchemyScheduledTaskStore, task: str, **fields: object) -> object:
+        written.append(fields)
+        return update(self, task, **fields)
+
+    monkeypatch.setattr(SqlAlchemyScheduledTaskStore, "update", spy)
+    renamed = await auth_client.patch(
+        url, json={"name": "AE orchestrator check-in: New"}, headers=_headers()
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert "prompt" not in written[0]

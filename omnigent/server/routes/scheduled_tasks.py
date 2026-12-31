@@ -641,12 +641,16 @@ def create_scheduled_tasks_router(
         if body.name is not None and body.name.strip() != existing.name.strip():
             refuse_duplicate_name(body.name, _owned_tasks(owner_id), exclude_id=existing.id)
         if body.name is not None or body.prompt is not None:
-            fields["prompt"] = owned_prompt(
+            prompt = owned_prompt(
                 existing.name if body.name is None else body.name,
                 existing.prompt if body.prompt is None else body.prompt,
                 old_name=existing.name,
                 old_prompt=existing.prompt,
             )
+            if prompt != existing.prompt:
+                fields["prompt"] = prompt
+            else:
+                fields.pop("prompt", None)
         keep_runs_set = "keep_runs" in fields
         keep_runs = fields.pop("keep_runs", None)
         project_set = "project_id" in fields
