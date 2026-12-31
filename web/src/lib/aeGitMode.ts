@@ -3,7 +3,7 @@
 // This module is the one home of the mode names, hints and footer: the chip reads them, and no
 // Settings or Admin Center page repeats them.
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 
 export const AE_GIT_MODES = ["ask", "ready", "main"] as const;
@@ -19,6 +19,13 @@ export const AE_GIT_MODE_LABELS: Record<AeGitMode, string> = {
   main: "Through to main",
 };
 
+/** The New session switch's words, after "Merges"; the full names stay its accessible names. */
+export const AE_GIT_MODE_SHORT_LABELS: Record<AeGitMode, string> = {
+  ask: "Ask me",
+  ready: "When ready",
+  main: "Through to main",
+};
+
 /** One line under each mode in the menu (at most 140 characters each). */
 export const AE_GIT_MODE_HINTS: Record<AeGitMode, string> = {
   ask: "Every merge waits for you. The chat files its pull request for your look and keeps working.",
@@ -29,7 +36,7 @@ export const AE_GIT_MODE_HINTS: Record<AeGitMode, string> = {
 
 /** The menu's footer: what stops for the owner in every mode. */
 export const AE_GIT_MODE_FOOTER =
-  "Every mode still stops for you on screen changes, security files, flaky checks and bridge merges.";
+  "Every mode still stops for you on screen changes, security files, flaky checks and mixed bridges.";
 
 /** Shown in a helper chat's menu, whose mode is its lead's and cannot be set here. */
 export const AE_GIT_MODE_CHILD_NOTE =
@@ -84,6 +91,9 @@ export async function aeGitModeErrorText(res: Response, what: Failing): Promise<
   return `${FAILED[what].fallback} (${res.status}). Reload the page and try again.`;
 }
 
+/** The server answered a write with a refusal, so the stored mode did not change. */
+export class AeGitModeRefused extends Error {}
+
 async function send(sessionId: string, what: Failing, init: RequestInit): Promise<Response> {
   try {
     // The browser's own session cookie; the write route refuses any bearer token.
@@ -111,7 +121,7 @@ export async function setAeGitMode(sessionId: string, mode: AeGitMode): Promise<
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mode }),
   });
-  if (!res.ok) throw new Error(await aeGitModeErrorText(res, "change"));
+  if (!res.ok) throw new AeGitModeRefused(await aeGitModeErrorText(res, "change"));
   const state = aeGitModeOf(await res.json());
   if (!state) throw new Error("The server's Git mode answer was not understood.");
   return state;
@@ -135,22 +145,27 @@ export interface AeGitModeWrite {
 }
 
 /**
+ * Keep a write's answer for the chip. A write also marks every other chat's Git mode stale: a
+ * helper reads its lead's mode, and its cached answer would otherwise stay old for up to 30
+ * seconds.
+ */
+export function aeCacheGitMode(client: QueryClient, sessionId: string, state: AeGitModeState) {
+  client.setQueryData(aeGitModeQueryKey(sessionId), state);
+  void client.invalidateQueries({
+    queryKey: AE_GIT_MODE_QUERY_ROOT,
+    predicate: (query) => query.queryKey[2] !== sessionId,
+  });
+}
+
+/**
  * The mode write. The chat id rides in the mutation's variables, so a reply that lands after
- * the owner moved to another chat still updates the chat it was sent for. A write also marks
- * every other chat's Git mode stale: a helper reads its lead's mode, and its cached answer
- * would otherwise stay old for up to 30 seconds.
+ * the owner moved to another chat still updates the chat it was sent for.
  */
 export function useSetAeGitMode() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ sessionId, mode }: AeGitModeWrite) => setAeGitMode(sessionId, mode),
-    onSuccess: (state, { sessionId }) => {
-      client.setQueryData(aeGitModeQueryKey(sessionId), state);
-      void client.invalidateQueries({
-        queryKey: AE_GIT_MODE_QUERY_ROOT,
-        predicate: (query) => query.queryKey[2] !== sessionId,
-      });
-    },
+    onSuccess: (state, { sessionId }) => aeCacheGitMode(client, sessionId, state),
   });
 }
 

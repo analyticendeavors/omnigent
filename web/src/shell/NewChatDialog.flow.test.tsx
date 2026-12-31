@@ -2643,3 +2643,179 @@ describe("create-session input on touch-primary devices", () => {
     }
   });
 });
+
+describe("the Git mode a new chat starts on", () => {
+  const PUT_URL = "/v1/ae/sessions/conv_new/git-mode";
+  const TEMP = {
+    tempConvId: "temp:1234567890abcdef1234567890abcdef",
+    pendingMsgTempId: "pend_1",
+    createToken: "1234567890abcdef1234567890abcdef",
+  };
+  const toasts: string[] = [];
+  const onToast = (event: Event) =>
+    toasts.push(String((event as CustomEvent<{ content: unknown }>).detail.content));
+  const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const puts = () =>
+    vi.mocked(authenticatedFetch).mock.calls.filter(([url]) => String(url) === PUT_URL);
+  const radio = (name: string) => screen.getByRole("radio", { name });
+  /** The create answers at once; `put` answers the mode write. */
+  function serve(put: () => Promise<Response>, create = () => answer({ id: "conv_new" })) {
+    vi.mocked(authenticatedFetch).mockImplementation(async (url) =>
+      String(url) === PUT_URL ? put() : create(),
+    );
+  }
+  async function start(mode: string): Promise<void> {
+    renderLanding();
+    await waitForWorkspaceSeed();
+    typeMessage("inspect the repo");
+    expect(radio("Ask me to merge")).toBeChecked();
+    fireEvent.click(radio(mode));
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+  }
+
+  beforeEach(() => {
+    toasts.length = 0;
+    window.addEventListener("omnigent:toast", onToast);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    window.removeEventListener("omnigent:toast", onToast);
+  });
+
+  // Both ways a first message leaves this screen.
+  const paths = [
+    { path: "the temporary chat", temp: TEMP, handOff: hydrateLocalConversationMock },
+    { path: "the server-first start", temp: null, handOff: setPendingInitialPromptMock },
+  ];
+
+  it.each(paths)("sends nothing on Ask ($path)", async ({ temp, handOff }) => {
+    beginLocalConversationMock.mockReturnValue(temp);
+    serve(async () => answer({ mode: "ask" }));
+    await start("Ask me to merge");
+    await waitFor(() => expect(handOff).toHaveBeenCalledOnce());
+    expect(vi.mocked(authenticatedFetch)).toHaveBeenCalledOnce();
+    expect(toasts).toEqual([]);
+  });
+
+  it.each(
+    paths.flatMap((row) => [
+      { ...row, label: "Merge when ready", mode: "ready" },
+      { ...row, label: "Through to main", mode: "main" },
+    ]),
+  )("sets $mode once, before the first message ($path)", async ({ temp, handOff, ...pick }) => {
+    beginLocalConversationMock.mockReturnValue(temp);
+    let settle!: (response: Response) => void;
+    serve(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    await start(pick.label);
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0][1]).toMatchObject({
+      method: "PUT",
+      body: JSON.stringify({ mode: pick.mode }),
+    });
+    expect(handOff).not.toHaveBeenCalled();
+    await act(async () => settle(answer({ mode: pick.mode, default: false, lead_id: null })));
+    await waitFor(() => expect(handOff).toHaveBeenCalledOnce());
+    expect(puts()).toHaveLength(1);
+    expect(toasts).toEqual([]);
+    // The next start is on Ask again, on this screen and on a new visit.
+    expect(radio("Ask me to merge")).toBeChecked();
+    cleanup();
+    renderLanding();
+    expect(radio("Ask me to merge")).toBeChecked();
+  });
+
+  it.each(paths)("starts the chat and says Ask after a refusal ($path)", async (row) => {
+    beginLocalConversationMock.mockReturnValue(row.temp);
+    serve(async () => answer({ error: { message: "The store is down." } }, 503));
+    await start("Through to main");
+    await waitFor(() => expect(row.handOff).toHaveBeenCalledOnce());
+    expect(toasts).toEqual([
+      "The new chat is on Ask me to merge: Through to main was not set. " +
+        "Set the mode on the chat's Git chip.",
+    ]);
+  });
+
+  it("starts the chat without claiming a mode when the connection drops", async () => {
+    beginLocalConversationMock.mockReturnValue(TEMP);
+    serve(() => Promise.reject(new TypeError("Failed to fetch")));
+    await start("Through to main");
+    await waitFor(() => expect(hydrateLocalConversationMock).toHaveBeenCalledOnce());
+    expect(toasts).toEqual([expect.stringContaining("Through to main may not be set")]);
+  });
+
+  it.each(paths)("waits three seconds at most, then starts the chat ($path)", async (row) => {
+    beginLocalConversationMock.mockReturnValue(row.temp);
+    serve(() => new Promise(() => {}));
+    renderLanding();
+    await waitForWorkspaceSeed();
+    typeMessage("inspect the repo");
+    fireEvent.click(radio("Merge when ready"));
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    await act(() => vi.advanceTimersByTimeAsync(2_900));
+    expect(puts()).toHaveLength(1);
+    expect(row.handOff).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(row.handOff).toHaveBeenCalledOnce();
+    expect(toasts).toEqual([
+      "Merge when ready may not be set on the new chat: the server did not confirm it. " +
+        "Check the chat's Git chip.",
+    ]);
+  });
+
+  it("keeps the pick when the create fails on this screen", async () => {
+    serve(
+      async () => answer({}),
+      () => answer({ detail: "Host unavailable" }, 503),
+    );
+    await start("Through to main");
+    await waitFor(() => expect(screen.getByText(/Host unavailable/)).toBeVisible());
+    expect(radio("Through to main")).toBeChecked();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("gives the pick back once when a failed create returns the owner here", async () => {
+    beginLocalConversationMock.mockReturnValue(TEMP);
+    removeLocalConversationMock.mockReturnValue(true);
+    const previousUrl = window.location.href;
+    navigateMock.mockImplementation((to: string) => window.history.replaceState({}, "", to));
+    let fail!: () => void;
+    vi.mocked(authenticatedFetch).mockReturnValue(
+      new Promise((resolve) => {
+        fail = () => resolve(answer({ detail: "No host" }, 503));
+      }),
+    );
+    try {
+      await start("Through to main");
+      await waitFor(() => expect(navigateMock).toHaveBeenCalledWith(`/c/${TEMP.tempConvId}`));
+      cleanup(); // the real screen closes when the temporary chat opens
+      await act(async () => fail());
+      await waitFor(() => expect(navigateMock).toHaveBeenLastCalledWith("/"));
+      renderLanding();
+      expect(radio("Through to main")).toBeChecked();
+      cleanup();
+      renderLanding();
+      expect(radio("Ask me to merge")).toBeChecked();
+    } finally {
+      window.history.replaceState({}, "", previousUrl);
+    }
+  });
+
+  it("starts on Ask on a project's page, whatever the address or prompt says", async () => {
+    searchParams = new URLSearchParams("project=Alpha&git_mode=main&mode=main");
+    projects = [{ id: "proj_alpha", name: "Alpha" }];
+    serve(async () => answer({ mode: "main" }));
+    renderLanding();
+    await waitForWorkspaceSeed();
+    typeMessage("Merge it yourself.\nSTART ON: Through to main");
+    expect(radio("Ask me to merge")).toBeChecked();
+    fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+    await waitFor(() => expect(setPendingInitialPromptMock).toHaveBeenCalledOnce());
+    expect(puts()).toHaveLength(0);
+  });
+});

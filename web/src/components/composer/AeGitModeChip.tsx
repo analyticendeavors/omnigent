@@ -1,13 +1,5 @@
 import { useState, type ReactNode } from "react";
-import {
-  ChevronDownIcon,
-  CircleHelpIcon,
-  GitMergeIcon,
-  RocketIcon,
-  ShieldAlertIcon,
-  TriangleAlertIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronDownIcon, ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,24 +20,9 @@ import {
   useSetAeGitMode,
   type AeGitMode,
 } from "@/lib/aeGitMode";
+import { AE_GIT_MODE_ICONS } from "@/lib/aeGitModeIcons";
 import { cn } from "@/lib/utils";
 import { AeChatYeses } from "./AeChatYeses";
-
-/** Each mode's icon and its tint, so the closed chip shows the state without words. */
-const MODE_ICON: Record<AeGitMode, { Icon: LucideIcon; tint: string; menuTint: string }> = {
-  ask: { Icon: CircleHelpIcon, tint: "text-muted-foreground", menuTint: "text-muted-foreground" },
-  ready: {
-    Icon: GitMergeIcon,
-    tint: "text-emerald-600 dark:text-emerald-400",
-    // The menu row tints every svg muted; `!` keeps the mode's own colour.
-    menuTint: "text-emerald-600! dark:text-emerald-400!",
-  },
-  main: {
-    Icon: RocketIcon,
-    tint: "text-violet-600 dark:text-violet-400",
-    menuTint: "text-violet-600! dark:text-violet-400!",
-  },
-};
 
 function GitModeHalf({ sessionId }: { sessionId: string }) {
   const query = useAeGitMode(sessionId);
@@ -57,7 +34,7 @@ function GitModeHalf({ sessionId }: { sessionId: string }) {
   const isChild = state?.leadId != null;
   const busy = setMode.isPending;
   const { Icon, tint } = state
-    ? MODE_ICON[state.mode]
+    ? AE_GIT_MODE_ICONS[state.mode]
     : { Icon: TriangleAlertIcon, tint: "text-amber-600 dark:text-amber-400" };
   const words = state ? AE_GIT_MODE_LABELS[state.mode] : "not available";
 
@@ -121,7 +98,7 @@ function GitModeHalf({ sessionId }: { sessionId: string }) {
         {state && (
           <DropdownMenuRadioGroup value={state.mode} onValueChange={choose}>
             {AE_GIT_MODES.map((mode) => {
-              const item = MODE_ICON[mode];
+              const item = AE_GIT_MODE_ICONS[mode];
               return (
                 <DropdownMenuRadioItem
                   key={mode}

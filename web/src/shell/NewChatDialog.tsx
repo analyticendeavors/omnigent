@@ -339,6 +339,8 @@ import { SkillPills } from "@/components/SkillPills";
 import { ComposerMicButton } from "@/components/ComposerMicButton";
 import { AeVoicePanel } from "@/components/AeVoicePanel";
 import { AeVoiceStartButton } from "@/components/AeVoiceStartButton";
+import { AeStartGitModeSwitch } from "@/components/composer/AeStartGitModeSwitch";
+import { useAeStartGitMode } from "@/lib/aeStartGitMode";
 import { COMPOSER_TIGHT_MIC_CLASS, COMPOSER_TIGHTER_WRAPPER_CLASS } from "@/lib/aeComposerTight";
 import { useAeVoiceStart } from "@/hooks/useAeVoiceStart";
 import { type AeMicController, setVoiceOn, takeVoiceArm } from "@/lib/aeVoiceMode";
@@ -2634,6 +2636,7 @@ export function NewChatLandingScreen() {
   // Controlled so selecting an existing worktree can close the popover.
   const [worktreePopoverOpen, setWorktreePopoverOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const startGitMode = useAeStartGitMode(projectParam);
   // A pick never carries to the next visit; creating a session binds it first.
   useEffect(() => () => aeSetDraftPick(null), []);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -5476,6 +5479,7 @@ export function NewChatLandingScreen() {
       const wasViewing = removeLocalConversation(localConv.tempConvId);
       // Gated on `wasViewing` (not `onScreenRef` — the landing already unmounted).
       if (wasViewing && stillOnTempRoute) {
+        startGitMode.giveBack();
         navigate(returnToCanvas ? { pathname: "/", search: `?${searchParams.toString()}` } : "/");
       }
     };
@@ -5952,6 +5956,8 @@ export function NewChatLandingScreen() {
         writeLandingDraft(null);
       }
 
+      // The Git mode picked at the press, set before the first message; Ask sends nothing.
+      if (startGitMode.mode !== "ask") await startGitMode.apply(data.id);
       // A START ON line in this first prompt is applied to the new session by
       // the send, the same path the composer uses.
       aeNoteStartOn(initialPrompt, data.id, pickerModelOptions, { isNewSession: true });
@@ -6351,6 +6357,11 @@ export function NewChatLandingScreen() {
                   </div>
                 </PopoverContent>
               </Popover>
+              <AeStartGitModeSwitch
+                mode={startGitMode.mode}
+                onPick={startGitMode.setMode}
+                disabled={creating}
+              />
             </ComposerWorkspaceBar>
           )}
           {!sandboxSelected && (
@@ -6601,6 +6612,11 @@ export function NewChatLandingScreen() {
                     </PopoverContent>
                   </Popover>
                 )}
+              <AeStartGitModeSwitch
+                mode={startGitMode.mode}
+                onPick={startGitMode.setMode}
+                disabled={creating}
+              />
             </ComposerWorkspaceBar>
           )}
           <form
