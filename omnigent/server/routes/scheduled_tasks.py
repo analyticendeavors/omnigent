@@ -29,7 +29,6 @@ from omnigent.server.auth import RESERVED_USER_LOCAL, AuthProvider
 from omnigent.server.bundles import agent_for_user
 from omnigent.server.routes._auth_helpers import require_user
 from omnigent.server.routes._host_launch import resolve_host_owner
-from omnigent.server.routes.scheduled_task_names import refuse_duplicate_name
 from omnigent.server.routes._session_create_validation import (
     validate_existing_host_workspace,
     validate_permission_mode_agent_support,
@@ -37,7 +36,9 @@ from omnigent.server.routes._session_create_validation import (
     validate_session_model_metadata,
     validate_session_permission_mode,
 )
+from omnigent.server.routes.scheduled_task_names import refuse_duplicate_name
 from omnigent.server.scheduled import retention, task_account, task_project
+from omnigent.server.scheduled.checkin_relay import owned_prompt
 from omnigent.server.scheduled.rrule import RRuleValidationError, validate_rrule
 from omnigent.server.scheduled.run_reconciler import force_fail_stale_runs
 from omnigent.stores import AgentStore, ConversationStore, PermissionStore
@@ -414,6 +415,7 @@ def create_scheduled_tasks_router(
         owner = _owner(request)
         _validate_rrule_or_400(body.rrule)
         _validate_timezone_or_400(body.timezone)
+        prompt = owned_prompt(body.name, body.prompt)
         permission_mode = validate_session_permission_mode(body.permission_mode)
         agent, workspace, model_override, reasoning_effort = await _validate_launch_inputs(
             request,
@@ -445,7 +447,7 @@ def create_scheduled_tasks_router(
             task = store.create(
                 scheduled_task_id=uuid.uuid4().hex,
                 name=body.name,
-                prompt=body.prompt,
+                prompt=prompt,
                 rrule=body.rrule,
                 user_id=owner_id,
                 agent_id=bound.id,
@@ -638,6 +640,13 @@ def create_scheduled_tasks_router(
         fields = body.model_dump(exclude_unset=True)
         if body.name is not None and body.name.strip() != existing.name.strip():
             refuse_duplicate_name(body.name, _owned_tasks(owner_id), exclude_id=existing.id)
+        if body.name is not None or body.prompt is not None:
+            fields["prompt"] = owned_prompt(
+                existing.name if body.name is None else body.name,
+                existing.prompt if body.prompt is None else body.prompt,
+                old_name=existing.name,
+                old_prompt=existing.prompt,
+            )
         keep_runs_set = "keep_runs" in fields
         keep_runs = fields.pop("keep_runs", None)
         project_set = "project_id" in fields

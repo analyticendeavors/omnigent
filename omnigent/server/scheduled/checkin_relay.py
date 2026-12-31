@@ -3,10 +3,13 @@
 The check-in prompt (written by the ``schedule_checkin`` tool) tells a fresh
 session to relay one message to an orchestrator session. When that prompt names
 a live session (or the lead that took it over), the fire posts the message itself, as the
-owner's next user turn, and creates no session. A row that names a gone session, or none,
-is paused; a failed post is retried at the next fire. Only a prompt that is not a check-in
-runs the ordinary fresh-session fire. Before posting, the AE wake gate may answer that nothing
-changed; the fire then ends as handled with no post.
+owner's next user turn, and creates no session. When the named session is gone (deleted or
+archived with no live hand-off), the row is paused and that one fire runs in a new session.
+A check-in that names no session is paused and opens nothing; a failed post is retried at
+the next fire. Only a task that is not a check-in (by name and by prompt) runs the ordinary
+fresh-session fire. Edits through the API keep a check-in row's owner (:func:`owned_prompt`),
+so a hand-written prompt cannot turn it into an ordinary task. Before posting, the AE wake
+gate may answer that nothing changed; the fire then ends as handled with no post.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from typing import Any
 import httpx
 
 from omnigent.entities import ScheduledTask
+from omnigent.errors import ErrorCode, OmnigentError
 
 _logger = logging.getLogger(__name__)
 
@@ -44,13 +48,95 @@ PostSessionMessage = Callable[[str | None, str, str], Awaitable[None]]
 
 def parse_checkin(prompt: str) -> tuple[str, str] | None:
     """The target session id and the message to post, or None for any other prompt."""
+    owned = _owner_and_note(prompt)
+    if owned is None:
+        return None
+    session_id, note = owned
+    return session_id, f"{CHECKIN_TEXT} Focus: {note}" if note else CHECKIN_TEXT
+
+
+def _owner_and_note(prompt: str) -> tuple[str, str | None] | None:
+    """The session a managed check-in prompt names and its Focus note, or None."""
     match = _PROMPT.match(prompt)
     if match is None or prompt.count(_CLAUSE_MARK) != 1:
         return None
-    text = CHECKIN_TEXT
-    if match["note"]:
-        text = f"{text} Focus: {match['note']}"
-    return match["session_id"], text
+    return match["session_id"], match["note"]
+
+
+# The row name ``schedule_checkin`` writes: the bare prefix, or ``prefix: chat title``.
+_CHECKIN_NAME = "AE orchestrator check-in"
+# What a hand-written prompt may open with, copied from the managed prompt or the posted text.
+_OPENINGS = re.compile(
+    r"^(?:\s*(?:Scheduled orchestrator check-in\.|" + re.escape(CHECKIN_TEXT) + r"|Focus:))+"
+)
+_NOTE_REFUSED = ("session_id", "hand it to")
+
+
+def is_checkin_name(name: str) -> bool:
+    """Whether *name* is a check-in row's name."""
+    return name == _CHECKIN_NAME or name.startswith(f"{_CHECKIN_NAME}: ")
+
+
+def managed_prompt(session_id: str, note: str | None) -> str:
+    """The managed check-in prompt, the same words as ``ae_omni_policies`` writes."""
+    note = " ".join((note or "").split())
+    focus = f" Focus: {note}" if note else ""
+    return (
+        f"Scheduled orchestrator check-in.{focus} {_CLAUSE_MARK} the person talks to: call "
+        f'post_message once with session_id {session_id} and the text "{CHECKIN_TEXT}" '
+        "Then stop. Only if that call fails, run the check-in yourself as your instructions "
+        "describe."
+    )
+
+
+def owned_prompt(
+    name: str, prompt: str, *, old_name: str | None = None, old_prompt: str | None = None
+) -> str:
+    """The prompt to store for a task being created or edited.
+
+    A task that is not a check-in keeps *prompt* as given. A check-in keeps its owner: a
+    prompt without the hand-off clause becomes the Focus note of the managed prompt for the
+    session the row already names.
+
+    :param old_name: The stored name, or None when the task is being created.
+    :param old_prompt: The stored prompt, or None when the task is being created.
+    :raises OmnigentError: ``invalid_input`` when no owner is known, or the text imitates
+        the hand-off clause.
+    """
+    if not is_checkin_name(name.strip()):
+        return prompt
+    was_checkin = old_name is not None and is_checkin_name(old_name.strip())
+    if was_checkin and prompt == old_prompt:
+        return prompt  # a pause or rename of a row stored before this rule stays possible
+    owned = _owner_and_note(prompt)
+    if owned is not None:
+        return managed_prompt(*owned)
+    held = _owner_and_note(old_prompt) if old_prompt is not None else None
+    if held is None:
+        raise OmnigentError(
+            "This check-in names no chat to return to. Set it with the schedule_checkin tool "
+            "from the chat that owns it, or give the task another name.",
+            code=ErrorCode.INVALID_INPUT,
+        )
+    note = _OPENINGS.sub("", prompt)
+    if any(word in note.lower() for word in _NOTE_REFUSED):
+        raise OmnigentError(
+            "A check-in's text may not contain 'session_id' or 'Hand it to': the server adds "
+            "that line itself. Give only the focus note, or use the schedule_checkin tool.",
+            code=ErrorCode.INVALID_INPUT,
+        )
+    return managed_prompt(held[0], note)
+
+
+def _orphan_prompt(session_id: str, note: str | None) -> str:
+    """What the one new session is told when the owning session is gone."""
+    focus = f" Focus: {note}" if note else ""
+    return (
+        f"Scheduled orchestrator check-in.{focus} The chat that owned this check-in (session "
+        f"{session_id}) is deleted or archived, so it runs here this once and the schedule is "
+        "now paused. Do not post to that chat. Run the check-in yourself as your instructions "
+        "describe."
+    )
 
 
 def build_session_poster(app: Any, auth_provider: Any | None) -> PostSessionMessage:
@@ -114,6 +200,8 @@ class RelayResult:
 
     kind: str
     detail: str | None = None
+    # For ``fresh``: the prompt the new session gets instead of the row's own.
+    prompt: str | None = None
 
 
 POSTED = RelayResult("posted")
@@ -145,29 +233,31 @@ async def _live_target(deps: Any, session_id: str) -> tuple[str, Any | None]:
     return current, None
 
 
-async def _pause(deps: Any, task: ScheduledTask) -> None:
-    """Pause the row; a store failure is logged and the fire still ends as a skip."""
+async def _pause(deps: Any, task: ScheduledTask) -> bool:
+    """Pause the row; False when the store failed, which is logged."""
     try:
         await asyncio.to_thread(deps.scheduled_task_store.update, task.id, state="paused")
     except Exception:  # noqa: BLE001 - the skip is recorded either way; the next fire retries
         _logger.warning("check-in %s: could not pause the row", task.id, exc_info=True)
+        return False
+    return True
 
 
 async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
-    """Post the check-in into its named session; never start a fresh session for it.
+    """Post the check-in into its named session.
 
-    :returns: ``posted`` when the message was accepted. ``skip`` when the row names a session
-        that is missing or archived with no live hand-off (the row is paused), when it is a
-        check-in that names no session (an older row; paused), or when the post failed (the
-        next fire retries). ``fresh`` for any prompt that is not a check-in, or when no poster
-        is wired.
+    :returns: ``posted`` when the message was accepted. ``fresh`` with a replacement prompt
+        when the named session is missing or archived with no live hand-off (the row is
+        paused first, so this happens once). ``skip`` when the check-in names no session
+        (the row is paused) or when the post failed (the next fire retries). ``fresh`` for a
+        task that is not a check-in, or when no poster is wired.
     """
     poster: PostSessionMessage | None = getattr(deps, "post_session_message", None)
     if poster is None:
         return FRESH
     parsed = parse_checkin(task.prompt)
     if parsed is None:
-        if _CHECKIN_SHAPED.match(task.prompt):
+        if _CHECKIN_SHAPED.match(task.prompt) or is_checkin_name(task.name.strip()):
             await _pause(deps, task)
             if task.prompt.count(_CLAUSE_MARK) > 1:
                 _logger.warning(
@@ -182,11 +272,18 @@ async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
     try:
         target, conv = await _live_target(deps, session_id)
         if conv is None:
-            await _pause(deps, task)
+            if not await _pause(deps, task):
+                # An unpaused row would open a new session at every fire.
+                return _skip(f"session {target} is missing or archived; row not paused")
             _logger.info(
-                "check-in %s: session %s is missing or archived; row paused", task.id, target
+                "check-in %s: session %s is missing or archived; row paused, running in a new "
+                "session",
+                task.id,
+                target,
             )
-            return _skip(f"session {target} is missing or archived; row paused")
+            owned = _owner_and_note(task.prompt)
+            note = owned[1] if owned else None
+            return RelayResult("fresh", prompt=_orphan_prompt(target, note))
         gate = getattr(poster, "wake", None)
         if gate is not None and not await gate(task.user_id, target):
             return POSTED  # nothing changed: no post and no model turn; the fire is handled
