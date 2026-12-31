@@ -4,12 +4,14 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useSyncExternalStore } from "react";
 import { type Conversation, useConversations } from "@/hooks/useConversations";
+import { subscribeToQueryKeys } from "@/lib/aeQueryCacheSubscribe";
 import { aeChildChatsOf } from "@/lib/aeRailChildChats";
 import { ApiError, getSessionSlim } from "@/lib/sessionsApi";
 import type { AeWaitingItem } from "@/lib/aeWaitingCards";
 
 export const AE_NO_FAMILY: ReadonlySet<string> = new Set();
 
+const LIST_KEY = ["conversations"] as const;
 // Chats read one by one, because no list page held them.
 const ONE_KEY = ["ae", "family-chat"] as const;
 
@@ -20,7 +22,7 @@ interface CachedList {
 /** Every chat row in any cached conversation list: the sidebar's, the rail's, a folder's. */
 function listedRows(queryClient: ReturnType<typeof useQueryClient>): Conversation[] {
   return queryClient
-    .getQueriesData<CachedList>({ queryKey: ["conversations"] })
+    .getQueriesData<CachedList>({ queryKey: LIST_KEY })
     .flatMap(([, list]) => list?.pages?.flatMap((page) => page.data ?? []) ?? []);
 }
 
@@ -93,8 +95,10 @@ export function useAeRelatedIds(
         retry: false,
       })),
   });
+  // Only these keys: every render of the message box fires dozens of cache events, and waking on
+  // each one rescans the whole cache, so typing slowed as the cache grew (2026-12-30).
   const subscribe = useCallback(
-    (changed: () => void) => queryClient.getQueryCache().subscribe(changed),
+    (changed: () => void) => subscribeToQueryKeys(queryClient, [LIST_KEY, ONE_KEY], changed),
     [queryClient],
   );
   // A string, so the snapshot compares by value.

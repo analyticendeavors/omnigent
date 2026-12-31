@@ -48,10 +48,11 @@ function run(sessionId: string | null, items: AeWaitingItem[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
-  return renderHook(({ waiting }) => useAeFamilyChildIds(sessionId, waiting), {
+  const hook = renderHook(({ waiting }) => useAeFamilyChildIds(sessionId, waiting), {
     wrapper,
     initialProps: { waiting: items },
   });
+  return { ...hook, client };
 }
 
 describe("useAeFamilyChildIds", () => {
@@ -93,5 +94,30 @@ describe("useAeFamilyChildIds", () => {
     const none = run(null, [from("child")]);
     expect([...own.result.current, ...none.result.current]).toEqual([]);
     expect(lists).toBe(0);
+  });
+
+  // The message box re-renders on every key, and each of its queries then tells the whole cache.
+  // Rescanning the cache on those made typing slower the longer a chat stayed open.
+  it("rescans the cache for its own lists only, not for other queries or observer events", async () => {
+    const { client, result } = run("lead", [from("child")]);
+    await waitFor(() => expect([...result.current]).toEqual(["child"]));
+    const cache = client.getQueryCache();
+    const scans = vi.spyOn(cache, "findAll");
+    const list = cache.find({ queryKey: ["conversations"], exact: false })!;
+    act(() => {
+      for (let i = 0; i < 50; i += 1) {
+        client.setQueryData(["ae-pr", "repo", i], { i });
+        cache.notify({ type: "observerResultsUpdated", query: list });
+      }
+    });
+    expect(scans).not.toHaveBeenCalled();
+    // A real change to the list still lands.
+    act(() => {
+      client.setQueryData(list.queryKey, {
+        pages: [{ data: [...rows, row("late", { "ae.orch": "lead" })] }],
+        pageParams: [undefined],
+      });
+    });
+    expect([...result.current]).toEqual(["child", "late"]);
   });
 });
