@@ -805,3 +805,40 @@ async def test_fork_subagent_inheriting_its_own_spawn_record_registers(
     assert start_paths == {"a-fork": "/v1/sessions/conv_root/events"}
     assert state.subagents["a-fork"].child_conversation_id == "conv_a-fork"
     assert state.subagents["a-fork"].parent_subagent_id is None
+
+
+def _spawn_line(tool_use_id: str, *, sidechain: bool = False) -> str:
+    return json.dumps(
+        {
+            "isSidechain": sidechain,
+            "message": {
+                "content": [{"type": "tool_use", "name": "Task", "id": tool_use_id}],
+            },
+        }
+    )
+
+
+def test_transcript_scan_reads_only_appended_bytes(tmp_path: Path) -> None:
+    """A repeat scan keeps earlier ids, adds new ones, and resets on a shrunk file."""
+    path = tmp_path / "t.jsonl"
+    path.write_text(_spawn_line("a") + "\n", encoding="utf-8")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"a"}
+
+    # A partial trailing record counts for this call only, and completes later.
+    full = _spawn_line("b")
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(full[:10])
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"a"}
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(full[10:] + "\n")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"a", "b"}
+
+    # Corrupting the cached prefix must not matter: only new bytes are read.
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(_spawn_line("c", sidechain=True) + "\n")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"a", "b"}
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=True) == {"a", "b", "c"}
+
+    # A shrunk file is scanned from the start.
+    path.write_text(_spawn_line("z") + "\n", encoding="utf-8")
+    assert forwarder._tool_use_ids_in_transcript(path, include_sidechains=False) == {"z"}

@@ -2493,32 +2493,20 @@ async def _forward_one_subagent(
     await checkpoint.put(replace(new_entry, last_status=desired_status))
 
 
-def _tool_use_ids_in_transcript(
-    transcript_path: Path,
-    *,
-    include_sidechains: bool,
-) -> set[str]:
-    """Return assistant tool-use ids from a Claude transcript.
+# Scan state per transcript: the byte offset up to which complete lines were
+# read, the file's inode, and the spawn ids found in them. Transcripts only
+# grow, so a poll reads just the new bytes instead of the whole file (a long
+# subagent transcript runs to 100 MB and was re-parsed on every poll).
+_TRANSCRIPT_SCAN_CACHE_LIMIT = 512
+_transcript_scan_cache: dict[tuple[str, bool], tuple[int, int, frozenset[str]]] = {}
 
-    A partial trailing record is ignored because Claude may still be writing it;
-    the next watcher poll reads the completed record.
 
-    :param transcript_path: Claude JSONL transcript to inspect.
-    :param include_sidechains: Whether records mirrored from child agents
-        belong to this transcript owner.
-    :returns: Tool-use ids owned by this transcript.
-    """
-    try:
-        # ``errors="replace"`` tolerates a snapshot that ends mid-multibyte char
-        # while Claude is writing; the mangled tail line fails JSON parse below
-        # and is skipped, and the completed record is read on the next poll.
-        lines = transcript_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return set()
-    tool_use_ids: set[str] = set()
-    for line in lines:
+def _spawn_ids_in_lines(lines: list[bytes], *, include_sidechains: bool) -> set[str]:
+    """Return spawn tool-use ids from JSONL *lines*; unparsable lines are skipped."""
+    found: set[str] = set()
+    for raw in lines:
         try:
-            record = json.loads(line)
+            record = json.loads(raw.decode("utf-8", errors="replace"))
         except (json.JSONDecodeError, TypeError):
             continue
         if not isinstance(record, dict):
@@ -2534,15 +2522,52 @@ def _tool_use_ids_in_transcript(
         for block in content:
             if not isinstance(block, dict) or block.get("type") != "tool_use":
                 continue
-            # Only the sub-agent spawn tool mints the ids in ``.meta.json``.
-            # Restricting to it keeps an unrelated tool-use id collision from
-            # making a legitimate spawn look ambiguous.
             if block.get("name") not in _SUBAGENT_SPAWN_TOOL_NAMES:
                 continue
             tool_use_id = block.get("id")
             if isinstance(tool_use_id, str) and tool_use_id:
-                tool_use_ids.add(tool_use_id)
-    return tool_use_ids
+                found.add(tool_use_id)
+    return found
+
+
+def _tool_use_ids_in_transcript(
+    transcript_path: Path,
+    *,
+    include_sidechains: bool,
+) -> set[str]:
+    """Return assistant tool-use ids from a Claude transcript.
+
+    Reads only the bytes appended since the last call for the same file. A
+    trailing line with no newline yet is parsed for this call but not
+    remembered, so a record Claude is still writing is read again, complete,
+    on the next poll. A shrunk or replaced file is scanned from the start.
+
+    :param transcript_path: Claude JSONL transcript to inspect.
+    :param include_sidechains: Whether records mirrored from child agents
+        belong to this transcript owner.
+    :returns: Tool-use ids owned by this transcript.
+    """
+    key = (str(transcript_path), include_sidechains)
+    try:
+        with transcript_path.open("rb") as handle:
+            inode = os.fstat(handle.fileno()).st_ino
+            offset, cached_inode, known = _transcript_scan_cache.get(key, (0, inode, frozenset()))
+            if cached_inode != inode or offset > os.fstat(handle.fileno()).st_size:
+                offset, known = 0, frozenset()
+            handle.seek(offset)
+            data = handle.read()
+    except OSError:
+        return set()
+    cut = data.rfind(b"\n") + 1
+    complete, tail = data[:cut], data[cut:]
+    found = set(known)
+    found |= _spawn_ids_in_lines(complete.split(b"\n"), include_sidechains=include_sidechains)
+    if len(_transcript_scan_cache) >= _TRANSCRIPT_SCAN_CACHE_LIMIT and key not in _transcript_scan_cache:
+        _transcript_scan_cache.pop(next(iter(_transcript_scan_cache)))
+    _transcript_scan_cache[key] = (offset + cut, inode, frozenset(found))
+    if tail.strip():
+        found |= _spawn_ids_in_lines([tail], include_sidechains=include_sidechains)
+    return found
 
 
 def _subagent_own_spawn_tool_use_id(agent_jsonl_path: Path) -> str | None:
