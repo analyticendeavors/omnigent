@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -70,11 +71,16 @@ _OPENINGS = re.compile(
     r"^(?:\s*(?:Scheduled orchestrator check-in\.|" + re.escape(CHECKIN_TEXT) + r"|Focus:))+"
 )
 _NOTE_REFUSED = ("session_id", "hand it to")
+_CHECKIN_NAMED = re.compile(re.escape(_CHECKIN_NAME.casefold()) + r"(?!\w)")
 
 
 def is_checkin_name(name: str) -> bool:
-    """Whether *name* is a check-in row's name."""
-    return name == _CHECKIN_NAME or name.startswith(f"{_CHECKIN_NAME}: ")
+    """Whether *name* starts with the check-in prefix, however it is spaced or punctuated.
+
+    The same rule as ``ae_omni_policies.schedules.is_checkin_name``.
+    """
+    plain = " ".join(unicodedata.normalize("NFKC", name).split()).casefold()
+    return _CHECKIN_NAMED.match(plain) is not None
 
 
 def managed_prompt(session_id: str, note: str | None) -> str:
@@ -103,29 +109,34 @@ def owned_prompt(
     :raises OmnigentError: ``invalid_input`` when no owner is known, or the text imitates
         the hand-off clause.
     """
-    if not is_checkin_name(name.strip()):
+    if not is_checkin_name(name):
         return prompt
-    was_checkin = old_name is not None and is_checkin_name(old_name.strip())
+    was_checkin = old_name is not None and is_checkin_name(old_name)
     if was_checkin and prompt == old_prompt:
         return prompt  # a pause or rename of a row stored before this rule stays possible
-    owned = _owner_and_note(prompt)
+    # Collapsed first: a double space or a line wrap must not hide a refused phrase.
+    text = " ".join(prompt.split())
+    owned = _owner_and_note(text)
     if owned is not None:
-        return managed_prompt(*owned)
-    held = _owner_and_note(old_prompt) if old_prompt is not None else None
-    if held is None:
-        raise OmnigentError(
-            "This check-in names no chat to return to. Set it with the schedule_checkin tool "
-            "from the chat that owns it, or give the task another name.",
-            code=ErrorCode.INVALID_INPUT,
-        )
-    note = _OPENINGS.sub("", prompt)
-    if any(word in note.lower() for word in _NOTE_REFUSED):
+        owner, note = owned[0], owned[1] or ""
+    else:
+        held = _owner_and_note(old_prompt) if old_prompt is not None else None
+        if held is None:
+            raise OmnigentError(
+                "This check-in names no chat to return to. Set it with the schedule_checkin "
+                "tool from the chat that owns it, or give the task another name.",
+                code=ErrorCode.INVALID_INPUT,
+            )
+        owner, note = held[0], _OPENINGS.sub("", text).strip()
+    stored = managed_prompt(owner, note)
+    kept = _owner_and_note(stored)
+    if any(word in note.casefold() for word in _NOTE_REFUSED) or kept is None or kept[0] != owner:
         raise OmnigentError(
             "A check-in's text may not contain 'session_id' or 'Hand it to': the server adds "
             "that line itself. Give only the focus note, or use the schedule_checkin tool.",
             code=ErrorCode.INVALID_INPUT,
         )
-    return managed_prompt(held[0], note)
+    return stored
 
 
 def _orphan_prompt(session_id: str, note: str | None) -> str:
@@ -212,11 +223,11 @@ def _skip(detail: str) -> RelayResult:
     return RelayResult("skip", detail)
 
 
-async def _live_target(deps: Any, session_id: str) -> tuple[str, Any | None]:
+async def _live_target(deps: Any, session_id: str) -> tuple[str | None, Any | None]:
     """The session a check-in for *session_id* goes to, following ``ae.handoff_to``.
 
     :returns: The last session reached and its conversation, or ``None`` when it is missing
-        or archived.
+        or archived. ``(None, None)`` when the hop limit ran out, so the end was never read.
     """
     seen = {session_id}
     current = session_id
@@ -230,17 +241,20 @@ async def _live_target(deps: Any, session_id: str) -> tuple[str, Any | None]:
             return current, None if getattr(conv, "archived", False) else conv
         seen.add(nxt)
         current = nxt
-    return current, None
+    return None, None
 
 
 async def _pause(deps: Any, task: ScheduledTask) -> bool:
-    """Pause the row; False when the store failed, which is logged."""
+    """Pause the row; False unless the store hands back the paused row.
+
+    A row deleted since the fire read it comes back as ``None``. A store error is logged.
+    """
     try:
-        await asyncio.to_thread(deps.scheduled_task_store.update, task.id, state="paused")
+        row = await asyncio.to_thread(deps.scheduled_task_store.update, task.id, state="paused")
     except Exception:  # noqa: BLE001 - the skip is recorded either way; the next fire retries
         _logger.warning("check-in %s: could not pause the row", task.id, exc_info=True)
         return False
-    return True
+    return row is not None and row.state == "paused"
 
 
 async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
@@ -257,7 +271,7 @@ async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
         return FRESH
     parsed = parse_checkin(task.prompt)
     if parsed is None:
-        if _CHECKIN_SHAPED.match(task.prompt) or is_checkin_name(task.name.strip()):
+        if _CHECKIN_SHAPED.match(task.prompt) or is_checkin_name(task.name):
             await _pause(deps, task)
             if task.prompt.count(_CLAUSE_MARK) > 1:
                 _logger.warning(
@@ -271,6 +285,8 @@ async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
     session_id, text = parsed
     try:
         target, conv = await _live_target(deps, session_id)
+        if target is None:
+            return _skip("hand-off chain is longer than the hop limit; nothing posted")
         if conv is None:
             if not await _pause(deps, task):
                 # An unpaused row would open a new session at every fire.
@@ -281,9 +297,12 @@ async def relay_checkin(deps: Any, task: ScheduledTask) -> RelayResult:
                 task.id,
                 target,
             )
+            # The id and note come from the row's own prompt: a hand-off label is free text.
+            # A launch that fails from here on is not retried, because the row is already
+            # paused; the failed run is in the task's run log, and resuming the row retries.
             owned = _owner_and_note(task.prompt)
             note = owned[1] if owned else None
-            return RelayResult("fresh", prompt=_orphan_prompt(target, note))
+            return RelayResult("fresh", prompt=_orphan_prompt(session_id, note))
         gate = getattr(poster, "wake", None)
         if gate is not None and not await gate(task.user_id, target):
             return POSTED  # nothing changed: no post and no model turn; the fire is handled
