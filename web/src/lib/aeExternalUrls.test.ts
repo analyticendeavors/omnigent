@@ -14,6 +14,7 @@ import { AE_LINK_HOSTS_MAX, parseAeLinkHosts } from "./aeLinkHosts";
 import officialSites from "./aeOfficialSiteCases.json";
 
 describe("isAeGithubLinkUrl", () => {
+  const RUN = "https://github.com/analyticendeavors/omnigent-ae/actions/runs/12";
   it.each([
     "https://github.com/analyticendeavors/omnigent-ae/pull/57",
     "https://github.com/analyticendeavors/omnigent-ae/issues/28",
@@ -26,6 +27,8 @@ describe("isAeGithubLinkUrl", () => {
     "https://github.com/acme/repo/security/dependabot",
     "https://github.com/acme/repo/security/dependabot/42",
     "https://github.com/acme/repo/security/dependabot/3#x",
+    "https://github.com/analyticendeavors/omnigent-ae/actions/runs/12",
+    RUN.replace("omnigent-ae", "a.b_c").replace(/12$/, "12345678901234567890"),
   ])("accepts %s", (url) => {
     expect(isAeGithubLinkUrl(url)).toBe(true);
   });
@@ -86,6 +89,26 @@ describe("isAeGithubLinkUrl", () => {
       "a lookalike host on the alert list",
       "https://github.com.evil.example/a/b/security/dependabot",
     ],
+    ["a run of another owner", RUN.replace("analyticendeavors", "other")],
+    ["a run of a lookalike owner", RUN.replace("analyticendeavors", "analyticendeavors-x")],
+    ["a run of an upper-case owner", RUN.replace("analyticendeavors", "AnalyticEndeavors")],
+    ["a run over http", RUN.replace("https:", "http:")],
+    ["a run on another host", RUN.replace("github.com", "github.com.evil.example")],
+    ["a run with userinfo", RUN.replace("https://", "https://evil.example@")],
+    ["a run with a port", RUN.replace("github.com", "github.com:8443")],
+    ["a run with a query", `${RUN}?pr=1`],
+    ["a run with a fragment", `${RUN}#summary`],
+    ["a run with a trailing slash", `${RUN}/`],
+    ["a run with a trailing newline", `${RUN}\n`],
+    ["a run's job", `${RUN}/job/3`],
+    ["a run's attempt", `${RUN}/attempts/2`],
+    ["a run's rerun", `${RUN}/rerun`],
+    ["a run that is no number", RUN.replace("/12", "/latest")],
+    ["a run number over 20 digits", `${RUN}${"0".repeat(19)}`],
+    ["the run list", RUN.replace("/12", "")],
+    ["a workflow page", RUN.replace("runs/12", "workflows/ci.yml")],
+    ["a run in a dot-segment repo", RUN.replace("omnigent-ae", "..")],
+    ["a run with an encoded character", RUN.replace("runs", "%72uns")],
   ])("rejects %s", (_name, url) => {
     expect(isAeGithubLinkUrl(url)).toBe(false);
   });
@@ -275,6 +298,7 @@ describe("isAeLinkedinShareUrl", () => {
 describe("isAeYoutubePostsUrl", () => {
   const ID = "UCQSSIe3typhsBuFEoTeeqLg";
   const POSTS = `https://www.youtube.com/channel/${ID}/posts`;
+  const HELD = `https://studio.youtube.com/channel/${ID}/comments`;
 
   it.each([
     ["a channel Posts tab", POSTS],
@@ -283,6 +307,7 @@ describe("isAeYoutubePostsUrl", () => {
       "https://www.youtube.com/channel/UCjlfQwqb-0S40XQ8seYPLSw/posts",
     ],
     ["an id with an underscore", "https://www.youtube.com/channel/UC_abcdefghijklmnopqrstu/posts"],
+    ["a channel's comments in Studio", HELD],
   ])("admits %s", (_name, url) => {
     expect(isAeYoutubePostsUrl(url)).toBe(true);
   });
@@ -304,6 +329,22 @@ describe("isAeYoutubePostsUrl", () => {
     ["a trailing slash", `${POSTS}/`],
     ["an encoded character", POSTS.replace("Q", "%51")],
     ["a trailing newline", `${POSTS}\n`],
+    ["Studio comments over http", HELD.replace("https:", "http:")],
+    ["Studio comments on another host", HELD.replace(".com", ".com.evil.example")],
+    ["comments on the www host", HELD.replace("studio.", "www.")],
+    ["posts on the Studio host", POSTS.replace("www.", "studio.")],
+    ["Studio comments with userinfo", HELD.replace("https://", "https://evil.example@")],
+    ["Studio comments with a port", HELD.replace(".com", ".com:8443")],
+    ["Studio comments of no channel id", HELD.replace("UCQ", "UDQ")],
+    ["Studio comments with a short id", HELD.replace(ID, ID.slice(0, 23))],
+    ["Studio comments with a long id", HELD.replace(ID, `${ID}x`)],
+    ["another Studio page", HELD.replace("/comments", "/videos")],
+    ["a page under Studio comments", `${HELD}/inbox`],
+    ["Studio comments of a video", "https://studio.youtube.com/video/dQw4w9WgXcQ/comments"],
+    ["Studio comments with a query", `${HELD}?filter=x`],
+    ["Studio comments with a fragment", `${HELD}#x`],
+    ["Studio comments with a trailing slash", `${HELD}/`],
+    ["Studio comments with a trailing newline", `${HELD}\n`],
   ])("rejects %s", (_name, url) => {
     expect(isAeYoutubePostsUrl(url)).toBe(false);
   });
