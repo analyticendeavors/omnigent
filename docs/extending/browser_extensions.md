@@ -52,6 +52,10 @@ Available V1 methods:
 - `navigation.openPage`, `openSession`, `openNewSession` (optionally filed
   under a `projectId`), and `openExternal` (only for URLs the host returned,
   such as a pull request) with the `navigation` permission;
+- `navigation.onOpen`: the item id of `?open=<id>` on the page's own address
+  (at most 200 characters of `A-Z a-z 0-9 : _ . -`), sent once after `activate`
+  and again when the address changes; the host then takes it off the address
+  (added by omnigent-ae, 2027-01-01);
 - `theme.getCurrent` and `theme.subscribe`;
 - `storage.user.get`, `set`, and `delete` with the `storage.user` permission;
 - `sessions.getCached`, `sessions.listPage`, the SDK's `sessions.listAll` helper, and

@@ -43,12 +43,14 @@ export function ExtensionViewHost({
   refresh,
   methods = NO_HOST_METHODS,
   events = NO_HOST_EVENTS,
+  onEventsSent,
 }: {
   extension: ExtensionCatalogItem;
   page: ExtensionPage;
   refresh: () => Promise<ExtensionCatalogItem[]>;
   methods?: Readonly<Record<string, HostMethod>>;
   events?: Readonly<Record<string, unknown>>;
+  onEventsSent?: () => void; // omnigent-ae patch: see useAeOpenTarget
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const portRef = useRef<MessagePort | null>(null);
@@ -144,7 +146,8 @@ export function ExtensionViewHost({
       };
       if (isExtensionPayloadWithinBudget(message)) port.postMessage(message);
     }
-  }, [events, status]);
+    onEventsSent?.();
+  }, [events, onEventsSent, status]);
 
   const handleLoad = useCallback(() => {
     if (!frameDocument || !iframeRef.current?.contentWindow) return;
