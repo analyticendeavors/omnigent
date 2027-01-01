@@ -27,6 +27,10 @@
 // lower case, with the same owner and repo rules, no query and the same optional
 // fragment. Nothing else under `/security/` is (not `/security`, not advisories).
 // The worst an extension can do with them is open a Dependabot page in a new tab.
+//
+// Actions run pages (2027-01-01): the Videos checks link a failed job to its run, which
+// was refused. One more shape is admitted, `/actions/runs/<digits>` in a repository of
+// analyticendeavors only, lower case, with no query, fragment, attempt or job behind it.
 
 import { ExtensionHostServiceError } from "@/extensions/services/errors";
 import { isNativeShell } from "@/lib/nativeBridge";
@@ -41,16 +45,21 @@ const GITHUB_LINK = new RegExp(
     `|security/dependabot(?:/${NUMBER})?)${FRAGMENT}$`,
 );
 
+const GITHUB_RUN_LINK = new RegExp(
+  `^https://github\\.com/(analyticendeavors)/(${OWNER_OR_REPO})/actions/runs/[0-9]{1,20}$`,
+);
+
 /**
  * True for `https://github.com/<owner>/<repo>/pull/<n>` (optionally followed by
  * `/files`, `/commits` or `/checks`), `https://github.com/<owner>/<repo>/issues/<n>`,
  * `https://github.com/<owner>/<repo>/security/dependabot` and
  * `https://github.com/<owner>/<repo>/security/dependabot/<n>`, each with an
- * optional `#fragment`, and nothing else (no other page under `/security/`).
+ * optional `#fragment`, for `https://github.com/analyticendeavors/<repo>/actions/runs/<digits>`
+ * without one, and nothing else (no other page under `/security/` or `/actions/`).
  */
 export function isAeGithubLinkUrl(url: unknown): url is string {
   if (typeof url !== "string") return false;
-  const match = GITHUB_LINK.exec(url);
+  const match = GITHUB_LINK.exec(url) ?? GITHUB_RUN_LINK.exec(url);
   if (!match) return false;
   // A segment of dots is a path step, not a name ("/a/../pull/1").
   if (/^\.+$/.test(match[1]) || /^\.+$/.test(match[2])) return false;
@@ -190,11 +199,18 @@ export function isAeLinkedinShareUrl(url: unknown): url is string {
   }
 }
 
-const YOUTUBE_POSTS_LINK = /^https:\/\/www\.youtube\.com\/channel\/UC[A-Za-z0-9_-]{22}\/posts$/;
+// A channel's comments in Studio (omnigent-ae patch, 2027-01-01): the Videos checks link
+// "held" comments there, which was refused. Exactly `/channel/<channel id>/comments` on
+// `studio.youtube.com`, as strict as the Posts page. A page view that carries nothing.
+const YOUTUBE_CHANNEL_LINK =
+  /^https:\/\/(?:www\.youtube\.com\/channel\/UC[A-Za-z0-9_-]{22}\/posts|studio\.youtube\.com\/channel\/UC[A-Za-z0-9_-]{22}\/comments)$/;
 
-/** True for `https://www.youtube.com/channel/UC<22 characters>/posts`, and nothing else. */
+/**
+ * True for `https://www.youtube.com/channel/UC<22 characters>/posts` and
+ * `https://studio.youtube.com/channel/UC<22 characters>/comments`, and nothing else.
+ */
 export function isAeYoutubePostsUrl(url: unknown): url is string {
-  if (typeof url !== "string" || !YOUTUBE_POSTS_LINK.test(url)) return false;
+  if (typeof url !== "string" || !YOUTUBE_CHANNEL_LINK.test(url)) return false;
   // The browser must read the string as the same URL, character for character.
   try {
     return new URL(url).href === url;
