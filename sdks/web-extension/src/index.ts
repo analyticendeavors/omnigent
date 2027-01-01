@@ -92,6 +92,11 @@ export interface ExtensionContext {
     }): Promise<{ shared: true; files_dropped?: true }>;
     /** Asks whether the browser has a share sheet; shares nothing. */
     share(options: { probe: true }): Promise<{ available: boolean }>;
+    /**
+     * Calls *listener* with the item id of `?open=<id>` on this page's address, at start and when
+     * the address changes. Subscribe inside `activate`: the first one is sent right after it.
+     */
+    onOpen(listener: (id: string) => void): Disposable;
   };
   theme: {
     getCurrent(): Promise<ThemeInfo>;
@@ -268,6 +273,13 @@ export function defineExtension(lifecycle: ExtensionLifecycle): void {
       share(options: object) {
         // One method, two typed shapes (a share, and a probe): the host answers each its own way.
         return request<never>("navigation.share", options);
+      },
+      onOpen(listener) {
+        const handlers = listeners.get("navigation.open") ?? new Set();
+        listeners.set("navigation.open", handlers);
+        const handler = listener as (value: unknown) => void;
+        handlers.add(handler);
+        return { dispose: () => handlers.delete(handler) };
       },
     },
     theme: {
