@@ -9,6 +9,7 @@
 // catch — please add an SSE-parser test when you touch this.
 
 import { readSubagentActivity } from "./subagentActivity";
+import { aeCodexAskerTool } from "./aePairAllow";
 import { aeParseSessionProgress } from "./aeSessionProgress";
 import { aeParseSessionSuggestion } from "./aeSuggestion";
 import { codexQuestionsFrom } from "./blocks";
@@ -1121,7 +1122,7 @@ export function parseEvent(rawType: string, data: Record<string, unknown>): Stre
       allowAutoMode,
       rememberScope,
       codexPersistModes,
-      toolName: typeof p.tool_name === "string" && p.tool_name ? p.tool_name : null,
+      toolName: typeof p.tool_name === "string" && p.tool_name ? p.tool_name : aeCodexAskerTool(p),
     } satisfies ElicitationRequest;
   }
 

@@ -59,6 +59,7 @@ import {
   useAeTypedOwnChat,
 } from "@/lib/aeTypedAnswer";
 import { aeChoiceCardParts } from "@/lib/aeChoiceCard";
+import { aeIsPairAllowCard } from "@/lib/aePairAllow";
 import { aeOptionLabel, aeSplitReading } from "@/lib/aeReadFirst";
 import { aeAnswerVia, useAeRevealTop } from "@/hooks/useAeRevealTop";
 import { AE_EXPLAIN_MORE_FEEDBACK, aeIsExplainMore } from "@/lib/aeExplainMore";
@@ -331,8 +332,10 @@ export function ApprovalCard({
   const submitOption = (label: string) => {
     submit(elicitationId, "accept", { answer: label });
   };
-  const submitSchemaAnswers = (content: ElicitationAnswers) => {
-    submit(elicitationId, "accept", content);
+  const submitSchemaAnswers = (content: ElicitationAnswers, meta?: Record<string, unknown>) => {
+    // AE: only the "always allow these two" tile passes `meta`.
+    if (meta) submit(elicitationId, "accept", content, meta);
+    else submit(elicitationId, "accept", content);
   };
   const submitAnswers = (answers: AskUserQuestionAnswers) => {
     // ``content`` is MCP's ``ElicitResult.content``: a flat
@@ -1129,6 +1132,7 @@ export function ApprovalCard({
                 }}
                 message={aeChoiceParts?.question ?? message}
                 typed={aeTyped}
+                pairShown={aeIsPairAllowCard(aeChoice, toolName) ? message : undefined}
                 onChoose={submitSchemaAnswers}
                 onReject={() => submitBinary("decline")}
               />

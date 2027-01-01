@@ -27,6 +27,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { AeHeldNote } from "@/components/chat/AeHeldNote";
+import { AePairNoteFooter, AePairNoteHeader } from "@/components/chat/AePairNote";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { userColor, userColorTint, userInitials } from "@/lib/userBadge";
 import {
@@ -54,6 +55,7 @@ import { SubagentActivityMessage } from "@/components/blocks/SubagentActivityMes
 import { isSystemUserContent, parseSystemMessage } from "@/lib/systemMessage";
 import { AeSecretEndedRow } from "@/components/aeSecret/AeSecretCard";
 import { parseAeLeadNote } from "@/lib/aeLeadNote";
+import { parseAePairNote } from "@/lib/aePairNote";
 import { parseAeSecretResult } from "@/lib/aeSecretRequest";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -743,9 +745,14 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
   );
   // Collapse long prompts by default to avoid expensive Markdown parsing and
   // a large DOM for text the user hasn't asked to read yet.
-  const isLong = text.length > COLLAPSE_THRESHOLD;
+  // AE: a note another chat sent shows its first line apart, so only its words collapse.
+  const fromServer =
+    !isShellCommand && (bubble.createdBy === undefined || bubble.createdBy === viewerId);
+  const pairNote = fromServer ? parseAePairNote(text) : null;
+  const words = pairNote?.words ?? text;
+  const isLong = words.length > COLLAPSE_THRESHOLD;
   const [isCollapsed, setIsCollapsed] = useState(isLong);
-  const visibleText = isCollapsed ? sliceByCodePoint(text, COLLAPSE_THRESHOLD) : text;
+  const visibleText = isCollapsed ? sliceByCodePoint(words, COLLAPSE_THRESHOLD) : words;
   // Runtime-injected `[System: ...]` notifications ride in on role=user. When
   // the content is a pure system marker, swap in a muted centered indicator.
   if (images.length === 0 && fileChips.length === 0 && mentionedChips.length === 0) {
@@ -754,8 +761,6 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
     // Server notes carry no author in most sessions, but Claude-native sessions stamp every user
     // item with the owner. So a note also shows as a row when its author is the viewer; a message
     // attributed to another participant stays a normal bubble.
-    const fromServer =
-      !isShellCommand && (bubble.createdBy === undefined || bubble.createdBy === viewerId);
     const secret = fromServer ? parseAeSecretResult(text) : null;
     if (secret) return <AeSecretEndedRow name={secret.name} state={secret.state} />;
     const leadNote = fromServer ? parseAeLeadNote(text) : null;
@@ -887,6 +892,7 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
               nothing rather than an empty markdown block.
               For long prompts, only the visible slice is passed to the renderer
               so the Markdown parser never processes hidden text. */}
+            {pairNote && <AePairNoteHeader note={pairNote} />}
             {text && (
               <>
                 <div className={cn("relative", isCollapsed && "max-h-64 overflow-hidden")}>
@@ -918,7 +924,7 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
                     className="mt-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
                   >
                     {isCollapsed
-                      ? `Show full prompt (${text.length.toLocaleString()} chars)`
+                      ? `Show full prompt (${words.length.toLocaleString()} chars)`
                       : "Collapse prompt"}
                   </button>
                 )}
@@ -927,6 +933,14 @@ function UserBubble({ bubble }: { bubble: Extract<Bubble, { kind: "user" }> }) {
           </MessageContent>
         </div>
         {bubble.aeHeld && <AeHeldNote state={bubble.aeHeld} />}
+        {pairNote && (
+          <AePairNoteFooter
+            sessionId={sessionId}
+            other={pairNote.id}
+            itemId={bubble.itemId}
+            createdAtS={bubble.createdAtS}
+          />
+        )}
         {/* 40%-visible on touch, hover/focus-reveal on desktop. */}
         <div
           className={cn(

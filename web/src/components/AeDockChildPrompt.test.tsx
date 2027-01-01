@@ -1,12 +1,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AeDockChildPrompt as DockItem } from "@/lib/aeActionDock";
 import type { ElicitationBlock } from "@/lib/blocks";
+import { authenticatedFetch } from "@/lib/identity";
 import { useChatStore } from "@/store/chatStore";
 import { AeDockChildPrompt } from "./AeDockChildPrompt";
+
+vi.mock("@/lib/identity", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  authenticatedFetch: vi.fn(),
+}));
 
 const item = {
   kind: "childPrompt",
@@ -70,5 +76,47 @@ describe("AeDockChildPrompt — a child's cut permission preview", () => {
   it("still offers remember on a whole preview the server did not flag", () => {
     renderDock(block({}));
     expect(screen.getByTestId("approval-card-remember")).toBeDefined();
+  });
+});
+
+describe("AeDockChildPrompt — a child's Send card", () => {
+  const message = 'ae asks: To: "Build chat".\n\nQuestion: Send this note?';
+  const always = "Send it, and always allow these two";
+
+  it.each([
+    [always, () => screen.getByTestId("ae-pair-allow"), { ae_pair_shown: message }],
+    ["Send it", () => screen.getByRole("button", { name: /Send it$/ }), {}],
+  ])("posts the press on %s to the child chat", async (choice, tile, shown) => {
+    const fetchMock = vi.mocked(authenticatedFetch);
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => Response.json({ queued: false }));
+    useChatStore.setState({ conversationId: "lead_1" });
+    renderDock(
+      block({
+        message,
+        toolName: "mcp:ae",
+        targetSessionId: "child_1",
+        contentPreview: "",
+        rememberScope: undefined,
+        allowAutoMode: false,
+        requestedSchema: {
+          type: "object",
+          properties: {
+            choice: { type: "string", enum: ["Send it", "Do not send", always] },
+          },
+          required: ["choice"],
+        },
+      }),
+    );
+    fireEvent.click(tile());
+    const posts = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/resolve"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]![0]).toBe("/v1/sessions/child_1/elicitations/elic_cut/resolve");
+    expect(JSON.parse(String(posts()[0]![1]!.body))).toEqual({
+      action: "accept",
+      content: { choice },
+      _meta: { ...shown, source: "card" },
+    });
+    useChatStore.setState({ conversationId: null });
   });
 });

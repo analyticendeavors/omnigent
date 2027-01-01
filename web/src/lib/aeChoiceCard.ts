@@ -3,13 +3,14 @@
 // header comes from the tool name the server stamped, never from words in the message.
 
 import { aeChoiceRepeatsMessage, type AeChoiceField } from "@/lib/aeChoiceButtons";
+import { AE_MCP_TOOL_NAME } from "@/lib/aePairAllow";
 import { aeSplitReading } from "@/lib/aeReadFirst";
+
+export { AE_MCP_TOOL_NAME };
 
 /** A message this short, on one line, is the question itself. */
 const SHORT_MESSAGE_MAX = 240;
 const FALLBACK_QUESTION = "Choose one:";
-/** The tool name of AE's own MCP server: the only one whose `Question:` line is believed. */
-export const AE_MCP_TOOL_NAME = "mcp:ae";
 
 export interface AeChoiceCardParts {
   /** The MCP server named by `toolName` whose prefix was stripped; null otherwise. */

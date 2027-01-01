@@ -11,6 +11,7 @@ import { aeChoiceRepeatsMessage, type AeChoiceField } from "@/lib/aeChoiceButton
 import type { AeTypedSend } from "@/lib/aeTypedAnswer";
 import { cn } from "@/lib/utils";
 import { AeActionTile } from "./AeActionTile";
+import { AePairAllowTile } from "./AePairAllowTile";
 import { aeTileGridClass } from "./AeOptionTile";
 import { AeTypedAnswerRow } from "./AeTypedAnswerRow";
 
@@ -20,15 +21,24 @@ export function AeChoiceButtons({
   onChoose,
   onReject,
   typed,
+  pairShown,
 }: {
   field: AeChoiceField;
   /** The question the card shows; a legend that only repeats its end is hidden (kept for screen readers). */
   message?: string;
-  onChoose: (content: Record<string, string>) => void;
+  onChoose: (content: Record<string, string>, meta?: Record<string, unknown>) => void;
   onReject: () => void;
   /** The reply box for the owner's own words; left out where the card cannot take them. */
   typed?: AeTypedSend;
+  /**
+   * Set on the Send card whose last choice also lets the two chats write freely: that one is its
+   * own tile. Holds the exact message the card was given, which that tile sends back so the server
+   * can tell the press was for the prompt still waiting.
+   */
+  pairShown?: string;
 }) {
+  const pairAllow = pairShown !== undefined;
+  const tiles = pairAllow ? field.choices.slice(0, -1) : field.choices;
   // One tap only: a double tap must not post the verdict twice.
   const [sent, setSent] = useState(false);
   const descId = useId();
@@ -93,8 +103,8 @@ export function AeChoiceButtons({
         </span>
       )}
       <div className="@container/askq min-w-0">
-        <div className={aeTileGridClass(field.choices.length)}>
-          {field.choices.map((choice, index) => (
+        <div className={aeTileGridClass(tiles.length)}>
+          {tiles.map((choice, index) => (
             <AeActionTile
               key={choice.value}
               index={index + 1}
@@ -106,6 +116,14 @@ export function AeChoiceButtons({
             />
           ))}
         </div>
+        {pairAllow && (
+          <AePairAllowTile
+            disabled={sent}
+            onClick={once(() =>
+              onChoose({ [field.name]: field.choices.at(-1)!.value }, { ae_pair_shown: pairShown }),
+            )}
+          />
+        )}
       </div>
       {typed && (
         <AeTypedAnswerRow

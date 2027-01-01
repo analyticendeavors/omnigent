@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactElement } from "react";
+import { AE_PAIR_ALLOW_VALUE } from "@/lib/aePairAllow";
 import { ApprovalCard } from "./ApprovalCard";
 
 const meta = {
@@ -226,6 +227,40 @@ const sendArgs = {
 };
 
 export const SendItLongNote: Story = { args: { ...sendArgs, message: sendMessage } };
+
+// The Send card with the third choice: letting the two chats write freely is its own tile (2027-01-01).
+const pairMessage =
+  'ae asks: To: "Build chat", a session this chat did not start.\n\nThe move is merged. Your files now live in packages/build, tests included.\n\nYou can merge main into your branch now. Please hold your own merges until I have checked the live page; I will write here when that is done.\n\nQuestion: Send this note to "Build chat"?';
+const pairArgs = {
+  ...sendArgs,
+  message: pairMessage,
+  requestedSchema: choiceSchema(
+    ["Send it", "Do not send", AE_PAIR_ALLOW_VALUE],
+    undefined,
+    'Send this note to "Build chat"?',
+  ),
+};
+
+export const SendItAlwaysAllow: Story = { args: pairArgs };
+
+/** The same card in the action dock's narrow column. */
+export const SendItAlwaysAllowDock: Story = {
+  args: pairArgs,
+  render: (args) => (
+    <div className="w-[320px]">
+      <ApprovalCard {...args} />
+    </div>
+  ),
+};
+
+/** Another server's same three words: three plain tiles. */
+export const SameWordsOtherServer: Story = {
+  args: {
+    ...pairArgs,
+    toolName: "mcp:other",
+    message: pairMessage.replace("ae asks", "other asks"),
+  },
+};
 
 export const ChoiceWithDismiss: Story = {
   args: {
